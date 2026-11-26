@@ -556,11 +556,16 @@ Set the pinned bots, in this order; no id unpins them all.
 .BI "shiki bots show " id
 One bot in full.
 .TP
-.BI "shiki bots add " name " \fB\-\-kind\fR preset|general|personal \fR[\fB\-\-from\fR \fIpreset\fR] [\fB\-\-engine\fR \fIid\fR] [\fB\-\-model\fR \fImodel\fR] [\fB\-\-tools\fR \fIread,edit,web\fR] [\fB\-\-project\fR \fIpath\fR]... [\fB\-\-role\fR \fIrole\fR]... [\fB\-\-instructions\-file\fR \fIfile\fR] [\fB\-\-description\fR \fItext\fR]"
+.BI "shiki bots add " name " \fB\-\-kind\fR preset|general|personal \fR[\fB\-\-from\fR \fIpreset\fR] [\fB\-\-engine\fR \fIid\fR] [\fB\-\-model\fR \fImodel\fR] [\fB\-\-tools\fR \fIread,edit,web\fR] [\fB\-\-project\fR \fIpath\fR]... [\fB\-\-role\fR \fIrole\fR]... [\fB\-\-instructions\fR \fItext\fR | \fB\-\-instructions\-file\fR \fIfile\fR] [\fB\-\-character\fR \fIkind\fR] [\fB\-\-colour\fR \fIcolour\fR] [\fB\-\-description\fR \fItext\fR]"
 Create a bot. It runs on claude and has no tools unless you say so.
 A personal bot needs
 .BR \-\-from .
-Characters, colours, starters and limits stay in the browser.
+.B \-\-character
+is mochi, kitsune, kumo, ofuda, hoshi or tama;
+.B \-\-colour
+is sakura, lilac, sky, mint, peach or paper.
+A name already taken is refused: among your own bots for a personal bot, among presets and general bots for the rest.
+Starters and limits stay in the browser.
 .TP
 .BI "shiki bots edit " id " \fR[same options as add]"
 Change only the options you give.

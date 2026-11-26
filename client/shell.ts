@@ -6,17 +6,19 @@ import './sidebar'
 import { rosterStartsOpen } from './roster'
 import './spirit'
 import { initBotPicker } from './bot-picker'
+import { initBotsScreen } from './bots-screen'
 
 initBotPicker()
+initBotsScreen()
 
 const $ = (id: string): HTMLElement => document.getElementById(id) as HTMLElement
-const screens = ['welcome', 'history', 'conversation', 'studio', 'plugin', 'marketplace', 'queue', 'queue-review', 'bots'] as const
+const screens = ['welcome', 'history', 'conversation', 'studio', 'plugin', 'marketplace', 'queue', 'queue-review', 'bots', 'bot-config'] as const
 const agents = $('agents') as HTMLDialogElement
 const flow = $('flow')
 const message = $('message') as HTMLTextAreaElement
 const composer = $('composer') as HTMLFormElement
 
-const STUDIO_LAYOUT = new Set<string>(['plugin', 'marketplace', 'queue', 'queue-review', 'bots'])
+const STUDIO_LAYOUT = new Set<string>(['plugin', 'marketplace', 'queue', 'queue-review', 'bots', 'bot-config'])
 const layoutOf = (name: (typeof screens)[number]): string => STUDIO_LAYOUT.has(name) ? 'studio' : name
 
 function showScreen(name: (typeof screens)[number]): void {

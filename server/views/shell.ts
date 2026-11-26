@@ -8,6 +8,41 @@ const LOCAL_ONLY_NOTE = 'This app answers only on this machine.'
 const ROSTER_CLOSED_FOR_LINKS = `<script>if(matchMedia('(max-width: 899px), (orientation: landscape) and (max-height: 500px) and (pointer: coarse)').matches&&new RegExp(${JSON.stringify(SCREEN_LINK)}).test(location.search+location.hash))document.getElementById('sb-shell').classList.add('collapsed')</script>`
 const TAILSCALE_NOTE = 'This app answers on this machine and to the Tailscale users you allow.'
 
+const BOT_CHARACTERS = [['kitsune', 'peach'], ['mochi', 'sakura'], ['kumo', 'sky'], ['ofuda', 'paper'], ['hoshi', 'lilac'], ['tama', 'lilac']]
+const BOT_COLOURS = ['sakura', 'lilac', 'sky', 'mint', 'peach', 'paper']
+const capital = (word: string): string => word[0]!.toUpperCase() + word.slice(1)
+const BOT_DIALOGS = `
+  <dialog id="bot-new" class="bot-new" aria-labelledby="bot-new-title">
+    <form id="bot-new-form" class="bot-new-form">
+      <header class="bot-new-head"><strong id="bot-new-title" class="bot-new-title">New bot</strong><span class="bot-new-from"></span><button type="button" id="bot-new-close" class="bot-new-close" aria-label="Close"><svg aria-hidden="true"><use href="#close-icon"/></svg></button></header>
+      <div class="bot-new-body">
+        <div id="bot-new-banner" class="bot-new-banner" role="alert" hidden><span>Couldn’t save. Your changes are kept.</span><button type="button">Try again</button></div>
+        <div id="bot-new-start" class="bot-new-start" hidden><span class="bot-new-label">Start from</span><div class="bot-new-starts"></div></div>
+        <div class="bot-new-look">
+          <span class="bot-new-face"><shiki-spirit id="bot-new-preview" kind="kitsune" palette="peach" size="84" state="listening" track="1" listen="" aria-hidden="true"></shiki-spirit></span>
+          <div class="bot-new-picks">
+            <span class="bot-new-label">Character</span>
+            <div class="bot-new-kinds" role="group" aria-label="Character">${BOT_CHARACTERS.map(([kind, palette]) => `<button type="button" class="bot-new-kind" data-value="${kind}" data-palette="${palette}" aria-pressed="false" aria-label="${capital(kind)}" title="${capital(kind)}"><shiki-spirit kind="${kind}" palette="${palette}" size="32" still="" aria-hidden="true"></shiki-spirit></button>`).join('')}</div>
+            <div class="bot-new-swatches" role="group" aria-label="Colour"><span class="bot-new-label">Colour</span>${BOT_COLOURS.map(palette => `<button type="button" class="bot-new-swatch" data-value="${palette}" aria-pressed="false" aria-label="${capital(palette)}" title="${palette}"></button>`).join('')}</div>
+          </div>
+        </div>
+        <label class="bot-new-field"><span class="bot-new-label">Name</span><input id="bot-new-name" maxlength="40" autocomplete="off" spellcheck="false" aria-describedby="bot-new-name-error"><span id="bot-new-name-error" class="bot-new-error" hidden></span></label>
+        <label class="bot-new-field"><span class="bot-new-label bot-new-label-row"><span>Instructions</span><span id="bot-new-count" class="bot-new-hint">Starts from the preset. Yours to change.</span></span><textarea id="bot-new-instructions" rows="3"></textarea></label>
+        <div class="bot-new-pair">
+          <label class="bot-new-field"><span class="bot-new-label">Model</span><span class="bot-new-model"><img id="bot-new-engine" alt=""><select id="bot-new-model"></select><span id="bot-new-model-fixed" class="bot-new-model-fixed" hidden></span><svg class="bot-new-chevron" aria-hidden="true"><use href="#chevron-icon"/></svg><svg class="bot-new-model-lock" aria-hidden="true"><use href="#lock-icon"/></svg></span></label>
+          <div class="bot-new-field bot-new-asks"><span class="bot-new-label">Can ask</span><span id="bot-new-ask" class="bot-new-ask"></span></div>
+        </div>
+        <div id="bot-new-locked" class="bot-new-locked"><p><svg aria-hidden="true"><use href="#lock-icon"/></svg><span><span class="bot-new-why"></span><span class="bot-new-why-more">. You can turn tools off later in the bot’s settings.</span></span></p><dl></dl><p class="bot-new-summary"></p></div>
+      </div>
+      <footer class="bot-new-foot"><span>You can edit or remove it later in Bots.</span><button type="button" id="bot-new-cancel" class="bot-new-cancel">Cancel</button><button type="button" id="bot-new-create" class="bot-new-create">Create bot</button></footer>
+    </form>
+  </dialog>
+  <dialog id="bot-remove" class="bot-remove" aria-labelledby="bot-remove-head" aria-describedby="bot-remove-body">
+    <div class="bot-remove-top"><span class="bot-remove-face"></span><div><strong id="bot-remove-head" class="bot-remove-head"></strong><span id="bot-remove-body" class="bot-remove-body"></span></div></div>
+    <span id="bot-remove-error" class="bot-remove-error" role="alert" hidden>Couldn’t remove. Try again.</span>
+    <div class="bot-remove-actions"><button type="button" id="bot-remove-cancel" class="bot-remove-cancel">Cancel</button><button type="button" id="bot-remove-confirm" class="bot-remove-confirm">Remove bot</button></div>
+  </dialog>`
+
 const BODY = `
   <svg class="symbols" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
     <symbol id="search-icon" viewBox="0 0 20 20"><circle cx="8.5" cy="8.5" r="5.7"/><path d="m13 13 4 4"/></symbol>
@@ -48,6 +83,8 @@ const BODY = `
     <symbol id="pin-icon" viewBox="0 0 20 20"><path d="M8 3h4l-.5 4.5L14 10v1.5H6V10l2.5-2.5z"/><path d="M10 11.5V17"/></symbol>
     <symbol id="export-icon" viewBox="0 0 20 20"><path d="M10 3v10M6 9l4 4 4-4M4 16h12"/></symbol>
     <symbol id="trash-icon" viewBox="0 0 20 20"><path d="M4 6h12M8 6V4h4v2M6 6l.8 10h6.4L14 6M8.5 9v4.5M11.5 9v4.5"/></symbol>
+    <symbol id="duplicate-icon" viewBox="0 0 20 20"><rect x="7" y="7" width="9" height="9" rx="2"/><path d="M4 13V5.5A1.5 1.5 0 0 1 5.5 4H13"/></symbol>
+    <symbol id="users-icon" viewBox="0 0 20 20"><circle cx="8" cy="7" r="2.8"/><path d="M3 16c.6-2.8 2.6-4.3 5-4.3s4.4 1.5 5 4.3"/><path d="M13.2 4.5a2.6 2.6 0 0 1 0 5M14.6 11.9c1.3.5 2.1 1.8 2.4 4.1"/></symbol>
     <symbol id="branch-icon" viewBox="0 0 20 20"><circle cx="6" cy="4.5" r="1.8"/><circle cx="6" cy="15.5" r="1.8"/><circle cx="14" cy="7" r="1.8"/><path d="M6 6.3v7.4M14 8.8c0 3-2.5 3.7-8 4.9"/></symbol>
     <symbol id="copy-icon" viewBox="0 0 20 20"><rect x="7" y="7" width="9.5" height="9.5" rx="2"/><path d="M13 7V5a1.5 1.5 0 0 0-1.5-1.5h-6A1.5 1.5 0 0 0 4 5v6a1.5 1.5 0 0 0 1.5 1.5H7"/></symbol>
     <symbol id="open-icon" viewBox="0 0 20 20"><path d="M11 4h5v5M16 4l-7 7M14 12v3.5a.5.5 0 0 1-.5.5h-9a.5.5 0 0 1-.5-.5v-9a.5.5 0 0 1 .5-.5H8"/></symbol>
@@ -170,7 +207,12 @@ const BODY = `
       <section id="plugin" class="studio" aria-label="Plugin" hidden></section>
       <section id="marketplace" class="studio" aria-label="Marketplace" hidden></section>
       <section id="queue" class="studio" aria-label="Queue" hidden></section>
-      <section id="bots" class="studio" aria-label="Bots" hidden></section>
+      <section id="bots" class="studio bots" aria-label="Bots" hidden>
+        <header class="bots-head"><h1>Bots</h1><span class="bots-count"></span><label class="bots-search"><svg aria-hidden="true"><use href="#search-icon"/></svg><input id="bots-search" type="search" placeholder="Find a bot" aria-label="Find a bot" autocomplete="off" spellcheck="false"></label><button type="button" id="bots-new" class="bots-new"><svg aria-hidden="true"><use href="#plus-icon"/></svg>New bot</button></header>
+        <div class="bots-filter" role="group" aria-label="Show bots a role can start"></div>
+        <div class="bots-sections"></div>
+      </section>
+      <section id="bot-config" class="studio" aria-label="Bot settings" hidden></section>
       <section id="queue-review" class="studio q-review" aria-label="Pick a design" hidden></section>
     </div>
 
@@ -249,6 +291,7 @@ const BODY = `
   <template id="team-card">
     <article class="team-card"><header><strong>Team for this task</strong><span class="muted"></span><button type="button" class="text-button" data-open-agents>Open in Agents <svg><use href="#open-icon"/></svg></button></header><ol></ol><div class="team-progress" hidden><span></span></div></article>
   </template>
+${BOT_DIALOGS}
   <dialog id="chat-home" class="access-dialog flat" aria-labelledby="chat-home-title">
     <header class="dialog-heading"><h2 id="chat-home-title">Where do your projects live?</h2><form method="dialog"><button class="round" aria-label="Close" type="submit"><svg><use href="#close-icon"/></svg></button></form></header>
     <p class="muted" id="chat-home-why">The chat runs in one folder that holds your projects. It is never your home folder.</p>

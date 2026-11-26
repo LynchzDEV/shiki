@@ -134,6 +134,32 @@ describe('shiki bots', () => {
     expect(h.calls).toEqual([])
   })
 
+  test('bots add takes the character, colour, model and instructions the New bot dialog sets', async () => {
+    const h = harness(() => Response.json({ bot: { ...BOT, id: 'bot-9' } }))
+    expect(await main(['bots', 'add', 'Grill', '--kind', 'personal', '--from', 'biz', '--model', 'opus', '--character', 'kitsune', '--colour', 'peach', '--instructions', 'Be tough.'], h.deps)).toBe(0)
+    expect(h.calls[0]!.body).toMatchObject({ kind: 'personal', presetId: 'biz', model: 'opus', look: { kind: 'kitsune', palette: 'peach' }, instructions: 'Be tough.' })
+  })
+
+  test('bots add refuses an unknown character or colour, and both instruction options at once', async () => {
+    const h = harness()
+    expect(await main(['bots', 'add', 'X', '--kind', 'preset', '--character', 'dragon'], h.deps)).toBe(2)
+    expect(await main(['bots', 'add', 'X', '--kind', 'preset', '--colour', 'teal'], h.deps)).toBe(2)
+    expect(await main(['bots', 'add', 'X', '--kind', 'preset', '--instructions', 'a', '--instructions-file', 'b.md'], h.deps)).toBe(2)
+    expect(h.calls).toEqual([])
+  })
+
+  test('bots edit changes one part of the look and keeps the other', async () => {
+    const h = harness(() => Response.json({ bot: BOT }))
+    expect(await main(['bots', 'edit', 'bot-1', '--colour', 'peach'], h.deps)).toBe(0)
+    expect(h.calls[1]!.body).toMatchObject({ look: { kind: 'mochi', palette: 'peach' } })
+  })
+
+  test("bots add prints the server's duplicate-name refusal", async () => {
+    const h = harness(() => Response.json({ error: 'You already have a bot called Grill.', field: 'name' }, { status: 400 }))
+    expect(await main(['bots', 'add', 'Grill', '--kind', 'personal', '--from', 'biz'], h.deps)).toBe(1)
+    expect(h.err()).toContain('You already have a bot called Grill.')
+  })
+
   test('bots edit overlays only the given options onto the saved bot', async () => {
     const h = harness(() => Response.json({ bot: BOT }))
     expect(await main(['bots', 'edit', 'bot-1', '--model', 'opus', '--tools', 'read,edit'], h.deps)).toBe(0)

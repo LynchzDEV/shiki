@@ -272,7 +272,7 @@ function terminalRow(item: TerminalItem, now: number): HTMLElement {
   return wrap
 }
 
-function startChat(botId: string): void {
+export function startChat(botId: string): void {
   document.getElementById('new-chat')!.click()
   dispatchEvent(new CustomEvent('quiet:pick-bot', { detail: { botId } }))
 }

@@ -113,7 +113,8 @@ export async function resolveDraftBot(store: ReturnType<typeof createBotStore>, 
   const preset = bot.presetId ? await store.get(bot.presetId) : null
   if (!preset || preset.kind !== 'preset') return { unavailable: MISSING_BOT }
   const modelAllowed = bot.model !== null && (preset.allowedModels.length === 0 || preset.allowedModels.includes(bot.model))
-  return { ...bot, tools: preset.tools, projects: preset.projects, engine: preset.engine, model: modelAllowed ? bot.model : preset.model, preset }
+  const instructions = bot.instructions.trim() === '' ? preset.instructions : bot.instructions
+  return { ...bot, tools: preset.tools, projects: preset.projects, engine: preset.engine, model: modelAllowed ? bot.model : preset.model, instructions, preset }
 }
 
 export async function resolveBot(store: ReturnType<typeof createBotStore>, id: string): Promise<ResolvedBot | { unavailable: string }> {

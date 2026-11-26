@@ -404,3 +404,63 @@ describe('POST /api/bots/test', () => {
     expect(await reply.json()).toEqual({ error: 'draft bots only run in test chats' })
   })
 })
+
+describe('bot names and new personal bots', () => {
+  const preset = (overrides: Partial<Bot> = {}): Bot => storedBot({ id: 'biz', name: 'Biz preset', kind: 'preset', tools: { read: false, edit: false, web: false }, projects: [], ...overrides })
+  const personal = (name: string) => botFields({ kind: 'personal', presetId: 'biz', name, model: null })
+
+  test('a duplicate name is refused: per owner for personal bots, across presets and general bots for the rest', async () => {
+    const app = buildApp()
+    await createBotStore().save(preset())
+    await createBotStore().save(storedBot({ name: 'Market research' }))
+    expect((await send(app, 'POST', '/api/bots', personal('Grill'))).status).toBe(200)
+    const cases: Array<[Record<string, unknown>, string]> = [
+      [personal(' grill '), 'You already have a bot called grill.'],
+      [botFields({ kind: 'preset', name: 'market RESEARCH', projects: [] }), 'A general bot called market RESEARCH already exists.'],
+      [botFields({ kind: 'general', name: 'Biz Preset' }), 'A preset called Biz Preset already exists.'],
+      [botFields({ kind: 'preset', name: 'shikidan' }), 'A preset called shikidan already exists.'],
+    ]
+    for (const [body, error] of cases) {
+      const refused = await send(app, 'POST', '/api/bots', body)
+      expect(refused.status, error).toBe(400)
+      expect(await refused.json()).toEqual({ error, field: 'name' })
+    }
+    expect((await send(app, 'POST', '/api/bots', personal('Biz preset'))).status).toBe(200)
+    expect((await send(app, 'PUT', '/api/bots/reader', botFields({ name: 'Market research' }))).status).toBe(200)
+    const renamed = await send(app, 'PUT', '/api/bots/reader', botFields({ name: 'Biz preset' }))
+    expect(renamed.status).toBe(400)
+    expect(await renamed.json()).toEqual({ error: 'A preset called Biz preset already exists.', field: 'name' })
+  })
+
+  test('a name held only by a hidden bot can be reused', async () => {
+    const app = buildApp()
+    await createBotStore().save(preset())
+    await createBotStore().save(preset({ id: 'biz-two', name: 'Biz two' }))
+    expect((await send(app, 'POST', '/api/bots', personal('Grill'))).status).toBe(200)
+    expect((await send(app, 'DELETE', '/api/bots/biz')).status).toBe(200)
+    expect((await send(app, 'POST', '/api/bots', botFields({ kind: 'personal', presetId: 'biz-two', name: 'grill', model: null }))).status).toBe(200)
+    delete process.env.SKD_FAKE_ENGINES
+    const full = { read: true, edit: true, web: false }
+    await createConnectionStore(configDir).save({ id: 'gone-cli', name: 'Gone CLI', adapter: 'acp', command: 'shiki-test-missing-cli', args: [], models: [] })
+    await createConnectionStore(configDir).save({ id: 'here-cli', name: 'Here CLI', adapter: 'acp', command: 'bun', args: [], models: [] })
+    await createBotStore().save(storedBot({ id: 'asleep', name: 'Market', engine: 'gone-cli', model: null, tools: full }))
+    expect((await send(app, 'POST', '/api/bots', botFields({ name: 'market', engine: 'here-cli', model: null, tools: full }))).status).toBe(200)
+  })
+
+  test('bots that already share a name can still be saved while their name stays the same', async () => {
+    const app = buildApp()
+    await createBotStore().save(storedBot({ id: 'twin-a', name: 'Twin' }))
+    await createBotStore().save(storedBot({ id: 'twin-b', name: 'Twin' }))
+    expect((await send(app, 'PUT', '/api/bots/twin-a', botFields({ name: 'twin', description: 'Edited' }))).status).toBe(200)
+  })
+
+  test('creating a personal bot makes it the bot picked next time; other kinds leave the pick alone', async () => {
+    const app = buildApp()
+    await createBotStore().save(preset())
+    const { bot } = (await (await send(app, 'POST', '/api/bots', personal('Grill'))).json()) as { bot: Entry }
+    expect((await send(app, 'POST', '/api/bots', botFields({ name: 'Another general' }))).status).toBe(200)
+    const body = (await (await send(app, 'GET', '/api/bots')).json()) as { recent: string[]; lastBotId: string | null }
+    expect(body.lastBotId).toBe(bot.id)
+    expect(body.recent).toEqual([bot.id])
+  })
+})

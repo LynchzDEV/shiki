@@ -12,6 +12,8 @@ const KINDS = ['preset', 'general', 'personal'] as const
 const TOOLS = ['read', 'edit', 'web'] as const
 const ROLES = ['admin', 'biz', 'po', 'dev'] as const
 const ACCESS = ['allowed', 'ask', 'off'] as const
+const CHARACTERS = ['mochi', 'kitsune', 'kumo', 'ofuda', 'hoshi', 'tama'] as const
+const COLOURS = ['sakura', 'lilac', 'sky', 'mint', 'peach', 'paper'] as const
 const POLICY_TOOLS = ['read', 'edit', 'web', 'terminal', 'slack', 'drive', 'clickup', 'github', 'mcp'] as const
 const MEMBER_ROLES = ['biz', 'po', 'dev'] as const
 const POWER_LABEL: Record<string, string> = { talk: 'Talk only', read: 'Reads files', full: 'Full access' }
@@ -32,7 +34,10 @@ const BOT_OPTIONS: Record<string, OptionSpec> = {
   tools: { type: 'string', description: 'tools the bot may use: read,edit,web (default: none)', placeholder: 'LIST' },
   project: { type: 'string', multiple: true, description: 'project folder the bot works in', placeholder: 'PATH' },
   role: { type: 'string', multiple: true, description: 'role that may use the bot', placeholder: 'ROLE' },
+  instructions: { type: 'string', description: 'the bot instructions', placeholder: 'TEXT' },
   'instructions-file': { type: 'string', description: 'file with the bot instructions', placeholder: 'FILE' },
+  character: { type: 'string', description: 'mochi, kitsune, kumo, ofuda, hoshi or tama', placeholder: 'KIND' },
+  colour: { type: 'string', description: 'sakura, lilac, sky, mint, peach or paper', placeholder: 'COLOUR' },
   description: { type: 'string', description: 'one-line description', placeholder: 'TEXT' },
 }
 
@@ -43,11 +48,28 @@ function toolsOpt(ctx: Context): Json | undefined {
   return Object.fromEntries(TOOLS.map((tool) => [tool, wanted.includes(tool)]))
 }
 
-async function optionFields(ctx: Context): Promise<Json> {
+function lookOpt(ctx: Context, saved: unknown): Json | undefined {
+  const kind = stringOpt(ctx, 'character')
+  const palette = stringOpt(ctx, 'colour')
+  if (kind === undefined && palette === undefined) return undefined
+  return {
+    ...(isRecord(saved) ? saved : DEFAULT_LOOK),
+    ...(kind === undefined ? {} : { kind: oneOf(kind, CHARACTERS, '--character') }),
+    ...(palette === undefined ? {} : { palette: oneOf(palette, COLOURS, '--colour') }),
+  }
+}
+
+async function instructionsOpt(ctx: Context): Promise<string | undefined> {
+  const text = stringOpt(ctx, 'instructions')
+  const file = stringOpt(ctx, 'instructions-file')
+  if (text !== undefined && file !== undefined) throw new UsageError('give --instructions or --instructions-file, not both')
+  return file === undefined ? text : readFile(resolve(ctx.cwd, expandHome(file)), 'utf8')
+}
+
+async function optionFields(ctx: Context, savedLook?: unknown): Promise<Json> {
   const tools = toolsOpt(ctx)
   const projects = listOpt(ctx, 'project')
   const roles = listOpt(ctx, 'role')
-  const file = stringOpt(ctx, 'instructions-file')
   const fields: Json = {
     engine: stringOpt(ctx, 'engine'),
     model: stringOpt(ctx, 'model'),
@@ -55,7 +77,8 @@ async function optionFields(ctx: Context): Promise<Json> {
     tools,
     projects: projects.length === 0 ? undefined : projects.map(expandHome),
     roles: roles.length === 0 ? undefined : roles.map((role) => oneOf(role, ROLES, 'a role')),
-    instructions: file === undefined ? undefined : await readFile(resolve(ctx.cwd, expandHome(file)), 'utf8'),
+    instructions: await instructionsOpt(ctx),
+    look: lookOpt(ctx, savedLook),
   }
   return Object.fromEntries(Object.entries(fields).filter(([, value]) => value !== undefined))
 }
@@ -143,7 +166,8 @@ async function savedBot(ctx: Context, id: string): Promise<Json> {
 
 async function editBot(ctx: Context): Promise<void> {
   const id = arg(ctx, 'id')
-  const saved = await ctx.client.put(botPath(id), { ...(await savedBot(ctx, id)), ...(await optionFields(ctx)) })
+  const bot = await savedBot(ctx, id)
+  const saved = await ctx.client.put(botPath(id), { ...bot, ...(await optionFields(ctx, bot.look)) })
   emit(ctx, saved, () => `Bot ${id} saved.\n`)
 }
 

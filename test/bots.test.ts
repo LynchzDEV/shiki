@@ -119,6 +119,18 @@ describe('resolveBot', () => {
     expect(resolved.preset?.id).toBe('preset-a')
   })
 
+  test("a personal bot with empty instructions uses the preset's", async () => {
+    const store = createBotStore()
+    await store.save(bot({ id: 'preset-a', instructions: 'Grill the pitch.' }))
+    await store.save(bot({ id: 'mine', kind: 'personal', presetId: 'preset-a', instructions: '  ' }))
+    await store.save(bot({ id: 'own', kind: 'personal', presetId: 'preset-a', instructions: 'Be kind.' }))
+    await store.save(bot({ id: 'preset-a', instructions: 'Grill harder.' }))
+    const [mine, own] = await Promise.all([resolveBot(store, 'mine'), resolveBot(store, 'own')])
+    if ('unavailable' in mine || 'unavailable' in own) throw new Error('expected resolved bots')
+    expect(mine.instructions).toBe('Grill harder.')
+    expect(own.instructions).toBe('Be kind.')
+  })
+
   test('a personal bot follows its preset engine, also after the preset changes', async () => {
     const store = createBotStore()
     await store.save(bot({ id: 'preset-a', engine: 'claude' }))
