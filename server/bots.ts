@@ -1,0 +1,85 @@
+import { mkdir, readFile, readdir, rm } from 'node:fs/promises'
+import { join } from 'node:path'
+import { z } from 'zod'
+import { atomicJson, identifier } from './workflows'
+import { configDir } from './secrets'
+
+export const ROLES = ['admin', 'biz', 'po', 'dev'] as const
+export type Role = typeof ROLES[number]
+
+const MISSING_BOT = 'This bot is no longer available'
+
+export const botSchema = z.object({
+  id: identifier,
+  name: z.string().trim().min(1).max(100),
+  description: z.string().max(80),
+  kind: z.enum(['preset', 'general', 'personal']),
+  ownerId: z.string().min(1).max(200),
+  presetId: identifier.nullable(),
+  look: z.object({
+    kind: z.enum(['mochi', 'kitsune', 'kumo', 'ofuda', 'hoshi', 'tama']),
+    palette: z.enum(['sakura', 'lilac', 'sky', 'mint', 'peach', 'paper']),
+  }),
+  engine: z.string().min(1).max(100),
+  model: z.string().min(1).max(200).nullable(),
+  allowedModels: z.array(z.string().min(1).max(200)).max(100),
+  instructions: z.string().max(4000),
+  starters: z.array(z.string().max(200)).max(4),
+  tools: z.object({ read: z.boolean(), edit: z.boolean(), web: z.boolean() }),
+  projects: z.array(z.string().min(1).max(1024)).max(100),
+  roles: z.array(z.enum(ROLES)),
+  canAsk: z.array(identifier).max(100),
+  limits: z.object({
+    maxRunMinutes: z.number().int().min(1).max(30),
+    answersPerDay: z.number().int().min(0),
+    generalAsks: z.number().int().min(0),
+  }),
+})
+export type Bot = z.infer<typeof botSchema>
+export type ResolvedBot = Bot & { preset: Bot | null }
+
+export const SHIKIDAN_BOT_ID = 'shikidan'
+export const SHIKIDAN_BOT: Bot = {
+  id: SHIKIDAN_BOT_ID, name: 'Shikidan', description: 'The built-in assistant for every chat', kind: 'preset', ownerId: 'system', presetId: null,
+  look: { kind: 'mochi', palette: 'lilac' }, engine: 'claude', model: null, allowedModels: [], instructions: '', starters: [],
+  tools: { read: true, edit: true, web: true }, projects: [], roles: ['admin'], canAsk: [],
+  limits: { maxRunMinutes: 5, answersPerDay: 0, generalAsks: 3 },
+}
+
+export function createBotStore(base = configDir()) {
+  const root = join(base, 'bots')
+  async function get(id: string): Promise<Bot | null> {
+    if (id === SHIKIDAN_BOT_ID) return SHIKIDAN_BOT
+    if (!identifier.safeParse(id).success) return null
+    try { return botSchema.parse(JSON.parse(await readFile(join(root, `${id}.json`), 'utf8'))) } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === 'ENOENT') return null
+      throw error
+    }
+  }
+  async function list(): Promise<Bot[]> {
+    const files = await readdir(root).catch((error: NodeJS.ErrnoException) => { if (error.code === 'ENOENT') return []; throw error })
+    const saved = await Promise.all(files.filter(file => /^[a-zA-Z0-9][a-zA-Z0-9_-]{0,63}\.json$/.test(file)).map(file => get(file.slice(0, -5))))
+    return [SHIKIDAN_BOT, ...saved.filter((bot): bot is Bot => bot !== null)]
+  }
+  async function save(input: unknown): Promise<Bot> {
+    const bot = botSchema.parse(input)
+    if (bot.id === SHIKIDAN_BOT_ID) throw new Error('The Shikidan bot is built-in and cannot be changed')
+    await mkdir(root, { recursive: true, mode: 0o700 })
+    await atomicJson(join(root, `${bot.id}.json`), bot)
+    return bot
+  }
+  async function remove(id: string): Promise<void> {
+    if (id === SHIKIDAN_BOT_ID) throw new Error('The Shikidan bot is built-in and cannot be removed')
+    await rm(join(root, `${identifier.parse(id)}.json`), { force: true })
+  }
+  return { get, list, save, remove }
+}
+
+export async function resolveBot(store: ReturnType<typeof createBotStore>, id: string): Promise<ResolvedBot | { unavailable: string }> {
+  const bot = await store.get(id)
+  if (!bot) return { unavailable: MISSING_BOT }
+  if (bot.kind !== 'personal') return { ...bot, preset: null }
+  const preset = bot.presetId ? await store.get(bot.presetId) : null
+  if (!preset || preset.kind !== 'preset') return { unavailable: MISSING_BOT }
+  return { ...bot, tools: preset.tools, projects: preset.projects, preset }
+}
