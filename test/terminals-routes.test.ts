@@ -13,6 +13,7 @@ import {
   readSocketMessage,
   terminalsRoutes,
 } from '../server/routes/terminals'
+import { setAccess } from '../server/tool-policy'
 import { createTerminalLog } from '../server/terminal-log'
 import { createTerminalRegistry, type TerminalRegistry } from '../server/terminals'
 import { initScratchGitRepo } from './support/scratch-git-repo'
@@ -527,5 +528,45 @@ describe('POST /api/terminals with resumeSessionId', () => {
     expect(terminal.title).toBe('My Old Chat')
     expect(registry.get(terminal.id)?.title).toBe('My Old Chat')
     registry.kill(terminal.id)
+  })
+})
+
+describe('terminal routes by role', () => {
+  const asRole = (role: 'biz' | 'dev') => new Elysia().use(terminalsRoutes(registry, { roleOf: () => role }))
+
+  test('terminal routes refuse a role that may not open terminals', async () => {
+    const response = await asRole('biz').handle(request('/api/terminals', 'POST', LOCAL, { engine: 'claude', cwd: repo }))
+    expect(response.status).toBe(403)
+    expect(await response.json()).toEqual({ error: 'Terminals are off for your role.' })
+  })
+
+  test('dev is refused until the policy allows terminals, then is let through', async () => {
+    const body = { engine: 'claude', cwd: repo }
+    expect((await asRole('dev').handle(request('/api/terminals', 'POST', LOCAL, body))).status).toBe(403)
+    await setAccess('dev', 'terminal', 'allowed')
+    expect((await asRole('dev').handle(request('/api/terminals', 'POST', LOCAL, body))).status).not.toBe(403)
+  })
+
+  test('a dev socket gets through once the dev terminal policy is allowed', async () => {
+    await setAccess('dev', 'terminal', 'allowed')
+    const server = asRole('dev').listen({ hostname: '127.0.0.1', port: 0 })
+    try {
+      const probe = openSocket(`ws://127.0.0.1:${server.server?.port}/ws/terminal/missing`)
+      await probe.opened
+      await waitFor(() => probe.closes.length > 0)
+      expect(probe.closes[0]?.code).toBe(CLOSE_TERMINAL_NOT_FOUND)
+    } finally {
+      server.stop(true)
+    }
+  })
+
+  test('the socket upgrade is refused for a role that may not open terminals', async () => {
+    const server = asRole('biz').listen({ hostname: '127.0.0.1', port: 0 })
+    try {
+      const probe = openSocket(`ws://127.0.0.1:${server.server?.port}/ws/terminal/anything`)
+      await expect(probe.opened).rejects.toBeDefined()
+    } finally {
+      server.stop(true)
+    }
   })
 })

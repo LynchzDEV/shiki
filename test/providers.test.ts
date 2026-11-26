@@ -9,18 +9,31 @@ const resumableCli: AgentConnection = { ...cli, id: 'rcli', name: 'Resumable CLI
 
 describe('listProviders', () => {
   test('built-ins come first with their live model lists and are resumable', async () => {
-    const providers = await listProviders({ models: async () => ({ claude: ['opus', 'sonnet'], glm: ['glm-5.3'], codex: ['gpt-5.5'] }), connections: async () => [] })
+    const providers = await listProviders({ models: async () => ({ claude: ['opus', 'sonnet'], glm: ['glm-5.3'], codex: ['gpt-5.5'] }), connections: async () => [], signedIn: () => true })
     expect(providers.map(p => p.id)).toEqual(['claude', 'glm', 'codex'])
-    expect(providers[0]).toEqual({ id: 'claude', name: 'Claude', builtin: true, models: ['opus', 'sonnet'], resumable: true, family: 'claude' })
+    expect(providers[0]).toEqual({ id: 'claude', name: 'Claude', builtin: true, models: ['opus', 'sonnet'], resumable: true, family: 'claude', signedIn: true })
   })
 
   test('custom connections follow, sorted by name, with resumable derived from the connection', async () => {
-    const providers = await listProviders({ models: async () => ({ claude: [], glm: [], codex: [] }), connections: async () => [cli, acp, resumableCli] })
+    const providers = await listProviders({ models: async () => ({ claude: [], glm: [], codex: [] }), connections: async () => [cli, acp, resumableCli], signedIn: () => true })
     expect(providers.slice(3).map(p => [p.id, p.resumable, p.family])).toEqual([['mycli', false, null], ['qwen', true, 'qwen'], ['rcli', true, null]])
   })
 
   test('a built-in missing from the model lists reports no models', async () => {
-    const providers = await listProviders({ models: async () => ({}), connections: async () => [] })
+    const providers = await listProviders({ models: async () => ({}), connections: async () => [], signedIn: () => true })
     expect(providers.map(p => p.models)).toEqual([[], [], []])
+  })
+})
+
+describe('listProviders signedIn', () => {
+  test('each provider reports what the signedIn check says, with its connection', async () => {
+    const seen: Array<[string, string | undefined]> = []
+    const providers = await listProviders({
+      models: async () => ({}),
+      connections: async () => [acp],
+      signedIn: async (engine, connection) => { seen.push([engine, connection?.id]); return engine !== 'glm' },
+    })
+    expect(providers.map(p => [p.id, p.signedIn])).toEqual([['claude', true], ['glm', false], ['codex', true], ['qwen', true]])
+    expect(seen).toContainEqual(['qwen', 'qwen'])
   })
 })

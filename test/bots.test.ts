@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, test } from 'bun:test'
 import { mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { resolveBotTurn } from '../server/bot-turn'
 import { SHIKIDAN_BOT, SHIKIDAN_BOT_ID, createBotStore, readBotRecents, resolveBot, type Bot } from '../server/bots'
 
 let configDir: string
@@ -70,6 +71,26 @@ describe('resolveBot', () => {
     expect(resolved.preset?.id).toBe('preset-a')
   })
 
+  test('a personal bot follows its preset engine, also after the preset changes', async () => {
+    const store = createBotStore()
+    await store.save(bot({ id: 'preset-a', engine: 'claude' }))
+    await store.save(bot({ id: 'mine', kind: 'personal', presetId: 'preset-a', engine: 'claude' }))
+    await store.save(bot({ id: 'preset-a', engine: 'glm' }))
+    const resolved = await resolveBot(store, 'mine')
+    if ('unavailable' in resolved) throw new Error('expected a resolved bot')
+    expect(resolved.engine).toBe('glm')
+  })
+
+  test('a personal bot keeps its model only while the preset allows it', async () => {
+    const store = createBotStore()
+    await store.save(bot({ id: 'preset-a', engine: 'claude', model: 'sonnet', allowedModels: ['sonnet', 'opus'] }))
+    await store.save(bot({ id: 'mine', kind: 'personal', presetId: 'preset-a', engine: 'claude', model: 'opus' }))
+    const before = await resolveBot(store, 'mine')
+    await store.save(bot({ id: 'preset-a', engine: 'glm', model: 'glm-5', allowedModels: ['glm-5'] }))
+    const after = await resolveBot(store, 'mine')
+    expect([before, after].map(entry => 'unavailable' in entry ? null : entry.model)).toEqual(['opus', 'glm-5'])
+  })
+
   test('a personal bot whose preset was removed is unavailable', async () => {
     const store = createBotStore()
     await store.save(bot({ id: 'preset-a' }))
@@ -101,5 +122,19 @@ describe('bot recents file', () => {
     await writeFile(join(configDir, 'bot-recents.json'), JSON.stringify({ admin: { lastBotId: null, recent: 'x' }, dev: { lastBotId: 'a', recent: ['a'] } }))
     expect(await readBotRecents('admin')).toEqual({ lastBotId: null, recent: [] })
     expect(await readBotRecents('dev')).toEqual({ lastBotId: 'a', recent: ['a'] })
+  })
+})
+
+describe('resolveBotTurn with a draft', () => {
+  test('a draft turn under the built-in id still gets a guard', async () => {
+    const draft = bot({ id: SHIKIDAN_BOT_ID, kind: 'general', roles: ['admin'] })
+    const turn = await resolveBotTurn(configDir, SHIKIDAN_BOT_ID, configDir, draft)
+    expect(turn?.builtIn).toBe(false)
+    expect(turn?.guard).not.toBeNull()
+  })
+
+  test('the built-in bot without a draft has no guard', async () => {
+    const turn = await resolveBotTurn(configDir, SHIKIDAN_BOT_ID, configDir)
+    expect(turn).toMatchObject({ builtIn: true, guard: null })
   })
 })

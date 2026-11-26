@@ -17,6 +17,13 @@ function missingBinary(command: string): Unavailable | null {
   return path.includes('/') && existsSync(path) ? null : { reason: `${command} is not installed`, until: null }
 }
 
+export function engineSignedIn(engine: string, connection: AgentConnection | undefined, secrets: Secrets): boolean {
+  if (fakeEnginesEnabled()) return true
+  if (engine === 'glm' && !secrets.zaiAuthToken) return false
+  if (isBuiltin(engine)) return missingBinary(ENGINES[engine].cmd) === null
+  return connection !== undefined && missingBinary(connection.command) === null
+}
+
 function limitReached(usage: UsageWindow, now: number): number | null {
   const resets = [[usage.fiveHourPct, usage.fiveHourResetsAt], [usage.weeklyPct, usage.weeklyResetsAt]] as const
   const until = resets.flatMap(([pct, at]) => {

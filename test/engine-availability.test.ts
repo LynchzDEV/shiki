@@ -3,7 +3,7 @@ import { chmod, mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
-import { createAvailabilityCheck } from '../server/engine-availability'
+import { createAvailabilityCheck, engineSignedIn } from '../server/engine-availability'
 import type { QuotaComposite } from '../server/quota'
 import type { Secrets } from '../server/secrets'
 
@@ -76,4 +76,23 @@ test('session steps and fake engines are always available', async () => {
   expect(await check({ secrets: { zaiAuthToken: null } })({ engine: 'session' })).toBeNull()
   process.env.SKD_FAKE_ENGINES = '1'
   try { expect(await check({ secrets: { zaiAuthToken: null } })({ engine: 'glm' })).toBeNull() } finally { delete process.env.SKD_FAKE_ENGINES }
+})
+
+test('glm is not signed in without zaiAuthToken', () => {
+  expect(engineSignedIn('glm', undefined, { ...secrets, zaiAuthToken: null })).toBe(false)
+  expect(engineSignedIn('glm', undefined, { ...secrets, zaiAuthToken: '' })).toBe(false)
+  expect(engineSignedIn('glm', undefined, secrets)).toBe(true)
+})
+
+test('built-ins are signed in when their binary is installed, custom ones by their command', () => {
+  const connection = { id: 'ghost', name: 'Ghost', adapter: 'acp', command: '/nonexistent/ghost-agent', args: [], env: {}, models: [], autoApprove: false, output: 'text', provider: 'custom' } as const
+  expect(engineSignedIn('claude', undefined, secrets)).toBe(true)
+  expect(engineSignedIn('ghost', connection, secrets)).toBe(false)
+  expect(engineSignedIn('live', { ...connection, command: process.execPath }, secrets)).toBe(true)
+  expect(engineSignedIn('unknown', undefined, secrets)).toBe(false)
+})
+
+test('every engine is signed in under fake engines', () => {
+  process.env.SKD_FAKE_ENGINES = '1'
+  try { expect(engineSignedIn('glm', undefined, { ...secrets, zaiAuthToken: null })).toBe(true) } finally { delete process.env.SKD_FAKE_ENGINES }
 })

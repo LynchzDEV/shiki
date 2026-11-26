@@ -26,6 +26,7 @@ import { createWorkflowBuilder } from './workflow-builder'
 import { createWorkflowRunner } from './workflow-runner'
 import { studioRoutes } from './routes/studio'
 import { createRunEvents } from './run-events'
+import { botsRoutes } from './routes/bots'
 import { jobsRoutes } from './routes/jobs'
 import { chatRoutes } from './routes/chat'
 import { metaRoutes } from './routes/meta'
@@ -369,6 +370,7 @@ export async function createApp(): Promise<Elysia> {
     .use(quotaRoutes({ externalSessions: () => externalSessionsCache.get() }))
     .use(metaRoutes(jobManager))
     .use(jobsRoutes(jobManager, realEngineResolver, { queue: chatQueue, terminals: terminalRegistry, attention }))
+    .use(botsRoutes(jobManager, realEngineResolver))
     .use(chatRoutes({ knownDirectories, manager: jobManager }))
     .use(historyRoutes({ manager: jobManager, registry: terminalRegistry }))
     .use(terminalsRoutes(terminalRegistry))

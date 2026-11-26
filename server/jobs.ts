@@ -131,6 +131,7 @@ export type CreateJobParams = {
   versionOf?: string
   branchFrom?: string
   bot?: string
+  draftBot?: import('./bots').Bot
   ephemeral?: true
 }
 
@@ -761,7 +762,9 @@ export function createJobManager(options: JobManagerOptions = {}): JobManager {
     if (input.purpose === 'chat') {
       const root = input.threadRoot === undefined ? undefined : jobs.get(input.threadRoot)
       if (input.threadRoot !== undefined && root === undefined) return { ok: false, status: 409, error: BOT_UNAVAILABLE }
-      turn = await resolveBotTurn(dir, root === undefined ? input.bot ?? SHIKIDAN_BOT_ID : root.bot ?? SHIKIDAN_BOT_ID, cwdCheck.path)
+      const ephemeralTurn = input.ephemeral === true || root?.ephemeral === true
+      if (input.draftBot !== undefined && !ephemeralTurn) return { ok: false, status: 400, error: 'draft bots only run in test chats' }
+      turn = await resolveBotTurn(dir, root === undefined ? input.bot ?? SHIKIDAN_BOT_ID : root.bot ?? SHIKIDAN_BOT_ID, cwdCheck.path, input.draftBot)
       if (turn === null) return { ok: false, status: 409, error: BOT_UNAVAILABLE }
       if (!turn.builtIn) {
         const { permissionMode: _mode, model: _model, ...rest } = input

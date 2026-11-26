@@ -75,13 +75,17 @@ export function createBotStore(base = configDir()) {
   return { get, list, save, remove }
 }
 
-export async function resolveBot(store: ReturnType<typeof createBotStore>, id: string): Promise<ResolvedBot | { unavailable: string }> {
-  const bot = await store.get(id)
-  if (!bot) return { unavailable: MISSING_BOT }
+export async function resolveDraftBot(store: ReturnType<typeof createBotStore>, bot: Bot): Promise<ResolvedBot | { unavailable: string }> {
   if (bot.kind !== 'personal') return { ...bot, preset: null }
   const preset = bot.presetId ? await store.get(bot.presetId) : null
   if (!preset || preset.kind !== 'preset') return { unavailable: MISSING_BOT }
-  return { ...bot, tools: preset.tools, projects: preset.projects, preset }
+  const modelAllowed = bot.model !== null && (preset.allowedModels.length === 0 || preset.allowedModels.includes(bot.model))
+  return { ...bot, tools: preset.tools, projects: preset.projects, engine: preset.engine, model: modelAllowed ? bot.model : preset.model, preset }
+}
+
+export async function resolveBot(store: ReturnType<typeof createBotStore>, id: string): Promise<ResolvedBot | { unavailable: string }> {
+  const bot = await store.get(id)
+  return bot ? resolveDraftBot(store, bot) : { unavailable: MISSING_BOT }
 }
 
 export const PHASE1_ROLE: Role = 'admin'

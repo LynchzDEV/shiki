@@ -27,6 +27,7 @@ import { findEditCall, serializeTurnUndo, UNDO_ALREADY, UNDO_CHANGED, UNDO_UNSUP
 import { readRoles } from './roles'
 import { PHASE1_ROLE, SHIKIDAN_BOT_ID, botUsableBy, createBotStore, resolveBot } from '../bots'
 import { BOT_UNAVAILABLE } from '../bot-turn'
+import { isFailure as botInputFailed, validateBotInput } from '../bot-validation'
 import { effectiveProjects, readPolicy } from '../tool-policy'
 import { assembleThread, replySessionId, threadChain, threadIsRunning, threadRootOf } from '../threads'
 import { buildTurnTree, forkPointUuid, nearestSessionId, newestLeaf, type TurnTree } from '../thread-tree'
@@ -191,7 +192,7 @@ function isFailure(value: unknown): value is Failure {
   return typeof value === 'object' && value !== null && 'error' in value && 'status' in value
 }
 
-async function realHome(): Promise<string> {
+export async function realHome(): Promise<string> {
   try {
     return await realpath(homedir())
   } catch {
@@ -680,9 +681,16 @@ export function jobsRoutes(manager: JobManager, resolver: EngineResolver, option
       const model = payloadModel !== '' ? payloadModel : newest?.model ?? parent.model
       const permissionMode = isChat ? ((payloadMode as ChatPermissionMode | undefined) ?? newest?.permissionMode ?? 'settings') : (payloadMode as ChatPermissionMode | undefined)
       const memory = isChat ? await chatMemory(manager, chatRoot?.project, rootId, chatRoot?.bot ?? SHIKIDAN_BOT_ID) : {}
+      const draftInput = (body as { draft?: unknown } | null)?.draft
+      const draftBot = isChat && draftInput !== undefined ? await validateBotInput(draftInput, { id: 'draft', ownerId: 'owner' }, createBotStore(), realHome) : undefined
+      if (draftBot !== undefined && botInputFailed(draftBot)) {
+        set.status = draftBot.status
+        return { error: draftBot.error }
+      }
       const earlier = isChat ? await queue.take(rootId) : []
       const created = manager.createJob(
         {
+          ...(draftBot === undefined ? {} : { draftBot }),
           ...(isChat ? {
             purpose: 'chat' as const,
             edit: chatRoot?.edit ?? parent.edit ?? false,

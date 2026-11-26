@@ -7,6 +7,8 @@ import { requireLocal } from '../auth'
 import { localRequestAllowed, peerAddress, sameOrigin } from '../local-access'
 import { checkDropSize, findOriginalFile, returnedOriginals, saveDroppedCopy } from '../drops'
 import { MAX_MODEL_LENGTH } from '../engines'
+import { PHASE1_ROLE, type Role } from '../bots'
+import { mayOpenTerminal, readPolicy } from '../tool-policy'
 import { MAX_TITLE_LENGTH, normalizeTitle, type TerminalRegistry } from '../terminals'
 import { listSessions } from '../transcripts'
 import { validateWorkspaceCwd } from '../workspace'
@@ -50,15 +52,25 @@ type TerminalHelpers = {
   find?: typeof findOriginalFile
   save?: typeof saveDroppedCopy
   listSessions?: typeof listSessions
+  roleOf?: (request: Request) => Role
 }
+
+const defaultRoleOf = () => PHASE1_ROLE
+const TERMINALS_OFF = 'Terminals are off for your role.'
+const terminalAllowed = async (roleOf: (request: Request) => Role, request: Request) => mayOpenTerminal(roleOf(request), await readPolicy())
 
 function terminalApi(registry: TerminalRegistry, helpers: TerminalHelpers): Elysia {
   const find = helpers.find ?? findOriginalFile
   const save = helpers.save ?? saveDroppedCopy
   const sessionsFor = helpers.listSessions ?? listSessions
+  const roleOf = helpers.roleOf ?? defaultRoleOf
   return new Elysia()
     .onBeforeHandle(requireLocal)
-    .post('/api/terminals', async ({ body, set }) => {
+    .post('/api/terminals', async ({ body, request, set }) => {
+      if (!(await terminalAllowed(roleOf, request))) {
+        set.status = 403
+        return { error: TERMINALS_OFF }
+      }
       const payload = body as Record<string, unknown> | null
       if (typeof payload?.engine !== 'string' || typeof payload.cwd !== 'string') {
         set.status = 400
@@ -193,7 +205,7 @@ function terminalApi(registry: TerminalRegistry, helpers: TerminalHelpers): Elys
     })
 }
 
-function terminalSocket(registry: TerminalRegistry): Elysia {
+function terminalSocket(registry: TerminalRegistry, roleOf: (request: Request) => Role): Elysia {
   const detachers = new Map<string, () => void>()
 
   function detach(key: string): void {
@@ -202,10 +214,14 @@ function terminalSocket(registry: TerminalRegistry): Elysia {
   }
 
   return new Elysia().ws('/ws/terminal/:id', {
-    beforeHandle({ request, server, set }) {
-      if (localRequestAllowed(request, peerAddress(server, request)) && sameOrigin(request)) return
+    async beforeHandle({ request, server, set }) {
+      if (!(localRequestAllowed(request, peerAddress(server, request)) && sameOrigin(request))) {
+        set.status = 403
+        return 'local access only'
+      }
+      if (await terminalAllowed(roleOf, request)) return
       set.status = 403
-      return 'local access only'
+      return TERMINALS_OFF
     },
     open(ws) {
       const id = ws.data.params.id
@@ -242,5 +258,5 @@ function terminalSocket(registry: TerminalRegistry): Elysia {
 }
 
 export function terminalsRoutes(registry: TerminalRegistry, helpers: TerminalHelpers = {}): Elysia {
-  return new Elysia().use(terminalApi(registry, helpers)).use(terminalSocket(registry))
+  return new Elysia().use(terminalApi(registry, helpers)).use(terminalSocket(registry, helpers.roleOf ?? defaultRoleOf))
 }
