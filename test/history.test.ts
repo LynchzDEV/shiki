@@ -32,7 +32,12 @@ describe('buildHistory', () => {
   })
   test('a chat is its root with the latest turn time, its agents and running when an agent runs', () => {
     const chat = items.find(item => item.kind === 'chat')
-    expect(chat).toEqual({ kind: 'chat', id: 'c1', title: 'Fix login', updatedAt: 2_000, project: '/p', running: true, agents: [{ id: 'a1', label: 'Build it', status: 'running', chatId: 'c1', startedAt: 1_500, landedAt: null, stoppedAt: null, reviewOf: null }] })
+    expect(chat).toEqual({ kind: 'chat', id: 'c1', title: 'Fix login', updatedAt: 2_000, project: '/p', bot: 'shikidan', running: true, agents: [{ id: 'a1', label: 'Build it', status: 'running', chatId: 'c1', startedAt: 1_500, landedAt: null, stoppedAt: null, reviewOf: null }] })
+  })
+  test('a chat names the bot it was started with; an old chat with none belongs to Shikidan', () => {
+    const withBot = buildHistory({ jobs: [{ ...root, bot: 'release-captain' }], terminals: [], ended: [], sessions: [] })
+    expect(withBot[0]).toMatchObject({ kind: 'chat', id: 'c1', bot: 'release-captain' })
+    expect(items.find(item => item.kind === 'chat')).toMatchObject({ bot: 'shikidan' })
   })
   test('live terminals are marked live; ended ones keep their own name and date from when they ended', () => {
     expect(items.find(item => item.id === 't1')).toEqual({ kind: 'terminal', id: 't1', title: 'Shell work', updatedAt: 3_000, cwd: '/repo', engine: 'claude', sessionId: 'sess-terminal', live: true })

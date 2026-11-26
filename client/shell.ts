@@ -1,16 +1,17 @@
 import { fold, morph, reveal } from './morph'
-import { PHONE_QUERY, PHONE_TERMINAL_QUERY, enterIntent } from './shared'
+import { PHONE_QUERY, PHONE_TERMINAL_QUERY, enterIntent, isBackground } from './shared'
 import { initScreenActions } from './screen-actions'
+import { rosterStartsOpen } from './roster'
 import './spirit'
 
 const $ = (id: string): HTMLElement => document.getElementById(id) as HTMLElement
-const screens = ['welcome', 'history', 'conversation', 'studio', 'plugin', 'marketplace', 'queue', 'queue-review'] as const
+const screens = ['welcome', 'history', 'conversation', 'studio', 'plugin', 'marketplace', 'queue', 'queue-review', 'bots'] as const
 const agents = $('agents') as HTMLDialogElement
 const flow = $('flow')
 const message = $('message') as HTMLTextAreaElement
 const composer = $('composer') as HTMLFormElement
 
-const STUDIO_LAYOUT = new Set<string>(['plugin', 'marketplace', 'queue', 'queue-review'])
+const STUDIO_LAYOUT = new Set<string>(['plugin', 'marketplace', 'queue', 'queue-review', 'bots'])
 const layoutOf = (name: (typeof screens)[number]): string => STUDIO_LAYOUT.has(name) ? 'studio' : name
 
 function showScreen(name: (typeof screens)[number]): void {
@@ -93,6 +94,7 @@ addEventListener('quiet:studio-run', () => { toggleFlow(false); if ($('studio').
 addEventListener('quiet:flow-watch', () => toggleFlow(true))
 function showHistory(): void {
   beforeHistory = currentView()
+  closeDrawerOnPhone()
   showScreen('history')
   $('search').setAttribute('aria-pressed', 'true')
   $('chat-search').focus()
@@ -104,7 +106,6 @@ function leaveHistory(): void {
   leaveTo(back)
 }
 $('search').onclick = () => { if ($('history').hidden) showHistory(); else leaveHistory() }
-$('all-history').onclick = () => { if ($('history').hidden) showHistory(); else $('chat-search').focus() }
 
 const sidebarShell = $('sb-shell')
 const sidebarOpen = (): boolean => !sidebarShell.classList.contains('collapsed')
@@ -143,8 +144,17 @@ document.querySelector('.sb-destinations')?.addEventListener('click', (event) =>
   if (row.dataset.proxy) $(row.dataset.proxy).click()
   else dispatchEvent(new CustomEvent('quiet:show', { detail: row.dataset.show }))
 })
+document.querySelector('.sb-foot')?.addEventListener('click', (event) => {
+  const row = (event.target as Element).closest<HTMLElement>('[data-show]')
+  if (row) dispatchEvent(new CustomEvent('quiet:show', { detail: row.dataset.show }))
+})
 closeSidebarOnPick()
+setSidebarOpen(rosterStartsOpen(drawerLayout.matches, new URL(location.href)))
+document.querySelector('.canvas')?.toggleAttribute('inert', drawerCovers())
 addEventListener('quiet:sidebar-open', (event) => setSidebarOpen((event as CustomEvent<boolean>).detail))
+const closeDrawerOnPhone = (): void => { if (drawerLayout.matches && sidebarOpen()) setSidebarOpen(false) }
+addEventListener('quiet:show', (event) => { if (!isBackground(event)) closeDrawerOnPhone() })
+for (const opened of ['quiet:open-chat', 'quiet:agent-open']) addEventListener(opened, closeDrawerOnPhone)
 initScreenActions()
 document.querySelectorAll<HTMLElement>('[data-click]').forEach(button => {
   button.onclick = () => $(button.dataset.click ?? '').click()
@@ -190,7 +200,7 @@ function closeSidebarOnPick(): void {
   const holdOpen = (): boolean => document.querySelector('.sb-rename, .popover.row-menu') !== null
   const closable = (): boolean => drawer.matches && sidebarOpen() && !holdOpen()
   $('sidebar').addEventListener('click', (event) => {
-    if (closable() && (event.target as Element).closest('.sb-row, .sb-new, .sb-link:not([data-proxy], [data-show])')) setSidebarOpen(false)
+    if (closable() && (event.target as Element).closest('.sb-row:not([data-kind="preset"]), .sb-new, .sb-link, .sb-acct')) setSidebarOpen(false)
   })
   document.addEventListener('pointerdown', (event) => {
     if (closable() && !(event.target as Element).closest('#sidebar, [data-sidebar-toggle], [data-sidebar-sheet]')) setSidebarOpen(false)

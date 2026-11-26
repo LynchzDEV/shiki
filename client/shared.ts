@@ -155,6 +155,14 @@ export function providerName(engine: string): string {
   return ({claude:'Claude',codex:'Codex',glm:'GLM'} as Record<string,string>)[engine] ?? engine
 }
 
+export function showInBackground(screen: string): void {
+  dispatchEvent(Object.assign(new CustomEvent('quiet:show', { detail: screen }), { background: true }))
+}
+
+export const isBackground = (event: Event): boolean => (event as Event & { background?: boolean }).background === true
+
+export const terminalEngineName = (engine: string): string => engine === 'claude' ? 'Claude Code' : providerName(engine)
+
 export async function uploadDrop(file: File): Promise<string> {
   const form = new FormData()
   form.append('file', file)

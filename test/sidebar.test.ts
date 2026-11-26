@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test'
-import { clearableItems, numberedKeys, sidebarGroups, visibleItems, withLiveTerminals } from '../client/sidebar'
+import { clearableItems, numberedKeys, recentTerminals, visibleItems, withLiveTerminals } from '../client/sidebar'
 import type { HistoryItem } from '../client/chat-view'
 
 const DAY = 86_400_000
@@ -8,27 +8,19 @@ const chat = (id: string, updatedAt: number): HistoryItem => ({ kind: 'chat', id
 const terminal = (id: string, updatedAt: number, live = true): HistoryItem => ({ kind: 'terminal', id, title: id, updatedAt, cwd: '/tmp', engine: 'claude', sessionId: null, live })
 const session = (id: string, updatedAt: number): HistoryItem => ({ kind: 'claude-history', id, title: id, updatedAt, cwd: '/Users/x', bytes: 10 })
 
-describe('sidebarGroups', () => {
-  test('only today and yesterday are shown; older items stay in All history', () => {
-    const groups = sidebarGroups([chat('today', now - 60_000), terminal('yesterday', now - DAY, false), chat('older', now - 5 * DAY), session('old-session', now - 3 * DAY)], now)
-    expect(groups.map(group => [group.day, group.items.map(item => item.id)])).toEqual([['Today', ['today']], ['Yesterday', ['yesterday']]])
+describe('recentTerminals', () => {
+  test('only today and yesterday are shown; older terminals and sessions stay in All history', () => {
+    const items = [terminal('today', now - 60_000, false), terminal('yesterday', now - DAY, false), terminal('older', now - 5 * DAY, false), session('old-session', now - 3 * DAY)]
+    expect(recentTerminals(items, now).map(item => item.id)).toEqual(['today', 'yesterday'])
   })
 
-  test('a live terminal or running chat stays in Today however old it is', () => {
-    const running: HistoryItem = { ...chat('busy', now - 6 * DAY), kind: 'chat', running: true } as HistoryItem
-    const groups = sidebarGroups([chat('today', now), terminal('long-lived', now - 4 * DAY), running], now)
-    expect(groups).toEqual([{ day: 'Today', items: [chat('today', now), terminal('long-lived', now - 4 * DAY), running] }])
+  test('a live terminal stays however old it is', () => {
+    expect(recentTerminals([terminal('long-lived', now - 4 * DAY)], now).map(item => item.id)).toEqual(['long-lived'])
   })
 
-  test('chats, live and ended terminals and the Claude Code sessions a person started are all listed', () => {
+  test('live and ended terminals and the Claude Code sessions a person started are listed; chats sit under their bot instead', () => {
     const items = [chat('c1', now), session('h1', now - 1), terminal('t1', now - 2), terminal('old', now - 3, false)]
-    expect(sidebarGroups(items, now)).toEqual([{ day: 'Today', items }])
-  })
-
-  test('empty groups are omitted', () => {
-    expect(sidebarGroups([chat('y', now - DAY)], now).map(group => group.day)).toEqual(['Yesterday'])
-    expect(sidebarGroups([chat('older', now - 5 * DAY)], now)).toEqual([])
-    expect(sidebarGroups([], now)).toEqual([])
+    expect(recentTerminals(items, now).map(item => item.id)).toEqual(['h1', 't1', 'old'])
   })
 })
 
@@ -76,11 +68,6 @@ describe('numberedKeys', () => {
     const codex = { ...terminal('cx', 9, false), engine: 'codex' } as HistoryItem
     expect(numberedKeys([codex, chat('c1', 8)])).toEqual(['chat:c1'])
   })
-  test('collapsed, every chat and live terminal the rail shows is numbered, starting at one', () => {
-    const busy = { ...chat('busy', 7), running: true } as HistoryItem
-    const items = [session('h1', 9), terminal('t1', 8), chat('c1', 8), busy, terminal('old', 6, false)]
-    expect(numberedKeys(items, true)).toEqual(['terminal:t1', 'chat:c1', 'chat:busy'])
-  })
 })
 
 describe('clearableItems', () => {
@@ -102,18 +89,5 @@ describe('visibleItems', () => {
   test('nothing removed keeps every row', () => {
     const items = [chat('c1', 1), terminal('t1', 2)]
     expect(visibleItems(items, {})).toEqual(items)
-  })
-})
-
-describe('pinned chats', () => {
-  test('a pinned chat leads the list whatever its age', () => {
-    const pinned = { ...chat('pinned-old', now - 9 * DAY), pinned: true } as HistoryItem
-    const groups = sidebarGroups([chat('today', now), pinned], now)
-    expect(groups.map(group => [group.day, group.items.map(item => item.id)])).toEqual([['Pinned', ['pinned-old']], ['Today', ['today']]])
-  })
-
-  test('no pinned chats keeps the groups unchanged', () => {
-    const items = [chat('today', now), chat('y', now - DAY)]
-    expect(sidebarGroups(items, now).map(group => group.day)).toEqual(['Today', 'Yesterday'])
   })
 })

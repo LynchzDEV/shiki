@@ -1,17 +1,15 @@
 import { getJson, readArray } from './shared'
 import { currentQueueItems, openQueueStream, QUEUE_KEY, queueGroup, queueRail } from './sidebar-queue'
 import { blendColor, fold, glide, settleIn } from './morph'
-import { chatSignal, historyDay, historyOpen, type HistoryItem } from './chat-view'
+import { historyDay, historyOpen, type HistoryItem } from './chat-view'
 import { renameValue, sessionSlot, type Session } from './terminal-state'
 import { confirmButton } from './confirm-button'
+import { botMiniElement, botOf, botRowElement, presetBots, presetRowElement, railRows, readBots, rosterRows, sectionHead, shortTime, terminalRowElement, type BotRow, type RosterBot } from './roster'
 
-type Day = 'Pinned' | 'Today' | 'Yesterday'
-type Row = { item: HistoryItem; state: 'running' | 'live' | 'landed' | 'needs' | null; note: string }
+type TerminalItem = Exclude<HistoryItem, { kind: 'chat' }>
 
 const POLL_MS = 5000
-const DAYS: Day[] = ['Today', 'Yesterday']
-const CHAT_ICON = '<svg viewBox="0 0 20 20"><path d="M4 5.5A1.5 1.5 0 0 1 5.5 4h9A1.5 1.5 0 0 1 16 5.5v6a1.5 1.5 0 0 1-1.5 1.5H9l-3.5 3v-3h0A1.5 1.5 0 0 1 4 11.5z"/></svg>'
-const TERMINAL_ICON = '<svg><use href="#terminal-icon"/></svg>'
+const RECENT_DAYS = new Set(['Today', 'Yesterday'])
 const SHORTCUT_SLOTS = 9
 const HIDDEN_KEY = 'skd.sidebar.hidden'
 const keyOf = (item: HistoryItem): string => `${item.kind}:${item.id}`
@@ -23,16 +21,8 @@ export function clearableItems(items: readonly HistoryItem[]): HistoryItem[] {
   return items.filter(item => !isActive(item))
 }
 
-export function sidebarGroups(items: HistoryItem[], now: number): { day: Day; items: HistoryItem[] }[] {
-  const dayOf = (item: HistoryItem): Day | null => {
-    const day = historyDay(item.updatedAt, now)
-    if (day === 'Today' || day === 'Yesterday') return day
-    return isActive(item) ? 'Today' : null
-  }
-  const isPinned = (item: HistoryItem): boolean => item.kind === 'chat' && item.pinned === true
-  const pinned = items.filter(isPinned)
-  const days = DAYS.map(day => ({ day, items: items.filter(item => dayOf(item) === day && !isPinned(item)) })).filter(group => group.items.length > 0)
-  return pinned.length > 0 ? [{ day: 'Pinned', items: pinned }, ...days] : days
+export function recentTerminals(items: readonly HistoryItem[], now: number): TerminalItem[] {
+  return items.filter((item): item is TerminalItem => item.kind !== 'chat' && (isActive(item) || RECENT_DAYS.has(historyDay(item.updatedAt, now))))
 }
 
 export function withLiveTerminals(items: HistoryItem[], sessions: Session[] | null, now: number): HistoryItem[] {
@@ -49,21 +39,12 @@ export function withLiveTerminals(items: HistoryItem[], sessions: Session[] | nu
   return [...items.filter(item => !superseded(item)), ...live].sort((a, b) => b.updatedAt - a.updatedAt)
 }
 
-export function visibleItems(items: readonly HistoryItem[], hidden: Readonly<Record<string, number>>): HistoryItem[] {
+export function visibleItems<T extends HistoryItem>(items: readonly T[], hidden: Readonly<Record<string, number>>): T[] {
   return items.filter(item => { const at = hidden[keyOf(item)]; return at === undefined || item.updatedAt > at })
 }
 
-const inRail = (row: Row): boolean => row.item.kind === 'chat' || row.state === 'live'
-
-export function numberedKeys(items: readonly HistoryItem[], collapsed = false): string[] {
-  return items.filter(item => historyOpen(item) !== null && (!collapsed || inRail(rowOf(item)))).slice(0, SHORTCUT_SLOTS).map(keyOf)
-}
-
-function rowOf(item: HistoryItem): Row {
-  if (item.kind !== 'chat') return { item, state: isLiveTerminal(item) ? 'live' : null, note: '' }
-  const signal = chatSignal(item.running, item.agents)
-  if (signal.state === 'needs-you') return { item, state: 'needs', note: `${signal.count} needs you` }
-  return { item, state: signal.state, note: signal.state === 'running' && signal.count > 0 ? `${signal.count} agent${signal.count === 1 ? '' : 's'}` : '' }
+export function numberedKeys(items: readonly HistoryItem[]): string[] {
+  return items.filter(item => historyOpen(item) !== null).slice(0, SHORTCUT_SLOTS).map(keyOf)
 }
 
 let openChatId: string | null = null
@@ -71,6 +52,9 @@ let screen: string | null = null
 let signature = ''
 let historyItems: HistoryItem[] = []
 let liveTerminals: Session[] | null = null
+let knownBots: RosterBot[] | null = null
+let reconnecting = false
+let historyLoaded = false
 let numbered: HistoryItem[] = []
 let hidden: Record<string, number> = readHidden()
 
@@ -148,22 +132,27 @@ async function clearGroup(items: readonly HistoryItem[]): Promise<void> {
   if (failed > 0) dispatchEvent(new CustomEvent('quiet:toast', { detail: `${failed} terminal${failed === 1 ? '' : 's'} could not be removed. Try again.` }))
 }
 
-function dayHeader(group: { day: Day; items: HistoryItem[] }): HTMLElement {
-  const header = Object.assign(document.createElement('p'), { className: 'sb-day', textContent: group.day })
-  if (group.day === 'Pinned' || clearableItems(group.items).length === 0) return header
-  const button = Object.assign(document.createElement('button'), { type: 'button', className: 'sb-clear', title: `Remove every finished row in ${group.day}` })
-  button.setAttribute('aria-label', `Clear ${group.day}`)
+function terminalsHeader(items: readonly TerminalItem[]): HTMLElement {
+  const header = sectionHead('Terminals', items.length)
+  if (clearableItems(items).length === 0) return header
+  const button = Object.assign(document.createElement('button'), { type: 'button', className: 'sb-clear', title: 'Remove every finished terminal' })
+  button.setAttribute('aria-label', 'Clear finished terminals')
   button.innerHTML = '<svg aria-hidden="true"><use href="#close-icon"/></svg><span>Clear all</span>'
   header.append(button)
-  confirmButton(button, 'Clear all', () => void clearGroup(group.items))
+  confirmButton(button, 'Clear all', () => void clearGroup(items))
   return header
 }
 let renaming = false
 
+export function currentChatId(): string | null {
+  return openChatId && !document.getElementById('conversation')?.hidden ? openChatId : null
+}
+
 function selectedKey(): string | null {
   if (document.body.dataset.live === 'true') { const id = new URL(location.href).searchParams.get('terminal'); return id ? `terminal:${id}` : null }
   if (screen === 'queue' || screen === 'queue-review') return QUEUE_KEY
-  return openChatId && !document.getElementById('conversation')?.hidden ? `chat:${openChatId}` : null
+  const chat = historyItems.find(item => item.kind === 'chat' && item.id === currentChatId())
+  return chat?.kind === 'chat' ? `bot:${botOf(chat)}` : null
 }
 
 function open(item: HistoryItem): void {
@@ -173,11 +162,11 @@ function open(item: HistoryItem): void {
   else dispatchEvent(new CustomEvent('quiet:open-terminal', { detail: target.terminal }))
 }
 
-function startRename(item: HistoryItem, text: HTMLElement, onCommit?: (title: string) => void, onSettled?: () => void): void {
+function startRename(item: HistoryItem, text: HTMLElement, onSettled?: () => void): void {
   if (renaming) return
   renaming = true
   const input = Object.assign(document.createElement('input'), { className: 'sb-rename', value: item.title, maxLength: 60 })
-  input.setAttribute('aria-label', onCommit === undefined ? 'Terminal name' : 'Chat name')
+  input.setAttribute('aria-label', 'Terminal name')
   text.replaceWith(input)
   settleIn(input)
   let settled = false
@@ -188,10 +177,7 @@ function startRename(item: HistoryItem, text: HTMLElement, onCommit?: (title: st
     const title = save ? renameValue(item.title, input.value) : null
     input.replaceWith(text)
     settleIn(text)
-    if (title !== null) {
-      if (onCommit === undefined) dispatchEvent(new CustomEvent('quiet:terminal-rename', { detail: { id: item.id, title } }))
-      else onCommit(title)
-    }
+    if (title !== null) dispatchEvent(new CustomEvent('quiet:terminal-rename', { detail: { id: item.id, title } }))
     signature = ''
     paint(historyItems)
     onSettled?.()
@@ -224,53 +210,8 @@ async function patchChat(id: string, body: Record<string, unknown>, onDone?: () 
   void poll()
 }
 
-let menuOpen = false
-
-function closeRowMenu(): void {
-  if (!menuOpen) return
-  menuOpen = false
-  document.querySelectorAll('.popover.row-menu').forEach(menu => menu.remove())
-  document.querySelectorAll('.sb-item.menu-open').forEach(item => item.classList.remove('menu-open'))
-  signature = ''
-  paint(historyItems)
-}
-
-export const closeChatMenu = (): void => closeRowMenu()
-
-function menuRow(label: string, iconId: string, action: () => void, extra?: string): HTMLButtonElement {
-  const button = document.createElement('button')
-  button.type = 'button'
-  button.className = 'row'
-  button.setAttribute('role', 'menuitem')
-  button.insertAdjacentHTML('afterbegin', `<svg viewBox="0 0 20 20"><use href="#${iconId}"/></svg>`)
-  const text = document.createElement('span')
-  text.textContent = label
-  button.append(text)
-  if (extra !== undefined) {
-    const hint = document.createElement('kbd')
-    hint.textContent = extra
-    button.append(hint)
-  }
-  button.onclick = () => {
-    closeRowMenu()
-    action()
-  }
-  return button
-}
-
-function chatRow(item: HistoryItem): HTMLElement | null {
-  return document.querySelector<HTMLElement>(`#sidebar-list .sb-row[data-key="${CSS.escape(keyOf(item))}"]`)
-}
-
-function renameChat(item: HistoryItem, text: HTMLElement): void {
-  startRename(item, text, title => void patchChat(item.id, { label: title, titleLocked: true }))
-}
-
-function exportUrl(item: HistoryItem): string {
-  let leaf: string | null = null
-  try { leaf = localStorage.getItem(`skd.chat.leaf.${item.id}`) } catch {}
-  return `/api/jobs/${encodeURIComponent(item.id)}/export.md${leaf ? `?leaf=${encodeURIComponent(leaf)}` : ''}`
-}
+export const renameChat = (id: string, title: string): Promise<void> => patchChat(id, { label: title, titleLocked: true })
+export const deleteChat = (id: string): Promise<void> => patchChat(id, { deleted: true }, () => { if (currentChatId() === id) dispatchEvent(new Event('quiet:new-chat')) })
 
 function sessionRow(key: string): HTMLElement | null {
   return document.querySelector<HTMLElement>(`#sidebar-list .sb-row[data-key="${CSS.escape(key)}"]`)
@@ -283,77 +224,19 @@ function renameInOpenDrawer(item: HistoryItem): boolean {
   const text = sessionRow(keyOf(item))?.querySelector<HTMLElement>('.sb-t')
   if (!text) { closeDrawer(); return false }
   text.scrollIntoView?.({ block: 'nearest' })
-  if (item.kind === 'chat') startRename(item, text, title => void patchChat(item.id, { label: title, titleLocked: true }), closeDrawer)
-  else startRename(item, text, undefined, closeDrawer)
+  startRename(item, text, closeDrawer)
   return true
-}
-
-function currentSession(): HistoryItem | null {
-  const key = selectedKey()
-  if (key === null) return null
-  return withLiveTerminals(historyItems, liveTerminals, Date.now()).find(item => keyOf(item) === key) ?? null
 }
 
 export function renameCurrentSession(): boolean {
-  const item = currentSession()
+  const key = selectedKey()
+  const item = key === null ? null : withLiveTerminals(historyItems, liveTerminals, Date.now()).find(entry => keyOf(entry) === key) ?? null
   return item !== null && renameInOpenDrawer(item)
 }
 
-export function openCurrentChatMenu(place: (menu: HTMLElement) => void): boolean {
-  const item = currentSession()
-  if (item === null || item.kind !== 'chat' || chatRow(item) === null) return false
-  openChatMenu(item, place)
-  return true
-}
-
-function openChatMenu(item: HistoryItem, place?: (menu: HTMLElement) => void): void {
-  if (renaming || item.kind !== 'chat') return
-  closeRowMenu()
-  const wrap = chatRow(item)?.closest<HTMLElement>('.sb-item') ?? null
-  if (wrap === null) return
-  menuOpen = true
-  wrap.classList.add('menu-open')
-  const menu = document.createElement('div')
-  menu.className = 'popover row-menu'
-  menu.setAttribute('role', 'menu')
-  const divider = document.createElement('div')
-  divider.className = 'divider'
-  const remove = menuRow('Delete chat', 'trash-icon', () => {})
-  remove.classList.add('danger')
-  remove.onclick = null
-  menu.append(
-    menuRow('Rename', 'pencil-icon', () => {
-      if (place) { renameInOpenDrawer(item); return }
-      const text = chatRow(item)?.querySelector<HTMLElement>('.sb-t')
-      if (text) renameChat(item, text)
-    }, 'F2'),
-    menuRow(item.pinned === true ? 'Unpin' : 'Pin to top', 'pin-icon', () => void patchChat(item.id, { pinned: item.pinned !== true })),
-    menuRow('Export as Markdown', 'export-icon', () => { window.location.href = exportUrl(item) }),
-    divider,
-    remove,
-  )
-  if (place) place(menu)
-  else wrap.append(menu)
-  confirmButton(remove, 'Delete chat', () => {
-    closeRowMenu()
-    void patchChat(item.id, { deleted: true }, () => {
-      if (selectedKey() === `chat:${item.id}`) dispatchEvent(new Event('quiet:new-chat'))
-    })
-  })
-  menu.querySelector<HTMLButtonElement>('.row')?.focus()
-}
-
-function chatRowFromEvent(event: Event): HistoryItem | null {
-  const target = event.target instanceof Element ? event.target : null
-  const row = target?.closest<HTMLElement>('.sb-row[data-kind="chat"]') ?? null
-  if (row === null) return null
-  return historyItems.find(item => keyOf(item) === row.dataset.key) ?? null
-}
-
-function removeButton(item: HistoryItem, wrap: HTMLElement, state: Row['state']): void {
+function removeButton(item: HistoryItem, wrap: HTMLElement): void {
   const live = isLiveTerminal(item)
   const button = Object.assign(document.createElement('button'), { type: 'button', className: 'sb-morph', title: live ? 'End and remove this terminal' : 'Remove from sidebar' })
-  if (state) button.dataset.s = state
   button.setAttribute('aria-label', `Remove ${item.title}`)
   button.innerHTML = '<svg aria-hidden="true"><use href="#close-icon"/></svg><span>Remove</span>'
   wrap.append(button)
@@ -363,43 +246,24 @@ function removeButton(item: HistoryItem, wrap: HTMLElement, state: Row['state'])
   })
 }
 
-function rowElement(row: Row, className: 'sb-row' | 'sb-mini'): HTMLElement {
-  const element = document.createElement('a')
-  element.className = className
-  element.dataset.kind = row.item.kind
-  element.dataset.key = keyOf(row.item)
-  element.href = row.item.kind === 'chat' ? `?chat=${encodeURIComponent(row.item.id)}` : isLiveTerminal(row.item) ? `?terminal=${encodeURIComponent(row.item.id)}#terminal` : '#'
-  element.onclick = (event) => { event.preventDefault(); open(row.item) }
-  const icon = document.createElement('span'); icon.className = 'sb-ic'; icon.innerHTML = row.item.kind === 'chat' ? CHAT_ICON : TERMINAL_ICON
-  element.append(icon)
-  const slot = numbered.findIndex(item => keyOf(item) === keyOf(row.item))
-  const badge = slot < 0 ? null : Object.assign(document.createElement('kbd'), { className: 'sb-key', textContent: `⌘${slot + 1}`, title: `Open · ⌘${slot + 1}` })
-  const dot = row.state ? Object.assign(document.createElement('i'), { className: 'sb-dot' }) : null
-  if (dot) dot.dataset.s = row.state!
-  if (className === 'sb-mini') {
-    element.title = row.item.title
-    element.append(...[badge, dot].filter((part): part is HTMLElement => part !== null))
-    return element
-  }
-  const text = document.createElement('span'); text.className = 'sb-t'; text.textContent = row.item.title
-  if (row.note) text.append(Object.assign(document.createElement('small'), { textContent: row.note }))
-  const trail = document.createElement('span'); trail.className = 'sb-trail'
-  const pin = row.item.kind === 'chat' && row.item.pinned === true ? Object.assign(document.createElement('span'), { className: 'sb-pin', title: 'Pinned to top' }) : null
-  if (pin) pin.innerHTML = '<svg viewBox="0 0 20 20"><path d="M8 3h4l-.5 4.5L14 10v1.5H6V10l2.5-2.5z"/><path d="M10 11.5V17"/></svg>'
-  trail.append(...[pin, badge, Object.assign(document.createElement('span'), { className: 'sb-slot' })].filter((part): part is HTMLElement => part !== null))
-  element.append(text, trail)
+function terminalRow(item: TerminalItem, now: number): HTMLElement {
+  const element = terminalRowElement(item, isLiveTerminal(item) ? `?terminal=${encodeURIComponent(item.id)}#terminal` : '#', now)
+  element.onclick = (event) => { event.preventDefault(); open(item) }
   const wrap = document.createElement('div')
   wrap.className = 'sb-item'
   wrap.append(element)
-  if (isLiveTerminal(row.item)) liveTerminalActions(row.item, element, text)
-  removeButton(row.item, wrap, row.state)
+  if (isLiveTerminal(item)) liveTerminalActions(item, element, element.querySelector<HTMLElement>('.sb-t'))
+  removeButton(item, wrap)
   return wrap
 }
 
+function opensLatest<T extends HTMLAnchorElement>(element: T, row: BotRow): T {
+  element.onclick = (event) => { event.preventDefault(); open(row.latest) }
+  return element
+}
+
 function dotElements(): Array<[string, HTMLElement]> {
-  const inList = [...document.querySelectorAll<HTMLElement>('#sidebar-list .sb-morph')].map((dot): [string, HTMLElement] => [(dot.previousElementSibling as HTMLElement | null)?.dataset.key ?? '', dot])
-  const inRail = [...document.querySelectorAll<HTMLElement>('#sidebar-mini .sb-dot')].map((dot): [string, HTMLElement] => [`rail:${(dot.parentElement as HTMLElement).dataset.key}`, dot])
-  return [...inList, ...inRail]
+  return [...document.querySelectorAll<HTMLElement>('#sidebar-mini .sb-dot')].map((dot): [string, HTMLElement] => [`rail:${(dot.parentElement as HTMLElement).dataset.key}`, dot])
 }
 
 function dotColors(): Map<string, string> {
@@ -424,36 +288,61 @@ function markSelected(): void {
 
 function paint(items: HistoryItem[]): void {
   historyItems = items
-  if (renaming || menuOpen) return
-  const groups = sidebarGroups(visibleItems(withLiveTerminals(items, liveTerminals, Date.now()), hidden), Date.now())
-  const rows = groups.flatMap(group => group.items.map(rowOf))
-  const keys = numberedKeys(rows.map(row => row.item), document.getElementById('sb-shell')?.classList.contains('collapsed'))
-  numbered = keys.flatMap(key => rows.filter(row => keyOf(row.item) === key).map(row => row.item))
-  const next = JSON.stringify([pluginRows.map(plugin => [plugin.id, plugin.name, plugin.icon ?? null, plugin.queueSource === true]), currentQueueItems().map(item => [item.source, item.id, item.title, item.state]), groups.map(group => [group.day, group.items.length]), rows.map(row => [row.item.kind, row.item.id, row.item.title, row.state, row.note, row.item.kind === 'chat' && row.item.pinned === true]), keys])
-  if (next === signature) return
-  signature = next
+  if (renaming) return
+  const now = Date.now()
+  const bots = knownBots === null ? [] : rosterRows(items, knownBots)
+  const presets = historyLoaded && bots.length === 0 && knownBots !== null ? presetBots(knownBots) : []
+  const minis = railRows(bots)
+  const terminals = recentTerminals(visibleItems(withLiveTerminals(items, liveTerminals, now), hidden), now)
+  const collapsed = document.getElementById('sb-shell')?.classList.contains('collapsed') === true
+  const order = collapsed ? minis.map(row => row.latest) : [...bots.map(row => row.latest), ...terminals]
+  const keys = numberedKeys(order)
+  numbered = keys.flatMap(key => order.filter(item => keyOf(item) === key))
+  const next = JSON.stringify([pluginRows.map(plugin => [plugin.id, plugin.name, plugin.icon ?? null, plugin.queueSource === true]), currentQueueItems().map(item => [item.source, item.id, item.title, item.state]), bots.map(row => [row.key, row.name, row.look, row.general, row.unavailable, row.needs, row.state, row.latest.id, row.latest.title]), terminals.map(item => [item.kind, item.id, item.title, isLiveTerminal(item)]), clearableItems(terminals).length, keys, presets.map(bot => [bot.id, bot.name, bot.look, bot.description]), reconnecting])
   const list = document.getElementById('sidebar-list')!
+  if (next === signature) { patchTimes(list, new Map([...bots.map(row => [row.key, shortTime(row.latest.updatedAt, now)] as const), ...terminals.map(item => [`${item.kind}:${item.id}`, shortTime(item.updatedAt, now)] as const)])); return }
+  signature = next
   const dots = dotColors()
   list.replaceChildren(
     ...(pluginRows.length > 0 ? [Object.assign(document.createElement('p'), { className: 'sb-day', textContent: 'Plugins' })] : []),
     ...pluginRows.flatMap(plugin => [pluginRow(plugin, 'sb-row'), ...queueGroup(currentQueueItems().filter(item => item.source === plugin.id), plugin.queueSource === true, plugin.id)]),
-    ...groups.flatMap(group => [
-      dayHeader(group),
-      ...group.items.map(item => rowElement(rowOf(item), 'sb-row')),
-    ]),
+    sectionHead('Bots', bots.length + presets.length),
+    ...(reconnecting ? [Object.assign(document.createElement('p'), { className: 'sb-reconnecting', textContent: 'Reconnecting…' })] : []),
+    ...bots.map(row => opensLatest(botRowElement(row, now), row)),
+    ...presets.map(bot => startsChat(presetRowElement(bot), bot.id)),
+    sectionHead('Groups', 0),
+    ...(terminals.length > 0 ? [terminalsHeader(terminals), ...terminals.map(item => terminalRow(item, now))] : []),
   )
   const sourced = currentQueueItems().filter(item => pluginRows.some(plugin => plugin.id === item.source))
-  document.getElementById('sidebar-mini')!.replaceChildren(...pluginRows.map(plugin => pluginRow(plugin, 'sb-mini')), ...queueRail(sourced, pluginRows.some(plugin => plugin.queueSource === true)), ...rows.filter(inRail).map(row => rowElement(row, 'sb-mini')))
+  document.getElementById('sidebar-mini')!.replaceChildren(...pluginRows.map(plugin => pluginRow(plugin, 'sb-mini')), ...queueRail(sourced, pluginRows.some(plugin => plugin.queueSource === true)), ...minis.map(row => opensLatest(botMiniElement(row), row)))
   for (const [key, dot] of dotElements()) blendColor(dot, dots.get(key))
   markSelected()
+}
+
+function patchTimes(list: HTMLElement, labels: ReadonlyMap<string, string>): void {
+  for (const time of list.querySelectorAll<HTMLElement>('.sb-roster[data-key] time')) {
+    const label = labels.get(time.closest<HTMLElement>('[data-key]')!.dataset.key!)
+    if (label !== undefined && time.textContent !== label) time.textContent = label
+  }
+}
+
+function startsChat(element: HTMLElement, botId: string): HTMLElement {
+  element.querySelector<HTMLButtonElement>('.sb-chat')!.onclick = () => {
+    document.getElementById('new-chat')!.click()
+    dispatchEvent(new CustomEvent('quiet:pick-bot', { detail: { botId } }))
+  }
+  return element
 }
 
 let timer = 0
 async function poll(): Promise<void> {
   clearTimeout(timer)
   if (document.visibilityState === 'visible') {
-    const feed = await getJson('/api/history')
-    if (feed.ok) paint(readArray(feed.data.items) as unknown as HistoryItem[])
+    const [feed, botFeed] = await Promise.all([getJson('/api/history'), getJson('/api/bots')])
+    knownBots = (botFeed.ok ? readBots(botFeed.data) : null) ?? knownBots
+    reconnecting = !feed.ok || !botFeed.ok
+    historyLoaded ||= feed.ok
+    paint(feed.ok ? readArray(feed.data.items) as unknown as HistoryItem[] : historyItems)
   }
   timer = window.setTimeout(() => void poll(), POLL_MS)
 }
@@ -468,45 +357,12 @@ if (typeof document !== 'undefined') {
   addEventListener('quiet:screen', (event) => { screen = String((event as CustomEvent<string>).detail); markSelected() })
   addEventListener('quiet:activity-scope', markSelected)
   document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') void poll() })
-  document.addEventListener('click', (event) => {
-    const target = event.target instanceof Element ? event.target : null
-    if (target === null || (target.closest('.row-menu') === null && target.closest('.sb-row[data-kind="chat"]') === null)) closeRowMenu()
-  })
   document.addEventListener('keydown', (event) => {
-    if (event.key === 'Escape' && menuOpen) {
-      closeRowMenu()
-      return
-    }
     if (event.defaultPrevented || document.querySelector('dialog[open]')) return
     const item = numbered[sessionSlot(event) ?? -1]
     if (!item) return
     event.preventDefault()
     open(item)
-  })
-  const list = document.getElementById('sidebar-list')
-  list?.addEventListener('contextmenu', (event) => {
-    const item = chatRowFromEvent(event)
-    if (item === null) {
-      closeRowMenu()
-      return
-    }
-    event.preventDefault()
-    openChatMenu(item)
-  })
-  list?.addEventListener('keydown', (event) => {
-    const item = chatRowFromEvent(event)
-    if (item === null) return
-    const anchor = event.target instanceof Element ? event.target.closest<HTMLElement>('.sb-row') : null
-    if (event.key === 'F2' && anchor !== null) {
-      event.preventDefault()
-      const text = anchor.querySelector<HTMLElement>('.sb-t')
-      if (text !== null) renameChat(item, text)
-      return
-    }
-    if ((event.shiftKey && event.key === 'F10') || event.key === 'ContextMenu') {
-      event.preventDefault()
-      openChatMenu(item)
-    }
   })
   void poll()
   void loadPlugins()

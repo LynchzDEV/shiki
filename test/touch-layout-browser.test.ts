@@ -67,6 +67,17 @@ describe.skipIf(chromiumPath === undefined)('touch layouts in Chromium', () => {
     return page
   }
 
+  test('on an iPhone a cold /#queue or /#terminal link starts with the roster closed', async () => {
+    for (const link of ['/#queue', '/#terminal']) {
+      const context = await browser.newContext(IPHONE)
+      await context.addInitScript(() => document.addEventListener('DOMContentLoaded', () => { (window as unknown as { rosterAtLoad: boolean }).rosterAtLoad = !document.getElementById('sb-shell')!.classList.contains('collapsed') }))
+      const page = await context.newPage()
+      await page.goto(base + link, { waitUntil: 'load' })
+      expect(await page.evaluate(() => [(window as unknown as { rosterAtLoad: boolean }).rosterAtLoad, !document.getElementById('sb-shell')!.classList.contains('collapsed')]), link).toEqual([false, false])
+      await context.close()
+    }
+  }, 60000)
+
   test('on an iPhone the open Find bar keeps every control on screen at 44px', async () => {
     const page = await open(IPHONE)
     expect(await page.evaluate(query => matchMedia(query).matches, PHONE_TERMINAL_QUERY)).toBe(true)
@@ -105,6 +116,8 @@ describe.skipIf(chromiumPath === undefined)('touch layouts in Chromium', () => {
 
   test('on an iPhone a workflow opens to the bigger-screen card, and Run this workflow opens the run dialog', async () => {
     const page = await open(IPHONE)
+    expect(await page.evaluate(() => [document.getElementById('sb-shell')!.classList.contains('collapsed'), document.querySelector('.canvas')!.matches(':is([inert])')])).toEqual([false, true])
+    await page.keyboard.press('Escape')
     await page.click('#phone-sessions')
     expect(await page.evaluate(() => [document.getElementById('sidebar')!.contains(document.activeElement), document.querySelector('.canvas')!.matches(':is([inert])')])).toEqual([true, true])
     await page.click('.sb-destinations [data-proxy="open-studio"]')
@@ -121,6 +134,7 @@ describe.skipIf(chromiumPath === undefined)('touch layouts in Chromium', () => {
 
   test('on an iPhone the composer paperclip opens the file picker and types the uploaded path into the message', async () => {
     const page = await open(IPHONE)
+    await page.keyboard.press('Escape')
     const [chooser] = await Promise.all([page.waitForEvent('filechooser'), page.click('#attach-files')])
     expect(chooser.isMultiple()).toBe(true)
     await chooser.setFiles({ name: 'notes.txt', mimeType: 'text/plain', buffer: Buffer.from('hello') })
@@ -131,6 +145,7 @@ describe.skipIf(chromiumPath === undefined)('touch layouts in Chromium', () => {
 
   test('on an iPhone the terminal paperclip opens the file picker and says when no terminal is ready for the files', async () => {
     const page = await open(IPHONE)
+    await page.keyboard.press('Escape')
     await page.evaluate(showTerminalBar)
     const [chooser] = await Promise.all([page.waitForEvent('filechooser'), page.click('#live [data-attach]')])
     expect(chooser.isMultiple()).toBe(true)

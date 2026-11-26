@@ -1,3 +1,4 @@
+import { SHIKIDAN_BOT_ID } from './bots'
 import type { JobRecord } from './jobs'
 import { type Clock, createQuotaCache, type ExternalSession, fetchExternalSessions, type QuotaCache } from './quota'
 import type { PastTerminal } from './terminal-log'
@@ -7,7 +8,7 @@ import type { UserSession } from './transcripts'
 export type HistoryAgent = { id: string; label: string; status: string; chatId: string; startedAt: number; landedAt: number | null; stoppedAt: number | null; reviewOf: string | null }
 
 export type HistoryItem =
-  | { kind: 'chat'; id: string; title: string; updatedAt: number; project: string | null; pinned?: boolean; running: boolean; agents: HistoryAgent[] }
+  | { kind: 'chat'; id: string; title: string; updatedAt: number; project: string | null; bot: string; pinned?: boolean; running: boolean; agents: HistoryAgent[] }
   | { kind: 'terminal'; id: string; title: string; updatedAt: number; cwd: string; engine: string; sessionId: string | null; live: boolean }
   | { kind: 'claude-history'; id: string; title: string; updatedAt: number; cwd: string; bytes: number }
 
@@ -33,6 +34,7 @@ function chatItems(jobs: readonly JobRecord[]): HistoryItem[] {
       title: root.label,
       updatedAt: Math.max(...turns.map(turn => turn.startedAt)),
       project: root.project ?? null,
+      bot: root.bot ?? SHIKIDAN_BOT_ID,
       ...(root.pinned === true ? { pinned: true } : {}),
       running: [...turns, ...agents].some(job => job.status === 'running'),
       agents: agents.map(agent => ({ id: agent.id, label: agent.label, status: agent.status, chatId: root.id, startedAt: agent.startedAt, landedAt: agent.landedAt ?? null, stoppedAt: agent.stoppedAt ?? null, reviewOf: agent.reviewOf ?? null })),

@@ -1,6 +1,6 @@
 import { confirmButton } from './confirm-button'
 import { reloadCurrentPluginScreen } from './plugins/plugin-screen'
-import { closeChatMenu, openCurrentChatMenu, renameCurrentSession } from './sidebar'
+import { currentChatId, deleteChat, renameCurrentSession } from './sidebar'
 
 export type ScreenAction = { label: string; icon: string; run: () => void }
 export type ActionScreen = 'welcome' | 'history' | 'queue' | 'studio' | 'marketplace' | 'plugin'
@@ -36,7 +36,6 @@ function closeMenu(): void {
   if (openAnchor === null) return
   const anchor = openAnchor
   const focusWasInMenu = document.activeElement?.closest('.popover.row-menu') != null
-  closeChatMenu()
   document.querySelectorAll('.popover.row-menu.anchored').forEach(menu => menu.remove())
   anchor.setAttribute('aria-expanded', 'false')
   openAnchor = null
@@ -66,13 +65,29 @@ function actionRow(label: string, icon: string, run: () => void): HTMLButtonElem
   return button
 }
 
-function openMenu(anchor: HTMLElement, rows: HTMLButtonElement[]): void {
+function openMenu(anchor: HTMLElement, rows: HTMLElement[]): void {
   const menu = document.createElement('div')
   menu.className = 'popover row-menu'
   menu.setAttribute('role', 'menu')
   menu.append(...rows)
   placeUnder(anchor)(menu)
-  rows[0]?.focus()
+  menu.querySelector<HTMLElement>('.row')?.focus()
+}
+
+function chatExportUrl(id: string): string {
+  let leaf: string | null = null
+  try { leaf = localStorage.getItem(`skd.chat.leaf.${id}`) } catch {}
+  return `/api/jobs/${encodeURIComponent(id)}/export.md${leaf ? `?leaf=${encodeURIComponent(leaf)}` : ''}`
+}
+
+function openChatMenu(anchor: HTMLElement): void {
+  const id = currentChatId()
+  if (id === null) { toast('Open a chat first'); return }
+  const remove = actionRow('Delete chat', 'trash-icon', () => {})
+  remove.classList.add('danger')
+  remove.onclick = null
+  openMenu(anchor, [actionRow('Export as Markdown', 'export-icon', () => { window.location.href = chatExportUrl(id) }), Object.assign(document.createElement('div'), { className: 'divider' }), remove])
+  confirmButton(remove, 'Delete chat', () => { closeMenu(); void deleteChat(id) })
 }
 
 function renameRow(): HTMLButtonElement {
@@ -80,10 +95,7 @@ function renameRow(): HTMLButtonElement {
 }
 
 function openScreenMenu(anchor: HTMLElement, screen: string): void {
-  if (screen === 'conversation') {
-    if (!openCurrentChatMenu(placeUnder(anchor))) toast('Open a chat first')
-    return
-  }
+  if (screen === 'conversation') { openChatMenu(anchor); return }
   if (!isActionScreen(screen)) { toast(NOT_READY); return }
   openMenu(anchor, SCREEN_ACTIONS[screen].map(action => actionRow(action.label, action.icon, action.run)))
 }
@@ -126,6 +138,5 @@ export function initScreenActions(): void {
   document.addEventListener('click', (event) => {
     if (!(event.target as Element).closest('.row-menu.anchored, [data-term-menu], #screen-actions')) closeMenu()
   })
-  // capture: sidebar's own Escape handler would otherwise remove the chat menu first and drop focus to <body>
   document.addEventListener('keydown', (event) => { if (event.key === 'Escape') closeMenu() }, true)
 }

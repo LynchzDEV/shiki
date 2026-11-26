@@ -1,9 +1,11 @@
 import { LEGACY_STORAGE_COPY } from './legacy-storage'
 import { remoteAccessEnabled } from '../local-access'
+import { SCREEN_LINK } from './screen-link'
 
 export type ShellProps = { workspaceDir: string }
 
 const LOCAL_ONLY_NOTE = 'This app answers only on this machine.'
+const ROSTER_CLOSED_FOR_LINKS = `<script>if(matchMedia('(max-width: 899px), (orientation: landscape) and (max-height: 500px) and (pointer: coarse)').matches&&new RegExp(${JSON.stringify(SCREEN_LINK)}).test(location.search+location.hash))document.getElementById('sb-shell').classList.add('collapsed')</script>`
 const TAILSCALE_NOTE = 'This app answers on this machine and to the Tailscale users you allow.'
 
 const BODY = `
@@ -59,18 +61,25 @@ const BODY = `
     <symbol id="mk-refresh" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M15.5 9A5.5 5.5 0 0 0 5.4 6.5M4.5 11a5.5 5.5 0 0 0 10.1 2.5"/><path d="M5 3.5v3h3M15 16.5v-3h-3"/></symbol>
     <symbol id="q-grip" viewBox="0 0 20 20" fill="currentColor" stroke="none"><circle cx="7.5" cy="5" r="1.3"/><circle cx="12.5" cy="5" r="1.3"/><circle cx="7.5" cy="10" r="1.3"/><circle cx="12.5" cy="10" r="1.3"/><circle cx="7.5" cy="15" r="1.3"/><circle cx="12.5" cy="15" r="1.3"/></symbol>
     <symbol id="q-queue" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><rect x="3.5" y="3.5" width="13" height="4" rx="1.3"/><path d="M3.5 11h13M3.5 14.5h9"/></symbol>
+    <symbol id="roster-bell" viewBox="0 0 20 20"><path d="M5.5 13.5V9a4.5 4.5 0 0 1 9 0v4.5l1.5 1.5h-12z"/><path d="M8.5 17h3"/></symbol>
+    <symbol id="roster-queue" viewBox="0 0 20 20"><path d="M4 5.5h12M4 10h12M4 14.5h8"/></symbol>
+    <symbol id="roster-flow" viewBox="0 0 20 20"><circle cx="5" cy="5" r="2"/><circle cx="15" cy="10" r="2"/><circle cx="5" cy="15" r="2"/><path d="M7 5h3a3 3 0 0 1 3 3M7 15h3a3 3 0 0 0 3-3"/></symbol>
+    <symbol id="roster-agents" viewBox="0 0 20 20"><circle cx="7" cy="7" r="2.5"/><circle cx="14" cy="8" r="2"/><path d="M2.5 16c.5-2.7 2.3-4 4.5-4s4 1.3 4.5 4M12 12.2c2.4-.4 4.6.6 5.3 3.3"/></symbol>
+    <symbol id="roster-studio" viewBox="0 0 20 20"><path d="M11 3.5 12.4 8l4.1 1.5-4.1 1.5L11 15.5 9.6 11 5.5 9.5 9.6 8z"/><path d="M5 3v3M3.5 4.5h3"/></symbol>
+    <symbol id="bot-icon" viewBox="0 0 20 20"><rect x="3.5" y="6.5" width="13" height="10" rx="3"/><path d="M10 6.5V3.8M8 3.5h4"/><circle cx="7.6" cy="11.5" r=".9" fill="currentColor" stroke="none"/><circle cx="12.4" cy="11.5" r=".9" fill="currentColor" stroke="none"/></symbol>
+    <symbol id="link-icon" viewBox="0 0 20 20"><path d="M8.5 11.5a3 3 0 0 0 4.2 0l2.6-2.6a3 3 0 0 0-4.2-4.2l-1 1M11.5 8.5a3 3 0 0 0-4.2 0l-2.6 2.6a3 3 0 0 0 4.2 4.2l1-1"/></symbol>
     <symbol id="q-clock" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><circle cx="10" cy="10" r="6.5"/><path d="M10 6.5V10l2.3 1.4"/></symbol>
   </svg>
   <canvas id="backdrop" class="backdrop" aria-hidden="true"></canvas>
-  <div class="sb-shell collapsed" id="sb-shell">
-  <aside id="sidebar" class="sb" aria-label="Chats and terminals">
+  <div class="sb-shell" id="sb-shell">${ROSTER_CLOSED_FOR_LINKS}
+  <aside id="sidebar" class="sb" aria-label="Bots and terminals">
     <div class="sb-open">
       <div class="sb-top"><button type="button" class="sb-icon" data-sidebar-toggle aria-expanded="true" aria-controls="sidebar" aria-label="Hide sidebar" title="Hide sidebar"><svg><use href="#sidebar-icon"/></svg></button><span class="sp"></span><img class="sb-logo" src="/logo-stacked.png" alt="Shikidan"><span class="sp"></span><button type="button" id="search" class="sb-icon" aria-pressed="false" aria-label="Search chats" title="Search chats"><svg><use href="#search-icon"/></svg></button></div>
-      <nav class="sb-destinations" aria-label="Go to"><button type="button" class="sb-link" data-proxy="open-attention"><svg><use href="#bell-icon"/></svg>Waiting on you<span class="count" data-waiting-count hidden></span></button><button type="button" class="sb-link" data-show="queue"><svg><use href="#q-queue"/></svg>Queue</button><button type="button" class="sb-link" data-proxy="toggle-flow"><svg><use href="#flow-icon"/></svg>Flow</button><button type="button" class="sb-link" data-proxy="open-agents"><svg><use href="#agents-icon"/></svg>Agents</button><button type="button" class="sb-link" data-proxy="open-studio"><svg><use href="#spark-icon"/></svg>Studio</button></nav>
-      <button type="button" id="new-chat" class="sb-new"><svg><use href="#plus-icon"/></svg>New chat</button>
+      <nav class="sb-destinations" aria-label="Go to"><button type="button" class="sb-link" data-proxy="open-attention"><svg><use href="#roster-bell"/></svg>Waiting on you<span class="count" data-waiting-count hidden></span></button><button type="button" class="sb-link" data-show="queue"><svg><use href="#roster-queue"/></svg>Queue</button><button type="button" class="sb-link" data-proxy="toggle-flow"><svg><use href="#roster-flow"/></svg>Flow</button><button type="button" class="sb-link" data-proxy="open-agents"><svg><use href="#roster-agents"/></svg>Agents</button><button type="button" class="sb-link" data-proxy="open-studio"><svg><use href="#roster-studio"/></svg>Studio</button></nav>
+      <button type="button" id="new-chat" class="sb-new"><svg><use href="#plus-icon"/></svg>New chat<span class="sb-new-hint">bot or group</span></button>
       <button type="button" class="sb-new" data-live><svg><use href="#terminal-icon"/></svg>New terminal</button>
-      <nav id="sidebar-list" class="sb-list" aria-label="Recent chats and terminals"></nav>
-      <div class="sb-foot"><button type="button" id="open-marketplace" class="sb-link"><svg><use href="#store-icon"/></svg>Marketplace</button><button type="button" id="all-history" class="sb-link"><svg><use href="#history-icon"/></svg>All history</button><button type="button" id="open-settings" class="sb-link" data-dialog="settings"><svg><use href="#settings-icon"/></svg>Settings</button></div>
+      <nav id="sidebar-list" class="sb-list" aria-label="Bots, groups and terminals"></nav>
+      <div class="sb-foot"><button type="button" id="open-bots" class="sb-link" data-show="bots"><svg><use href="#bot-icon"/></svg>Bots</button><button type="button" id="open-connectors" class="sb-link"><svg><use href="#link-icon"/></svg>Connectors</button><button type="button" id="open-marketplace" class="sb-link"><svg><use href="#store-icon"/></svg>Marketplace</button><button type="button" id="open-settings" class="sb-acct" data-dialog="settings" aria-label="Account and settings" title="Account and settings"><span class="sb-ini" aria-hidden="true">Y</span><span class="sb-who"><strong>You</strong><small>Admin</small></span><span class="sb-more"><svg aria-hidden="true"><use href="#more-icon"/></svg></span></button></div>
     </div>
     <div class="sb-strip">
       <img class="sb-strip-logo" src="/logo-stacked.png" alt="Shikidan">
@@ -78,11 +87,12 @@ const BODY = `
       <button type="button" class="sb-icon accent" data-click="new-chat" aria-label="New chat" title="New chat"><svg><use href="#plus-icon"/></svg></button>
       <button type="button" class="sb-icon" data-click="search" aria-label="Search chats" title="Search chats"><svg><use href="#search-icon"/></svg></button>
       <span class="sb-sep"></span>
-      <nav id="sidebar-mini" class="sb-mini-list" aria-label="Live chats and terminals"></nav>
+      <nav id="sidebar-mini" class="sb-mini-list" aria-label="Bots"></nav>
       <span class="sp"></span>
+      <button type="button" class="sb-icon" data-click="open-bots" aria-label="Bots" title="Bots"><svg><use href="#bot-icon"/></svg></button>
+      <button type="button" class="sb-icon" data-click="open-connectors" aria-label="Connectors" title="Connectors"><svg><use href="#link-icon"/></svg></button>
       <button type="button" class="sb-icon" data-click="open-marketplace" aria-label="Marketplace" title="Marketplace"><svg><use href="#store-icon"/></svg></button>
-      <button type="button" class="sb-icon" data-click="all-history" aria-label="All history" title="All history"><svg><use href="#history-icon"/></svg></button>
-      <button type="button" class="sb-icon" data-dialog="settings" aria-label="Settings" title="Settings"><svg><use href="#settings-icon"/></svg></button>
+      <button type="button" class="sb-icon sb-ini" data-dialog="settings" aria-label="Account and settings" title="Account and settings">Y</button>
     </div>
   </aside>
   <main class="canvas">
@@ -152,6 +162,7 @@ const BODY = `
       <section id="plugin" class="studio" aria-label="Plugin" hidden></section>
       <section id="marketplace" class="studio" aria-label="Marketplace" hidden></section>
       <section id="queue" class="studio" aria-label="Queue" hidden></section>
+      <section id="bots" class="studio" aria-label="Bots" hidden></section>
       <section id="queue-review" class="studio q-review" aria-label="Pick a design" hidden></section>
     </div>
 

@@ -10,7 +10,7 @@ const markup = `<div class="sb-shell" id="sb-shell">
     <div class="sb-open">
       <button type="button" id="new-chat" class="sb-new">New chat</button>
       <nav id="sidebar-list" class="sb-list" aria-label="Recent chats and terminals"></nav>
-      <div class="sb-foot"><button type="button" id="all-history" class="sb-link">All history</button><button type="button" id="open-marketplace" class="sb-link">Marketplace</button></div>
+      <div class="sb-foot"><button type="button" id="open-connectors" class="sb-link">Connectors</button><button type="button" id="open-marketplace" class="sb-link">Marketplace</button></div>
     </div>
     <div class="sb-strip"><nav id="sidebar-mini" class="sb-mini-list" aria-label="Live chats and terminals"></nav></div>
   </aside>
@@ -209,13 +209,13 @@ afterAll(() => {
   window.close()
 })
 
-test('the sidebar lists enabled plugins with a screen under a Plugins heading, before the day groups', async () => {
+test('the sidebar lists enabled plugins with a screen under a Plugins heading, before the roster sections', async () => {
   installedPlugins = [helloPlugin, { ...clickupPlugin, enabled: false }]
   dispatchEvent(new Event('quiet:plugins-changed'))
   await flush()
   const list = byId('sidebar-list')
   const headings = [...list.querySelectorAll('.sb-day')].map(day => day.firstChild?.textContent)
-  expect(headings).toEqual(['Plugins', 'Today'])
+  expect(headings).toEqual(['Plugins', 'Bots', 'Groups'])
   const rows = [...list.querySelectorAll('a.sb-row[data-kind="plugin"]')]
   expect(rows).toHaveLength(1)
   expect(rows[0]!.dataset.key).toBe('plugin:hello-board')
@@ -241,15 +241,23 @@ test('clicking a plugin row asks for its screen, and a refreshed list repaints',
   await flush()
 })
 
-test('the Marketplace button sits in the sidebar footer and above history in the rail, with the new screens and launch dialog in the shell', () => {
+test('the Marketplace button sits after Connectors and before the account in the sidebar footer and the rail, with the new screens and launch dialog in the shell', () => {
   const page = ShellPage({ workspaceDir: '/home/dev' })
   const foot = page.slice(page.indexOf('class="sb-foot"'), page.indexOf('</div>', page.indexOf('class="sb-foot"')))
-  expect(foot).toContain('id="open-marketplace"')
-  expect(foot.indexOf('id="open-marketplace"')).toBeLessThan(foot.indexOf('id="all-history"'))
+  expect(foot.indexOf('id="open-marketplace"')).toBeGreaterThan(foot.indexOf('id="open-connectors"'))
+  expect(foot.indexOf('id="open-marketplace"')).toBeLessThan(foot.indexOf('id="open-settings"'))
   const strip = page.slice(page.indexOf('class="sb-strip"'), page.indexOf('</aside>'))
-  expect(strip).toContain('data-click="open-marketplace"')
-  expect(strip.indexOf('data-click="open-marketplace"')).toBeLessThan(strip.indexOf('data-click="all-history"'))
+  expect(strip.indexOf('data-click="open-marketplace"')).toBeGreaterThan(strip.indexOf('data-click="open-connectors"'))
+  expect(strip.indexOf('data-click="open-marketplace"')).toBeLessThan(strip.indexOf('data-dialog="settings"'))
+  expect(page).not.toContain('all-history')
   for (const marker of ['<symbol id="store-icon"', '<section id="plugin" class="studio"', '<section id="marketplace" class="studio"', '<dialog id="plugin-launch" class="access-dialog flat"', '/js/plugins.js']) expect(page).toContain(marker)
+})
+
+test('Connectors opens the marketplace until Tools and access exists', async () => {
+  sent.length = 0
+  byId('open-connectors').click()
+  await flush(4)
+  expect(sent.filter(request => request.method === 'GET').map(request => request.url)).toContain('/api/plugins/catalog')
 })
 
 test('the bundled plugins island opens the marketplace through the shell event', async () => {

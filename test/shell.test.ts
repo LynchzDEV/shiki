@@ -34,11 +34,11 @@ describe('quiet shell', () => {
 
   test('/ puts New chat, search and New terminal in the sidebar instead of the toolbar', async () => {
     const markup = await (await app.handle(new Request('http://localhost/'))).text()
-    for (const marker of ['id="sidebar"', 'id="new-chat"', 'id="search"', 'data-live', 'id="sidebar-list"', 'id="all-history"']) expect(markup).toContain(marker)
+    for (const marker of ['id="sidebar"', 'id="new-chat"', 'id="search"', 'data-live', 'id="sidebar-list"', 'id="open-marketplace"']) expect(markup).toContain(marker)
     expect(markup).not.toContain('aria-label="Chats"')
     expect(markup).not.toContain('id="new-chat-menu"')
     expect(markup.indexOf('id="sidebar"')).toBeLessThan(markup.indexOf('<main class="canvas">'))
-    expect(markup).toContain('class="sb-shell collapsed"')
+    expect(markup).toContain('<div class="sb-shell" id="sb-shell">')
   })
 
   test('the flow header has a back link before the menu, Pause and Stop as icon buttons, a divider, and no Studio button', async () => {
@@ -90,14 +90,15 @@ describe('quiet shell', () => {
     for (const gone of ['id="motion"', 'data-dialog=', 'lock-icon']) expect(toolbar).not.toContain(gone)
   })
 
-  test('History sits above Settings at the bottom of the open and collapsed sidebar', async () => {
+  test('Marketplace sits above Settings at the bottom of the open and collapsed sidebar; history is reached through search', async () => {
     const markup = await (await app.handle(new Request('http://localhost/'))).text()
     const foot = markup.slice(markup.indexOf('class="sb-foot"'), markup.indexOf('</div>', markup.indexOf('class="sb-foot"')))
-    expect(foot.indexOf('id="all-history"')).toBeGreaterThan(0)
-    expect(foot.indexOf('id="open-settings"')).toBeGreaterThan(foot.indexOf('id="all-history"'))
+    expect(foot.indexOf('id="open-marketplace"')).toBeGreaterThan(0)
+    expect(foot.indexOf('id="open-settings"')).toBeGreaterThan(foot.indexOf('id="open-marketplace"'))
     const strip = markup.slice(markup.indexOf('class="sb-strip"'), markup.indexOf('</aside>'))
-    expect(strip.indexOf('data-dialog="settings"')).toBeGreaterThan(strip.indexOf('data-click="all-history"'))
-    expect(strip.indexOf('data-click="all-history"')).toBeGreaterThan(0)
+    expect(strip.indexOf('data-dialog="settings"')).toBeGreaterThan(strip.indexOf('data-click="open-marketplace"'))
+    expect(strip.indexOf('data-click="open-marketplace"')).toBeGreaterThan(0)
+    expect(markup).not.toContain('all-history')
     expect(markup.match(/data-dialog="settings"/g)).toHaveLength(2)
   })
 
@@ -209,7 +210,7 @@ describe('Shikidan logo', () => {
     const markup = await (await app.handle(new Request('http://localhost/'))).text()
     expect(markup).toContain('<span class="avatar"><img src="/logo-s.png" alt=""></span>')
     expect(markup).not.toContain('<span class="avatar"><svg><use href="#spark-icon"/></svg></span>')
-    expect(markup).toContain('<button type="button" class="sb-link" data-proxy="open-studio"><svg><use href="#spark-icon"/></svg>Studio</button>')
+    expect(markup).toContain('<button type="button" class="sb-link" data-proxy="open-studio"><svg><use href="#roster-studio"/></svg>Studio</button>')
   })
 
   test('every logo file is served as a PNG', async () => {

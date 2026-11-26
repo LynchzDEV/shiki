@@ -1,0 +1,150 @@
+import { opensScreen } from '../server/views/screen-link'
+import { chatSignal, type HistoryItem } from './chat-view'
+import { readArray, terminalEngineName } from './shared'
+
+type ChatItem = Extract<HistoryItem, { kind: 'chat' }>
+export type BotLook = { kind: string; palette: string }
+export type RosterBot = { id: string; name: string; description: string; kind: string; look: BotLook; unavailable: boolean; usable: boolean }
+export type SpiritState = 'thinking' | 'sleep' | 'idle'
+export type BotRow = { key: string; name: string; look: BotLook; general: boolean; unavailable: boolean; needs: boolean; state: SpiritState; latest: ChatItem }
+
+const SHIKIDAN_BOT_ID = 'shikidan'
+const MAX_MINIS = 5
+const REMOVED_BOT: RosterBot = { id: '', name: 'Removed bot', description: '', kind: 'personal', look: { kind: 'mochi', palette: 'paper' }, unavailable: true, usable: false }
+const UNAVAILABLE = 'No longer available'
+
+export const botOf = (chat: ChatItem): string => chat.bot ?? SHIKIDAN_BOT_ID
+
+export function readBots(payload: Record<string, unknown>): RosterBot[] | null {
+  if (!Array.isArray(payload.bots)) return null
+  return readArray(payload.bots).flatMap(bot => {
+    const look = bot.look as Partial<BotLook> | undefined
+    if (typeof bot.id !== 'string' || typeof bot.name !== 'string' || typeof look?.kind !== 'string' || typeof look.palette !== 'string') return []
+    return [{ id: bot.id, name: bot.name, description: typeof bot.description === 'string' ? bot.description : '', kind: String(bot.kind), look: { kind: look.kind, palette: look.palette }, unavailable: typeof bot.unavailable === 'string', usable: bot.usable === true }]
+  })
+}
+
+export function rosterRows(items: readonly HistoryItem[], bots: readonly RosterBot[]): BotRow[] {
+  const chats = items.filter((item): item is ChatItem => item.kind === 'chat').sort((a, b) => b.updatedAt - a.updatedAt)
+  const newest = new Map<string, ChatItem>()
+  for (const chat of chats) if (!newest.has(botOf(chat))) newest.set(botOf(chat), chat)
+  return [...newest].map(([id, latest]) => {
+    const bot = bots.find(entry => entry.id === id) ?? REMOVED_BOT
+    return {
+      key: `bot:${id}`, name: bot.name, look: bot.unavailable ? { ...bot.look, palette: 'paper' } : bot.look, general: bot.kind === 'general', unavailable: bot.unavailable, needs: chatSignal(latest.running, latest.agents).state === 'needs-you',
+      state: bot.unavailable ? 'sleep' : latest.running ? 'thinking' : 'idle', latest,
+    }
+  })
+}
+
+export const railRows = (rows: readonly BotRow[]): BotRow[] => rows.slice(0, MAX_MINIS)
+
+export const presetBots = (bots: readonly RosterBot[]): RosterBot[] => bots.filter(bot => bot.kind === 'preset' && bot.usable)
+
+export function shortTime(at: number, now: number): string {
+  const minutes = Math.floor((now - at) / 60_000)
+  if (minutes < 1) return 'now'
+  if (minutes < 60) return `${minutes}m`
+  const hours = Math.floor(minutes / 60)
+  if (hours < 24) return `${hours}h`
+  const days = Math.floor(hours / 24)
+  return days < 7 ? `${days}d` : new Date(at).toLocaleDateString([], { month: 'short', day: 'numeric' })
+}
+
+export function rosterStartsOpen(phone: boolean, url: URL): boolean {
+  return !phone || !opensScreen(url)
+}
+
+const tag = <K extends keyof HTMLElementTagNameMap>(name: K, className: string, text?: string): HTMLElementTagNameMap[K] => Object.assign(document.createElement(name), { className, ...(text === undefined ? {} : { textContent: text }) })
+
+function spiritOf(look: BotLook, state: SpiritState, size: number): HTMLElement {
+  const element = document.createElement('shiki-spirit')
+  element.setAttribute('kind', look.kind)
+  element.setAttribute('palette', look.palette)
+  element.setAttribute('size', String(size))
+  element.setAttribute('state', state)
+  if (state === 'idle') element.setAttribute('calm', '1')
+  return element
+}
+
+type RowParts = { key: string; kind: string; name: string; time?: string; preview: string; tone?: 'busy' | 'live'; badge?: string; needs?: boolean; off?: boolean; palette?: string; tile: HTMLElement | string }
+
+function rosterRow<E extends HTMLElement>(element: E, parts: RowParts): E {
+  element.classList.add('sb-row', 'sb-roster')
+  element.dataset.kind = parts.kind
+  element.dataset.key = parts.key
+  if (parts.palette) element.style.setProperty('--tone', `var(--tone-${parts.palette})`)
+  if (parts.off) element.dataset.off = ''
+  const tile = tag('span', 'sb-tile')
+  if (typeof parts.tile === 'string') tile.innerHTML = parts.tile
+  else tile.append(parts.tile)
+  const top = tag('span', 'sb-l1')
+  top.append(tag('strong', 'sb-t', parts.name))
+  if (parts.time !== undefined) top.append(tag('time', '', parts.time))
+  const bottom = tag('span', 'sb-l2')
+  if (parts.badge) {
+    const badge = tag('span', 'sb-badge', parts.badge)
+    if (parts.needs) badge.dataset.needs = ''
+    bottom.append(badge)
+  }
+  if (parts.off) bottom.insertAdjacentHTML('beforeend', '<svg aria-hidden="true"><use href="#lock-icon"/></svg>')
+  const preview = tag('span', 'sb-pv', parts.preview)
+  if (parts.tone) preview.dataset.tone = parts.tone
+  bottom.append(preview)
+  const text = tag('span', 'sb-txt')
+  text.append(top, bottom)
+  element.append(tile, text)
+  return element
+}
+
+const link = (href: string): HTMLAnchorElement => Object.assign(document.createElement('a'), { href })
+
+export function botRowElement(row: BotRow, now: number): HTMLAnchorElement {
+  return rosterRow(link(`?chat=${encodeURIComponent(row.latest.id)}`), {
+    key: row.key, kind: 'bot', name: row.name, time: shortTime(row.latest.updatedAt, now),
+    preview: row.unavailable ? UNAVAILABLE : row.latest.title, ...(row.state === 'thinking' ? { tone: 'busy' as const } : {}),
+    ...(row.unavailable ? {} : row.needs ? { badge: 'Needs your OK', needs: true } : row.general ? { badge: 'General' } : {}), off: row.unavailable, palette: row.look.palette, tile: spiritOf(row.look, row.state, 34),
+  })
+}
+
+export function terminalRowElement(item: Exclude<HistoryItem, ChatItem>, href: string, now: number): HTMLAnchorElement {
+  const live = item.kind === 'terminal' && item.live
+  return rosterRow(link(href), {
+    key: `${item.kind}:${item.id}`, kind: item.kind, name: item.title, time: shortTime(item.updatedAt, now),
+    preview: `${terminalEngineName(item.kind === 'terminal' ? item.engine : 'claude')} · ${live ? 'live' : 'ended'}`, ...(live ? { tone: 'live' as const } : {}),
+    tile: '<svg aria-hidden="true"><use href="#terminal-icon"/></svg>',
+  })
+}
+
+export function presetRowElement(bot: RosterBot): HTMLDivElement {
+  const element = rosterRow(document.createElement('div'), { key: `preset:${bot.id}`, kind: 'preset', name: bot.name, preview: bot.description, palette: bot.look.palette, tile: spiritOf(bot.look, 'idle', 34) })
+  element.title = `${bot.name}\n${bot.description}`
+  const chat = tag('button', 'sb-chat')
+  chat.type = 'button'
+  chat.dataset.bot = bot.id
+  chat.innerHTML = '<svg aria-hidden="true"><use href="#mk-chat"/></svg>Chat'
+  chat.setAttribute('aria-label', `Chat with ${bot.name}`)
+  element.append(chat)
+  return element
+}
+
+export function botMiniElement(row: BotRow): HTMLAnchorElement {
+  const element = tag('a', 'sb-mini sb-bot-mini')
+  element.dataset.kind = 'bot'
+  element.dataset.key = row.key
+  element.href = `?chat=${encodeURIComponent(row.latest.id)}`
+  element.title = row.name
+  element.setAttribute('aria-label', row.name)
+  element.style.setProperty('--tone', `var(--tone-${row.look.palette})`)
+  if (row.unavailable) element.dataset.off = ''
+  const mini = spiritOf(row.look, row.state, 32)
+  mini.setAttribute('calm', '1')
+  element.append(mini)
+  return element
+}
+
+export function sectionHead(label: string, count: number): HTMLElement {
+  const head = tag('p', 'sb-day', label)
+  head.append(tag('span', '', String(count)))
+  return head
+}

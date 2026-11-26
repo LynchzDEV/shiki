@@ -3,7 +3,7 @@ import { FitAddon } from '@xterm/addon-fit'
 import { SearchAddon } from '@xterm/addon-search'
 import { WebLinksAddon } from '@xterm/addon-web-links'
 import { ClipboardAddon } from '@xterm/addon-clipboard'
-import { errorText, getJson, pathsFromUriList, postJson, providerName, readArray, readRecord } from './shared'
+import { errorText, getJson, pathsFromUriList, postJson, providerName, readArray, readRecord, terminalEngineName } from './shared'
 import { launchChoice, readRecentDirectories, restoreRequested } from './shell-launch'
 import { launchWorkflowOptions, launchWorkflowRequest } from './workflow-options'
 import { writeOnlyClipboard, dragKind, dropCopy, findCount, findKeys, restoreTarget, nextActive, sessionSlot, sessionState, splitPlan, statusPill, terminalKeys, type Session, type TerminalKey, type SessionState } from './terminal-state'
@@ -40,7 +40,7 @@ let opening = false
 let models: Record<string, string[]> = {}
 let workflowsReady = false
 const landscape = createLandscape(() => activeId ? views.get(activeId) ?? null : null)
-const engineName = (engine: string | undefined): string => engine === 'claude' ? 'Claude Code' : providerName(engine ?? '')
+const engineName = (engine: string | undefined): string => terminalEngineName(engine ?? '')
 cwdInput.value = (window as { SKD_WORKSPACE_DIR?: string }).SKD_WORKSPACE_DIR ?? ''
 
 const MAC = /Mac|iPhone|iPad/.test(navigator.platform)

@@ -112,7 +112,7 @@ Write your own: start from [skd-plugin-template](https://github.com/LynchzDEV/sk
 
 ### History
 
-**All history** (bottom of the sidebar) and search open one searchable list: chats, live terminals, earlier Claude Code sessions (resume one in a terminal), and Claude or Codex sessions you started outside Shikidan. Only real sessions are listed: Shikidan's own agents, background helpers, MCP servers and non-interactive runs are left out.
+The **search** button at the top of the sidebar opens one searchable list of your history: chats, live terminals, earlier Claude Code sessions (resume one in a terminal), and Claude or Codex sessions you started outside Shikidan. Only real sessions are listed: Shikidan's own agents, background helpers, MCP servers and non-interactive runs are left out.
 
 ### Usage
 

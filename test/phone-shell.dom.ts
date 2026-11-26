@@ -233,20 +233,18 @@ test('a ⋯ action whose control has not rendered yet says so instead of doing n
   expect(toasts).toEqual(['Not ready yet'])
 })
 
-test('⋯ on a saved chat opens the chat menu, and Rename edits the title in the drawer and closes it after', async () => {
+test('⋯ on a saved chat offers Export as Markdown and Delete chat, and Delete asks once more before it deletes', async () => {
   dispatchEvent(new window.CustomEvent('quiet:chat-open', { detail: 'c1' }))
   await flush()
   showScreen('conversation')
-  expect(labels(openActions())).toEqual(['RenameF2', 'Pin to top', 'Export as Markdown', 'Delete chat'])
-  rowNamed([...doc.querySelectorAll<HTMLElement>('.popover.row-menu .row')], 'RenameF2').click()
-  expect(shell().classList.contains('collapsed')).toBe(false)
-  const field = doc.querySelector<HTMLInputElement>('.sb-rename')!
-  expect(doc.activeElement).toBe(field)
-  field.value = 'New name'
-  key(field, 'Enter')
+  expect(labels(openActions())).toEqual(['Export as Markdown', 'Delete chat'])
+  const remove = rowNamed([...doc.querySelectorAll<HTMLElement>('.popover.row-menu .row')], 'Delete chat')
+  remove.click()
+  expect(sent.find(request => request.method === 'PATCH')).toBeUndefined()
+  remove.click()
   await flush()
-  expect(sent.find(request => request.method === 'PATCH')).toMatchObject({ url: '/api/jobs/c1', body: { label: 'New name', titleLocked: true } })
-  expect(shell().classList.contains('collapsed')).toBe(true)
+  expect(sent.find(request => request.method === 'PATCH')).toMatchObject({ url: '/api/jobs/c1', body: { deleted: true } })
+  expect(doc.querySelector('.popover.row-menu')).toBeNull()
 })
 
 test('Escape from the saved-chat ⋯ menu closes it and returns focus to the ⋯ button', async () => {

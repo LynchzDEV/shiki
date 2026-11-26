@@ -1,6 +1,6 @@
 import { renderMarkdown } from './markdown'
 import { MORPH_EASE, MORPH_MS, blendColor, morph, reveal, rollText } from './morph'
-import { copyButton, enterIntent, errorText, getJson, postJson, readArray } from './shared'
+import { copyButton, enterIntent, errorText, getJson, postJson, readArray, showInBackground } from './shared'
 import { launchChoice, type LaunchProvider } from './shell-launch'
 import { createOutcomeStrip } from './outcome-strip'
 import { chatModeChoice, chatModeKey, chatSignal, costText, filterSlashCommands, historyAction, historyDay, historyLabel, historyOpen, mentionMarks, mentionToken, parseAgentReport, runningLabel, slashQuery, teamRows, titleFrom, turnsFrom, workedLine, type AgentJob, type ChatCommand, type HistoryItem, type PermissionView, type TeamRow, type ThreadMessage, type Turn, type TurnJob } from './chat-view'
@@ -843,7 +843,7 @@ async function refresh(): Promise<void> {
   const [thread, jobs, queue] = await Promise.all([getJson(`/api/jobs/${encodeURIComponent(root)}/thread${storedLeaf ? `?leaf=${encodeURIComponent(storedLeaf)}` : ''}`), getJson(`/api/jobs?chat=${encodeURIComponent(root)}`), getJson(`/api/jobs/${encodeURIComponent(root)}/queue`)])
   if (mine !== generation || !root) return
   if (!thread.ok) {
-    if (thread.status === 404) { dispatchEvent(new Event('quiet:new-chat')); show('welcome'); return }
+    if (thread.status === 404) { dispatchEvent(new Event('quiet:new-chat')); showInBackground('welcome'); return }
     chatError(`Could not reach the chat: ${errorText(thread)}. Retrying…`); schedule(); return
   }
   clearChatError()
