@@ -78,7 +78,7 @@ const BODY = `
       <nav class="sb-destinations" aria-label="Go to"><button type="button" class="sb-link" data-proxy="open-attention"><svg><use href="#roster-bell"/></svg>Waiting on you<span class="count" data-waiting-count hidden></span></button><button type="button" class="sb-link" data-show="queue"><svg><use href="#roster-queue"/></svg>Queue</button><button type="button" class="sb-link" data-proxy="toggle-flow"><svg><use href="#roster-flow"/></svg>Flow</button><button type="button" class="sb-link" data-proxy="open-agents"><svg><use href="#roster-agents"/></svg>Agents</button><button type="button" class="sb-link" data-proxy="open-studio"><svg><use href="#roster-studio"/></svg>Studio</button></nav>
       <button type="button" id="new-chat" class="sb-new"><svg><use href="#plus-icon"/></svg>New chat<span class="sb-new-hint">bot or group</span></button>
       <button type="button" class="sb-new" data-live><svg><use href="#terminal-icon"/></svg>New terminal</button>
-      <nav id="sidebar-list" class="sb-list" aria-label="Bots, groups and terminals"></nav>
+      <nav id="sidebar-list" class="sb-list" aria-label="Bots and terminals"></nav>
       <div class="sb-foot"><button type="button" id="open-bots" class="sb-link" data-show="bots"><svg><use href="#bot-icon"/></svg>Bots</button><button type="button" id="open-connectors" class="sb-link"><svg><use href="#link-icon"/></svg>Connectors</button><button type="button" id="open-marketplace" class="sb-link"><svg><use href="#store-icon"/></svg>Marketplace</button><button type="button" id="open-settings" class="sb-acct" data-dialog="settings" aria-label="Account and settings" title="Account and settings"><span class="sb-ini" aria-hidden="true">Y</span><span class="sb-who"><strong>You</strong><small>Admin</small></span><span class="sb-more"><svg aria-hidden="true"><use href="#more-icon"/></svg></span></button></div>
     </div>
     <div class="sb-strip">
@@ -268,7 +268,6 @@ export function ShellPage(props: ShellProps): string {
   <script>window.SKD_WORKSPACE_DIR=${JSON.stringify(props.workspaceDir)}</script>
   <script src="/js/shell.js" type="module" defer></script>
   <script src="/js/shell-composer.js" type="module" defer></script>
-  <script src="/js/sidebar.js" type="module" defer></script>
   <script src="/js/chat.js" type="module" defer></script>
   <script src="/js/studio.js" type="module" defer></script>
   <script src="/js/terminals.js" type="module" defer></script>

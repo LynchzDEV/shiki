@@ -1,6 +1,7 @@
 import { fold, morph, reveal } from './morph'
 import { PHONE_QUERY, PHONE_TERMINAL_QUERY, enterIntent, isBackground } from './shared'
 import { initScreenActions } from './screen-actions'
+import './sidebar'
 import { rosterStartsOpen } from './roster'
 import './spirit'
 
@@ -103,6 +104,7 @@ function leaveHistory(): void {
   const back = beforeHistory ?? { screen: 'welcome' as const, live: false }
   beforeHistory = null
   $('search').setAttribute('aria-pressed', 'false')
+  closeDrawerOnPhone()
   leaveTo(back)
 }
 $('search').onclick = () => { if ($('history').hidden) showHistory(); else leaveHistory() }

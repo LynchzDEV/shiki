@@ -1,9 +1,9 @@
 import { Elysia } from 'elysia'
-import { ZodError } from 'zod'
+import { z, ZodError } from 'zod'
 
 import { requireLocal } from '../auth'
 import { engineStatus, isFailure, validateBotInput } from '../bot-validation'
-import { PHASE1_ROLE, SHIKIDAN_BOT, botUsableBy, createBotStore, readBotRecents, resolveBot, resolveDraftBot, type Bot } from '../bots'
+import { PHASE1_ROLE, SHIKIDAN_BOT, botUsableBy, createBotStore, readBotRecents, readRemovedBots, readRoster, resolveBot, resolveDraftBot, saveRoster, type Bot } from '../bots'
 import type { JobManager } from '../jobs'
 import { engineSupportsResume, type EngineResolver } from '../jobs-engine-iface'
 import { PolicyError, effectiveProjects, effectiveTools, powerTag, readPolicy, setAccess, setReadProjects, type Access, type Policy } from '../tool-policy'
@@ -13,6 +13,8 @@ const OWNER = 'owner'
 const NOT_FOUND = 'bot not found'
 const POLICY_SHAPE = 'Send role with tool and access, or role with readProjects.'
 const TEST_BOT_ID = 'draft'
+const PINNED_SHAPE = 'Send pinned as a list of bot ids.'
+const pinnedBody = z.object({ pinned: z.array(z.string()).max(50).refine(ids => new Set(ids).size === ids.length) })
 
 async function entryFor(bot: Bot, store: ReturnType<typeof createBotStore>, policy: Policy, status: Awaited<ReturnType<typeof engineStatus>>) {
   const resolved = await resolveBot(store, bot.id)
@@ -23,6 +25,11 @@ async function entryFor(bot: Bot, store: ReturnType<typeof createBotStore>, poli
   const usable = !('unavailable' in resolved) && botUsableBy(resolved, PHASE1_ROLE) && status(resolved.engine).signedIn
   const shown = 'unavailable' in resolved ? bot : { ...bot, engine: resolved.engine, model: resolved.model, tools: resolved.tools, projects: resolved.projects }
   return { ...shown, power: powerTag(tools), usable, unavailable }
+}
+
+function botsWithChats(manager: JobManager): Set<string> {
+  const roots = manager.listJobs().filter(job => job.purpose === 'chat' && job.threadRoot === job.id && job.deletedAt === undefined && job.ephemeral !== true)
+  return new Set(roots.map(root => root.bot ?? SHIKIDAN_BOT.id))
 }
 
 function newBotId(): string {
@@ -41,8 +48,10 @@ export function botsRoutes(manager: JobManager, resolver: EngineResolver): Elysi
       const all = await entries(await store().list())
       const usable = new Set(all.filter(bot => bot.usable).map(bot => bot.id))
       const recents = await readBotRecents(PHASE1_ROLE)
+      const stored = new Set(all.map(bot => bot.id))
       return {
         bots: all,
+        removed: Object.entries(await readRemovedBots()).filter(([id]) => !stored.has(id)).map(([id, bot]) => ({ id, ...bot })),
         recent: recents.recent.filter(id => usable.has(id)),
         lastBotId: recents.lastBotId !== null && usable.has(recents.lastBotId) ? recents.lastBotId : null,
       }
@@ -71,6 +80,22 @@ export function botsRoutes(manager: JobManager, resolver: EngineResolver): Elysi
       if (await store().get(params.id) === null) { set.status = 404; return { error: NOT_FOUND } }
       await store().remove(params.id)
       return { ok: true }
+    })
+    .get('/api/roster', async () => {
+      const [{ pinned }, bots, removed] = await Promise.all([readRoster(), store().list(), readRemovedBots()])
+      const stored = new Set(bots.map(bot => bot.id))
+      const chatting = botsWithChats(manager)
+      return { pinned: pinned.filter(id => stored.has(id) || (Object.hasOwn(removed, id) && chatting.has(id))) }
+    })
+    .put('/api/roster', async ({ body, set }) => {
+      const parsed = pinnedBody.safeParse(body)
+      if (!parsed.success) { set.status = 400; return { error: PINNED_SHAPE } }
+      const [bots, removed] = await Promise.all([store().list(), readRemovedBots()])
+      const known = new Set([...bots.map(bot => bot.id), ...Object.keys(removed)])
+      const unknown = parsed.data.pinned.find(id => !known.has(id))
+      if (unknown !== undefined) { set.status = 400; return { error: `Unknown bot ${unknown}.` } }
+      await saveRoster(parsed.data.pinned)
+      return { pinned: parsed.data.pinned }
     })
     .get('/api/policy', async () => ({ policy: await readPolicy() }))
     .put('/api/policy', async ({ body, set }) => {

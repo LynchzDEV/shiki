@@ -2,7 +2,7 @@ export const MORPH_MS = 240
 export const MORPH_EASE = 'cubic-bezier(.2, .8, .2, 1)'
 const timing: KeyframeAnimationOptions = { duration: MORPH_MS, easing: MORPH_EASE }
 
-const still = (): boolean => typeof matchMedia === 'undefined' || matchMedia('(prefers-reduced-motion: reduce)').matches
+export const still = (): boolean => typeof matchMedia === 'undefined' || matchMedia('(prefers-reduced-motion: reduce)').matches
 const onScreen = (el: HTMLElement): boolean => el.isConnected && el.getClientRects().length > 0
 
 export type Snapshot = { width: number; height: number; backgroundColor: string; color: string; borderRadius: string }

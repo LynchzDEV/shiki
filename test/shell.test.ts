@@ -5,7 +5,7 @@ import { join } from 'node:path'
 
 import type { Elysia } from 'elysia'
 
-import { createApp } from '../server/index'
+import { createApp, transpileClientModule } from '../server/index'
 
 let dir: string
 let app: Elysia
@@ -24,7 +24,7 @@ afterEach(async () => {
 describe('quiet shell', () => {
   test('/ renders the composer, toolbar controls and the usage card mount', async () => {
     const markup = await (await app.handle(new Request('http://localhost/'))).text()
-    for (const marker of ['id="composer"', 'id="new-chat"', 'id="chip-group"', 'id="project-chip"', 'id="model-chip"', 'id="edit-chip"', 'id="project-menu"', 'id="model-menu"', 'id="open-agents"', 'id="toggle-flow"', 'id="usage-track"', 'id="live-launch" class="access-dialog flat"', 'id="live-stage"', 'list="live-cwd-recents"', 'id="live-cwd-recents"','id="drop-stage"', 'id="term-park"', 'id="drop-over"', 'id="toast"', 'id="term-bar"', 'id="find-input"', 'id="backdrop"', 'id="motion"', 'id="messages"', 'id="queued"', 'id="chat-home"', 'id="team-card"', '/js/chat.js', '/js/sidebar.js', 'id="history-list"', 'id="agents-count"', 'id="agent-reply"', 'id="studio"', 'id="studio-root"', '/js/studio.js', 'href="/quiet.css"', 'id="open-studio"', 'id="session-icon"', 'window.SKD_WORKSPACE_DIR=', 'id="flow-stage"', 'id="flow-banner"', 'id="flow-quick"', '/js/flow-drawer.js']) expect(markup).toContain(marker)
+    for (const marker of ['id="composer"', 'id="new-chat"', 'id="chip-group"', 'id="project-chip"', 'id="model-chip"', 'id="edit-chip"', 'id="project-menu"', 'id="model-menu"', 'id="open-agents"', 'id="toggle-flow"', 'id="usage-track"', 'id="live-launch" class="access-dialog flat"', 'id="live-stage"', 'list="live-cwd-recents"', 'id="live-cwd-recents"','id="drop-stage"', 'id="term-park"', 'id="drop-over"', 'id="toast"', 'id="term-bar"', 'id="find-input"', 'id="backdrop"', 'id="motion"', 'id="messages"', 'id="queued"', 'id="chat-home"', 'id="team-card"', '/js/chat.js', 'id="history-list"', 'id="agents-count"', 'id="agent-reply"', 'id="studio"', 'id="studio-root"', '/js/studio.js', 'href="/quiet.css"', 'id="open-studio"', 'id="session-icon"', 'window.SKD_WORKSPACE_DIR=', 'id="flow-stage"', 'id="flow-banner"', 'id="flow-quick"', '/js/flow-drawer.js']) expect(markup).toContain(marker)
     for (const gone of ['id="show-history"', 'data-dialog="session"', 'id="session"', 'id="live-recents"', 'id="new-conversation"', 'id="rail', 'with-rail', 'Design preview', 'id="live-flow']) expect(markup).not.toContain(gone)
     expect(markup).not.toContain('id="tabs"')
     expect(markup).not.toContain('Design preview')
@@ -299,3 +299,10 @@ describe('phone held sideways', () => {
     expect(stage).toContain('<button type="button" id="live-jump" class="live-jump" hidden></button>')
   })
 })
+
+test('the page runs one copy of the sidebar, so its drag and menu state is not split', async () => {
+  const markup = await (await app.handle(new Request('http://localhost/'))).text()
+  const scripts = [...markup.matchAll(/<script src="\/js\/([\w-]+\.js)"/g)].map(match => match[1]!)
+  const bundles = await Promise.all(scripts.map(async name => [name, await transpileClientModule(name)] as const))
+  expect(bundles.filter(([, code]) => code?.includes('/api/roster')).map(([name]) => name)).toEqual(['shell.js'])
+}, 60_000)

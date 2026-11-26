@@ -1,10 +1,11 @@
+import Sortable from 'sortablejs'
 import { getJson, readArray } from './shared'
 import { currentQueueItems, openQueueStream, QUEUE_KEY, queueGroup, queueRail } from './sidebar-queue'
-import { blendColor, fold, glide, settleIn } from './morph'
+import { blendColor, fold, glide, settleIn, still } from './morph'
 import { historyDay, historyOpen, type HistoryItem } from './chat-view'
 import { renameValue, sessionSlot, type Session } from './terminal-state'
 import { confirmButton } from './confirm-button'
-import { botMiniElement, botOf, botRowElement, presetBots, presetRowElement, railRows, readBots, rosterRows, sectionHead, shortTime, terminalRowElement, type BotRow, type RosterBot } from './roster'
+import { botMiniElement, botOf, botRowElement, droppedPinned, presetBots, presetRowElement, railRows, readBots, rosterRows, sectionHead, shortTime, terminalRowElement, type BotRow, type RosterBot } from './roster'
 
 type TerminalItem = Exclude<HistoryItem, { kind: 'chat' }>
 
@@ -12,6 +13,9 @@ const POLL_MS = 5000
 const RECENT_DAYS = new Set(['Today', 'Yesterday'])
 const SHORTCUT_SLOTS = 9
 const HIDDEN_KEY = 'skd.sidebar.hidden'
+const LONG_PRESS_MS = 400
+const DROP_CLICK_MS = 500
+const SAVE_FAILED = 'That change did not go through'
 const keyOf = (item: HistoryItem): string => `${item.kind}:${item.id}`
 const isLiveTerminal = (item: HistoryItem): boolean => item.kind === 'terminal' && item.live
 
@@ -55,7 +59,18 @@ let liveTerminals: Session[] | null = null
 let knownBots: RosterBot[] | null = null
 let reconnecting = false
 let historyLoaded = false
-let numbered: HistoryItem[] = []
+let numbered: Array<() => void> = []
+let pinned: string[] = []
+let pinVersion = 0
+let pinSaves = 0
+let shownRows: BotRow[] = []
+let menuKey: string | null = null
+let dragging = false
+let dragStarted = false
+let pressed = false
+let chosenByTouch = false
+let swallowClickUntil = 0
+let botBox: HTMLElement | null = null
 let hidden: Record<string, number> = readHidden()
 
 type PluginLink = { id: string; name: string; icon?: string; queueSource?: true }
@@ -257,9 +272,191 @@ function terminalRow(item: TerminalItem, now: number): HTMLElement {
   return wrap
 }
 
-function opensLatest<T extends HTMLAnchorElement>(element: T, row: BotRow): T {
-  element.onclick = (event) => { event.preventDefault(); open(row.latest) }
+function startChat(botId: string): void {
+  document.getElementById('new-chat')!.click()
+  dispatchEvent(new CustomEvent('quiet:pick-bot', { detail: { botId } }))
+}
+
+function openRow(row: BotRow): void {
+  if (row.latest) open(row.latest)
+  else startChat(row.id)
+}
+
+function opensRow<T extends HTMLAnchorElement>(element: T, row: BotRow): T {
+  element.onclick = (event) => { event.preventDefault(); openRow(row) }
   return element
+}
+
+function botItem(row: BotRow, now: number): HTMLElement {
+  const wrap = Object.assign(document.createElement('div'), { className: 'sb-item' })
+  const more = Object.assign(document.createElement('button'), { type: 'button', className: 'sb-menu', title: 'More' })
+  more.setAttribute('aria-label', `More for ${row.name}`)
+  more.setAttribute('aria-haspopup', 'menu')
+  more.setAttribute('aria-expanded', 'false')
+  more.innerHTML = '<svg aria-hidden="true"><use href="#more-icon"/></svg>'
+  more.onclick = () => { if (menuKey === row.key) closeMenu(true); else openMenu(row.key) }
+  wrap.append(opensRow(botRowElement(row, now), row), more)
+  return wrap
+}
+
+const pinnedIds = (): string[] => shownRows.filter(row => row.pinned).map(row => row.id)
+const swapped = (ids: readonly string[], at: number, to: number): string[] => ids.map((id, index) => index === at ? ids[to]! : index === to ? ids[at]! : id)
+
+function menuRow(label: string, iconId: string, action: () => void): HTMLButtonElement {
+  const button = Object.assign(document.createElement('button'), { type: 'button', className: 'row' })
+  button.setAttribute('role', 'menuitem')
+  button.innerHTML = `<svg aria-hidden="true"><use href="#${iconId}"/></svg>`
+  button.append(Object.assign(document.createElement('span'), { textContent: label }))
+  button.onclick = () => { closeMenu(false); action() }
+  return button
+}
+
+function openMenu(key: string): void {
+  if (menuKey === key) return
+  closeMenu(false)
+  const row = shownRows.find(entry => entry.key === key)
+  const wrap = sessionRow(key)?.closest<HTMLElement>('.sb-item')
+  if (!row || !wrap) return
+  menuKey = key
+  wrap.classList.add('menu-open')
+  wrap.querySelector('.sb-menu')?.setAttribute('aria-expanded', 'true')
+  const ids = pinnedIds()
+  const at = ids.indexOf(row.id)
+  const menu = document.createElement('div')
+  menu.className = 'popover row-menu'
+  menu.setAttribute('role', 'menu')
+  menu.setAttribute('aria-label', row.name)
+  menu.append(
+    at < 0 ? menuRow('Pin to top', 'pin-icon', () => void savePins([row.id, ...ids], key)) : menuRow('Unpin', 'pin-icon', () => void savePins(ids.filter(id => id !== row.id), key)),
+    ...(at > 0 ? [menuRow('Move up', 'up-icon', () => void savePins(swapped(ids, at, at - 1), key))] : []),
+    ...(at >= 0 && at < ids.length - 1 ? [menuRow('Move down', 'down-icon', () => void savePins(swapped(ids, at, at + 1), key))] : []),
+  )
+  wrap.append(menu)
+  menu.querySelector<HTMLButtonElement>('.row')?.focus()
+}
+
+function closeMenu(refocus: boolean): void {
+  const key = menuKey
+  if (key === null) return
+  menuKey = null
+  const wrap = sessionRow(key)?.closest<HTMLElement>('.sb-item')
+  wrap?.querySelector('.row-menu')?.remove()
+  wrap?.classList.remove('menu-open')
+  wrap?.querySelector('.sb-menu')?.setAttribute('aria-expanded', 'false')
+  if (refocus) sessionRow(key)?.focus()
+  paint(historyItems)
+}
+
+async function putPins(next: readonly string[]): Promise<string | null> {
+  try {
+    const response = await fetch('/api/roster', { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ pinned: next }) })
+    if (response.ok) return null
+    const payload = await response.json().catch(() => ({})) as { error?: string }
+    return payload.error ?? SAVE_FAILED
+  } catch {
+    return SAVE_FAILED
+  }
+}
+
+function showPins(next: string[], focusKey?: string): void {
+  pinned = next
+  pinVersion += 1
+  signature = ''
+  paint(historyItems)
+  if (focusKey) sessionRow(focusKey)?.focus()
+}
+
+async function savePins(next: string[], focusKey?: string): Promise<void> {
+  const before = pinned
+  showPins(next, focusKey)
+  pinSaves += 1
+  const failure = await putPins(next)
+  pinSaves -= 1
+  pinVersion += 1
+  if (failure === null) return
+  if (pinned === next) showPins(before)
+  dispatchEvent(new CustomEvent('quiet:toast', { detail: failure }))
+}
+
+function dropRow(from: number | undefined, to: number | undefined): void {
+  const next = from === undefined || to === undefined ? null : droppedPinned(shownRows.map(row => row.id), pinnedIds().length, from, to)
+  if (next !== null) { void savePins(next); return }
+  signature = ''
+  paint(historyItems)
+}
+
+const rowKeyAt = (target: EventTarget | null): string | null => target instanceof Element ? target.closest<HTMLElement>('.sb-bots .sb-row')?.dataset.key ?? null : null
+const isTouch = (event: Event | undefined): boolean => event?.type.startsWith('touch') === true || (event as PointerEvent | undefined)?.pointerType === 'touch'
+const pointerY = (event: Event | undefined): number => (event !== undefined && 'touches' in event ? (event as TouchEvent).touches[0] : event as MouseEvent | undefined)?.clientY ?? 0
+
+function clearSortableClick(): void {
+  const click = new Event('click', { bubbles: true })
+  const stop = (event: Event): void => { if (event === click) event.stopImmediatePropagation() }
+  document.addEventListener('click', stop, true)
+  document.documentElement.dispatchEvent(click)
+  document.removeEventListener('click', stop, true)
+}
+
+function release(): void {
+  if (!pressed) return
+  pressed = false
+  setTimeout(() => paint(historyItems))
+}
+
+function botList(): HTMLElement {
+  if (botBox) return botBox
+  const box = Object.assign(document.createElement('div'), { className: 'sb-bots' })
+  Sortable.create(box, {
+    draggable: '.sb-item', filter: '.sb-menu, .row-menu', preventOnFilter: false,
+    forceFallback: true, fallbackTolerance: 4, delay: LONG_PRESS_MS, delayOnTouchOnly: true, touchStartThreshold: 6,
+    animation: still() ? 0 : 150,
+    ghostClass: 'sb-drop', chosenClass: 'sb-chosen', fallbackClass: 'sb-dragging',
+    onChoose: (event: Sortable.SortableEvent & { originalEvent?: Event }) => {
+      dragging = true
+      dragStarted = false
+      chosenByTouch = isTouch(event.originalEvent)
+      box.style.setProperty('--grab-y', `${pointerY(event.originalEvent) - event.item.getBoundingClientRect().top}px`)
+    },
+    onStart: () => { dragStarted = true; closeMenu(false) },
+    onUnchoose: (event) => {
+      // Sortable eats the next click after a fallback drag that moved nothing; hand it this one
+      clearSortableClick()
+      if (dragStarted) return
+      dragging = false
+      const key = rowKeyAt(event.item?.querySelector('.sb-row') ?? null)
+      if (chosenByTouch && key !== null) { swallowClickUntil = performance.now() + DROP_CLICK_MS; openMenu(key) }
+      setTimeout(() => paint(historyItems))
+    },
+    onEnd: (event) => {
+      dragging = false
+      dragStarted = false
+      swallowClickUntil = performance.now() + DROP_CLICK_MS
+      dropRow(event.oldDraggableIndex, event.newDraggableIndex)
+    },
+  })
+  box.addEventListener('pointerdown', () => { pressed = true }, true)
+  addEventListener('pointerdown', () => { swallowClickUntil = 0 }, true)
+  for (const type of ['pointerup', 'pointercancel']) addEventListener(type, release, true)
+  addEventListener('click', (event) => {
+    if (performance.now() >= swallowClickUntil) return
+    swallowClickUntil = 0
+    event.preventDefault()
+    event.stopPropagation()
+  }, true)
+  box.addEventListener('contextmenu', (event) => {
+    const key = rowKeyAt(event.target)
+    if (key === null) return
+    event.preventDefault()
+    openMenu(key)
+  })
+  box.addEventListener('keydown', (event) => {
+    const key = rowKeyAt(event.target)
+    if (key === null || !((event.shiftKey && event.key === 'F10') || event.key === 'ContextMenu')) return
+    event.preventDefault()
+    openMenu(key)
+  })
+  botBox = box
+  return box
 }
 
 function dotElements(): Array<[string, HTMLElement]> {
@@ -288,33 +485,36 @@ function markSelected(): void {
 
 function paint(items: HistoryItem[]): void {
   historyItems = items
-  if (renaming) return
+  if (renaming || menuKey !== null || dragging || pressed) return
   const now = Date.now()
-  const bots = knownBots === null ? [] : rosterRows(items, knownBots)
+  const bots = knownBots === null ? [] : rosterRows(items, knownBots, pinned)
   const presets = historyLoaded && bots.length === 0 && knownBots !== null ? presetBots(knownBots) : []
   const minis = railRows(bots)
   const terminals = recentTerminals(visibleItems(withLiveTerminals(items, liveTerminals, now), hidden), now)
   const collapsed = document.getElementById('sb-shell')?.classList.contains('collapsed') === true
-  const order = collapsed ? minis.map(row => row.latest) : [...bots.map(row => row.latest), ...terminals]
-  const keys = numberedKeys(order)
-  numbered = keys.flatMap(key => order.filter(item => keyOf(item) === key))
-  const next = JSON.stringify([pluginRows.map(plugin => [plugin.id, plugin.name, plugin.icon ?? null, plugin.queueSource === true]), currentQueueItems().map(item => [item.source, item.id, item.title, item.state]), bots.map(row => [row.key, row.name, row.look, row.general, row.unavailable, row.needs, row.state, row.latest.id, row.latest.title]), terminals.map(item => [item.kind, item.id, item.title, isLiveTerminal(item)]), clearableItems(terminals).length, keys, presets.map(bot => [bot.id, bot.name, bot.look, bot.description]), reconnecting])
+  const openable = new Set(numberedKeys(collapsed ? [] : terminals))
+  const slots: Array<[string, () => void]> = [...(collapsed ? minis : bots).map((row): [string, () => void] => [row.key, () => openRow(row)]), ...terminals.filter(item => openable.has(keyOf(item))).map((item): [string, () => void] => [keyOf(item), () => open(item)])].slice(0, SHORTCUT_SLOTS)
+  const keys = slots.map(([key]) => key)
+  numbered = slots.map(([, run]) => run)
+  shownRows = bots
+  const next = JSON.stringify([pluginRows.map(plugin => [plugin.id, plugin.name, plugin.icon ?? null, plugin.queueSource === true]), currentQueueItems().map(item => [item.source, item.id, item.title, item.state]), bots.map(row => [row.key, row.name, row.look, row.general, row.unavailable, row.needs, row.state, row.latest?.id ?? null, row.latest?.title ?? row.description, row.pinned]), terminals.map(item => [item.kind, item.id, item.title, isLiveTerminal(item)]), clearableItems(terminals).length, keys, presets.map(bot => [bot.id, bot.name, bot.look, bot.description]), reconnecting])
   const list = document.getElementById('sidebar-list')!
-  if (next === signature) { patchTimes(list, new Map([...bots.map(row => [row.key, shortTime(row.latest.updatedAt, now)] as const), ...terminals.map(item => [`${item.kind}:${item.id}`, shortTime(item.updatedAt, now)] as const)])); return }
+  if (next === signature) { patchTimes(list, new Map([...bots.flatMap(row => row.latest ? [[row.key, shortTime(row.latest.updatedAt, now)] as const] : []), ...terminals.map(item => [`${item.kind}:${item.id}`, shortTime(item.updatedAt, now)] as const)])); return }
   signature = next
   const dots = dotColors()
+  const box = botList()
+  box.replaceChildren(...bots.map(row => botItem(row, now)))
   list.replaceChildren(
     ...(pluginRows.length > 0 ? [Object.assign(document.createElement('p'), { className: 'sb-day', textContent: 'Plugins' })] : []),
     ...pluginRows.flatMap(plugin => [pluginRow(plugin, 'sb-row'), ...queueGroup(currentQueueItems().filter(item => item.source === plugin.id), plugin.queueSource === true, plugin.id)]),
     sectionHead('Bots', bots.length + presets.length),
     ...(reconnecting ? [Object.assign(document.createElement('p'), { className: 'sb-reconnecting', textContent: 'Reconnecting…' })] : []),
-    ...bots.map(row => opensLatest(botRowElement(row, now), row)),
+    box,
     ...presets.map(bot => startsChat(presetRowElement(bot), bot.id)),
-    sectionHead('Groups', 0),
     ...(terminals.length > 0 ? [terminalsHeader(terminals), ...terminals.map(item => terminalRow(item, now))] : []),
   )
   const sourced = currentQueueItems().filter(item => pluginRows.some(plugin => plugin.id === item.source))
-  document.getElementById('sidebar-mini')!.replaceChildren(...pluginRows.map(plugin => pluginRow(plugin, 'sb-mini')), ...queueRail(sourced, pluginRows.some(plugin => plugin.queueSource === true)), ...minis.map(row => opensLatest(botMiniElement(row), row)))
+  document.getElementById('sidebar-mini')!.replaceChildren(...pluginRows.map(plugin => pluginRow(plugin, 'sb-mini')), ...queueRail(sourced, pluginRows.some(plugin => plugin.queueSource === true)), ...minis.map(row => opensRow(botMiniElement(row), row)))
   for (const [key, dot] of dotElements()) blendColor(dot, dots.get(key))
   markSelected()
 }
@@ -327,10 +527,7 @@ function patchTimes(list: HTMLElement, labels: ReadonlyMap<string, string>): voi
 }
 
 function startsChat(element: HTMLElement, botId: string): HTMLElement {
-  element.querySelector<HTMLButtonElement>('.sb-chat')!.onclick = () => {
-    document.getElementById('new-chat')!.click()
-    dispatchEvent(new CustomEvent('quiet:pick-bot', { detail: { botId } }))
-  }
+  element.querySelector<HTMLButtonElement>('.sb-chat')!.onclick = () => startChat(botId)
   return element
 }
 
@@ -338,8 +535,10 @@ let timer = 0
 async function poll(): Promise<void> {
   clearTimeout(timer)
   if (document.visibilityState === 'visible') {
-    const [feed, botFeed] = await Promise.all([getJson('/api/history'), getJson('/api/bots')])
+    const seen = pinVersion
+    const [feed, botFeed, rosterFeed] = await Promise.all([getJson('/api/history'), getJson('/api/bots'), getJson('/api/roster')])
     knownBots = (botFeed.ok ? readBots(botFeed.data) : null) ?? knownBots
+    if (rosterFeed.ok && Array.isArray(rosterFeed.data.pinned) && seen === pinVersion && pinSaves === 0) pinned = rosterFeed.data.pinned.filter((id): id is string => typeof id === 'string')
     reconnecting = !feed.ok || !botFeed.ok
     historyLoaded ||= feed.ok
     paint(feed.ok ? readArray(feed.data.items) as unknown as HistoryItem[] : historyItems)
@@ -358,11 +557,15 @@ if (typeof document !== 'undefined') {
   addEventListener('quiet:activity-scope', markSelected)
   document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') void poll() })
   document.addEventListener('keydown', (event) => {
+    if (event.key === 'Escape' && menuKey !== null) { event.preventDefault(); closeMenu(true); return }
     if (event.defaultPrevented || document.querySelector('dialog[open]')) return
-    const item = numbered[sessionSlot(event) ?? -1]
-    if (!item) return
+    const run = numbered[sessionSlot(event) ?? -1]
+    if (!run) return
     event.preventDefault()
-    open(item)
+    run()
+  })
+  document.addEventListener('click', (event) => {
+    if (menuKey !== null && !(event.target instanceof Element && event.target.closest('.row-menu, .sb-menu'))) closeMenu(false)
   })
   void poll()
   void loadPlugins()

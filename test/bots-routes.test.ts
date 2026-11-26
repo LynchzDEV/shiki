@@ -1,11 +1,11 @@
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test'
-import { mkdtemp, realpath, rm } from 'node:fs/promises'
+import { mkdtemp, readFile, realpath, rm } from 'node:fs/promises'
 import { homedir, tmpdir } from 'node:os'
 import { join } from 'node:path'
 
 import { Elysia } from 'elysia'
 
-import { createJobManager, type JobManager } from '../server/jobs'
+import { createJobManager, type JobManager, type JobRecord } from '../server/jobs'
 import type { EngineResolver, EngineResolverParams } from '../server/jobs-engine-iface'
 import { botsRoutes } from '../server/routes/bots'
 import { jobsRoutes } from '../server/routes/jobs'
@@ -238,6 +238,48 @@ describe('bots CRUD', () => {
   test('a rebinding host is refused', async () => {
     const response = await buildApp().handle(new Request('http://rebind.example/api/bots'))
     expect(response.status).toBe(403)
+  })
+})
+
+const withChats = (botIds: string[]): JobManager => {
+  const manager = createJobManager()
+  const roots = botIds.map((bot, index) => ({ id: `chat-${index}`, threadRoot: `chat-${index}`, purpose: 'chat', bot, label: 'old chat', status: 'done', startedAt: 1 }) as unknown as JobRecord)
+  return { ...manager, listJobs: () => roots }
+}
+
+describe('removed bots and the pinned roster', () => {
+  test('GET /api/bots lists removed bots separately', async () => {
+    await createBotStore().save(storedBot())
+    await createBotStore().save(storedBot({ id: 'kept', name: 'Kept' }))
+    const app = buildApp()
+    expect((await send(app, 'DELETE', '/api/bots/reader')).status).toBe(200)
+    const body = (await (await send(app, 'GET', '/api/bots')).json()) as { bots: Entry[]; removed: unknown[] }
+    expect(body.bots.map(bot => bot.id)).toEqual(['shikidan', 'kept'])
+    expect(body.removed).toEqual([{ id: 'reader', name: 'Reader', look: { kind: 'ofuda', palette: 'paper' } }])
+  })
+
+  test('PUT /api/roster validates and stores the order', async () => {
+    await createBotStore().save(storedBot())
+    await createBotStore().save(storedBot({ id: 'gone', name: 'Gone' }))
+    const app = buildApp(withChats(['gone']))
+    expect(await (await send(app, 'GET', '/api/roster')).json()).toEqual({ pinned: [] })
+    for (const body of [{}, { pinned: 'reader' }, { pinned: ['reader', 'reader'] }, { pinned: [1] }, { pinned: Array.from({ length: 51 }, (_, index) => `bot-${index}`) }]) {
+      const refused = await send(app, 'PUT', '/api/roster', body)
+      expect(refused.status, JSON.stringify(body)).toBe(400)
+      expect(await refused.json()).toEqual({ error: 'Send pinned as a list of bot ids.' })
+    }
+    const unknown = await send(app, 'PUT', '/api/roster', { pinned: ['reader', 'ghost'] })
+    expect(unknown.status).toBe(400)
+    expect(await unknown.json()).toEqual({ error: 'Unknown bot ghost.' })
+    const saved = await send(app, 'PUT', '/api/roster', { pinned: ['gone', 'reader', 'shikidan'] })
+    expect(await saved.json()).toEqual({ pinned: ['gone', 'reader', 'shikidan'] })
+    expect(JSON.parse(await readFile(join(configDir, 'roster.json'), 'utf8'))).toEqual({ pinned: ['gone', 'reader', 'shikidan'] })
+    await send(app, 'DELETE', '/api/bots/gone')
+    await send(app, 'DELETE', '/api/bots/reader')
+    expect(await (await send(app, 'GET', '/api/roster')).json()).toEqual({ pinned: ['gone', 'shikidan'] })
+    expect((await send(app, 'PUT', '/api/roster', { pinned: ['reader'] })).status).toBe(200)
+    expect(await (await send(app, 'GET', '/api/roster')).json()).toEqual({ pinned: [] })
+    expect((await buildApp().handle(new Request('http://rebind.example/api/roster'))).status).toBe(403)
   })
 })
 

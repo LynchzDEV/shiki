@@ -81,14 +81,45 @@ function readable(bot: Json): Json {
 
 function botRows(value: unknown): string {
   const recent = new Set(strings(isRecord(value) ? value.recent : []))
+  const pinned = strings(isRecord(value) ? value.pinned : [])
+  const pinMark = (bot: Json): string => pinned.includes(String(bot.id)) ? ` (pinned ${pinned.indexOf(String(bot.id)) + 1})` : ''
   return table(records(value, 'bots'), [
     { header: 'ID', value: (bot) => `${cell(bot.id)}${recent.has(String(bot.id)) ? ' *' : ''}` },
-    { header: 'NAME', value: (bot) => `${cell(bot.name)}${bot.unavailable ? ' (no longer available)' : ''}` },
+    { header: 'NAME', value: (bot) => `${cell(bot.name)}${pinMark(bot)}${bot.unavailable ? ' (no longer available)' : ''}` },
     { header: 'KIND', value: (bot) => cell(bot.kind) },
     { header: 'AI', value: (bot) => `${cell(bot.engine)}${bot.model ? ` · ${String(bot.model)}` : ''}` },
     { header: 'POWER', value: (bot) => POWER_LABEL[String(bot.power)] ?? cell(bot.power) },
     { header: 'ROLES', value: (bot) => strings(bot.roles).join(',') },
   ])
+}
+
+async function listBots(ctx: Context): Promise<void> {
+  const [bots, roster] = await Promise.all([ctx.client.get('/api/bots'), ctx.client.get('/api/roster')])
+  emit(ctx, { ...(isRecord(bots) ? bots : {}), pinned: strings(isRecord(roster) ? roster.pinned : []) }, botRows)
+}
+
+async function pinnedNow(ctx: Context): Promise<string[]> {
+  const roster = await ctx.client.get('/api/roster')
+  return strings(isRecord(roster) ? roster.pinned : [])
+}
+
+async function savePinned(ctx: Context, pinned: string[], done: string): Promise<void> {
+  emit(ctx, await ctx.client.put('/api/roster', { pinned }), () => `${done}\n`)
+}
+
+async function pinBot(ctx: Context): Promise<void> {
+  const id = arg(ctx, 'id')
+  const pinned = await pinnedNow(ctx)
+  await savePinned(ctx, pinned.includes(id) ? pinned : [...pinned, id], `Bot ${id} pinned.`)
+}
+
+async function unpinBot(ctx: Context): Promise<void> {
+  const id = arg(ctx, 'id')
+  await savePinned(ctx, (await pinnedNow(ctx)).filter((pinnedId) => pinnedId !== id), `Bot ${id} unpinned.`)
+}
+
+async function orderBots(ctx: Context): Promise<void> {
+  await savePinned(ctx, ctx.rest, ctx.rest.length === 0 ? 'No bots are pinned.' : `Pinned: ${ctx.rest.join(', ')}.`)
 }
 
 async function addBot(ctx: Context): Promise<void> {
@@ -190,8 +221,11 @@ const CWD_OPTION: Record<string, OptionSpec> = { cwd: { type: 'string', descript
 const YES_OPTION: Record<string, OptionSpec> = { yes: { type: 'boolean', description: 'confirm' } }
 
 export const botCommands: Command[] = [
-  { path: ['bots'], summary: 'List the bots', run: async (ctx) => emit(ctx, await ctx.client.get('/api/bots'), botRows) },
-  { path: ['bots', 'list'], summary: 'List the bots (* = recently used)', run: async (ctx) => emit(ctx, await ctx.client.get('/api/bots'), botRows) },
+  { path: ['bots'], summary: 'List the bots', run: listBots },
+  { path: ['bots', 'list'], summary: 'List the bots (* = recently used)', run: listBots },
+  { path: ['bots', 'pin'], args: ['id'], summary: 'Pin a bot to the top of the bot list, after the bots already pinned', run: pinBot },
+  { path: ['bots', 'unpin'], args: ['id'], summary: 'Unpin a bot', run: unpinBot },
+  { path: ['bots', 'order'], args: ['id...'], summary: 'Set the pinned bots, in this order; no id unpins them all', run: orderBots },
   { path: ['bots', 'show'], args: ['id'], summary: 'Show one bot', run: async (ctx) => emit(ctx, await ctx.client.get(botPath(arg(ctx, 'id'))), (value) => keyValue(readable(botOf(value)))) },
   {
     path: ['bots', 'add'], args: ['name'], summary: 'Create a bot',

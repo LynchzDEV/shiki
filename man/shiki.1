@@ -537,7 +537,21 @@ on an existing one refreshes it.
 Table of bots with the AI, what they may do (Talk only, Reads files, Full access) and the roles that can use them.
 A
 .B *
-marks recently used bots.
+marks recently used bots, and
+.BI "(pinned " n )
+marks the bots pinned to the top of the bot list, in their order.
+.B \-\-json
+adds the pinned ids as
+.BR pinned .
+.TP
+.BI "shiki bots pin " id
+Pin a bot to the top of the bot list, after the bots already pinned.
+.TP
+.BI "shiki bots unpin " id
+Unpin a bot; it goes back among the bots sorted by their newest chat.
+.TP
+.BI "shiki bots order " "\fR[\fIid\fR...]"
+Set the pinned bots, in this order; no id unpins them all.
 .TP
 .BI "shiki bots show " id
 One bot in full.
@@ -552,7 +566,7 @@ Characters, colours, starters and limits stay in the browser.
 Change only the options you give.
 .TP
 .BI "shiki bots remove " id " \fB\-\-yes\fR"
-Delete a bot; chats with it become read\-only.
+Delete a bot; chats with it become read\-only and keep its name and look.
 .TP
 .BI "shiki bots chat " "id prompt" " \fR[\fB\-\-cwd\fR \fIdir\fR] [\fB\-\-follow\fR]"
 Start a chat with a bot

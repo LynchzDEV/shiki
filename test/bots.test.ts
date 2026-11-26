@@ -1,9 +1,9 @@
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test'
-import { mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { resolveBotTurn } from '../server/bot-turn'
-import { SHIKIDAN_BOT, SHIKIDAN_BOT_ID, createBotStore, readBotRecents, resolveBot, type Bot } from '../server/bots'
+import { SHIKIDAN_BOT, SHIKIDAN_BOT_ID, createBotStore, readBotRecents, readRemovedBots, readRoster, resolveBot, saveRoster, type Bot } from '../server/bots'
 
 let configDir: string
 beforeEach(async () => {
@@ -49,6 +49,41 @@ describe('bot store', () => {
     await store.save(bot())
     await store.remove('legal')
     expect(await store.get('legal')).toBeNull()
+  })
+
+  test('deleting a bot keeps its name and look', async () => {
+    const store = createBotStore()
+    await store.save(bot())
+    await store.save(bot({ id: 'helper', name: 'Helper', look: { kind: 'kumo', palette: 'mint' } }))
+    await store.remove('legal')
+    await store.remove('helper')
+    expect(await readRemovedBots(configDir)).toEqual({ legal: { name: 'Legal check', look: { kind: 'ofuda', palette: 'paper' } }, helper: { name: 'Helper', look: { kind: 'kumo', palette: 'mint' } } })
+    expect((await stat(join(configDir, 'bots-removed.json'))).mode & 0o777).toBe(0o600)
+    expect((await store.list()).map(entry => entry.id)).toEqual([SHIKIDAN_BOT_ID])
+    await store.remove('never-saved')
+    expect(Object.keys(await readRemovedBots(configDir))).toEqual(['legal', 'helper'])
+  })
+
+  test('removed bots read as none when the file is missing or malformed, and a bad entry is dropped', async () => {
+    expect(await readRemovedBots(configDir)).toEqual({})
+    await writeFile(join(configDir, 'bots-removed.json'), '{nope')
+    expect(await readRemovedBots(configDir)).toEqual({})
+    await writeFile(join(configDir, 'bots-removed.json'), '[]')
+    expect(await readRemovedBots(configDir)).toEqual({})
+    await writeFile(join(configDir, 'bots-removed.json'), JSON.stringify({ ok: { name: 'Ok', look: { kind: 'kumo', palette: 'mint' } }, bad: { name: 3 } }))
+    expect(await readRemovedBots(configDir)).toEqual({ ok: { name: 'Ok', look: { kind: 'kumo', palette: 'mint' } } })
+  })
+
+  test('the roster keeps the pinned ids in order and reads a missing or malformed file as no pins', async () => {
+    expect(await readRoster(configDir)).toEqual({ pinned: [] })
+    await saveRoster(['b', 'a'], configDir)
+    expect(JSON.parse(await readFile(join(configDir, 'roster.json'), 'utf8'))).toEqual({ pinned: ['b', 'a'] })
+    expect((await stat(join(configDir, 'roster.json'))).mode & 0o777).toBe(0o600)
+    expect(await readRoster(configDir)).toEqual({ pinned: ['b', 'a'] })
+    for (const bad of ['{nope', '[]', '{"pinned":"a"}', '{"pinned":[1]}']) {
+      await writeFile(join(configDir, 'roster.json'), bad)
+      expect(await readRoster(configDir), bad).toEqual({ pinned: [] })
+    }
   })
 
   test('limits reject out-of-range values', async () => {

@@ -27,11 +27,12 @@ describe('bot tones', () => {
 })
 
 describe('roster and chat split', () => {
-  test('from 900px to 1199px an open sidebar and the main area take half each', () => {
-    expect(quiet).toContain('@media (min-width: 900px) and (max-width: 1199px) { .sb-shell:not(.collapsed) { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); } }')
+  test('there is no half-and-half split from 900px to 1199px', () => {
+    expect(quiet).not.toContain('(min-width: 900px) and (max-width: 1199px)')
+    expect(quiet).not.toMatch(/\.sb-shell[^{]*\{[^}]*minmax\(0, 1fr\) minmax\(0, 1fr\)/)
   })
 
-  test('the desktop sidebar keeps 264px from 1200px', () => {
+  test('the open bot list is 264px at every width from 900px', () => {
     expect(quiet).toContain('.sb-shell { display: grid; grid-template-columns: 264px minmax(0, 1fr);')
   })
 })

@@ -1,5 +1,6 @@
 import { beforeAll, expect, test } from 'bun:test'
 import { JSDOM, VirtualConsole } from 'jsdom'
+import Sortable from 'sortablejs'
 
 import { PHONE_TERMINAL_QUERY } from '../client/shared'
 import { ShellPage } from '../server/views/shell'
@@ -38,6 +39,10 @@ const bots = [
 let historyReply: () => Response = () => Response.json({ items: history })
 let workerMessage: (event: { data: unknown }) => void = () => {}
 let botsReply: () => Response = () => Response.json({ bots, recent: [], lastBotId: null })
+let rosterReply: () => Response = () => Response.json({ pinned: [] })
+let rosterSave: (body: unknown) => Response | Promise<Response> = (body) => Response.json(body)
+const rosterPuts: unknown[] = []
+const toasts: unknown[] = []
 const opened: unknown[] = []
 const phoneMedia = { matches: true, media: PHONE_TERMINAL_QUERY, addEventListener() {}, removeEventListener() {} }
 const flush = async (times = 6): Promise<void> => { for (let index = 0; index < times; index++) await new Promise(resolve => setTimeout(resolve, 0)) }
@@ -62,14 +67,17 @@ beforeAll(async () => {
     CSS: { escape: (value: string) => value },
     ResizeObserver: class { observe(): void {} unobserve(): void {} disconnect(): void {} },
   })
-  Object.defineProperty(globalThis, 'navigator', { configurable: true, value: { serviceWorker: { register: async () => ({}), ready: new Promise(() => {}), addEventListener: (_type: string, listener: (event: { data: unknown }) => void) => { workerMessage = listener } } } })
-  globalThis.fetch = (async (url: string) => {
+  Object.defineProperty(globalThis, 'navigator', { configurable: true, value: { userAgent: '', serviceWorker: { register: async () => ({}), ready: new Promise(() => {}), addEventListener: (_type: string, listener: (event: { data: unknown }) => void) => { workerMessage = listener } } } })
+  globalThis.fetch = (async (url: string, init?: RequestInit) => {
     if (String(url) === '/api/history') return historyReply()
     if (String(url) === '/api/bots') return botsReply()
+    if (String(url) === '/api/roster' && init?.method === 'PUT') { const body: unknown = JSON.parse(String(init.body)); rosterPuts.push(body); return rosterSave(body) }
+    if (String(url) === '/api/roster') return rosterReply()
     if (String(url).startsWith('/api/jobs/c-missing/thread')) return new Response('gone', { status: 404 })
     return Response.json({})
   }) as typeof fetch
   addEventListener('quiet:open-chat', (event) => opened.push((event as CustomEvent).detail))
+  addEventListener('quiet:toast', (event) => toasts.push((event as CustomEvent).detail))
   await import('../client/shell')
   await import('../client/sidebar')
   await import('../client/attention')
@@ -136,7 +144,7 @@ test('a bot with an unavailable preset shows the No longer available badge', () 
   expect(spirit('bot:churn').getAttribute('state')).toBe('sleep')
 })
 
-test('a chat whose bot was deleted shows Removed bot as no longer available', () => {
+test('a bot missing from both lists still shows Removed bot', () => {
   const gone = row('bot:deleted-bot')
   expect(gone.querySelector('.sb-t')?.textContent).toBe('Removed bot')
   expect(gone.hasAttribute('data-off')).toBe(true)
@@ -153,10 +161,11 @@ test('a running chat shows the thinking spirit', () => {
   expect(spirit('bot:super-dev').hasAttribute('calm')).toBe(true)
 })
 
-test('Groups shows its empty state', () => {
-  const groups = section('Groups')
-  expect(groups.querySelector('span')?.textContent).toBe('0')
-  expect(groups.nextElementSibling).toBe(section('Terminals'))
+test('the roster shows no Groups section', () => {
+  expect(section('Groups')).toBeUndefined()
+  expect(list().textContent).not.toContain('Groups')
+  expect(list().getAttribute('aria-label')).toBe('Bots and terminals')
+  expect([...list().querySelectorAll('.sb-day')].map(head => head.firstChild?.textContent)).toEqual(['Bots', 'Terminals'])
 })
 
 test('Terminals section lists open terminals', () => {
@@ -372,3 +381,241 @@ test('a chat that vanished sends the owner to New chat in the background, withou
   expect(shell.classList.contains('collapsed')).toBe(false)
 })
 
+
+const resetRoster = async (): Promise<void> => {
+  phoneMedia.matches = false
+  byId('sb-shell').classList.remove('collapsed')
+  historyReply = () => Response.json({ items: history })
+  botsReply = () => Response.json({ bots, recent: [], lastBotId: null })
+  rosterReply = () => Response.json({ pinned: [] })
+  rosterSave = (body) => Response.json(body)
+  rosterPuts.length = 0
+  toasts.length = 0
+  await refresh()
+}
+const pinnedKeys = (): string[] => [...list().querySelectorAll<HTMLElement>('.sb-row[data-kind="bot"]')].filter(element => element.querySelector('.sb-pin')).map(element => element.dataset.key!)
+const menuItems = (): string[] => [...list().querySelectorAll<HTMLElement>('.row-menu [role="menuitem"]')].map(item => item.textContent ?? '')
+const menuButton = (key: string): HTMLButtonElement => row(key).closest('.sb-item')!.querySelector<HTMLButtonElement>('.sb-menu')!
+const choose = (label: string): void => { [...list().querySelectorAll<HTMLButtonElement>('.row-menu [role="menuitem"]')].find(item => item.textContent === label)!.click() }
+const sortable = (): Sortable => Sortable.get(list().querySelector<HTMLElement>('.sb-bots')!)!
+const sortEvent = (fields: Record<string, unknown>): Sortable.SortableEvent => fields as unknown as Sortable.SortableEvent
+const startDrag = (pointer = 'mouse'): void => {
+  sortable().options.onChoose?.(sortEvent({ item: list().querySelector('.sb-bots .sb-item'), originalEvent: { type: pointer === 'touch' ? 'touchstart' : 'mousedown' } }))
+  sortable().options.onStart?.(sortEvent({}))
+}
+const tap = (element: HTMLElement): void => {
+  for (const type of ['pointerdown', 'pointerup']) element.dispatchEvent(new window.Event(type, { bubbles: true }))
+  element.click()
+}
+const endDrag = (from: number, to: number): void => {
+  sortable().options.onUnchoose?.(sortEvent({}))
+  sortable().options.onEnd?.(sortEvent({ oldDraggableIndex: from, newDraggableIndex: to }))
+}
+
+test('a chat of a deleted bot shows its real name as no longer available', async () => {
+  await resetRoster()
+  botsReply = () => Response.json({ bots, removed: [{ id: 'deleted-bot', name: 'Market research', look: { kind: 'kumo', palette: 'sky' } }], recent: [], lastBotId: null })
+  await refresh()
+  const gone = row('bot:deleted-bot')
+  expect(gone.querySelector('.sb-t')?.textContent).toBe('Market research')
+  expect(gone.hasAttribute('data-off')).toBe(true)
+  expect(gone.querySelector('.sb-l2 use')?.getAttribute('href')).toBe('#lock-icon')
+  expect(gone.querySelector('.sb-pv')?.textContent).toBe('No longer available')
+  expect(gone.getAttribute('style')).toContain('--tone: var(--tone-paper)')
+  expect(spirit('bot:deleted-bot').getAttribute('kind')).toBe('kumo')
+  expect(spirit('bot:deleted-bot').getAttribute('palette')).toBe('paper')
+  expect(spirit('bot:deleted-bot').getAttribute('state')).toBe('sleep')
+})
+
+test('pinned bots come first in pinned order', async () => {
+  await resetRoster()
+  rosterReply = () => Response.json({ pinned: ['super-dev', 'churn', 'never-heard-of'] })
+  await refresh()
+  expect(botKeys()).toEqual(['bot:super-dev', 'bot:churn', 'bot:release', 'bot:shikidan', 'bot:deleted-bot'])
+  expect(pinnedKeys()).toEqual(['bot:super-dev', 'bot:churn'])
+  expect(section('Bots').querySelector('span')?.textContent).toBe('5')
+  const glyph = row('bot:super-dev').querySelector<HTMLElement>('.sb-l1 .sb-pin')!
+  expect(glyph.getAttribute('title')).toBe('Pinned to top')
+  expect(glyph.querySelector('use')?.getAttribute('href')).toBe('#pin-icon')
+  expect(glyph.previousElementSibling?.className).toBe('sb-t')
+  expect(glyph.nextElementSibling?.tagName).toBe('TIME')
+  byId('sb-shell').classList.add('collapsed')
+  dispatchEvent(new window.Event('quiet:sidebar-toggle'))
+  expect([...byId('sidebar-mini').querySelectorAll<HTMLElement>('.sb-mini[data-kind="bot"]')].map(mini => mini.dataset.key)).toEqual(['bot:super-dev', 'bot:churn', 'bot:release', 'bot:shikidan', 'bot:deleted-bot'])
+  byId('sb-shell').classList.remove('collapsed')
+  dispatchEvent(new window.Event('quiet:sidebar-toggle'))
+})
+
+test('a pinned bot without chats shows and opens New chat with it', async () => {
+  await resetRoster()
+  botsReply = () => Response.json({ bots: [...bots, bot('docs', 'Docs gardener', 'preset', ['mochi', 'mint'])], recent: [], lastBotId: null })
+  rosterReply = () => Response.json({ pinned: ['docs'] })
+  await refresh()
+  expect(botKeys()[0]).toBe('bot:docs')
+  const docs = row('bot:docs')
+  expect(docs.querySelector('.sb-t')?.textContent).toBe('Docs gardener')
+  expect(docs.querySelector('.sb-pv')?.textContent).toBe('Docs gardener does its job')
+  expect(docs.querySelector('time')).toBeNull()
+  expect(docs.querySelector('.sb-pin')).not.toBeNull()
+  expect(spirit('bot:docs').getAttribute('kind')).toBe('mochi')
+  expect(list().querySelector('[data-kind="preset"]')).toBeNull()
+  const events: string[] = []
+  const record = (event: Event): void => { events.push(event.type === 'quiet:pick-bot' ? `pick:${(event as CustomEvent<{ botId: string }>).detail.botId}` : 'new-chat') }
+  addEventListener('quiet:new-chat', record)
+  addEventListener('quiet:pick-bot', record)
+  opened.length = 0
+  byId('conversation').hidden = false
+  docs.click()
+  removeEventListener('quiet:new-chat', record)
+  removeEventListener('quiet:pick-bot', record)
+  expect(events).toEqual(['new-chat', 'pick:docs'])
+  expect(opened).toEqual([])
+  expect(byId('welcome').hidden).toBe(false)
+})
+
+test('Move up/down reorders pinned rows', async () => {
+  await resetRoster()
+  rosterReply = () => Response.json({ pinned: ['super-dev', 'churn'] })
+  await refresh()
+  menuButton('bot:release').click()
+  expect(menuItems()).toEqual(['Pin to top'])
+  expect(menuButton('bot:release').getAttribute('aria-expanded')).toBe('true')
+  doc.activeElement!.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }))
+  expect(list().querySelector('.row-menu')).toBeNull()
+  expect(doc.activeElement).toBe(row('bot:release'))
+  menuButton('bot:churn').click()
+  expect(menuItems()).toEqual(['Unpin', 'Move up'])
+  choose('Move up')
+  expect(rosterPuts).toEqual([{ pinned: ['churn', 'super-dev'] }])
+  expect(botKeys().slice(0, 3)).toEqual(['bot:churn', 'bot:super-dev', 'bot:release'])
+  expect(list().querySelector('.row-menu')).toBeNull()
+  expect(doc.activeElement).toBe(row('bot:churn'))
+  await flush()
+  row('bot:churn').dispatchEvent(new window.MouseEvent('contextmenu', { bubbles: true, cancelable: true }))
+  expect(menuItems()).toEqual(['Unpin', 'Move down'])
+  choose('Move down')
+  expect(rosterPuts.at(-1)).toEqual({ pinned: ['super-dev', 'churn'] })
+  await flush()
+  row('bot:super-dev').dispatchEvent(new window.KeyboardEvent('keydown', { key: 'F10', shiftKey: true, bubbles: true, cancelable: true }))
+  expect(menuItems()).toEqual(['Unpin', 'Move down'])
+  choose('Unpin')
+  expect(rosterPuts.at(-1)).toEqual({ pinned: ['churn'] })
+  await flush()
+  menuButton('bot:release').click()
+  choose('Pin to top')
+  expect(rosterPuts.at(-1)).toEqual({ pinned: ['release', 'churn'] })
+  await flush()
+  expect(pinnedKeys()).toEqual(['bot:release', 'bot:churn'])
+})
+
+test('dropping a row in the pinned area pins it at that spot', async () => {
+  await resetRoster()
+  rosterReply = () => Response.json({ pinned: ['super-dev', 'churn'] })
+  await refresh()
+  startDrag()
+  historyReply = () => Response.json({ items: [chat('c-new', 'A new bot chat', NOW, { bot: 'churn' }), ...history] })
+  await refresh()
+  expect(botKeys()).toEqual(['bot:super-dev', 'bot:churn', 'bot:release', 'bot:shikidan', 'bot:deleted-bot'])
+  historyReply = () => Response.json({ items: history })
+  let save: (response: Response) => void = () => {}
+  rosterSave = () => new Promise(resolve => { save = resolve })
+  endDrag(2, 1)
+  expect(rosterPuts).toEqual([{ pinned: ['super-dev', 'release', 'churn'] }])
+  expect(botKeys()).toEqual(['bot:super-dev', 'bot:release', 'bot:churn', 'bot:shikidan', 'bot:deleted-bot'])
+  await refresh()
+  expect(pinnedKeys()).toEqual(['bot:super-dev', 'bot:release', 'bot:churn'])
+  save(Response.json({ pinned: ['super-dev', 'release', 'churn'] }))
+  rosterReply = () => Response.json({ pinned: ['super-dev', 'release', 'churn'] })
+  await refresh()
+  startDrag()
+  endDrag(3, 4)
+  expect(rosterPuts).toHaveLength(1)
+  expect(botKeys()).toEqual(['bot:super-dev', 'bot:release', 'bot:churn', 'bot:shikidan', 'bot:deleted-bot'])
+})
+
+test('dragging a pinned row below the group unpins it', async () => {
+  await resetRoster()
+  rosterReply = () => Response.json({ pinned: ['super-dev', 'release', 'churn'] })
+  await refresh()
+  startDrag()
+  endDrag(0, 4)
+  expect(rosterPuts).toEqual([{ pinned: ['release', 'churn'] }])
+  expect(botKeys()).toEqual(['bot:release', 'bot:churn', 'bot:shikidan', 'bot:super-dev', 'bot:deleted-bot'])
+  expect(row('bot:super-dev').querySelector('.sb-pin')).toBeNull()
+})
+
+test('a failed save puts the row back', async () => {
+  await resetRoster()
+  rosterReply = () => Response.json({ pinned: ['super-dev', 'churn'] })
+  await refresh()
+  rosterSave = () => Response.json({ error: 'Unknown bot release.' }, { status: 400 })
+  startDrag()
+  endDrag(2, 0)
+  expect(botKeys()[0]).toBe('bot:release')
+  await flush()
+  expect(botKeys()).toEqual(['bot:super-dev', 'bot:churn', 'bot:release', 'bot:shikidan', 'bot:deleted-bot'])
+  expect(toasts).toEqual(['Unknown bot release.'])
+  tap(menuButton('bot:churn'))
+  choose('Unpin')
+  expect(pinnedKeys()).toEqual(['bot:super-dev'])
+  await flush()
+  expect(pinnedKeys()).toEqual(['bot:super-dev', 'bot:churn'])
+  expect(toasts).toEqual(['Unknown bot release.', 'Unknown bot release.'])
+})
+
+test('a long press on a bot row opens its menu, and the tap that ends it does not open the chat', async () => {
+  await resetRoster()
+  opened.length = 0
+  sortable().options.onChoose?.(sortEvent({ item: row('bot:release').closest('.sb-item'), originalEvent: { type: 'touchstart' } }))
+  sortable().options.onUnchoose?.(sortEvent({ item: row('bot:release').closest('.sb-item') }))
+  expect(menuItems()).toEqual(['Pin to top'])
+  row('bot:release').click()
+  expect(opened).toEqual([])
+  doc.body.dispatchEvent(new window.MouseEvent('click', { bubbles: true }))
+  expect(list().querySelector('.row-menu')).toBeNull()
+  sortable().options.onChoose?.(sortEvent({ item: row('bot:release').closest('.sb-item'), originalEvent: { type: 'mousedown' } }))
+  sortable().options.onUnchoose?.(sortEvent({ item: row('bot:release').closest('.sb-item') }))
+  expect(list().querySelector('.row-menu')).toBeNull()
+})
+
+test('the tap that ends a long press does not pick the menu item that scrolled under the finger', async () => {
+  await resetRoster()
+  sortable().options.onChoose?.(sortEvent({ item: row('bot:release').closest('.sb-item'), originalEvent: { type: 'touchstart' } }))
+  sortable().options.onUnchoose?.(sortEvent({ item: row('bot:release').closest('.sb-item') }))
+  choose('Pin to top')
+  expect(menuItems()).toEqual(['Pin to top'])
+  expect(rosterPuts).toEqual([])
+  doc.body.dispatchEvent(new window.MouseEvent('click', { bubbles: true }))
+  expect(list().querySelector('.row-menu')).toBeNull()
+})
+
+test('a repaint waits while a finger is held on a bot row, so a long press keeps its row', async () => {
+  await resetRoster()
+  const held = row('bot:release')
+  held.dispatchEvent(new window.Event('pointerdown', { bubbles: true }))
+  historyReply = () => Response.json({ items: [chat('c-new', 'A new bot chat', NOW, { bot: 'churn' }), ...history] })
+  await refresh()
+  expect(row('bot:release')).toBe(held)
+  held.dispatchEvent(new window.Event('pointerup', { bubbles: true }))
+  await flush()
+  expect(row('bot:release')).not.toBe(held)
+  expect(botKeys()[0]).toBe('bot:churn')
+})
+
+test('on a phone, tapping Search while History is open closes a reopened roster and shows the welcome screen', async () => {
+  phoneMedia.matches = true
+  const shell = byId('sb-shell')
+  if (!byId('history').hidden) byId('search').click()
+  byId('new-chat').click()
+  byId('search').click()
+  await flush()
+  expect(byId('history').hidden).toBe(false)
+  expect(shell.classList.contains('collapsed')).toBe(true)
+  byId('phone-sessions').click()
+  expect(shell.classList.contains('collapsed')).toBe(false)
+  byId('search').click()
+  await flush()
+  expect(shell.classList.contains('collapsed')).toBe(true)
+  expect(byId('welcome').hidden).toBe(false)
+  expect(byId('history').hidden).toBe(true)
+})

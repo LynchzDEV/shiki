@@ -70,9 +70,42 @@ export function createBotStore(base = configDir()) {
   }
   async function remove(id: string): Promise<void> {
     if (id === SHIKIDAN_BOT_ID) throw new Error('The Shikidan bot is built-in and cannot be removed')
-    await rm(join(root, `${identifier.parse(id)}.json`), { force: true })
+    const file = join(root, `${identifier.parse(id)}.json`)
+    const bot = await get(id).catch(() => null)
+    if (bot) await atomicJson(removedFile(base), { ...await readRemovedBots(base), [bot.id]: { name: bot.name, look: bot.look } })
+    await rm(file, { force: true })
   }
   return { get, list, save, remove }
+}
+
+const removedBotSchema = botSchema.pick({ name: true, look: true })
+export type RemovedBot = z.infer<typeof removedBotSchema>
+const removedFile = (base: string) => join(base, 'bots-removed.json')
+
+export async function readRemovedBots(base = configDir()): Promise<Record<string, RemovedBot>> {
+  const parsed = await readJson(removedFile(base))
+  if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) return {}
+  return Object.fromEntries(Object.entries(parsed).flatMap(([id, entry]) => {
+    const removed = removedBotSchema.safeParse(entry)
+    return removed.success ? [[id, removed.data]] : []
+  }))
+}
+
+const rosterSchema = z.object({ pinned: z.array(z.string()) })
+const rosterFile = (base: string) => join(base, 'roster.json')
+
+export async function readRoster(base = configDir()): Promise<{ pinned: string[] }> {
+  const roster = rosterSchema.safeParse(await readJson(rosterFile(base)))
+  return { pinned: roster.success ? roster.data.pinned : [] }
+}
+
+export async function saveRoster(pinned: string[], base = configDir()): Promise<void> {
+  await mkdir(base, { recursive: true, mode: 0o700 })
+  await atomicJson(rosterFile(base), { pinned })
+}
+
+async function readJson(path: string): Promise<unknown> {
+  try { return JSON.parse(await readFile(path, 'utf8')) } catch { return null }
 }
 
 export async function resolveDraftBot(store: ReturnType<typeof createBotStore>, bot: Bot): Promise<ResolvedBot | { unavailable: string }> {

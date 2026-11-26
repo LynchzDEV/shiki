@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'bun:test'
 import { join } from 'node:path'
 
-import { shortTime } from '../client/roster'
+import { droppedPinned, shortTime } from '../client/roster'
 
 // Own process: client/shell.ts and client/sidebar.ts bind to the shell markup when they load, so they need their own DOM and module cache.
 test('bot roster (own process)', () => {
@@ -33,5 +33,33 @@ describe('shortTime', () => {
   })
   test('a time a little in the future still reads now', () => {
     expect(shortTime(now + 5_000, now)).toBe('now')
+  })
+})
+
+describe('droppedPinned: the pinned list after a drop, or null when nothing changes', () => {
+  const order = ['a', 'b', 'c', 'd']
+  test('a pinned row dropped among the pinned rows reorders them', () => {
+    expect(droppedPinned(order, 2, 1, 0)).toEqual(['b', 'a'])
+    expect(droppedPinned(order, 2, 0, 1)).toEqual(['b', 'a'])
+  })
+  test('a pinned row dragged below the pinned rows is unpinned', () => {
+    expect(droppedPinned(order, 2, 0, 2)).toEqual(['b'])
+    expect(droppedPinned(order, 2, 1, 3)).toEqual(['a'])
+  })
+  test('an unpinned row dropped at or above the last pinned row is pinned at that spot', () => {
+    expect(droppedPinned(order, 2, 3, 1)).toEqual(['a', 'd', 'b'])
+    expect(droppedPinned(order, 2, 2, 0)).toEqual(['c', 'a', 'b'])
+  })
+  test('an unpinned row dropped just below the pinned rows, or among the unpinned rows, changes nothing', () => {
+    expect(droppedPinned(order, 2, 3, 2)).toBeNull()
+    expect(droppedPinned(order, 2, 2, 3)).toBeNull()
+  })
+  test('with nothing pinned, a row dropped at the top is pinned', () => {
+    expect(droppedPinned(order, 0, 2, 0)).toEqual(['c'])
+  })
+  test('with nothing pinned a lower drop changes nothing, and a drop in place changes nothing', () => {
+    expect(droppedPinned(order, 0, 2, 1)).toBeNull()
+    expect(droppedPinned(order, 0, 0, 2)).toBeNull()
+    expect(droppedPinned(order, 2, 1, 1)).toBeNull()
   })
 })

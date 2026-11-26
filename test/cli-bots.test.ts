@@ -64,6 +64,48 @@ describe('shiki bots', () => {
     expect(lines[3]).toMatch(/^gone\s+Old \(no longer available\)\s+preset\s+claude · sonnet\s+Talk only/)
   })
 
+  test('bots list marks pinned bots with their place, and --json carries the pinned list', async () => {
+    const reply = (call: Call): Response => call.path === '/api/roster'
+      ? Response.json({ pinned: ['shikidan', 'bot-1'] })
+      : Response.json({ bots: [BOT, { ...BOT, id: 'shikidan', name: 'Shikidan' }, { ...BOT, id: 'bot-2', name: 'Other' }], recent: [], lastBotId: null })
+    const h = harness(reply)
+    expect(await main(['bots', 'list'], h.deps)).toBe(0)
+    const lines = h.out().split('\n')
+    expect(lines[1]).toMatch(/^bot-1\s+Grill \(pinned 2\)\s+preset/)
+    expect(lines[2]).toMatch(/^shikidan\s+Shikidan \(pinned 1\)\s+preset/)
+    expect(lines[3]).toMatch(/^bot-2\s+Other\s+preset/)
+    const json = harness(reply)
+    expect(await main(['bots', '--json'], json.deps)).toBe(0)
+    expect((JSON.parse(json.out()) as { pinned: string[]; bots: unknown[] })).toMatchObject({ pinned: ['shikidan', 'bot-1'], bots: [{ id: 'bot-1' }, { id: 'shikidan' }, { id: 'bot-2' }] })
+  })
+
+  test('shiki bots pin/unpin/order send the expected body', async () => {
+    let pinned = ['a', 'b']
+    const h = harness((call) => {
+      if (call.method === 'PUT') pinned = call.body!.pinned as string[]
+      return Response.json({ pinned })
+    })
+    expect(await main(['bots', 'pin', 'c'], h.deps)).toBe(0)
+    expect(h.calls).toEqual([{ method: 'GET', path: '/api/roster', body: undefined }, { method: 'PUT', path: '/api/roster', body: { pinned: ['a', 'b', 'c'] } }])
+    expect(h.out()).toBe('Bot c pinned.\n')
+    expect(await main(['bots', 'pin', 'a'], h.deps)).toBe(0)
+    expect(h.calls[3]!.body).toEqual({ pinned: ['a', 'b', 'c'] })
+    expect(await main(['bots', 'unpin', 'b'], h.deps)).toBe(0)
+    expect(h.calls[5]).toEqual({ method: 'PUT', path: '/api/roster', body: { pinned: ['a', 'c'] } })
+    expect(await main(['bots', 'order', 'c', 'shikidan'], h.deps)).toBe(0)
+    expect(h.calls[6]).toEqual({ method: 'PUT', path: '/api/roster', body: { pinned: ['c', 'shikidan'] } })
+    expect(h.calls).toHaveLength(7)
+    expect(await main(['bots', 'order'], h.deps)).toBe(0)
+    expect(h.calls[7]!.body).toEqual({ pinned: [] })
+    expect(h.out()).toBe('Bot c pinned.\nBot a pinned.\nBot b unpinned.\nPinned: c, shikidan.\nNo bots are pinned.\n')
+  })
+
+  test("bots pin prints the server's refusal", async () => {
+    const h = harness((call) => call.method === 'PUT' ? Response.json({ error: 'Unknown bot ghost.' }, { status: 400 }) : Response.json({ pinned: [] }))
+    expect(await main(['bots', 'pin', 'ghost'], h.deps)).toBe(1)
+    expect(h.err()).toContain('Unknown bot ghost.')
+  })
+
   test('bots add sends the expected body', async () => {
     const h = harness(() => Response.json({ bot: { ...BOT, id: 'bot-9' } }))
     expect(await main(['bots', 'add', 'Grill', '--kind', 'preset', '--tools', 'read,web', '--role', 'biz', '--project', '~/x'], h.deps)).toBe(0)

@@ -1056,7 +1056,6 @@ a.pill:hover { color: var(--accent); }
 .toolbar nav[aria-label="Session activity"] { margin-left: auto; }
 .sb-shell { display: grid; grid-template-columns: 264px minmax(0, 1fr); height: 100dvh; }
 .sb-shell.collapsed { grid-template-columns: 60px minmax(0, 1fr); }
-@media (min-width: 900px) and (max-width: 1199px) { .sb-shell:not(.collapsed) { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); } }
 .sb { position: relative; z-index: 1; display: flex; flex-direction: column; gap: 6px; padding: 16px 14px; background: var(--paper); min-height: 0; min-width: 0; }
 .sb-open, .sb-strip { display: contents; }
 .sb-shell.collapsed .sb-open, .sb-shell:not(.collapsed) .sb-strip { display: none; }
@@ -1173,6 +1172,23 @@ body:has(#welcome:not([hidden])) :is(.phone-logo, .sb-strip-logo) { display: non
 .sb-item:has(.sb-morph[data-armed="true"]) :is(.sb-t, .sb-pv) { mask-image: linear-gradient(90deg, #000 calc(100% - 40px), transparent calc(100% - 6px)); }
 .sb-item:has(.sb-rename) .sb-morph { display: none; }
 .sb-item:is(:hover, :has(.sb-morph:focus-visible, .sb-morph[data-armed="true"])) .sb-l1 time { visibility: hidden; }
+.sb-pin { flex: none; align-self: center; width: 13px; height: 13px; color: var(--accent); }
+.sb-pin svg { display: block; width: 13px; height: 13px; stroke-width: 1.6; }
+.sb-bots .sb-row { -webkit-touch-callout: none; -webkit-user-select: none; user-select: none; }
+.sb-menu { position: absolute; top: 50%; right: 12px; translate: 0 -50%; display: grid; place-items: center; width: 22px; height: 22px; min-height: 0; padding: 0; border: 0; border-radius: var(--r-xs); background: color-mix(in srgb, var(--hi) 55%, var(--paper)); color: var(--muted); box-shadow: none; opacity: 0; pointer-events: none; cursor: pointer; }
+.sb-menu svg { width: 14px; height: 14px; }
+.sb-menu:hover { color: var(--text-strong); }
+.sb-item:is(:hover, :focus-within, .menu-open) .sb-menu { opacity: 1; pointer-events: auto; }
+.sb-bots .sb-item:is(:hover, :focus-within, .menu-open) .sb-l1 :is(time, .sb-pin) { visibility: hidden; }
+.sb-item.menu-open { z-index: 4; }
+.sb-item:is(.menu-open, .sb-chosen) .sb-row { background: color-mix(in srgb, var(--hi) 30%, var(--paper)); }
+.sb-item.sb-drop { z-index: 100001; }
+.sb-item.sb-drop > * { visibility: hidden; }
+.sb-item.sb-drop::before { content: ''; position: absolute; top: 0; left: 8px; right: 8px; height: 2px; border-radius: 1px; background: var(--accent); }
+/* Sortable writes opacity .8 and z-index 100000 inline on the drag clone */
+.sb-item.sb-dragging { opacity: 1 !important; translate: 0 calc(var(--grab-y, 0px) + 6px); }
+.sb-item.sb-dragging .sb-row { background: var(--paper); box-shadow: var(--raised); }
+.sb-item.sb-dragging :is(.sb-menu, .row-menu) { display: none; }
 .confirm-morph { display: inline-grid; place-items: center; padding: 4px 10px; border: 0; border-radius: var(--r-xs); corner-shape: var(--corner); background: transparent; color: var(--danger); font-weight: 500; box-shadow: none; transition: background-color var(--t) var(--ease), color var(--t) var(--ease); }
 .confirm-morph > span { grid-area: 1 / 1; white-space: nowrap; transition: opacity var(--t) var(--ease), translate var(--t) var(--ease); }
 .confirm-morph > span:last-child { opacity: 0; translate: 6px 0; }
@@ -1626,7 +1642,7 @@ dialog, .access-dialog, .confirm-dialog { max-width: calc(100vw - 32px); max-hei
   .sb-shell:not(.collapsed) .sb-list { flex: 1; overflow: auto; }
 }
 @media (min-width: 900px) and (max-width: 1100px) and (pointer: coarse) and (orientation: landscape) {
-  .sb-shell, .sb-shell.collapsed { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); transition: none; }
+  .sb-shell, .sb-shell.collapsed { grid-template-columns: 264px minmax(0, 1fr); transition: none; }
   .sb-shell.collapsed .sb-open { display: contents; }
   .sb-shell.collapsed .sb-strip { display: none; }
   .sb-shell.collapsed .sb { align-items: stretch; padding: 16px 14px; gap: 6px; }
@@ -1634,7 +1650,7 @@ dialog, .access-dialog, .confirm-dialog { max-width: calc(100vw - 32px); max-hei
   .sb .sb-icon { width: 44px; height: 44px; }
   .sb-new, .sb-link, .sb-row { min-height: 44px; }
   .sb-chat { min-height: 44px; }
-  .nt-panel { max-width: calc(50vw - 24px); }
+  .nt-panel { max-width: calc(100vw - 264px - 24px); }
 }
 .q-land { width: min(760px, 94vw); }
 .q-land-body { max-height: 62vh; overflow: auto; margin-bottom: 14px; font-size: 13.5px; line-height: 1.6; }

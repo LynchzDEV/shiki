@@ -215,7 +215,7 @@ test('the sidebar lists enabled plugins with a screen under a Plugins heading, b
   await flush()
   const list = byId('sidebar-list')
   const headings = [...list.querySelectorAll('.sb-day')].map(day => day.firstChild?.textContent)
-  expect(headings).toEqual(['Plugins', 'Bots', 'Groups'])
+  expect(headings).toEqual(['Plugins', 'Bots'])
   const rows = [...list.querySelectorAll('a.sb-row[data-kind="plugin"]')]
   expect(rows).toHaveLength(1)
   expect(rows[0]!.dataset.key).toBe('plugin:hello-board')

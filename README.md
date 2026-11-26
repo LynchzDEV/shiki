@@ -81,7 +81,7 @@ The **Flow** button shows the same work as a graph: nodes for each step and agen
 
 ### Sidebar and terminals
 
-The sidebar on the left lists your chats and live terminals, grouped by Today, Yesterday and Earlier. A dot shows what needs attention: purple while working, green for a live terminal or landed work, red when something needs you. It starts collapsed as a slim icon strip; the toggle slides it open.
+The sidebar on the left is your bot list. Each bot you have chatted with has one row with its spirit, its name, how long since your last chat and that chat's last line. Click a row to open that chat. Bots you pin come first, in your order. Drag a row in among them to pin it there (with none pinned yet, drop it at the top), drag a pinned row below them to unpin it, or use its menu: right-click, long-press on a phone, or hover and click ⋯. The menu offers Pin to top, Unpin, Move up and Move down. The other bots follow, newest chat first. A deleted bot's old chats keep its name, shown asleep and marked No longer available. Under the bots are your live and recent Terminals. The footer opens Bots, Connectors and Marketplace, then your account. Every past chat and session is under the search button. From 900px wide the list starts open at 264px, and the toggle folds it to a slim strip of bot spirits. On a phone the list is the first screen.
 
 **New terminal** opens Claude Code, GLM, Codex or any connected agent in a real terminal, in any folder under your home. Terminals live in the sidebar next to your chats:
 

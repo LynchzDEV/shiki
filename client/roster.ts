@@ -1,40 +1,55 @@
 import { opensScreen } from '../server/views/screen-link'
 import { chatSignal, type HistoryItem } from './chat-view'
-import { readArray, terminalEngineName } from './shared'
+import { readArray, terminalEngineName, type JsonRecord } from './shared'
 
 type ChatItem = Extract<HistoryItem, { kind: 'chat' }>
 export type BotLook = { kind: string; palette: string }
 export type RosterBot = { id: string; name: string; description: string; kind: string; look: BotLook; unavailable: boolean; usable: boolean }
 export type SpiritState = 'thinking' | 'sleep' | 'idle'
-export type BotRow = { key: string; name: string; look: BotLook; general: boolean; unavailable: boolean; needs: boolean; state: SpiritState; latest: ChatItem }
+export type BotRow = { key: string; id: string; name: string; description: string; look: BotLook; general: boolean; unavailable: boolean; needs: boolean; state: SpiritState; latest: ChatItem | null; pinned: boolean }
 
 const SHIKIDAN_BOT_ID = 'shikidan'
 const MAX_MINIS = 5
 const REMOVED_BOT: RosterBot = { id: '', name: 'Removed bot', description: '', kind: 'personal', look: { kind: 'mochi', palette: 'paper' }, unavailable: true, usable: false }
 const UNAVAILABLE = 'No longer available'
+const PINNED = 'Pinned to top'
 
 export const botOf = (chat: ChatItem): string => chat.bot ?? SHIKIDAN_BOT_ID
 
 export function readBots(payload: Record<string, unknown>): RosterBot[] | null {
   if (!Array.isArray(payload.bots)) return null
-  return readArray(payload.bots).flatMap(bot => {
+  const removed = readArray(payload.removed).map((bot): JsonRecord => ({ ...bot, kind: 'personal', unavailable: UNAVAILABLE, usable: false }))
+  return [...readArray(payload.bots), ...removed].flatMap(bot => {
     const look = bot.look as Partial<BotLook> | undefined
     if (typeof bot.id !== 'string' || typeof bot.name !== 'string' || typeof look?.kind !== 'string' || typeof look.palette !== 'string') return []
     return [{ id: bot.id, name: bot.name, description: typeof bot.description === 'string' ? bot.description : '', kind: String(bot.kind), look: { kind: look.kind, palette: look.palette }, unavailable: typeof bot.unavailable === 'string', usable: bot.usable === true }]
   })
 }
 
-export function rosterRows(items: readonly HistoryItem[], bots: readonly RosterBot[]): BotRow[] {
+export function rosterRows(items: readonly HistoryItem[], bots: readonly RosterBot[], pinned: readonly string[] = []): BotRow[] {
   const chats = items.filter((item): item is ChatItem => item.kind === 'chat').sort((a, b) => b.updatedAt - a.updatedAt)
   const newest = new Map<string, ChatItem>()
   for (const chat of chats) if (!newest.has(botOf(chat))) newest.set(botOf(chat), chat)
-  return [...newest].map(([id, latest]) => {
+  const shownPins = pinned.filter(id => newest.has(id) || bots.some(entry => entry.id === id))
+  return [...shownPins, ...[...newest.keys()].filter(id => !shownPins.includes(id))].map(id => {
     const bot = bots.find(entry => entry.id === id) ?? REMOVED_BOT
+    const latest = newest.get(id) ?? null
     return {
-      key: `bot:${id}`, name: bot.name, look: bot.unavailable ? { ...bot.look, palette: 'paper' } : bot.look, general: bot.kind === 'general', unavailable: bot.unavailable, needs: chatSignal(latest.running, latest.agents).state === 'needs-you',
-      state: bot.unavailable ? 'sleep' : latest.running ? 'thinking' : 'idle', latest,
+      key: `bot:${id}`, id, name: bot.name, description: bot.description, look: bot.unavailable ? { ...bot.look, palette: 'paper' } : bot.look, general: bot.kind === 'general', unavailable: bot.unavailable,
+      needs: latest !== null && chatSignal(latest.running, latest.agents).state === 'needs-you', state: bot.unavailable ? 'sleep' : latest?.running ? 'thinking' : 'idle', latest, pinned: shownPins.includes(id),
     }
   })
+}
+
+export function droppedPinned(order: readonly string[], pinnedCount: number, from: number, to: number): string[] | null {
+  const moved = order[from]
+  if (moved === undefined || from === to) return null
+  if (pinnedCount === 0) return to === 0 ? [moved] : null
+  const next = order.filter((_, index) => index !== from)
+  next.splice(to, 0, moved)
+  const wasPinned = from < pinnedCount
+  if (to >= pinnedCount) return wasPinned ? next.slice(0, pinnedCount - 1) : null
+  return next.slice(0, wasPinned ? pinnedCount : pinnedCount + 1)
 }
 
 export const railRows = (rows: readonly BotRow[]): BotRow[] => rows.slice(0, MAX_MINIS)
@@ -67,7 +82,7 @@ function spiritOf(look: BotLook, state: SpiritState, size: number): HTMLElement 
   return element
 }
 
-type RowParts = { key: string; kind: string; name: string; time?: string; preview: string; tone?: 'busy' | 'live'; badge?: string; needs?: boolean; off?: boolean; palette?: string; tile: HTMLElement | string }
+type RowParts = { key: string; kind: string; name: string; time?: string; pinned?: boolean; preview: string; tone?: 'busy' | 'live'; badge?: string; needs?: boolean; off?: boolean; palette?: string; tile: HTMLElement | string }
 
 function rosterRow<E extends HTMLElement>(element: E, parts: RowParts): E {
   element.classList.add('sb-row', 'sb-roster')
@@ -80,6 +95,7 @@ function rosterRow<E extends HTMLElement>(element: E, parts: RowParts): E {
   else tile.append(parts.tile)
   const top = tag('span', 'sb-l1')
   top.append(tag('strong', 'sb-t', parts.name))
+  if (parts.pinned) top.insertAdjacentHTML('beforeend', `<span class="sb-pin" role="img" title="${PINNED}" aria-label="${PINNED}"><svg aria-hidden="true"><use href="#pin-icon"/></svg></span>`)
   if (parts.time !== undefined) top.append(tag('time', '', parts.time))
   const bottom = tag('span', 'sb-l2')
   if (parts.badge) {
@@ -98,11 +114,12 @@ function rosterRow<E extends HTMLElement>(element: E, parts: RowParts): E {
 }
 
 const link = (href: string): HTMLAnchorElement => Object.assign(document.createElement('a'), { href })
+const rowLink = (row: BotRow): HTMLAnchorElement => link(row.latest ? `?chat=${encodeURIComponent(row.latest.id)}` : '#')
 
 export function botRowElement(row: BotRow, now: number): HTMLAnchorElement {
-  return rosterRow(link(`?chat=${encodeURIComponent(row.latest.id)}`), {
-    key: row.key, kind: 'bot', name: row.name, time: shortTime(row.latest.updatedAt, now),
-    preview: row.unavailable ? UNAVAILABLE : row.latest.title, ...(row.state === 'thinking' ? { tone: 'busy' as const } : {}),
+  return rosterRow(rowLink(row), {
+    key: row.key, kind: 'bot', name: row.name, ...(row.latest ? { time: shortTime(row.latest.updatedAt, now) } : {}), pinned: row.pinned,
+    preview: row.unavailable ? UNAVAILABLE : row.latest?.title ?? row.description, ...(row.state === 'thinking' ? { tone: 'busy' as const } : {}),
     ...(row.unavailable ? {} : row.needs ? { badge: 'Needs your OK', needs: true } : row.general ? { badge: 'General' } : {}), off: row.unavailable, palette: row.look.palette, tile: spiritOf(row.look, row.state, 34),
   })
 }
@@ -129,10 +146,10 @@ export function presetRowElement(bot: RosterBot): HTMLDivElement {
 }
 
 export function botMiniElement(row: BotRow): HTMLAnchorElement {
-  const element = tag('a', 'sb-mini sb-bot-mini')
+  const element = rowLink(row)
+  element.className = 'sb-mini sb-bot-mini'
   element.dataset.kind = 'bot'
   element.dataset.key = row.key
-  element.href = `?chat=${encodeURIComponent(row.latest.id)}`
   element.title = row.name
   element.setAttribute('aria-label', row.name)
   element.style.setProperty('--tone', `var(--tone-${row.look.palette})`)
