@@ -1,0 +1,167 @@
+import { afterEach, beforeEach, describe, expect, test } from 'bun:test'
+import { access, mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import type { ResolvedBot } from '../server/bots'
+import {
+  DEFAULT_POLICY, PolicyError, effectiveProjects, effectiveTools, mayOpenTerminal, powerTag, readPolicy, setAccess, setReadProjects,
+  type Policy,
+} from '../server/tool-policy'
+
+let configDir: string
+beforeEach(async () => {
+  configDir = await mkdtemp(join(tmpdir(), 'mc-policy-'))
+  process.env.SKD_CONFIG_DIR = configDir
+})
+afterEach(async () => {
+  delete process.env.SKD_CONFIG_DIR
+  await rm(configDir, { recursive: true, force: true })
+})
+
+const bot = (overrides: Partial<ResolvedBot> = {}) => ({
+  tools: { read: true, edit: true, web: true }, projects: ['/home/a/kchat', '/home/a/other'], preset: null, ...overrides,
+}) as ResolvedBot
+const policy = (biz: Partial<Policy['biz']> = {}): Policy => ({ ...DEFAULT_POLICY, biz: { ...DEFAULT_POLICY.biz, ...biz } })
+
+describe('effective tools', () => {
+  test("admin gets the bot's switches as allowed or off", () => {
+    const tools = effectiveTools(bot({ tools: { read: true, edit: false, web: true } }), 'admin', DEFAULT_POLICY)
+    expect(tools).toEqual({ read: 'allowed', edit: 'off', web: 'allowed' })
+  })
+
+  test("a role's off beats a bot's on", () => {
+    expect(effectiveTools(bot(), 'biz', policy({ web: 'off' })).web).toBe('off')
+  })
+
+  test('a bot switch that is off stays off whatever the role allows', () => {
+    expect(effectiveTools(bot({ tools: { read: false, edit: false, web: true } }), 'biz', policy()).read).toBe('off')
+  })
+
+  test('a member never gets edit even if the policy object says so', () => {
+    const forged = { ...DEFAULT_POLICY, biz: { ...DEFAULT_POLICY.biz, edit: 'allowed' } } as unknown as Policy
+    expect(effectiveTools(bot(), 'biz', forged).edit).toBe('off')
+    expect(powerTag(effectiveTools(bot(), 'biz', forged))).toBe('read')
+  })
+
+  test('ask passes through', () => {
+    expect(effectiveTools(bot(), 'biz', policy({ read: 'ask' })).read).toBe('ask')
+  })
+})
+
+describe('effective projects', () => {
+  test("a member keeps the bot's projects inside the role's readProjects", () => {
+    const granted = policy({ readProjects: ['/home/a/kchat'] })
+    expect(effectiveProjects(bot({ projects: ['/home/a/kchat', '/home/a/kchat/app', '/home/a/kchat-old', '/home/a/other'] }), 'biz', granted))
+      .toEqual(['/home/a/kchat', '/home/a/kchat/app'])
+  })
+
+  test('a member with no readProjects sees none', () => {
+    expect(effectiveProjects(bot(), 'biz', DEFAULT_POLICY)).toEqual([])
+  })
+
+  test("admin sees all of the bot's projects", () => {
+    expect(effectiveProjects(bot(), 'admin', DEFAULT_POLICY)).toEqual(['/home/a/kchat', '/home/a/other'])
+  })
+})
+
+describe('setAccess', () => {
+  test('edit cannot be set above off for biz, po or dev', async () => {
+    await expect(setAccess('dev', 'edit', 'allowed')).rejects.toThrow(PolicyError)
+    await expect(setAccess('dev', 'edit', 'allowed')).rejects.toThrow('Edit projects and run commands is admin only.')
+  })
+
+  test('terminal exists only for dev', async () => {
+    await expect(setAccess('biz', 'terminal', 'allowed')).rejects.toThrow('Terminals are for Dev only.')
+    await expect(setAccess('po', 'terminal', 'ask')).rejects.toThrow(PolicyError)
+    expect((await setAccess('dev', 'terminal', 'allowed')).dev.terminal).toBe('allowed')
+  })
+
+  test('later tools stay off', async () => {
+    await expect(setAccess('po', 'slack', 'allowed')).rejects.toThrow("Slack isn't available yet.")
+    await expect(setAccess('po', 'mcp', 'ask')).rejects.toThrow("MCP servers isn't available yet.")
+    expect((await setAccess('po', 'slack', 'off')).po.read).toBe('allowed')
+    await expect(access(join(configDir, 'tool-policy.json'))).rejects.toThrow()
+  })
+
+  test('an unknown access level is rejected and nothing is written', async () => {
+    await expect(setAccess('biz', 'web', 'maybe' as never)).rejects.toThrow('Unknown access level.')
+    await expect(access(join(configDir, 'tool-policy.json'))).rejects.toThrow()
+  })
+
+  test('admin policy cannot be changed', async () => {
+    await expect(setAccess('admin', 'read', 'off')).rejects.toThrow('Admin always has every tool.')
+  })
+
+  test('unknown role or tool is rejected', async () => {
+    await expect(setAccess('nobody' as never, 'read', 'off')).rejects.toThrow('Unknown role or tool.')
+    await expect(setAccess('biz', 'teleport', 'off')).rejects.toThrow('Unknown role or tool.')
+  })
+
+  test('a change persists and leaves other roles alone', async () => {
+    await setAccess('biz', 'web', 'ask')
+    const stored = await readPolicy()
+    expect(stored.biz.web).toBe('ask')
+    expect(stored.po.web).toBe('allowed')
+  })
+})
+
+describe('setReadProjects', () => {
+  test('stores the list for a member role', async () => {
+    const stored = await setReadProjects('po', ['/home/a/kchat'])
+    expect(stored.po.readProjects).toEqual(['/home/a/kchat'])
+    expect((await readPolicy()).po.readProjects).toEqual(['/home/a/kchat'])
+  })
+
+  test('admin has no read projects list', async () => {
+    await expect(setReadProjects('admin', [])).rejects.toThrow('Admin always has every tool.')
+  })
+})
+
+describe('readPolicy', () => {
+  test('returns the defaults when nothing is stored', async () => {
+    expect(await readPolicy()).toEqual(DEFAULT_POLICY)
+  })
+
+  test('merges a partial stored file over the defaults', async () => {
+    await writeFile(join(configDir, 'tool-policy.json'), JSON.stringify({ biz: { web: 'off' } }))
+    const stored = await readPolicy()
+    expect(stored.biz).toEqual({ ...DEFAULT_POLICY.biz, web: 'off' })
+    expect(stored.dev.terminal).toBe('off')
+  })
+
+  test('rejects a stored file that grants a member edit', async () => {
+    await writeFile(join(configDir, 'tool-policy.json'), JSON.stringify({ biz: { edit: 'allowed' } }))
+    await expect(readPolicy()).rejects.toThrow()
+  })
+
+  test('returns a copy, not the shared defaults', async () => {
+    const first = await readPolicy()
+    first.biz.web = 'off'
+    expect((await readPolicy()).biz.web).toBe('allowed')
+  })
+
+  test('rejects a stored file with an unknown access value', async () => {
+    await writeFile(join(configDir, 'tool-policy.json'), JSON.stringify({ biz: { web: 'maybe' } }))
+    await expect(readPolicy()).rejects.toThrow()
+  })
+})
+
+describe('powerTag', () => {
+  test('talk, read and full follow the highest tool above off', () => {
+    expect(powerTag({ read: 'off', edit: 'off', web: 'allowed' })).toBe('talk')
+    expect(powerTag({ read: 'ask', edit: 'off', web: 'allowed' })).toBe('read')
+    expect(powerTag({ read: 'allowed', edit: 'allowed', web: 'off' })).toBe('full')
+  })
+})
+
+describe('mayOpenTerminal', () => {
+  test('only admin, and dev when terminal is allowed', () => {
+    const open: Policy = { ...DEFAULT_POLICY, dev: { ...DEFAULT_POLICY.dev, terminal: 'allowed' } }
+    expect(mayOpenTerminal('admin', DEFAULT_POLICY)).toBe(true)
+    expect(mayOpenTerminal('dev', DEFAULT_POLICY)).toBe(false)
+    expect(mayOpenTerminal('dev', { ...DEFAULT_POLICY, dev: { ...DEFAULT_POLICY.dev, terminal: 'ask' } })).toBe(false)
+    expect(mayOpenTerminal('dev', open)).toBe(true)
+    expect(mayOpenTerminal('biz', open)).toBe(false)
+    expect(mayOpenTerminal('po', open)).toBe(false)
+  })
+})

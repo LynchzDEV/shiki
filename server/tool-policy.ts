@@ -1,0 +1,109 @@
+import { readFile } from 'node:fs/promises'
+import { join, resolve } from 'node:path'
+import { z } from 'zod'
+import { atomicJson } from './workflows'
+import { configDir } from './secrets'
+import { ROLES, type ResolvedBot, type Role } from './bots'
+
+export { ROLES }
+export type Access = 'allowed' | 'ask' | 'off'
+export const BOT_TOOLS = ['read', 'edit', 'web'] as const
+export const LATER_TOOLS = ['slack', 'drive', 'clickup', 'github', 'mcp'] as const
+
+type MemberRole = 'biz' | 'po' | 'dev'
+type BotTool = typeof BOT_TOOLS[number]
+export type Policy = Record<MemberRole, { read: Access; edit: Access; web: Access; readProjects: string[] }> & { dev: { terminal: Access } }
+export type EffectiveTools = Record<BotTool, Access>
+
+const MEMBER_ROLES: readonly MemberRole[] = ['biz', 'po', 'dev']
+const LATER_TOOL_LABELS: Record<typeof LATER_TOOLS[number], string> = {
+  slack: 'Slack', drive: 'Drive', clickup: 'ClickUp', github: 'GitHub', mcp: 'MCP servers',
+}
+
+export const DEFAULT_POLICY: Policy = {
+  biz: { read: 'allowed', edit: 'off', web: 'allowed', readProjects: [] },
+  po: { read: 'allowed', edit: 'off', web: 'allowed', readProjects: [] },
+  dev: { read: 'allowed', edit: 'off', web: 'allowed', readProjects: [], terminal: 'off' },
+}
+
+export class PolicyError extends Error {}
+
+const access = z.enum(['allowed', 'ask', 'off'])
+const memberSchema = z.object({
+  read: access.default('allowed'), edit: z.literal('off').default('off'), web: access.default('allowed'), readProjects: z.array(z.string().min(1).max(1024)).max(100).default([]),
+})
+const storedSchema = z.object({
+  biz: memberSchema.prefault({}),
+  po: memberSchema.prefault({}),
+  dev: memberSchema.extend({ terminal: access.default('off') }).prefault({}),
+})
+
+const policyFile = (base: string) => join(base, 'tool-policy.json')
+
+export async function readPolicy(base = configDir()): Promise<Policy> {
+  let raw: string
+  try { raw = await readFile(policyFile(base), 'utf8') } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return structuredClone(DEFAULT_POLICY)
+    throw error
+  }
+  return storedSchema.parse(JSON.parse(raw))
+}
+
+function assertMemberRole(role: string): asserts role is MemberRole {
+  if (role === 'admin') throw new PolicyError('Admin always has every tool.')
+  if (!MEMBER_ROLES.includes(role as MemberRole)) throw new PolicyError('Unknown role or tool.')
+}
+
+export async function setAccess(role: Role, tool: string, level: Access, base = configDir()): Promise<Policy> {
+  assertMemberRole(role)
+  if (!access.safeParse(level).success) throw new PolicyError('Unknown access level.')
+  const policy = await readPolicy(base)
+  if (tool === 'terminal') {
+    if (role !== 'dev') throw new PolicyError('Terminals are for Dev only.')
+    return save({ ...policy, dev: { ...policy.dev, terminal: level } }, base)
+  }
+  if ((LATER_TOOLS as readonly string[]).includes(tool)) {
+    if (level !== 'off') throw new PolicyError(`${LATER_TOOL_LABELS[tool as keyof typeof LATER_TOOL_LABELS]} isn't available yet.`)
+    return policy
+  }
+  if (!(BOT_TOOLS as readonly string[]).includes(tool)) throw new PolicyError('Unknown role or tool.')
+  if (tool === 'edit' && level !== 'off') throw new PolicyError('Edit projects and run commands is admin only.')
+  return save({ ...policy, [role]: { ...policy[role], [tool]: level } }, base)
+}
+
+export async function setReadProjects(role: Role, projects: string[], base = configDir()): Promise<Policy> {
+  assertMemberRole(role)
+  const policy = await readPolicy(base)
+  return save({ ...policy, [role]: { ...policy[role], readProjects: z.array(z.string().min(1).max(1024)).max(100).parse(projects) } }, base)
+}
+
+async function save(policy: Policy, base: string): Promise<Policy> {
+  await atomicJson(policyFile(base), policy)
+  return policy
+}
+
+export function effectiveTools(bot: ResolvedBot, role: Role, policy: Policy): EffectiveTools {
+  const pick = (tool: BotTool): Access => {
+    if (!bot.tools[tool]) return 'off'
+    if (tool === 'edit' && role !== 'admin') return 'off'
+    return role === 'admin' ? 'allowed' : policy[role][tool]
+  }
+  return { read: pick('read'), edit: pick('edit'), web: pick('web') }
+}
+
+const withSlash = (path: string) => { const full = resolve(path); return full.endsWith('/') ? full : `${full}/` }
+
+export function effectiveProjects(bot: ResolvedBot, role: Role, policy: Policy): string[] {
+  if (role === 'admin') return bot.projects
+  const roots = policy[role].readProjects.map(withSlash)
+  return bot.projects.filter(project => roots.some(root => withSlash(project).startsWith(root)))
+}
+
+export function powerTag(tools: EffectiveTools): 'talk' | 'read' | 'full' {
+  if (tools.edit !== 'off') return 'full'
+  return tools.read !== 'off' ? 'read' : 'talk'
+}
+
+export function mayOpenTerminal(role: Role, policy: Policy): boolean {
+  return role === 'admin' || (role === 'dev' && policy.dev.terminal === 'allowed')
+}
