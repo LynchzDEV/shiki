@@ -6,6 +6,7 @@ import { dirname, isAbsolute, join } from 'node:path'
 
 import type {
   CanUseTool,
+  HookCallback,
   Options,
   PermissionMode,
   PermissionUpdate,
@@ -17,6 +18,7 @@ import type {
   SpawnedProcess,
 } from '@anthropic-ai/claude-agent-sdk'
 import { logEvent } from './log-events'
+import { decideTool, type ToolGuard } from './tool-guard'
 
 export type ChatPermissionMode = 'settings' | 'ask' | 'acceptEdits' | 'plan' | 'bypass'
 
@@ -36,6 +38,7 @@ export type BridgeLaunch = {
   disallowedTools: string[]
   allowedTools: string[]
   claudePath: string
+  toolGuard: ToolGuard | null
 }
 
 export type BridgeControl = { type: 'permission'; requestId: string; decision: 'allow_once' | 'allow_always' | 'deny' }
@@ -226,6 +229,15 @@ async function raceInfo<T>(value: Promise<T>, waitMs: (ms: number) => Promise<vo
   }
 }
 
+export function guardHookFor(guard: ToolGuard): HookCallback {
+  return async (input) => {
+    if (input.hook_event_name !== 'PreToolUse') return {}
+    const verdict = await decideTool(guard, input.tool_name, input.tool_input)
+    const reason = verdict.decision === 'deny' ? verdict.reason : verdict.decision === 'ask' ? `${guard.botName} asks first for this tool.` : `Allowed for ${guard.botName}.`
+    return { hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: verdict.decision, permissionDecisionReason: reason } }
+  }
+}
+
 function launchOptions(launch: BridgeLaunch, abortController: AbortController, canUseTool: CanUseTool, spawnClaudeCodeProcess: (options: SpawnOptions) => SpawnedProcess): Options {
   return {
     ...(launch.resumeSessionId === null ? {} : { resume: launch.resumeSessionId }),
@@ -240,7 +252,8 @@ function launchOptions(launch: BridgeLaunch, abortController: AbortController, c
     pathToClaudeCodeExecutable: launch.claudePath,
     abortController,
     canUseTool,
-    allowedTools: launch.allowedTools,
+    allowedTools: launch.toolGuard === null ? launch.allowedTools : [],
+    ...(launch.toolGuard === null ? {} : { hooks: { PreToolUse: [{ hooks: [guardHookFor(launch.toolGuard)] }] } }),
     spawnClaudeCodeProcess,
   }
 }
@@ -395,6 +408,11 @@ async function* fakePermission(parsed: Record<string, unknown>, options: Options
     message: { role: 'assistant', content: [{ type: 'tool_use', id: toolUseId, name: toolName, input }] },
     uuid: '',
   }) as SDKMessage
+  const hooked = await hookVerdict(options, toolName, input, toolUseId)
+  if (hooked !== null) {
+    yield fakeToolResult(toolUseId, hooked.decision === 'allow' ? 'ok' : hooked.reason, hooked.decision !== 'allow')
+    return
+  }
   const decision = await options.canUseTool?.(toolName, input, {
     signal: new AbortController().signal,
     toolUseID: toolUseId,
@@ -404,12 +422,22 @@ async function* fakePermission(parsed: Record<string, unknown>, options: Options
     suggestions: Array.isArray(parsed.suggestions) ? (parsed.suggestions as PermissionUpdate[]) : undefined,
   })
   const allowed = decision?.behavior === 'allow'
-  yield {
-    type: 'user',
-    message: {
-      role: 'user',
-      content: [{ type: 'tool_result', tool_use_id: toolUseId, content: allowed ? 'ok' : (decision?.behavior === 'deny' ? decision.message : 'Cancelled.'), is_error: !allowed }],
-    },
-    parent_tool_use_id: null,
-  } as SDKMessage
+  yield fakeToolResult(toolUseId, allowed ? 'ok' : (decision?.behavior === 'deny' ? decision.message : 'Cancelled.'), !allowed)
+}
+
+function fakeToolResult(toolUseId: string, content: string, isError: boolean): SDKMessage {
+  return { type: 'user', message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: toolUseId, content, is_error: isError }] }, parent_tool_use_id: null } as SDKMessage
+}
+
+async function hookVerdict(options: Options, toolName: string, input: Record<string, unknown>, toolUseId: string): Promise<{ decision: 'allow' } | { decision: 'deny'; reason: string } | null> {
+  const hookInput = { hook_event_name: 'PreToolUse', tool_name: toolName, tool_input: input, tool_use_id: toolUseId, session_id: '', transcript_path: '', cwd: '' } as never
+  for (const matcher of options.hooks?.PreToolUse ?? []) {
+    for (const hook of matcher.hooks) {
+      const output = (await hook(hookInput, toolUseId, { signal: new AbortController().signal })) as { hookSpecificOutput?: { permissionDecision?: string; permissionDecisionReason?: string } }
+      const { permissionDecision, permissionDecisionReason } = output.hookSpecificOutput ?? {}
+      if (permissionDecision === 'deny') return { decision: 'deny', reason: permissionDecisionReason ?? 'Blocked.' }
+      if (permissionDecision === 'allow') return { decision: 'allow' }
+    }
+  }
+  return null
 }

@@ -24,6 +24,7 @@ export type EngineResolverParams = {
   allowedTools?: string[]
   disallowedTools?: string[]
   step?: boolean
+  toolGuard?: import('./tool-guard').ToolGuard | null
 }
 
 export type EngineResolver = (params: EngineResolverParams) => EngineSpawn | Promise<EngineSpawn>
@@ -75,7 +76,7 @@ const BRIDGE_FIXTURES_DIR = join(import.meta.dir, '..', 'test', 'fixtures', 'cha
 
 async function chatBridgeSpawn(
   name: EngineName,
-  params: Pick<EngineResolverParams, 'prompt' | 'resumeSessionId' | 'model' | 'coreRules' | 'edit' | 'images' | 'permissionMode' | 'forkSession' | 'resumeSessionAt' | 'allowedTools'>,
+  params: Pick<EngineResolverParams, 'prompt' | 'resumeSessionId' | 'model' | 'coreRules' | 'edit' | 'images' | 'permissionMode' | 'forkSession' | 'resumeSessionAt' | 'allowedTools' | 'toolGuard'>,
 ): Promise<EngineSpawn> {
   const launch: BridgeLaunch = {
     prompt: params.prompt ?? '',
@@ -89,6 +90,7 @@ async function chatBridgeSpawn(
     disallowedTools: params.edit === false ? ['Edit', 'Write', 'MultiEdit', 'NotebookEdit'] : [],
     allowedTools: params.allowedTools ?? [],
     claudePath: resolveBinary(resolveEngine(name).cmd),
+    toolGuard: params.toolGuard ?? null,
   }
   const env = { ...(await buildEnv(name, { worker: false })), ...(await chatProfileEnv(name)) }
   return {
@@ -100,7 +102,9 @@ async function chatBridgeSpawn(
   }
 }
 
-export const realEngineResolver: EngineResolver = async ({ engine, prompt, resumeSessionId, model, connection, coreRules, mcpServers, readOnly, purpose, edit, images, permissionMode, forkSession, resumeSessionAt, allowedTools, disallowedTools, step }) => {
+export const realEngineResolver: EngineResolver = async ({ engine, prompt, resumeSessionId, model, connection, coreRules, mcpServers, readOnly, purpose, edit, images, permissionMode, forkSession, resumeSessionAt, allowedTools, disallowedTools, step, toolGuard }) => {
+  const guarded = toolGuard !== undefined && toolGuard !== null
+  if (guarded && !(ENGINE_NAMES.includes(engine as EngineName) && chatUsesBridge(engine, purpose))) throw new Error(`${engine} cannot enforce bot tools`)
   if (!ENGINE_NAMES.includes(engine as EngineName)) {
     if (disallowedTools?.length) throw new Error(`${engine} cannot enforce a deny list`)
     const selected = await modelDiscovery().effective(connection ?? await createConnectionStore().get(engine))
@@ -111,7 +115,7 @@ export const realEngineResolver: EngineResolver = async ({ engine, prompt, resum
   if (mcpServers?.length) throw new Error('Attached MCP tools require an ACP connection; configure a native ACP adapter for this agent')
   const name = engine as EngineName
   if (chatUsesBridge(engine, purpose)) {
-    return await chatBridgeSpawn(name, { prompt, resumeSessionId, model, coreRules, edit, images, permissionMode, forkSession, resumeSessionAt, allowedTools })
+    return await chatBridgeSpawn(name, { prompt, resumeSessionId, model, coreRules, edit, images, permissionMode, forkSession, resumeSessionAt, allowedTools, toolGuard })
   }
   const args = readOnly ? name === 'codex'
     ? ['exec', '--sandbox', 'read-only', '--ignore-user-config', '-c', 'approval_policy="never"', '--json', ...modelArgs(name, model), prompt]

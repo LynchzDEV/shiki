@@ -7,6 +7,7 @@ import { CHAT_RULES, chatEnv, chatRules, ensureChatProfile } from '../server/cha
 import { PSTACK_FLOW_IDS } from '../server/pstack-flows'
 import { flowDesignRules } from '../server/flow-design'
 import { engineArgs, realEngineResolver } from '../server/jobs-engine-iface'
+import type { ToolGuard } from '../server/tool-guard'
 import { writeSecrets } from '../server/secrets'
 
 let dir: string
@@ -80,8 +81,19 @@ describe('chat profile', () => {
 })
 
 describe('resolver for a chat', () => {
+  const guarded: ToolGuard = { botName: 'Mali', tools: { read: 'off', edit: 'off', web: 'off' }, projects: [], cwd: '/tmp' }
   const launchOf = async (params: Parameters<typeof realEngineResolver>[0]): Promise<Record<string, unknown>> =>
     JSON.parse((await realEngineResolver(params)).stdin ?? '{}') as Record<string, unknown>
+
+  test('a guarded chat on an engine without the bridge is refused', async () => {
+    await expect(realEngineResolver({ engine: 'codex', prompt: 'hi', purpose: 'chat', toolGuard: guarded })).rejects.toThrow('codex cannot enforce bot tools')
+  })
+
+  test('a guarded chat reaches the bridge launch', async () => {
+    const launch = await launchOf({ engine: 'claude', prompt: 'hi', purpose: 'chat', toolGuard: guarded })
+    expect(launch.toolGuard).toMatchObject({ botName: 'Mali' })
+    expect((await launchOf({ engine: 'claude', prompt: 'hi', purpose: 'chat' })).toolGuard).toBeNull()
+  })
 
   test('claude and glm chats run through the bridge with the rules and tool gates', async () => {
     const spawn = await realEngineResolver({ engine: 'claude', prompt: 'hi', purpose: 'chat', edit: false, coreRules: 'RULES' })

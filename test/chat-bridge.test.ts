@@ -3,9 +3,10 @@ import { mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
-import type { Options, PermissionResult, PermissionUpdate, SDKMessage, SDKUserMessage } from '@anthropic-ai/claude-agent-sdk'
+import type { HookCallbackMatcher, Options, PermissionResult, PermissionUpdate, SDKMessage, SDKUserMessage } from '@anthropic-ai/claude-agent-sdk'
 import {
   chatModeOptions,
+  guardHookFor,
   fakeQuery,
   makeSpawner,
   runBridge,
@@ -14,10 +15,26 @@ import {
   type BridgeLaunch,
   type BridgeQuery,
 } from '../server/chat-bridge-core'
+import type { ToolGuard } from '../server/tool-guard'
 
 const FIXTURES = join(import.meta.dir, 'fixtures', 'chat-bridge')
 
 type Line = Record<string, unknown>
+
+const guardOf = (tools: Partial<ToolGuard['tools']>): ToolGuard => ({
+  botName: 'Mali',
+  tools: { read: 'off', edit: 'off', web: 'off', ...tools },
+  projects: [],
+  cwd: '/tmp',
+})
+
+const preToolUse = (toolName: string, input: Record<string, unknown>) =>
+  ({ hook_event_name: 'PreToolUse', tool_name: toolName, tool_input: input, tool_use_id: 't1', session_id: '', transcript_path: '', cwd: '' }) as never
+
+async function runHook(options: Options | undefined, toolName: string, input: Record<string, unknown>): Promise<Record<string, unknown>> {
+  const matchers = options?.hooks?.PreToolUse as HookCallbackMatcher[]
+  return (await matchers[0].hooks[0](preToolUse(toolName, input), 't1', { signal: new AbortController().signal })) as Record<string, unknown>
+}
 
 function baseLaunch(overrides: Partial<BridgeLaunch> = {}): BridgeLaunch {
   return {
@@ -32,6 +49,7 @@ function baseLaunch(overrides: Partial<BridgeLaunch> = {}): BridgeLaunch {
     disallowedTools: [],
     allowedTools: [],
     claudePath: '/usr/bin/true',
+    toolGuard: null,
     ...overrides,
   }
 }
@@ -210,6 +228,56 @@ describe('always-allow rules', () => {
     const h = harness()
     await bridgeRun(baseLaunch({ allowedTools: ['Bash(x)'] }), h, recordingQuery([INIT, resultLine(false)], captured))
     expect(captured.options?.allowedTools).toEqual(['Bash(x)'])
+  })
+})
+
+describe('tool guard hook', () => {
+  test('a guarded launch registers a PreToolUse hook and denies Bash', async () => {
+    const captured: { options?: Options } = {}
+    await bridgeRun(baseLaunch({ toolGuard: guardOf({}) }), harness(), recordingQuery([INIT, resultLine(false)], captured))
+    const output = await runHook(captured.options, 'Bash', { command: 'ls' })
+    expect(output.hookSpecificOutput).toMatchObject({ hookEventName: 'PreToolUse', permissionDecision: 'deny' })
+    expect((output.hookSpecificOutput as { permissionDecisionReason: string }).permissionDecisionReason.startsWith('Blocked: ')).toBe(true)
+  })
+
+  test('an unguarded launch has no hooks', async () => {
+    const captured: { options?: Options } = {}
+    await bridgeRun(baseLaunch({ allowedTools: ['Bash(x)'] }), harness(), recordingQuery([INIT, resultLine(false)], captured))
+    expect(captured.options?.hooks).toBeUndefined()
+    expect(captured.options?.allowedTools).toEqual(['Bash(x)'])
+  })
+
+  test('a guarded ask returns permissionDecision ask', async () => {
+    const captured: { options?: Options } = {}
+    await bridgeRun(baseLaunch({ toolGuard: guardOf({ edit: 'ask' }) }), harness(), recordingQuery([INIT, resultLine(false)], captured))
+    const output = await runHook(captured.options, 'Bash', { command: 'ls' })
+    expect(output.hookSpecificOutput).toMatchObject({ permissionDecision: 'ask', permissionDecisionReason: 'Mali asks first for this tool.' })
+  })
+
+  test('a guarded allow says so', async () => {
+    const output = await guardHookFor(guardOf({ edit: 'allow' }))(preToolUse('Bash', { command: 'ls' }), 't1', { signal: new AbortController().signal })
+    expect(output).toMatchObject({ hookSpecificOutput: { permissionDecision: 'allow', permissionDecisionReason: 'Allowed for Mali.' } })
+  })
+
+  test('the hook ignores other hook events', async () => {
+    const output = await guardHookFor(guardOf({}))({ hook_event_name: 'Stop' } as never, undefined, { signal: new AbortController().signal })
+    expect(output).toEqual({})
+  })
+
+  test('a guarded launch ignores launch allowedTools', async () => {
+    const captured: { options?: Options } = {}
+    await bridgeRun(baseLaunch({ toolGuard: guardOf({}), allowedTools: ['Bash(x)'] }), harness(), recordingQuery([INIT, resultLine(false)], captured))
+    expect(captured.options?.allowedTools).toEqual([])
+  })
+
+  test('the fake engine reports a hook deny as a tool error without asking', async () => {
+    const h = harness()
+    const code = await bridgeRun(baseLaunch({ prompt: 'fixture:blocked', toolGuard: guardOf({}) }), h, fakeQuery(FIXTURES))
+    const toolResult = h.lines.find((line) => line.type === 'user' && JSON.stringify(line).includes('tool_result'))
+    expect(JSON.stringify(toolResult)).toContain('"is_error":true')
+    expect(JSON.stringify(toolResult)).toContain('Blocked: Mali')
+    expect(byType(h, 'skd_permission_request')).toHaveLength(0)
+    expect(code).toBe(0)
   })
 })
 
