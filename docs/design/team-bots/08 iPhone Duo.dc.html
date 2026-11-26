@@ -1,0 +1,228 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<meta name="design_doc_mode" content="canvas">
+<link rel="stylesheet" href="quiet-tokens.css">
+<script src="icons.js"></script>
+<script src="spirit.js"></script>
+</helmet>
+<div style="display:grid;gap:80px;padding:64px 72px 140px;width:max-content">
+  <header style="display:grid;gap:16px;max-width:1100px">
+    <a href="Team Bots Overview.dc.html" style="font-size:13px">← Overview, rationale and spec</a>
+    <h1 style="font-size:34px;font-weight:700;letter-spacing:-1px;color:#344155">08 · iPhone Duo in Safari. <span style="color:#8062bd">The side strip is Safari’s, not ours.</span></h1>
+    <p style="max-width:980px;font-size:16px;line-height:1.6;color:#505e75;text-wrap:pretty">Shikidan is a web app, so on iPhone Duo it runs inside Safari. Closed, Safari 27.1 keeps its own controls in a strip on the right edge and stops the page beside it: Shikidan gets 382 × 618 CSS px, and the strip is only painted with our page background. Open, Safari’s bar moves to the top and the page gets 951 × 620 in landscape or 669 × 902 in portrait. Every Shikidan control therefore lives inside the page. Grey dashed outlines below mark Safari’s areas.</p>
+    <div style="display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:14px">
+      <sc-for list="{{ rules }}" as="r" hint-placeholder-count="4">
+        <div style="display:grid;gap:6px;align-content:start;padding:14px 16px;border-radius:14px;background:#eaedf6;box-shadow:5px 5px 10px #b4c1d699,-5px -5px 10px #ffffffd9">
+          <strong style="font-size:14px;font-weight:600;color:#344155">{{ r.t }}</strong>
+          <span style="font-size:13px;line-height:1.5;color:#505e75">{{ r.d }}</span>
+          <a href="{{ r.href }}" style="font-size:12px">{{ r.src }}</a>
+        </div>
+      </sc-for>
+    </div>
+  </header>
+
+  <section id="d1" style="display:grid;gap:20px">
+    <h2 style="font-size:20px;font-weight:500;color:#344155">D1 · Closed: 382 px of page beside Safari’s strip</h2>
+    <p style="max-width:960px;font-size:15px;line-height:1.6;color:#505e75">382 px is almost exactly the 390-wide phone layout, so the phone screens carry over unchanged: our own header with the sidebar button, the roster, the chat and the composer, all inside the page. Safari’s strip shows its clock, Dynamic Island and browser buttons, filled with Shikidan’s paper colour. Shown with Safari’s address bar collapsed, as it is while you scroll or type.</p>
+    <sc-for list="{{ closedRows }}" as="row" hint-placeholder-count="2">
+      <div style="display:flex;gap:40px;align-items:flex-start">
+        <sc-for list="{{ row.frames }}" as="f" hint-placeholder-count="4">
+          <figure style="margin:0;display:grid;gap:12px">
+            <div style="display:flex;align-items:center;gap:10px;font-size:14px"><span style="padding:3px 9px;border-radius:8px;background:#8062bd;color:#fff;font-size:12px;font-weight:600">D1</span><strong style="font-weight:500">{{ f.title }}</strong><span style="color:#626e82">page 382 × 618 · {{ row.label }}</span></div>
+            <div style="padding:9px;border-radius:44px;background:#23262e;box-shadow:0 2px 14px #1c203033">
+              <div data-theme="{{ row.theme }}" style="position:relative;width:466px;height:678px;overflow:hidden;border-radius:36px;display:grid;grid-template-columns:382px 84px;background:var(--paper);color:var(--text)">
+                <div style="display:flex;flex-direction:column;min-width:0;min-height:0">
+                  <div style="position:relative;height:618px;min-height:0;overflow:hidden;display:flex;flex-direction:column">
+                    <sc-if value="{{ f.signin }}">
+                      <div style="flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:44px;padding:0 18px;background-color:var(--paper);background-image:radial-gradient(circle, var(--studio-dots) 1.3px, transparent 1.9px);background-size:22px 22px">
+                        <div style="width:220px;aspect-ratio:900 / 350;background:url(assets/logo-wide.png) center/contain no-repeat"></div>
+                        <div style="position:relative;width:100%;display:grid;gap:12px;padding:38px 18px 18px;border-radius:16px;background:var(--paper);box-shadow:var(--raised)">
+                          <span style="position:absolute;left:50%;top:-40px;translate:-50% 0"><shiki-spirit kind="mochi" palette="sakura" size="64" track="1"></shiki-spirit></span>
+                          <strong style="text-align:center;font-size:19px;font-weight:700;letter-spacing:-.3px;color:var(--text-strong)">Sign in to <span style="color:var(--accent)">your team.</span></strong>
+                          <label style="display:grid;gap:5px"><span style="font-size:12px;color:var(--muted)">Email</span><span style="display:flex;align-items:center;min-height:44px;padding:0 12px;border-radius:10px;background:var(--paper);box-shadow:var(--inset);font-size:16px;color:var(--text-strong)">mai@kumo.co</span></label>
+                          <label style="display:grid;gap:5px"><span style="font-size:12px;color:var(--muted)">Password</span><span style="display:flex;align-items:center;min-height:44px;padding:0 12px;border-radius:10px;background:var(--paper);box-shadow:var(--inset);font-size:16px;letter-spacing:2px;color:var(--text-strong)">••••••••</span></label>
+                          <span style="display:grid;place-items:center;min-height:46px;border-radius:10px;background:var(--accent);box-shadow:var(--raised);font-size:15px;font-weight:500;color:var(--paper)">Sign in</span>
+                        </div>
+                      </div>
+                    </sc-if>
+                    <sc-if value="{{ f.home }}">
+                      <div style="flex:1;min-height:0;display:flex;flex-direction:column;background-color:var(--paper);background-image:radial-gradient(circle, var(--studio-dots) 1.3px, transparent 1.9px);background-size:22px 22px">
+                        <dc-import name="Toolbar" phone="{{ true }}" role="member" home="{{ true }}" hint-size="382px,72px"></dc-import>
+                        <div style="flex:1;display:grid;place-content:center;justify-items:center;gap:8px;padding:0 14px;text-align:center">
+                          <div style="width:250px;aspect-ratio:900 / 350;background:url(assets/logo-wide.png) center/contain no-repeat"></div>
+                          <p style="margin:0;font-size:14px;color:var(--muted)">What should your team build today?</p>
+                          <div style="display:flex;flex-wrap:wrap;justify-content:center;gap:8px;margin-top:14px">
+                            <sc-for list="{{ recent }}" as="b" hint-placeholder-count="3"><span style="display:inline-flex;align-items:center;gap:7px;min-height:44px;padding:0 12px 0 6px;border-radius:12px;background:{{ b.bg }};box-shadow:{{ b.sh }};font-size:13.5px;color:var(--text-strong)"><shiki-spirit kind="{{ b.sp }}" palette="{{ b.pal }}" size="28" calm="1"></shiki-spirit>{{ b.name }}</span></sc-for>
+                          </div>
+                        </div>
+                        <div style="padding:0 12px"><dc-import name="Composer" phone="{{ true }}" kind="bot" bot="Biz grill bot" sp="kitsune" pal="peach" power="talk" text="Grill my Q3 pitch" caret="{{ true }}" hint-size="100%,100px"></dc-import></div>
+                      </div>
+                    </sc-if>
+                    <sc-if value="{{ f.roster }}"><dc-import name="Roster" role="member" phone="{{ true }}" sel="" style="height:100%" hint-size="382px,618px"></dc-import></sc-if>
+                    <sc-if value="{{ f.chat }}"><dc-import name="ChatMain" state="general" phone="{{ true }}" style="height:100%" hint-size="382px,618px"></dc-import></sc-if>
+                  </div>
+                  <div style="flex:1;display:grid;place-items:center;padding:0 16px 10px;outline:1.5px dashed var(--q-line);outline-offset:-4px">
+                    <span style="display:flex;align-items:center;justify-content:center;gap:6px;width:100%;height:34px;border-radius:999px;background:var(--field);font-size:12.5px;color:var(--muted)"><svg style="width:12px;height:12px"><use href="#lock-icon"></use></svg>shikidan.kumo.co</span>
+                  </div>
+                </div>
+                <div style="display:flex;flex-direction:column;align-items:center;gap:10px;padding:16px 0 18px;outline:1.5px dashed var(--q-line);outline-offset:-4px;background:var(--paper)">
+                  <span style="font-size:12px;font-weight:600;color:var(--text-strong)">9:41</span>
+                  <span style="display:block;width:18px;height:9px;padding:1.5px;border-radius:2.5px;box-shadow:inset 0 0 0 1px var(--text-strong)"><i style="display:block;width:70%;height:100%;border-radius:1px;background:var(--text-strong)"></i></span>
+                  <span style="width:16px;height:70px;margin:4px 0;border-radius:999px;background:#000"></span>
+                  <span style="writing-mode:vertical-rl;font-size:10.5px;letter-spacing:.06em;color:var(--muted)">SAFARI</span>
+                  <span style="flex:1"></span>
+                  <sc-for list="{{ safariBtns }}" as="b" hint-placeholder-count="4"><span style="display:grid;place-items:center;width:40px;height:40px;border-radius:50%;background:var(--field);color:var(--muted)"><svg style="width:17px;height:17px;rotate:{{ b.rot }}"><use href="{{ b.icon }}"></use></svg></span></sc-for>
+                </div>
+              </div>
+            </div>
+          </figure>
+        </sc-for>
+      </div>
+    </sc-for>
+  </section>
+
+  <sc-for list="{{ openSections }}" as="s" hint-placeholder-count="2">
+    <section id="{{ s.id }}" style="display:grid;gap:20px">
+      <h2 style="font-size:20px;font-weight:500;color:#344155">{{ s.title }}</h2>
+      <p style="max-width:960px;font-size:15px;line-height:1.6;color:#505e75">{{ s.note }}</p>
+      <div style="display:flex;flex-wrap:wrap;gap:40px;align-items:flex-start;max-width:2100px">
+        <sc-for list="{{ s.frames }}" as="f" hint-placeholder-count="2">
+          <figure style="margin:0;display:grid;gap:12px">
+            <div style="display:flex;align-items:center;gap:10px;font-size:14px"><span style="padding:3px 9px;border-radius:8px;background:#8062bd;color:#fff;font-size:12px;font-weight:600">{{ s.badge }}</span><strong style="font-weight:500">{{ s.label }}</strong><span style="color:#626e82">page 951 × 585 · {{ f.label }}</span></div>
+            <div style="padding:9px;border-radius:40px;background:#23262e;box-shadow:0 2px 14px #1c203033">
+              <div data-theme="{{ f.theme }}" style="position:relative;width:951px;height:669px;overflow:hidden;border-radius:32px;display:flex;flex-direction:column;background:var(--paper);color:var(--text)">
+                <div style="flex:none;height:84px;display:grid;grid-template-rows:30px 54px;outline:1.5px dashed var(--q-line);outline-offset:-4px">
+                  <div style="display:flex;align-items:center;padding:0 30px;font-size:12.5px;font-weight:600;color:var(--text-strong)"><span>9:41</span><span style="flex:1"></span><span style="width:110px;height:26px;margin-top:6px;border-radius:999px;background:#000"></span><span style="flex:1"></span><span style="display:block;width:22px;height:11px;padding:1.5px;border-radius:3px;box-shadow:inset 0 0 0 1px var(--text-strong)"><i style="display:block;width:70%;height:100%;border-radius:1px;background:var(--text-strong)"></i></span></div>
+                  <div style="display:flex;align-items:center;gap:10px;padding:0 20px">
+                    <sc-for list="{{ safariLeft }}" as="b" hint-placeholder-count="2"><span style="display:grid;place-items:center;width:34px;height:34px;border-radius:50%;color:var(--muted)"><svg style="width:17px;height:17px;rotate:{{ b.rot }}"><use href="{{ b.icon }}"></use></svg></span></sc-for>
+                    <span style="flex:1"></span>
+                    <span style="display:flex;align-items:center;justify-content:center;gap:6px;width:380px;height:34px;border-radius:999px;background:var(--field);font-size:12.5px;color:var(--muted)"><svg style="width:12px;height:12px"><use href="#lock-icon"></use></svg>shikidan.kumo.co</span>
+                    <span style="flex:1"></span>
+                    <span style="font-size:10.5px;letter-spacing:.06em;color:var(--muted)">SAFARI</span>
+                    <sc-for list="{{ safariRight }}" as="b" hint-placeholder-count="2"><span style="display:grid;place-items:center;width:34px;height:34px;border-radius:50%;color:var(--muted)"><svg style="width:17px;height:17px"><use href="{{ b.icon }}"></use></svg></span></sc-for>
+                  </div>
+                </div>
+                <div style="flex:1;min-height:0;display:grid;grid-template-columns:448px 34px minmax(0,1fr)">
+                  <div style="min-width:0;min-height:0;overflow:hidden;display:flex;flex-direction:column">
+                    <sc-if value="{{ s.roster }}">
+                      <div style="flex:none;display:flex;align-items:center;gap:8px;padding:12px 14px 0">
+                        <span style="display:grid;place-items:center;width:40px;height:40px;border-radius:10px;background:var(--paper);box-shadow:var(--raised);color:var(--text-soft)"><svg style="width:17px;height:17px"><use href="#search-icon"></use></svg></span>
+                        <span style="width:52px;height:40px;background:var(--img-stacked) center/contain no-repeat"></span>
+                        <span style="flex:1"></span>
+                        <span style="display:inline-flex;align-items:center;gap:8px;min-height:40px;padding:0 14px;border-radius:10px;background:var(--paper);box-shadow:var(--raised);font-size:13.5px;color:var(--accent)"><svg style="width:16px;height:16px"><use href="#plus-icon"></use></svg>New chat</span>
+                        <span style="display:grid;place-items:center;width:40px;height:40px;border-radius:10px;background:var(--role-biz);font-size:11px;font-weight:600;color:var(--text-strong)">MT</span>
+                      </div>
+                      <div style="flex:1;min-height:0"><dc-import name="Roster" role="{{ s.role }}" phone="{{ true }}" bare="{{ true }}" notitle="{{ true }}" sel="{{ s.sel }}" style="height:100%" hint-size="448px,520px"></dc-import></div>
+                    </sc-if>
+                    <sc-if value="{{ s.config }}">
+                      <div style="flex:none;display:flex;align-items:center;gap:12px;padding:12px 16px 8px">
+                        <span style="display:grid;place-items:center;width:40px;height:40px;border-radius:10px;background:var(--paper);box-shadow:var(--raised);color:var(--text-soft)"><svg style="width:16px;height:16px;rotate:90deg"><use href="#chevron-icon"></use></svg></span>
+                        <span style="display:grid;place-items:center;flex:none;width:44px;height:44px;border-radius:12px;background:color-mix(in srgb, var(--tone-mint) 30%, var(--paper))"><shiki-spirit kind="kumo" palette="mint" size="38" state="listening" track="1"></shiki-spirit></span>
+                        <span style="flex:1;display:grid;gap:2px;min-width:0"><strong style="font-size:16px;font-weight:700;color:var(--text-strong)">Biz research</strong><span style="font-size:12px;color:var(--muted)">Preset · 2 unsaved changes</span></span>
+                        <span style="display:grid;place-items:center;min-height:40px;padding:0 16px;border-radius:10px;background:var(--accent);box-shadow:var(--raised);font-size:13.5px;font-weight:500;color:var(--paper)">Save</span>
+                      </div>
+                      <div style="flex:1;min-height:0;overflow:hidden;padding:4px 14px 0;-webkit-mask-image:linear-gradient(#000 88%, transparent);mask-image:linear-gradient(#000 88%, transparent)"><dc-import name="BotConfig" phone="{{ true }}" start="tools" hint-size="100%,1400px"></dc-import></div>
+                    </sc-if>
+                  </div>
+                  <div aria-hidden="true" style="position:relative"><i style="position:absolute;left:50%;top:0;bottom:0;width:1px;background:var(--line)"></i></div>
+                  <div style="min-width:0;min-height:0;overflow:hidden">
+                    <sc-if value="{{ s.chat }}"><dc-import name="ChatMain" state="{{ s.state }}" phone="{{ true }}" nonav="{{ true }}" style="height:100%" hint-size="469px,585px"></dc-import></sc-if>
+                    <sc-if value="{{ s.test }}"><dc-import name="TestChat" phone="{{ true }}" state="convo" style="height:100%" hint-size="469px,585px"></dc-import></sc-if>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </figure>
+        </sc-for>
+      </div>
+    </section>
+  </sc-for>
+
+  <section id="d4" style="display:grid;gap:20px">
+    <h2 style="font-size:20px;font-weight:500;color:#344155">D4 · Open in portrait: Safari on top, two columns below</h2>
+    <p style="max-width:960px;font-size:15px;line-height:1.6;color:#505e75">669 px is wide enough for the roster beside the chat. Shikidan’s own bar sits at the top of the page, under Safari’s. Turned this way, the fold runs across the middle; nothing interactive is pinned there.</p>
+    <div style="display:flex;gap:40px;align-items:flex-start">
+      <sc-for list="{{ portrait }}" as="f" hint-placeholder-count="2">
+        <figure style="margin:0;display:grid;gap:12px">
+          <div style="display:flex;align-items:center;gap:10px;font-size:14px"><span style="padding:3px 9px;border-radius:8px;background:#8062bd;color:#fff;font-size:12px;font-weight:600">D4</span><strong style="font-weight:500">Group chat, Mai</strong><span style="color:#626e82">page 669 × 867 · {{ f.label }}</span></div>
+          <div style="padding:9px;border-radius:40px;background:#23262e;box-shadow:0 2px 14px #1c203033">
+            <div data-theme="{{ f.theme }}" style="position:relative;width:669px;height:951px;overflow:hidden;border-radius:32px;display:flex;flex-direction:column;background:var(--paper);color:var(--text)">
+              <div style="flex:none;height:84px;display:grid;grid-template-rows:34px 50px;outline:1.5px dashed var(--q-line);outline-offset:-4px">
+                <div style="display:flex;align-items:center;padding:0 28px;font-size:12.5px;font-weight:600;color:var(--text-strong)"><span>9:41</span><span style="flex:1"></span><span style="width:110px;height:28px;margin-top:6px;border-radius:999px;background:#000"></span><span style="flex:1"></span><span style="display:block;width:22px;height:11px;padding:1.5px;border-radius:3px;box-shadow:inset 0 0 0 1px var(--text-strong)"><i style="display:block;width:70%;height:100%;border-radius:1px;background:var(--text-strong)"></i></span></div>
+                <div style="display:flex;align-items:center;gap:10px;padding:0 18px"><svg style="width:17px;height:17px;color:var(--muted);rotate:90deg"><use href="#chevron-icon"></use></svg><span style="flex:1"></span><span style="display:flex;align-items:center;justify-content:center;gap:6px;width:320px;height:32px;border-radius:999px;background:var(--field);font-size:12.5px;color:var(--muted)"><svg style="width:12px;height:12px"><use href="#lock-icon"></use></svg>shikidan.kumo.co</span><span style="flex:1"></span><span style="font-size:10.5px;letter-spacing:.06em;color:var(--muted)">SAFARI</span></div>
+              </div>
+              <div style="flex:none;display:flex;align-items:center;gap:8px;padding:10px 14px;border-bottom:1px solid var(--line)">
+                <span style="display:grid;place-items:center;width:40px;height:40px;border-radius:10px;background:var(--paper);box-shadow:var(--raised);color:var(--text-soft)"><svg style="width:17px;height:17px"><use href="#search-icon"></use></svg></span>
+                <span style="width:52px;height:40px;background:var(--img-stacked) center/contain no-repeat"></span>
+                <span style="flex:1"></span>
+                <sc-for list="{{ portraitBar }}" as="b" hint-placeholder-count="2"><span style="display:inline-flex;align-items:center;gap:7px;min-height:40px;padding:0 12px;border-radius:10px;background:var(--paper);box-shadow:var(--raised);font-size:13px;color:{{ b.c }}"><svg style="width:16px;height:16px"><use href="{{ b.icon }}"></use></svg>{{ b.label }}</span></sc-for>
+                <span style="display:grid;place-items:center;width:40px;height:40px;border-radius:10px;background:var(--role-biz);font-size:11px;font-weight:600;color:var(--text-strong)">MT</span>
+              </div>
+              <div style="flex:1;min-height:0;display:grid;grid-template-columns:276px minmax(0,1fr)">
+                <div style="min-height:0;overflow:hidden;border-right:1px solid var(--line)"><dc-import name="Roster" role="member" phone="{{ true }}" bare="{{ true }}" notitle="{{ true }}" sel="Q3 launch review" style="height:100%" hint-size="276px,800px"></dc-import></div>
+                <div style="min-width:0;min-height:0;overflow:hidden"><dc-import name="ChatMain" state="group" phone="{{ true }}" nonav="{{ true }}" style="height:100%" hint-size="393px,800px"></dc-import></div>
+              </div>
+            </div>
+          </div>
+        </figure>
+      </sc-for>
+    </div>
+  </section>
+
+  <section id="d5" style="display:grid;gap:16px;max-width:1100px">
+    <h2 style="font-size:20px;font-weight:500;color:#344155">D5 · Opening, closing and what we can’t do</h2>
+    <div style="display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px">
+      <sc-for list="{{ moves }}" as="m" hint-placeholder-count="6">
+        <div style="display:grid;gap:8px;align-content:start;padding:16px 18px;border-radius:14px;background:#eaedf6;box-shadow:inset 5px 5px 10px #b4c1d699,inset -5px -5px 10px #ffffffd9">
+          <strong style="font-size:14px;font-weight:600;color:#344155">{{ m.t }}</strong>
+          <span style="font-size:13.5px;line-height:1.55;color:#505e75">{{ m.d }}</span>
+        </div>
+      </sc-for>
+    </div>
+  </section>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script>
+class Component extends DCLogic {
+  renderVals() {
+    const frame = (title, flag) => ({ title, signin: flag === 'signin', home: flag === 'home', roster: flag === 'roster', chat: flag === 'chat' });
+    const closedFrames = [frame('Sign in', 'signin'), frame('New chat, last bot picked', 'home'), frame('Roster', 'roster'), frame('Chat', 'chat')];
+    const closedRows = [{ theme: 'light', label: 'Light', frames: closedFrames }, { theme: 'dark', label: 'Dark', frames: closedFrames }];
+    const fr = [{ theme: 'light', label: 'Light' }, { theme: 'dark', label: 'Dark' }];
+    const openSections = [
+      { id: 'd2', badge: 'D2', label: 'Roster beside a group chat', title: 'D2 · Open in landscape: roster on the left, chat on the right', note: 'From 900 px wide the page switches to two columns, split at the middle so the divider lands on the fold. Safari can’t tell a page where the fold is yet, so this is a width rule, not a fold rule: the same layout appears on an iPad or a wide window. Shikidan’s own bar (search, New chat, account) sits at the top of the left column.', roster: true, chat: true, config: false, test: false, role: 'member', sel: 'Q3 launch review', state: 'group', frames: fr },
+      { id: 'd3', badge: 'D3', label: 'Bot settings beside the test chat', title: 'D3 · Open in landscape: configure on one half, test on the other', note: 'The bot editor’s two columns map onto the two halves: settings on the left with Save in its own header, the live test chat on the right.', roster: false, chat: false, config: true, test: true, frames: fr },
+    ];
+    const recent = [['Biz grill bot', 'kitsune', 'peach', true], ['Pricing explainer', 'mochi', 'sakura'], ['Super Dev', 'hoshi', 'lilac']].map(([name, sp, pal, cur]) => ({ name, sp, pal, bg: cur ? `color-mix(in srgb, var(--tone-${pal}) 26%, var(--paper))` : 'var(--paper)', sh: cur ? 'var(--inset)' : 'var(--raised)' }));
+    const safariBtns = [{ icon: '#chevron-icon', rot: '90deg' }, { icon: '#chevron-icon', rot: '-90deg' }, { icon: '#arrow-icon', rot: '0deg' }, { icon: '#duplicate-icon', rot: '0deg' }];
+    const safariLeft = [{ icon: '#chevron-icon', rot: '90deg' }, { icon: '#chevron-icon', rot: '-90deg' }];
+    const safariRight = [{ icon: '#arrow-icon' }, { icon: '#plus-icon' }, { icon: '#duplicate-icon' }];
+    const portraitBar = [{ label: 'New chat', icon: '#plus-icon', c: 'var(--accent)' }, { label: 'Bots', icon: '#bot-icon', c: 'var(--text-soft)' }];
+    const rules = [
+      { t: 'The strip belongs to Safari', d: 'Closed, Safari 27.1 stops the page beside its side controls and fills the strip with the page background. Safe-area insets stay at 0, so a web app can’t place anything there.', src: 'MacRumors · Safari on iPhone Duo', href: 'https://www.macrumors.com/2026/10/25/apple-wants-to-fix-safari-on-iphone-duo/' },
+      { t: 'Real page sizes', d: 'Closed 382 × 580–618. Open landscape 951 × 585–620. Open portrait 669 × 867–902. Split View 385 × 571–609. Safari’s bar is at the top when open.', src: 'Apfelpatient · page sizes per pose', href: 'https://www.apfelpatient.com/news/iphone-duo-safari-external-display' },
+      { t: 'No fold signal yet', d: 'Safari gives websites no event or media query for the fold; two experimental fold interfaces sit behind test switches. Split by width, not by fold.', src: 'QA.tech · testing on iPhone Duo', href: 'https://qa.tech/blog/how-to-test-your-website-on-iphone-duo' },
+      { t: 'Two layouts, by width', d: 'Below 900 px: the phone layout. From 900 px: roster and chat side by side. That covers closed, open, Split View and iPad with no Duo-only code.', src: 'Apple · Design for iPhone Duo', href: 'https://developer.apple.com/videos/play/tech-talks/111466/' },
+    ];
+    const moves = [
+      { t: 'Closed → open', d: 'Safari fires a resize. The chat you were in moves to the right column; the roster appears on the left with that bot selected. A half-typed message stays as typed.' },
+      { t: 'Open → closed', d: 'The page drops below 900 px and shows whatever was in the right column full width. If nothing was selected, the roster shows.' },
+      { t: 'Split View', d: 'Two Safari windows side by side get 385 px each, so Shikidan shows the phone layout, the same as closed.' },
+      { t: 'Not ours: the side strip', d: 'Clock, Dynamic Island and Safari’s buttons. We only choose its colour, through the page background.' },
+      { t: 'Not ours: Safari’s top bar', d: 'Open, Safari’s tab and address bar take the top 84 px. Shikidan’s header starts below it.' },
+      { t: 'Later: fold interfaces', d: 'If Safari ships its fold interfaces, the divider can follow the real hinge. Until then the 50% split is close enough and safe.' },
+    ];
+    return { closedRows, openSections, recent, safariBtns, safariLeft, safariRight, portrait: fr, portraitBar, rules, moves };
+  }
+}
+</script>
+</body>
+</html>

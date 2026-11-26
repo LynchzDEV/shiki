@@ -1,0 +1,89 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<meta name="design_doc_mode" content="canvas">
+<link rel="stylesheet" href="quiet-tokens.css">
+<script src="icons.js"></script>
+<script src="spirit.js"></script>
+</helmet>
+<div style="display:grid;gap:80px;padding:64px 72px 140px;width:max-content">
+  <header style="display:grid;gap:12px;max-width:980px">
+    <a href="Team Bots Overview.dc.html" style="font-size:13px">← Overview, rationale and spec</a>
+    <h1 style="font-size:34px;font-weight:700;letter-spacing:-1px;color:#344155">04 · Sign in. <span style="color:#8062bd">One card, one spirit.</span></h1>
+    <p style="font-size:16px;line-height:1.6;color:#505e75;text-wrap:pretty">Shown before the app only when team mode is on. Email and password, nothing else: no sign-up, no reset link, because the admin creates accounts and resets passwords. The page borrows the website’s logo and raised card. A small spirit sits on the card: it follows the cursor, watches you type your email and looks away while the password field has focus. The two desktop frames are live, so try it.</p>
+  </header>
+  <section id="4a" style="display:grid;gap:20px">
+    <h2 style="font-size:20px;font-weight:500;color:#344155">4A · Sign-in page</h2>
+    <div style="display:flex;gap:56px;align-items:flex-start">
+      <sc-for list="{{ frames }}" as="f" hint-placeholder-count="4">
+        <figure style="margin:0;display:grid;gap:14px">
+          <div style="display:flex;align-items:center;gap:10px;font-size:14px"><span style="padding:3px 9px;border-radius:8px;background:#8062bd;color:#fff;font-size:12px;font-weight:600">4A</span><span style="color:#626e82">{{ f.w }} · {{ f.label }}</span></div>
+          <div data-theme="{{ f.theme }}" style="position:relative;width:{{ f.wpx }};height:{{ f.hpx }};overflow:hidden;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:{{ f.gap }};padding:0 {{ f.pad }};background-color:var(--paper);background-image:radial-gradient(circle, var(--studio-dots) 1.3px, transparent 1.9px);background-size:22px 22px;color:var(--text);box-shadow:0 2px 12px #1c203024">
+            <div style="width:{{ f.logo }};aspect-ratio:900 / 350;background:url(assets/logo-wide.png) center/contain no-repeat"></div>
+            <form style="position:relative;width:100%;max-width:400px;display:grid;gap:16px;padding:44px 28px 26px;border-radius:16px;background:var(--paper);box-shadow:var(--raised)">
+              <span style="position:absolute;left:50%;top:-46px;translate:-50% 0"><shiki-spirit kind="mochi" palette="sakura" size="76" track="1" shy="1" listen="down" label="Shikidan spirit"></shiki-spirit></span>
+              <div style="display:grid;gap:6px;text-align:center"><h1 style="font-size:22px;font-weight:700;letter-spacing:-.4px;color:var(--text-strong)">Sign in to <span style="color:var(--accent)">your team.</span></h1><p style="font-size:13px;line-height:1.5;color:var(--muted)">Ask your admin if you don’t have an account yet.</p></div>
+              <label style="display:grid;gap:6px"><span style="font-size:12px;color:var(--muted)">Email</span><input name="email" type="email" autocomplete="email" placeholder="you@kumo.co" style="min-height:{{ f.field }};padding:0 12px;border:0;border-radius:10px;background:var(--paper);box-shadow:var(--inset);font:inherit;font-size:{{ f.fs }};color:var(--text-strong);outline:none"></label>
+              <label style="display:grid;gap:6px"><span style="font-size:12px;color:var(--muted)">Password</span><span style="position:relative;display:grid"><input name="password" type="password" autocomplete="current-password" placeholder="••••••••" style="min-height:{{ f.field }};padding:0 44px 0 12px;border:0;border-radius:10px;background:var(--paper);box-shadow:var(--inset);font:inherit;font-size:{{ f.fs }};color:var(--text-strong);outline:none"><span title="Show password" style="position:absolute;right:4px;top:50%;translate:0 -50%;display:grid;place-items:center;width:36px;height:36px;color:var(--muted)"><svg style="width:16px;height:16px"><use href="#eye-icon"></use></svg></span></span></label>
+              <button type="button" style="min-height:{{ f.btn }};margin-top:4px;border:0;border-radius:10px;background:color-mix(in srgb, var(--accent) 10%, var(--paper));box-shadow:var(--raised);font:inherit;font-size:14.5px;font-weight:500;color:var(--accent);cursor:pointer">Sign in</button>
+              <p style="font-size:12px;line-height:1.5;color:var(--muted);text-align:center">You’ll stay signed in on this device for 7 days.</p>
+            </form>
+            <p style="font-size:12px;color:var(--muted)">Forgot your password? Your admin can reset it.</p>
+          </div>
+        </figure>
+      </sc-for>
+    </div>
+  </section>
+  <section id="4b" style="display:grid;gap:20px">
+    <h2 style="font-size:20px;font-weight:500;color:#344155">4B · States</h2>
+    <div style="display:flex;gap:56px;align-items:flex-start">
+      <sc-for list="{{ themes }}" as="t" hint-placeholder-count="2">
+        <div data-theme="{{ t.id }}" style="display:grid;grid-template-columns:repeat(3, 400px);gap:72px 32px;padding:36px 40px 44px;background:var(--paper);color:var(--text);box-shadow:0 2px 12px #1c203024">
+          <div style="grid-column:1 / -1;font-size:13px;color:var(--muted)">{{ t.label }}</div>
+          <sc-for list="{{ states }}" as="s" hint-placeholder-count="6">
+            <div style="display:grid;gap:14px;align-content:start">
+              <div style="display:grid;gap:3px;margin-bottom:40px"><strong style="font-size:13px;font-weight:500;color:var(--text-strong)">{{ s.title }}</strong><span style="font-size:12px;line-height:1.5;color:var(--muted)">{{ s.note }}</span></div>
+              <div style="position:relative;display:grid;gap:14px;padding:40px 24px 22px;border-radius:16px;background:var(--paper);box-shadow:var(--raised)">
+                <span style="position:absolute;left:50%;top:-40px;translate:-50% 0"><shiki-spirit kind="mochi" palette="sakura" size="66" state="{{ s.sp }}"></shiki-spirit></span>
+                <sc-if value="{{ s.banner }}"><div style="display:flex;gap:8px;align-items:flex-start;padding:9px 12px;border-radius:10px;background:{{ s.bBg }};color:{{ s.bC }};font-size:12.5px;line-height:1.45"><svg style="flex:none;width:14px;height:14px;margin-top:2px"><use href="{{ s.bIcon }}"></use></svg>{{ s.banner }}</div></sc-if>
+                <label style="display:grid;gap:5px"><span style="font-size:12px;color:var(--muted)">Email</span><span style="display:flex;align-items:center;min-height:40px;padding:0 12px;border-radius:10px;background:var(--paper);box-shadow:var(--inset);font-size:14px;color:var(--text-strong);opacity:{{ s.op }}">{{ s.user }}</span></label>
+                <label style="display:grid;gap:5px"><span style="font-size:12px;color:var(--muted)">Password</span><span style="display:flex;align-items:center;min-height:40px;padding:0 12px;border-radius:10px;background:var(--paper);box-shadow:var(--inset);outline:{{ s.pwOutline }};font-size:14px;letter-spacing:2px;color:var(--text-strong);opacity:{{ s.op }}">{{ s.pw }}</span><sc-if value="{{ s.err }}"><span style="font-size:12px;color:var(--danger)">{{ s.err }}</span></sc-if></label>
+                <span style="display:flex;align-items:center;justify-content:center;gap:8px;min-height:40px;border-radius:10px;background:{{ s.btnBg }};box-shadow:{{ s.btnSh }};font-size:14px;font-weight:500;color:{{ s.btnC }}">{{ s.btn }}</span>
+              </div>
+            </div>
+          </sc-for>
+        </div>
+      </sc-for>
+    </div>
+  </section>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script>
+class Component extends DCLogic {
+  renderVals() {
+    const desk = { w: '1440', wpx: '1440px', hpx: '900px', gap: '58px', pad: '28px', logo: '400px', field: '42px', btn: '42px', fs: '14.5px' };
+    const phone = { w: '390', wpx: '390px', hpx: '844px', gap: '52px', pad: '18px', logo: '280px', field: '48px', btn: '48px', fs: '16px' };
+    const frames = [{ ...desk, theme: 'light', label: 'Light · live' }, { ...desk, theme: 'dark', label: 'Dark · live' }, { ...phone, theme: 'light', label: 'Light' }, { ...phone, theme: 'dark', label: 'Dark' }];
+    const ok = { btn: 'Sign in', btnBg: 'color-mix(in srgb, var(--accent) 10%, var(--paper))', btnSh: 'var(--raised)', btnC: 'var(--accent)', op: 1, pwOutline: 'none', user: 'mai@kumo.co', pw: '••••••••' };
+    const off = { btnBg: 'var(--field)', btnSh: 'none', btnC: 'var(--muted)' };
+    const states = [
+      { ...ok, title: 'Wrong email or password', note: 'One message for both, so accounts can’t be guessed. Password is cleared, email kept, focus returns to the password field.', sp: 'blocked', pw: '', pwOutline: '1px solid var(--danger)', err: 'That email and password don’t match.' },
+      { ...ok, ...off, title: 'Signing in', note: 'Button disabled and relabelled. Fields are read-only. Enter does nothing until it finishes.', sp: 'thinking', btn: 'Signing in…', op: 0.6 },
+      { ...ok, ...off, title: 'Too many tries', note: 'After 5 failed tries for an email, that account waits 1 minute. The countdown is live.', sp: 'sleep', banner: 'Too many tries for mai@kumo.co. Try again in 0:48, or ask your admin to reset your password.', bBg: 'var(--red-bg)', bC: 'var(--red-ink)', bIcon: '#alert-icon', pw: '', btn: 'Sign in' },
+      { ...ok, title: 'Session ended', note: 'After 7 days, or when an admin resets your password or removes your account from another device.', sp: 'idle', banner: 'You were signed out after 7 days. Sign in again to pick up where you left off.', bBg: 'var(--field)', bC: 'var(--text)', bIcon: '#history-icon', pw: '' },
+      { ...ok, title: 'Can’t reach Shikidan', note: 'Server stopped or the network dropped. Input is kept so a retry is one click.', sp: 'blocked', banner: 'Can’t reach Shikidan at 127.0.0.1:7777. Check it’s running, then try again.', bBg: 'var(--red-bg)', bC: 'var(--red-ink)', bIcon: '#alert-icon', btn: 'Try again' },
+      { ...ok, title: 'Signed in', note: 'A short happy beat (about 400 ms) before the app opens on New chat with the composer focused.', sp: 'happy', btn: 'Welcome back, Mai' },
+    ];
+    return { frames, states, themes: [{ id: 'light', label: 'Light' }, { id: 'dark', label: 'Dark' }] };
+  }
+}
+</script>
+</body>
+</html>

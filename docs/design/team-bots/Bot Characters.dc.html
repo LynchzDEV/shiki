@@ -1,0 +1,53 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet><meta name="design_doc_mode" content="canvas"><script src="spirit.js"></script><style>body{margin:0;background:#d5d9e2;font-family:'Helvetica Neue',sans-serif}[data-theme="light"]{--paper:#eaedf6;--text:#505e75;--spirit-shadow:#6f7d99}[data-theme="dark"]{--paper:#23262e;--text:#c8cfdb;--spirit-shadow:#000000}</style></helmet>
+<div style="display:grid">
+<sc-for list="{{ themes }}" as="th">
+<div data-theme="{{ th }}" style="display:grid;gap:22px;padding:28px 24px;background:var(--paper);color:var(--text);font-size:11px">
+<div style="display:flex;gap:30px;align-items:end;flex-wrap:wrap">
+<sc-for list="{{ pick }}" as="k"><span style="display:grid;justify-items:center;gap:10px"><shiki-spirit kind="{{ k.kind }}" palette="{{ k.pal }}" size="110" state="idle" track="1"></shiki-spirit><span style="display:flex;gap:7px"><sc-for list="{{ k.sw }}" as="w"><button type="button" onClick="{{ w.on }}" title="{{ w.name }}" aria-label="{{ w.name }}" style="width:18px;height:18px;padding:0;border:0;border-radius:50%;cursor:pointer;background:{{ w.bg }};box-shadow:{{ w.sh }}"></button></sc-for></span><span>{{ k.kind }} · {{ k.pal }}</span></span></sc-for>
+</div>
+<div style="display:grid;gap:10px;padding-top:6px">
+<sc-for list="{{ matrix }}" as="row"><div style="display:flex;gap:16px;align-items:center"><span style="width:52px">{{ row.pal }}</span><sc-for list="{{ row.kinds }}" as="k"><shiki-spirit kind="{{ k }}" palette="{{ row.pal }}" size="46" calm="1"></shiki-spirit></sc-for></div></sc-for>
+</div>
+<div style="display:flex;gap:26px;align-items:end;flex-wrap:wrap">
+<sc-for list="{{ states }}" as="s"><span style="display:grid;justify-items:center;gap:8px"><shiki-spirit kind="kitsune" size="84" state="{{ s }}"></shiki-spirit>{{ s }}</span></sc-for>
+<sc-for list="{{ states }}" as="s"><span style="display:grid;justify-items:center;gap:8px"><shiki-spirit kind="tama" size="64" state="{{ s }}"></shiki-spirit>{{ s }}</span></sc-for>
+</div>
+<div style="display:flex;gap:14px;align-items:center">
+<sc-for list="{{ kinds }}" as="k"><shiki-spirit kind="{{ k }}" size="40"></shiki-spirit></sc-for>
+<sc-for list="{{ kinds }}" as="k"><shiki-spirit kind="{{ k }}" size="22" calm="1"></shiki-spirit></sc-for>
+<sc-for list="{{ kinds }}" as="k"><shiki-spirit kind="{{ k }}" size="18" calm="1"></shiki-spirit></sc-for>
+</div>
+</div>
+</sc-for>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script>
+class Component extends DCLogic {
+  state = { pal: { mochi: 'sakura', kitsune: 'peach', kumo: 'sky', ofuda: 'paper', hoshi: 'lilac', tama: 'lilac' } };
+  renderVals() {
+    const kinds = ['mochi', 'kitsune', 'kumo', 'ofuda', 'hoshi', 'tama'];
+    const SW = { sakura: ['#f2b9cc', '#e48fad'], lilac: ['#e6def7', '#c8b6f3'], sky: ['#c3d4ec', '#91b0dc'], mint: ['#dcece1', '#9dcaa8'], peach: ['#e9cfc8', '#d4a091'], paper: ['#f6f7fb', '#e2e6f0'] };
+    const pals = Object.keys(SW);
+    const pick = kinds.map(kind => ({
+      kind, pal: this.state.pal[kind],
+      sw: pals.map(name => ({
+        name, bg: `linear-gradient(160deg, ${SW[name][0]}, ${SW[name][1]})`,
+        sh: this.state.pal[kind] === name ? '0 0 0 2px var(--paper), 0 0 0 3.5px #8062bd' : 'inset 0 0 0 1px #8a94a833',
+        on: () => this.setState(s => ({ pal: { ...s.pal, [kind]: name } })),
+      })),
+    }));
+    return { themes: ['light', 'dark'], states: ['idle', 'thinking', 'talking', 'happy', 'blocked', 'sleep'], kinds, pick, matrix: pals.map(pal => ({ pal, kinds })) };
+  }
+}
+</script>
+</body>
+</html>

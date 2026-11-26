@@ -1,0 +1,255 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<meta name="design_doc_mode" content="canvas">
+<link rel="stylesheet" href="quiet-tokens.css">
+<script src="icons.js"></script>
+<script src="spirit.js"></script>
+</helmet>
+<div style="display:grid;gap:80px;padding:64px 72px 140px;width:max-content">
+  <header style="display:grid;gap:12px;max-width:980px">
+    <span style="display:flex;gap:18px;font-size:13px"><a href="Team Bots Overview.dc.html">← Overview, rationale and spec</a><a href="02 Bots.dc.html">02 Bots</a></span>
+    <h1 style="font-size:34px;font-weight:700;letter-spacing:-1px;color:#344155">02E · Bot configuration. <span style="color:#8062bd">Set it up, try it, then save.</span></h1>
+    <p style="font-size:16px;line-height:1.6;color:#505e75;text-wrap:pretty">For admins editing a preset or general bot. Opens from Edit on the Bots screen as a full page, replacing the dialog. Settings on the left in seven sections; a test chat on the right that always runs the settings as they are on screen, saved or not. “Test as” runs it with a role’s tools and limits, so you see what Mai would see before she sees it. Tools come from <a href="07 Tools and Access.dc.html">Tools and access</a>: admins decide once what each role may use, and each bot turns on what it needs. People editing their own bot get the same page with fewer sections (<a href="#2i">2I</a>).</p>
+  </header>
+
+  <section id="2e" style="display:grid;gap:20px">
+    <h2 style="font-size:20px;font-weight:500;color:#344155">2E · Editing Biz research, test chat running</h2>
+    <p style="max-width:900px;font-size:15px;line-height:1.6;color:#505e75">The section tabs jump within the page and follow the scroll. The test chat stays put while you scroll. Here it shows both sides of the power rule: two files read from eiz and kchat, then a command blocked, exactly as Mai would see it.</p>
+    <div style="display:flex;gap:64px;align-items:flex-start">
+      <sc-for list="{{ desk }}" as="f" hint-placeholder-count="2">
+        <figure style="margin:0;display:grid;gap:14px">
+          <div style="display:flex;align-items:center;gap:10px;font-size:14px"><span style="padding:3px 9px;border-radius:8px;background:#8062bd;color:#fff;font-size:12px;font-weight:600">2E</span><strong style="font-weight:500">{{ f.title }}</strong><span style="color:#626e82">1440 · {{ f.label }}</span></div>
+          <div data-theme="{{ f.theme }}" style="position:relative;width:1440px;height:900px;overflow:hidden;display:grid;grid-template-columns:264px minmax(0,1fr);background:var(--paper);color:var(--text);box-shadow:0 2px 12px #1c203024">
+            <dc-import name="Roster" role="admin" sel="bots" hint-size="264px,900px"></dc-import>
+            <main style="position:relative;display:flex;flex-direction:column;min-width:0;min-height:0">
+              <dc-import name="Toolbar" role="admin" hint-size="100%,82px"></dc-import>
+              <div style="display:flex;align-items:center;gap:14px;padding:0 32px 18px">
+                <span title="Back to Bots" style="display:grid;place-items:center;flex:none;width:32px;height:32px;border-radius:8px;background:var(--paper);box-shadow:var(--raised);color:var(--text-soft)"><svg style="width:16px;height:16px;rotate:90deg"><use href="#chevron-icon"></use></svg></span>
+                <span style="display:grid;place-items:center;flex:none;width:52px;height:52px;border-radius:14px;background:color-mix(in srgb, var(--tone-mint) 30%, var(--paper))"><shiki-spirit kind="kumo" palette="mint" size="44" state="{{ f.sp }}" track="1"></shiki-spirit></span>
+                <div style="display:grid;gap:3px;min-width:0">
+                  <span style="display:flex;align-items:center;gap:8px"><h1 style="margin:0;font-size:20px;font-weight:700;letter-spacing:-.3px;color:var(--text-strong)">Biz research</h1><span style="padding:1px 7px;border-radius:6px;background:var(--field);font-size:11px;color:var(--muted)">Preset</span><span style="padding:1px 7px;border-radius:6px;background:var(--role-biz);font-size:11px;color:var(--text-strong)">Biz</span></span>
+                  <span style="font-size:12.5px;color:var(--muted)">Used by 3 bots and 14 chats · Last saved by Aiko, 2 days ago</span>
+                </div>
+                <span style="flex:1"></span>
+                <span style="display:inline-flex;align-items:center;gap:7px;font-size:12.5px;color:var(--muted)"><i style="width:7px;height:7px;border-radius:50%;background:var(--accent)"></i>{{ f.unsaved }}</span>
+                <span style="padding:8px 14px;border-radius:10px;font-size:13px;color:var(--text-soft)">Discard</span>
+                <span style="padding:8px 16px;border-radius:10px;background:var(--accent);box-shadow:var(--raised);font-size:13px;font-weight:500;color:var(--paper)">Save preset</span>
+              </div>
+              <div style="flex:1;min-height:0;display:grid;grid-template-columns:minmax(0,1fr) 440px;gap:28px;padding:0 32px 24px">
+                <div style="display:flex;flex-direction:column;gap:14px;min-width:0;min-height:0">
+                  <div style="display:flex;flex-wrap:wrap;gap:4px;align-self:start;padding:3px;border-radius:10px;background:var(--field)">
+                    <sc-for list="{{ f.tabs }}" as="t" hint-placeholder-count="7"><span style="padding:5px 11px;border-radius:8px;font-size:12.5px;color:{{ t.c }};background:{{ t.bg }};box-shadow:{{ t.sh }}">{{ t.name }}<sc-if value="{{ t.dot }}"><i style="display:inline-block;width:5px;height:5px;margin-left:6px;vertical-align:2px;border-radius:50%;background:var(--accent)"></i></sc-if></span></sc-for>
+                  </div>
+                  <div style="flex:1;min-height:0;overflow:hidden;margin:0 -14px;padding:0 14px;-webkit-mask-image:linear-gradient(#000 92%, transparent);mask-image:linear-gradient(#000 92%, transparent)">
+                    <div style="padding:6px 0 40px;margin-top:{{ f.shift }}"><dc-import name="BotConfig" hint-size="100%,2100px"></dc-import></div>
+                  </div>
+                </div>
+                <div style="min-height:0;border-radius:16px;background:var(--paper);box-shadow:var(--raised);overflow:hidden">
+                  <dc-import name="TestChat" style="height:100%" state="{{ f.test }}" hint-size="440px,100%"></dc-import>
+                </div>
+              </div>
+            </main>
+          </div>
+        </figure>
+      </sc-for>
+    </div>
+  </section>
+
+  <section id="2f" style="display:grid;gap:20px">
+    <h2 style="font-size:20px;font-weight:500;color:#344155">2F · Scrolled to Tools, after a change</h2>
+    <p style="max-width:900px;font-size:15px;line-height:1.6;color:#505e75">Changing anything after the test started puts a quiet note above the test chat with Restart. The old replies stay so you can compare. Tools a role isn’t allowed stay visible, dimmed, with the reason underneath. “Asks first” marks tools that need the person’s OK in the chat, set per role in Tools and access.</p>
+    <div style="display:flex;gap:64px;align-items:flex-start">
+      <sc-for list="{{ desk2 }}" as="f" hint-placeholder-count="2">
+        <figure style="margin:0;display:grid;gap:14px">
+          <div style="display:flex;align-items:center;gap:10px;font-size:14px"><span style="padding:3px 9px;border-radius:8px;background:#8062bd;color:#fff;font-size:12px;font-weight:600">2F</span><strong style="font-weight:500">{{ f.title }}</strong><span style="color:#626e82">1440 · {{ f.label }}</span></div>
+          <div data-theme="{{ f.theme }}" style="position:relative;width:1440px;height:900px;overflow:hidden;display:grid;grid-template-columns:264px minmax(0,1fr);background:var(--paper);color:var(--text);box-shadow:0 2px 12px #1c203024">
+            <dc-import name="Roster" role="admin" sel="bots" hint-size="264px,900px"></dc-import>
+            <main style="position:relative;display:flex;flex-direction:column;min-width:0;min-height:0">
+              <dc-import name="Toolbar" role="admin" hint-size="100%,82px"></dc-import>
+              <div style="display:flex;align-items:center;gap:14px;padding:0 32px 18px">
+                <span style="display:grid;place-items:center;flex:none;width:32px;height:32px;border-radius:8px;background:var(--paper);box-shadow:var(--raised);color:var(--text-soft)"><svg style="width:16px;height:16px;rotate:90deg"><use href="#chevron-icon"></use></svg></span>
+                <span style="display:grid;place-items:center;flex:none;width:52px;height:52px;border-radius:14px;background:color-mix(in srgb, var(--tone-mint) 30%, var(--paper))"><shiki-spirit kind="kumo" palette="mint" size="44" state="idle" track="1"></shiki-spirit></span>
+                <div style="display:grid;gap:3px;min-width:0">
+                  <span style="display:flex;align-items:center;gap:8px"><h1 style="margin:0;font-size:20px;font-weight:700;letter-spacing:-.3px;color:var(--text-strong)">Biz research</h1><span style="padding:1px 7px;border-radius:6px;background:var(--field);font-size:11px;color:var(--muted)">Preset</span><span style="padding:1px 7px;border-radius:6px;background:var(--role-biz);font-size:11px;color:var(--text-strong)">Biz</span></span>
+                  <span style="font-size:12.5px;color:var(--muted)">Used by 3 bots and 14 chats · Last saved by Aiko, 2 days ago</span>
+                </div>
+                <span style="flex:1"></span>
+                <span style="display:inline-flex;align-items:center;gap:7px;font-size:12.5px;color:var(--muted)"><i style="width:7px;height:7px;border-radius:50%;background:var(--accent)"></i>3 unsaved changes</span>
+                <span style="padding:8px 14px;border-radius:10px;font-size:13px;color:var(--text-soft)">Discard</span>
+                <span style="padding:8px 16px;border-radius:10px;background:var(--accent);box-shadow:var(--raised);font-size:13px;font-weight:500;color:var(--paper)">Save preset</span>
+              </div>
+              <div style="flex:1;min-height:0;display:grid;grid-template-columns:minmax(0,1fr) 440px;gap:28px;padding:0 32px 24px">
+                <div style="display:flex;flex-direction:column;gap:14px;min-width:0;min-height:0">
+                  <div style="display:flex;flex-wrap:wrap;gap:4px;align-self:start;padding:3px;border-radius:10px;background:var(--field)">
+                    <sc-for list="{{ f.tabs }}" as="t" hint-placeholder-count="7"><span style="padding:5px 11px;border-radius:8px;font-size:12.5px;color:{{ t.c }};background:{{ t.bg }};box-shadow:{{ t.sh }}">{{ t.name }}<sc-if value="{{ t.dot }}"><i style="display:inline-block;width:5px;height:5px;margin-left:6px;vertical-align:2px;border-radius:50%;background:var(--accent)"></i></sc-if></span></sc-for>
+                  </div>
+                  <div style="flex:1;min-height:0;overflow:hidden;margin:0 -14px;padding:0 14px;-webkit-mask-image:linear-gradient(transparent, #000 4%, #000 92%, transparent);mask-image:linear-gradient(transparent, #000 4%, #000 92%, transparent)">
+                    <div style="padding:6px 0 40px"><dc-import name="BotConfig" start="tools" hint-size="100%,1600px"></dc-import></div>
+                  </div>
+                </div>
+                <div style="min-height:0;border-radius:16px;background:var(--paper);box-shadow:var(--raised);overflow:hidden">
+                  <dc-import name="TestChat" style="height:100%" state="changed" hint-size="440px,100%"></dc-import>
+                </div>
+              </div>
+            </main>
+          </div>
+        </figure>
+      </sc-for>
+    </div>
+  </section>
+
+  <section id="2i" style="display:grid;gap:20px">
+    <h2 style="font-size:20px;font-weight:500;color:#344155">2I · Mai edits her own bot, with the test chat</h2>
+    <p style="max-width:900px;font-size:15px;line-height:1.6;color:#505e75">Same page, five sections: Identity, Instructions, AI and model, Tools and Can ask. Tools shows only what the Biz preset allows; she can turn things off but not add more. No roles, limits or Test as: her bot is private and always runs as her.</p>
+    <div style="display:flex;gap:64px;align-items:flex-start">
+      <sc-for list="{{ memberFrames }}" as="f" hint-placeholder-count="2">
+        <figure style="margin:0;display:grid;gap:14px">
+          <div style="display:flex;align-items:center;gap:10px;font-size:14px"><span style="padding:3px 9px;border-radius:8px;background:#8062bd;color:#fff;font-size:12px;font-weight:600">2I</span><strong style="font-weight:500">Biz user · editing Biz grill bot</strong><span style="color:#626e82">1440 · {{ f.label }}</span></div>
+          <div data-theme="{{ f.theme }}" style="position:relative;width:1440px;height:900px;overflow:hidden;display:grid;grid-template-columns:264px minmax(0,1fr);background:var(--paper);color:var(--text);box-shadow:0 2px 12px #1c203024">
+            <dc-import name="Roster" role="member" sel="bots" hint-size="264px,900px"></dc-import>
+            <main style="position:relative;display:flex;flex-direction:column;min-width:0;min-height:0">
+              <dc-import name="Toolbar" role="member" hint-size="100%,82px"></dc-import>
+              <div style="display:flex;align-items:center;gap:14px;padding:0 32px 18px">
+                <span style="display:grid;place-items:center;flex:none;width:32px;height:32px;border-radius:8px;background:var(--paper);box-shadow:var(--raised);color:var(--text-soft)"><svg style="width:16px;height:16px;rotate:90deg"><use href="#chevron-icon"></use></svg></span>
+                <span style="display:grid;place-items:center;flex:none;width:52px;height:52px;border-radius:14px;background:color-mix(in srgb, var(--tone-peach) 30%, var(--paper))"><shiki-spirit kind="kitsune" palette="peach" size="44" state="listening" track="1"></shiki-spirit></span>
+                <div style="display:grid;gap:3px;min-width:0">
+                  <span style="display:flex;align-items:center;gap:8px"><h1 style="margin:0;font-size:20px;font-weight:700;letter-spacing:-.3px;color:var(--text-strong)">Biz grill bot</h1><span style="padding:1px 7px;border-radius:6px;background:var(--field);font-size:11px;color:var(--muted)">My bot</span></span>
+                  <span style="font-size:12.5px;color:var(--muted)">From Biz preset · 6 chats · Only you can see it</span>
+                </div>
+                <span style="flex:1"></span>
+                <span style="display:inline-flex;align-items:center;gap:7px;font-size:12.5px;color:var(--muted)"><i style="width:7px;height:7px;border-radius:50%;background:var(--accent)"></i>1 unsaved change</span>
+                <span style="padding:8px 14px;border-radius:10px;font-size:13px;color:var(--text-soft)">Discard</span>
+                <span style="padding:8px 16px;border-radius:10px;background:var(--accent);box-shadow:var(--raised);font-size:13px;font-weight:500;color:var(--paper)">Save bot</span>
+              </div>
+              <div style="flex:1;min-height:0;display:grid;grid-template-columns:minmax(0,1fr) 440px;gap:28px;padding:0 32px 24px">
+                <div style="display:flex;flex-direction:column;gap:14px;min-width:0;min-height:0">
+                  <div style="display:flex;flex-wrap:wrap;gap:4px;align-self:start;padding:3px;border-radius:10px;background:var(--field)">
+                    <sc-for list="{{ memberTabs }}" as="t" hint-placeholder-count="5"><span style="padding:5px 11px;border-radius:8px;font-size:12.5px;color:{{ t.c }};background:{{ t.bg }};box-shadow:{{ t.sh }}">{{ t.name }}<sc-if value="{{ t.dot }}"><i style="display:inline-block;width:5px;height:5px;margin-left:6px;vertical-align:2px;border-radius:50%;background:var(--accent)"></i></sc-if></span></sc-for>
+                  </div>
+                  <div style="flex:1;min-height:0;overflow:hidden;margin:0 -14px;padding:0 14px;-webkit-mask-image:linear-gradient(#000 92%, transparent);mask-image:linear-gradient(#000 92%, transparent)">
+                    <div style="padding:6px 0 40px"><dc-import name="BotConfig" who="member" hint-size="100%,2000px"></dc-import></div>
+                  </div>
+                </div>
+                <div style="min-height:0;border-radius:16px;background:var(--paper);box-shadow:var(--raised);overflow:hidden">
+                  <dc-import name="TestChat" style="height:100%" who="member" state="convo" hint-size="440px,100%"></dc-import>
+                </div>
+              </div>
+            </main>
+          </div>
+        </figure>
+      </sc-for>
+    </div>
+  </section>
+
+  <section id="2g" style="display:grid;gap:20px">
+    <h2 style="font-size:20px;font-weight:500;color:#344155">2G · Phone, 390 wide</h2>
+    <p style="max-width:900px;font-size:15px;line-height:1.6;color:#505e75">Settings and Test chat become two tabs under the title. Save stays pinned at the bottom of Settings. The Test chat tab shows a dot when settings changed since the last test.</p>
+    <div style="display:flex;gap:40px;align-items:flex-start">
+      <sc-for list="{{ phones }}" as="f" hint-placeholder-count="4">
+        <figure style="margin:0;display:grid;gap:14px">
+          <div style="display:flex;align-items:center;gap:10px;font-size:14px"><span style="padding:3px 9px;border-radius:8px;background:#8062bd;color:#fff;font-size:12px;font-weight:600">2G</span><strong style="font-weight:500">{{ f.title }}</strong><span style="color:#626e82">390 · {{ f.label }}</span></div>
+          <div data-theme="{{ f.theme }}" style="position:relative;width:390px;height:844px;overflow:hidden;display:flex;flex-direction:column;background:var(--paper);color:var(--text);box-shadow:0 2px 12px #1c203024">
+            <div style="display:flex;align-items:center;gap:10px;padding:14px 14px 10px">
+              <span style="display:grid;place-items:center;flex:none;width:44px;height:44px;border-radius:10px;background:var(--paper);box-shadow:var(--raised);color:var(--text-soft)"><svg style="width:17px;height:17px;rotate:90deg"><use href="#chevron-icon"></use></svg></span>
+              <shiki-spirit kind="kumo" palette="mint" size="34" state="idle"></shiki-spirit>
+              <div style="display:grid;gap:1px;min-width:0"><strong style="font-size:16px;font-weight:600;color:var(--text-strong)">Biz research</strong><span style="font-size:12px;color:var(--muted)">Preset · Biz · 3 unsaved changes</span></div>
+            </div>
+            <div style="display:flex;gap:4px;margin:0 14px 12px;padding:3px;border-radius:10px;background:var(--field)">
+              <span style="flex:1;display:grid;place-items:center;min-height:40px;border-radius:8px;font-size:14px;color:{{ f.t1c }};background:{{ f.t1bg }};box-shadow:{{ f.t1sh }}">Settings</span>
+              <span style="flex:1;display:flex;align-items:center;justify-content:center;gap:7px;min-height:40px;border-radius:8px;font-size:14px;color:{{ f.t2c }};background:{{ f.t2bg }};box-shadow:{{ f.t2sh }}">Test chat<i style="width:6px;height:6px;border-radius:50%;background:var(--accent)"></i></span>
+            </div>
+            <sc-if value="{{ f.settings }}">
+              <div style="flex:1;min-height:0;overflow:hidden;padding:4px 14px 0;-webkit-mask-image:linear-gradient(#000 90%, transparent);mask-image:linear-gradient(#000 90%, transparent)"><dc-import name="BotConfig" phone="{{ true }}" hint-size="100%,2600px"></dc-import></div>
+              <div style="display:flex;gap:10px;padding:12px 14px 28px;border-top:1px solid var(--line);background:var(--paper)"><span style="flex:1;display:grid;place-items:center;min-height:44px;border-radius:10px;font-size:15px;color:var(--text-soft)">Discard</span><span style="flex:2;display:grid;place-items:center;min-height:44px;border-radius:10px;background:color-mix(in srgb, var(--accent) 10%, var(--paper));box-shadow:var(--raised);font-size:15px;font-weight:500;color:var(--accent)">Save preset</span></div>
+            </sc-if>
+            <sc-if value="{{ f.test }}">
+              <div style="flex:1;min-height:0;border-top:1px solid var(--line)"><dc-import name="TestChat" style="height:100%" phone="{{ true }}" state="changed" hint-size="390px,100%"></dc-import></div>
+            </sc-if>
+          </div>
+        </figure>
+      </sc-for>
+    </div>
+  </section>
+
+  <section id="2h" style="display:grid;gap:20px">
+    <h2 style="font-size:20px;font-weight:500;color:#344155">2H · Empty, error and guarded states</h2>
+    <div style="display:flex;gap:56px;align-items:flex-start">
+      <sc-for list="{{ themes }}" as="t" hint-placeholder-count="2">
+        <div data-theme="{{ t.id }}" style="display:grid;grid-template-columns:repeat(3, 420px);gap:36px 32px;padding:36px 40px 44px;background:var(--paper);color:var(--text);box-shadow:0 2px 12px #1c203024">
+          <div style="grid-column:1 / -1;font-size:13px;color:var(--muted)">{{ t.label }}</div>
+          <div style="display:grid;gap:12px;align-content:start">
+            <div style="display:grid;gap:3px"><strong style="font-size:13px;font-weight:500;color:var(--text-strong)">Test chat, nothing sent yet</strong><span style="font-size:12px;line-height:1.5;color:var(--muted)">Starter prompts from the left fill the message box on click.</span></div>
+            <div style="height:470px;border-radius:16px;background:var(--paper);box-shadow:var(--raised);overflow:hidden"><dc-import name="TestChat" style="height:100%" state="empty" hint-size="420px,470px"></dc-import></div>
+          </div>
+          <div style="display:grid;gap:12px;align-content:start">
+            <div style="display:grid;gap:3px"><strong style="font-size:13px;font-weight:500;color:var(--text-strong)">Test chat, provider error</strong><span style="font-size:12px;line-height:1.5;color:var(--muted)">Shown in the turn. Settings and earlier replies are untouched.</span></div>
+            <div style="height:470px;border-radius:16px;background:var(--paper);box-shadow:var(--raised);overflow:hidden"><dc-import name="TestChat" style="height:100%" state="error" hint-size="420px,470px"></dc-import></div>
+          </div>
+          <div style="display:grid;gap:12px;align-content:start">
+            <div style="display:grid;gap:3px"><strong style="font-size:13px;font-weight:500;color:var(--text-strong)">Picking Codex</strong><span style="font-size:12px;line-height:1.5;color:var(--muted)">Codex always edits and runs commands, which Biz isn’t allowed. Said once, with Undo.</span></div>
+            <div style="display:grid;gap:14px;padding:18px;border-radius:16px;background:var(--paper);box-shadow:var(--raised)">
+              <div style="display:grid;gap:10px">
+                <sc-for list="{{ codex }}" as="e" hint-placeholder-count="3"><div style="display:flex;align-items:center;gap:10px;padding:10px 12px;border-radius:12px;background:var(--paper);box-shadow:{{ e.sh }}"><img src="{{ e.icon }}" alt="" style="width:22px;height:22px;border-radius:6px"><span style="flex:1;font-size:13.5px;color:var(--text-strong)">{{ e.name }}</span><span style="display:grid;place-items:center;width:16px;height:16px;border-radius:50%;box-shadow:inset 0 0 0 1.5px {{ e.ring }}"><sc-if value="{{ e.on }}"><i style="width:8px;height:8px;border-radius:50%;background:var(--accent)"></i></sc-if></span></div></sc-for>
+              </div>
+              <div style="display:flex;gap:10px;align-items:flex-start;padding:10px 12px;border-radius:10px;background:var(--field);font-size:12.5px;line-height:1.5;color:var(--text)"><svg style="flex:none;width:14px;height:14px;margin-top:2px;color:var(--muted)"><use href="#terminal-icon"></use></svg><span style="flex:1">Codex bots always edit projects and run commands, which is off for Biz in Tools and access. Biz was removed from Who can use it.</span><span style="flex:none;color:var(--accent)">Undo</span></div>
+            </div>
+          </div>
+          <sc-for list="{{ dialogs }}" as="d" hint-placeholder-count="3">
+            <div style="display:grid;gap:12px;align-content:start">
+              <div style="display:grid;gap:3px"><strong style="font-size:13px;font-weight:500;color:var(--text-strong)">{{ d.title }}</strong><span style="font-size:12px;line-height:1.5;color:var(--muted)">{{ d.note }}</span></div>
+              <div style="display:grid;gap:14px;padding:18px;border-radius:16px;background:var(--paper);box-shadow:var(--dialog-shadow)">
+                <strong style="font-size:15.5px;font-weight:600;color:var(--text-strong)">{{ d.head }}</strong>
+                <sc-if value="{{ d.body }}"><p style="margin:0;font-size:13px;line-height:1.55;color:var(--text-soft)">{{ d.body }}</p></sc-if>
+                <sc-if value="{{ d.roles }}"><div style="display:grid;gap:8px"><div style="display:flex;flex-wrap:wrap;gap:8px"><sc-for list="{{ d.roles }}" as="r" hint-placeholder-count="4"><span style="display:inline-flex;align-items:center;gap:8px;min-height:32px;padding:0 12px 0 9px;border-radius:10px;background:var(--paper);box-shadow:{{ r.sh }};font-size:13px;color:{{ r.c }}"><span style="display:grid;place-items:center;width:16px;height:16px;border-radius:5px;background:{{ r.box }};box-shadow:{{ r.boxSh }};color:var(--paper)"><sc-if value="{{ r.on }}"><svg style="width:12px;height:12px;stroke-width:2"><use href="#check-icon"></use></svg></sc-if></span>{{ r.name }}</span></sc-for></div><span style="font-size:12px;color:var(--danger)">Pick Biz, PO or Dev. A preset only admins can use has no one to make bots from it.</span></div></sc-if>
+                <sc-for list="{{ d.list }}" as="l" hint-placeholder-count="0"><div style="display:flex;align-items:center;gap:10px;font-size:13px;color:var(--text)"><shiki-spirit kind="{{ l.sp }}" palette="{{ l.pal }}" size="26" calm="1"></shiki-spirit><span style="flex:1">{{ l.name }}</span><span style="font-size:12px;color:var(--muted)">{{ l.owner }}</span></div></sc-for>
+                <div style="display:flex;justify-content:flex-end;gap:8px"><sc-for list="{{ d.btns }}" as="b" hint-placeholder-count="2"><span style="padding:7px 13px;border-radius:10px;font-size:12.5px;font-weight:{{ b.fw }};color:{{ b.c }};background:{{ b.bg }};box-shadow:{{ b.sh }}">{{ b.label }}</span></sc-for></div>
+              </div>
+            </div>
+          </sc-for>
+        </div>
+      </sc-for>
+    </div>
+  </section>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script>
+class Component extends DCLogic {
+  renderVals() {
+    const TABS = ['Identity', 'Instructions', 'AI and model', 'Tools', 'Who can use it', 'Can ask', 'Limits'];
+    const tabs = (cur, dirty = []) => TABS.map(name => ({ name, dot: dirty.includes(name), c: name === cur ? 'var(--text-strong)' : 'var(--text-soft)', bg: name === cur ? 'var(--paper)' : 'transparent', sh: name === cur ? 'var(--raised)' : 'none' }));
+    const desk = [
+      { theme: 'light', label: 'Light', title: 'Top of the page', sp: 'listening', unsaved: '1 unsaved change', test: 'convo', shift: '0px', tabs: tabs('Identity', ['Instructions']) },
+      { theme: 'dark', label: 'Dark', title: 'Top of the page', sp: 'listening', unsaved: '1 unsaved change', test: 'convo', shift: '0px', tabs: tabs('Identity', ['Instructions']) },
+    ];
+    const desk2 = ['light', 'dark'].map(theme => ({ theme, label: theme === 'light' ? 'Light' : 'Dark', title: 'Power and Who can use it', shift: '-1010px', tabs: tabs('Tools', ['Instructions', 'Tools']) }));
+    const seg = on => on ? { c: 'var(--text-strong)', bg: 'var(--paper)', sh: 'var(--raised)' } : { c: 'var(--text-soft)', bg: 'transparent', sh: 'none' };
+    const phones = [
+      { theme: 'light', label: 'Light', title: 'Settings tab', settings: true },
+      { theme: 'dark', label: 'Dark', title: 'Settings tab', settings: true },
+      { theme: 'light', label: 'Light', title: 'Test chat tab', test: true },
+      { theme: 'dark', label: 'Dark', title: 'Test chat tab', test: true },
+    ].map(f => { const a = seg(!!f.settings), b = seg(!!f.test); return { ...f, t1c: a.c, t1bg: a.bg, t1sh: a.sh, t2c: b.c, t2bg: b.bg, t2sh: b.sh }; });
+    const btn = (label, k) => ({ label, fw: k ? 500 : 400, c: k === 'danger' ? 'var(--danger)' : k === 'primary' ? 'var(--accent)' : k === 'off' ? 'var(--muted)' : 'var(--text-soft)', bg: k === 'off' ? 'var(--field)' : k ? 'var(--paper)' : 'transparent', sh: k && k !== 'off' ? 'var(--raised)' : 'none' });
+    const chk = (name, on, extra = {}) => ({ name, on, sh: on ? 'var(--inset)' : 'var(--raised)', c: on ? 'var(--text-strong)' : 'var(--text-soft)', box: on ? 'var(--accent)' : 'transparent', boxSh: on ? 'none' : 'inset 0 0 0 1.5px var(--danger)', ...extra });
+    const dialogs = [
+      { title: 'Save reaches existing bots', note: 'Shown only when tools, AI or roles changed. Text-only edits save straight away.', head: 'Save Biz research?', body: 'These bots made from it use the new tools from their next message. Their past chats don’t change.', list: [{ sp: 'mochi', pal: 'sakura', name: 'Pricing explainer', owner: 'Mai Tanaka' }, { sp: 'kumo', pal: 'mint', name: 'Lena’s research', owner: 'Lena Weber' }, { sp: 'shizuku', pal: 'sky', name: 'Deal notes', owner: 'Jun Mori' }], btns: [btn('Cancel'), btn('Save preset', 'primary')] },
+      { title: 'No role picked', note: 'Inline under the roles. Save is disabled until fixed; the Who can use it tab gets a red dot.', head: 'Who can use it', roles: [chk('Admin', true, { sh: 'none', box: 'var(--q-line)' }), chk('Biz', false), chk('PO', false), chk('Dev', false)], list: [], btns: [] },
+      { title: 'Leaving with unsaved changes', note: 'Back, the sidebar, or closing the tab. Lists what would be lost.', head: 'Leave without saving?', body: 'Your changes to Instructions and Tools will be lost. The test chat is cleared either way.', list: [], btns: [btn('Stay'), btn('Discard changes', 'danger')] },
+    ];
+    const codex = [{ name: 'Claude', icon: 'assets/p-claude.png' }, { name: 'GLM', icon: 'assets/p-glm.png' }, { name: 'Codex', icon: 'assets/p-codex.png', on: true }].map(e => ({ on: false, ...e, sh: e.on ? 'var(--inset)' : 'var(--raised)', ring: e.on ? 'var(--accent)' : 'var(--q-line)' }));
+    const memberTabs = ['Identity', 'Instructions', 'AI and model', 'Tools', 'Can ask'].map(name => ({ name, dot: name === 'Instructions', c: name === 'Identity' ? 'var(--text-strong)' : 'var(--text-soft)', bg: name === 'Identity' ? 'var(--paper)' : 'transparent', sh: name === 'Identity' ? 'var(--raised)' : 'none' }));
+    const memberFrames = [{ theme: 'light', label: 'Light' }, { theme: 'dark', label: 'Dark' }];
+    return { desk, desk2, phones, dialogs, codex, memberTabs, memberFrames, themes: [{ id: 'light', label: 'Light' }, { id: 'dark', label: 'Dark' }] };
+  }
+}
+</script>
+</body>
+</html>

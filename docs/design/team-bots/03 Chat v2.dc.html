@@ -1,0 +1,76 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<meta name="design_doc_mode" content="canvas">
+<link rel="stylesheet" href="quiet-tokens.css">
+<script src="icons.js"></script>
+<script src="spirit.js"></script>
+</helmet>
+<div style="display:grid;gap:80px;padding:64px 72px 140px;width:max-content">
+  <header style="display:grid;gap:16px;max-width:1100px">
+    <span style="display:flex;gap:18px;font-size:13px"><a href="Team Bots Overview.dc.html">← Overview, rationale and spec</a><a href="03 Chat States.dc.html">Previous version (v1)</a></span>
+    <h1 style="font-size:34px;font-weight:700;letter-spacing:-1px;color:#344155">03 · Inside a chat, v2. <span style="color:#8062bd">Every bot on stage.</span></h1>
+    <div style="display:flex;align-items:center;gap:12px;justify-self:start;padding:10px 16px;border-radius:12px;background:color-mix(in srgb, #e48fad 22%, #eaedf6);font-size:14.5px;color:#344155"><svg style="width:16px;height:16px;color:#3f7352"><use href="#check-icon"></use></svg><b style="font-weight:600">Chosen in round 2: B · Bot roster.</b> A’s chat details (header, tool cards, Needs your OK) carry over into B.</div>
+    <p style="max-width:980px;font-size:16px;line-height:1.6;color:#505e75;text-wrap:pretty">Two directions, both built on what Grok Bot and OpenBot do. A keeps today’s chat list and makes the chat itself livelier. B goes further: the sidebar becomes a roster of bots, and several bots can share one chat. Both use each bot’s colour for its header, avatar and tool cards.</p>
+    <div style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px">
+      <sc-for list="{{ learned }}" as="l" hint-placeholder-count="2">
+        <div style="display:grid;gap:10px;align-content:start;padding:18px 20px;border-radius:16px;background:#eaedf6;box-shadow:5px 5px 10px #b4c1d699,-5px -5px 10px #ffffffd9">
+          <span style="display:flex;align-items:center;gap:10px"><span style="padding:2px 9px;border-radius:7px;background:{{ l.bg }};font-size:12px;font-weight:600;color:#344155">{{ l.src }}</span><a href="{{ l.href }}" style="font-size:12.5px">Source</a></span>
+          <sc-for list="{{ l.points }}" as="pt" hint-placeholder-count="3"><span style="display:flex;gap:10px;font-size:14px;line-height:1.55;color:#505e75"><i style="flex:none;width:6px;height:6px;margin-top:8px;border-radius:50%;background:{{ l.dot }}"></i>{{ pt }}</span></sc-for>
+        </div>
+      </sc-for>
+    </div>
+  </header>
+  <sc-for list="{{ sections }}" as="s" hint-placeholder-count="6">
+    <section id="{{ s.id }}" style="display:grid;gap:20px">
+      <div style="display:flex;align-items:center;gap:12px"><span style="padding:4px 11px;border-radius:8px;background:{{ s.dirBg }};font-size:12.5px;font-weight:600;color:#344155">{{ s.dir }}</span><h2 style="font-size:20px;font-weight:500;color:#344155">{{ s.title }}</h2></div>
+      <p style="max-width:960px;font-size:15px;line-height:1.6;color:#505e75;text-wrap:pretty">{{ s.note }}</p>
+      <div style="display:flex;gap:56px;align-items:flex-start">
+        <sc-for list="{{ s.frames }}" as="f" hint-placeholder-count="4">
+          <figure style="margin:0;display:grid;gap:14px">
+            <div style="display:flex;align-items:center;gap:10px;font-size:14px"><span style="padding:3px 9px;border-radius:8px;background:#8062bd;color:#fff;font-size:12px;font-weight:600">{{ s.badge }}</span><span style="color:#626e82">{{ f.w }} · {{ f.label }}</span></div>
+            <div data-theme="{{ f.theme }}" style="position:relative;width:{{ f.wpx }};height:{{ f.hpx }};overflow:hidden;display:grid;grid-template-columns:{{ f.cols }};background:var(--paper);color:var(--text);box-shadow:0 2px 12px #1c203024">
+              <sc-if value="{{ f.sidebar }}"><dc-import name="Sidebar" role="member" list="member" sel="{{ f.sel }}" live="{{ f.live }}" style="min-height:0;height:100%" hint-size="264px,900px"></dc-import></sc-if>
+              <sc-if value="{{ f.roster }}"><dc-import name="Roster" sel="{{ f.sel }}" phone="{{ f.phone }}" style="min-height:0;height:100%" hint-size="280px,900px"></dc-import></sc-if>
+              <sc-if value="{{ f.main }}"><dc-import name="ChatMain" state="{{ f.state }}" phone="{{ f.phone }}" style="min-width:0;min-height:0;height:100%" hint-size="100%,100%"></dc-import></sc-if>
+            </div>
+          </figure>
+        </sc-for>
+      </div>
+    </section>
+  </sc-for>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script>
+class Component extends DCLogic {
+  renderVals() {
+    const D = (theme, o) => ({ theme, label: theme === 'light' ? 'Light' : 'Dark', w: '1440', wpx: '1440px', hpx: '900px', phone: false, main: true, sidebar: false, roster: false, sel: '', live: '', ...o });
+    const P = (theme, o) => ({ theme, label: theme === 'light' ? 'Light' : 'Dark', w: '390', wpx: '390px', hpx: '844px', phone: true, main: true, sidebar: false, roster: false, cols: 'minmax(0,1fr)', sel: '', live: '', ...o });
+    const A = (state, sel, live) => ['light', 'dark'].map(t => D(t, { state, sidebar: true, cols: '264px minmax(0,1fr)', sel, live })).concat(['light', 'dark'].map(t => P(t, { state })));
+    const dirA = 'A · Livelier chat (not chosen)', dirB = 'B · Bot roster (chosen)';
+    const bgA = 'color-mix(in srgb, #91b0dc 40%, #eaedf6)', bgB = 'color-mix(in srgb, #e48fad 34%, #eaedf6)';
+    const sections = [
+      { id: 'a1', badge: 'A1', dir: dirA, dirBg: bgA, title: 'A general bot’s answer arriving', note: 'The chat header carries the bot: its character in its colour, what it’s doing right now, and its tools. When it asks a general bot, that bot appears inside the turn as its own card with its own character, the exact question, and its answer streaming in. Stop ends only that answer.', frames: A('general', 'Grill the Q3 pitch', 'Grill the Q3 pitch') },
+      { id: 'a2', badge: 'A2', dir: dirA, dirBg: bgA, title: 'Blocked, and a post that needs your OK', note: 'Two different stops. Blocked (red) is never allowed for this bot, so nothing ran and nothing can be approved. Needs your OK (sakura) is a tool set to Asks first in Tools and access: the bot shows exactly what it will post, and you choose Post, Edit first or Don’t post.', frames: A('blocked', 'Pricing page objections', '') },
+      { id: 'a3', badge: 'A3', dir: dirA, dirBg: bgA, title: 'This bot is no longer available', note: 'The character falls asleep and goes grey in the header, the avatar and the sidebar. The transcript stays readable; the composer becomes a notice with New chat.', frames: A('unavailable', 'Churn reasons summary', '') },
+      { id: 'b1', badge: 'B1', dir: dirB, dirBg: bgB, title: 'Every bot in the sidebar, several bots in one chat', note: 'The sidebar lists bots, not chats. Each bot shows what it’s doing through its character (talking, waiting, asleep), with the last line underneath, so you can see the whole team at a glance. A group chat puts several bots on stage in the header; the one answering is larger and ringed. You address one with @.', frames: ['light', 'dark'].map(t => D(t, { state: 'group', roster: true, cols: '280px minmax(0,1fr)', sel: 'Q3 launch review' })) },
+      { id: 'b2', badge: 'B2', dir: dirB, dirBg: bgB, title: 'One bot, with its chats inside it', note: 'Opening a bot opens its latest chat; earlier chats with the same bot sit behind “6 chats” in the header. “Needs your OK” in the sidebar flags a bot waiting on you, even when you’re in another chat.', frames: ['light', 'dark'].map(t => D(t, { state: 'general', roster: true, cols: '280px minmax(0,1fr)', sel: 'Biz grill bot' })) },
+      { id: 'b3', badge: 'B3', dir: dirB, dirBg: bgB, title: 'Phone: the roster is home', note: 'On a phone the roster is the first screen. Tapping a bot or group opens its chat; the cast stays visible in the header at a smaller size.', frames: [P('light', { main: false, roster: true, sel: '' }), P('dark', { main: false, roster: true, sel: '' }), P('light', { state: 'group' }), P('dark', { state: 'group' })] },
+    ];
+    const learned = [
+      { src: 'Grok Bot (xAI)', href: 'https://x.ai/news/designing-grok-bot', bg: 'color-mix(in srgb, #a58be2 34%, #eaedf6)', dot: '#8062bd', points: ['Bots are the main objects in the sidebar, not chats. You come back to the same bot.', 'The avatar carries state (idle, thinking, working, waiting, blocked, done); hover shows the current action.', 'Tool use and actions appear as cards in the transcript, and answers can be small widgets instead of prose.'] },
+      { src: 'OpenBot', href: 'https://github.com/tiagovilasboas/openbot', bg: 'color-mix(in srgb, #9dcaa8 40%, #eaedf6)', dot: '#3f7352', points: ['Switching bots switches the chat; each bot keeps its own history.', 'Groups put several bots in one chat; one bot can hand work to others and bring back a summary.', 'Bots reach tools through MCP servers set up once on the server.'] },
+    ];
+    return { sections, learned };
+  }
+}
+</script>
+</body>
+</html>

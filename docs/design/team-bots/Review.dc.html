@@ -1,0 +1,381 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="quiet-tokens.css">
+<script src="icons.js"></script>
+<script src="spirit.js"></script>
+<style>body{margin:0}button{font:inherit}textarea{font:inherit}</style>
+</helmet>
+<div data-theme="{{ theme }}" style="min-height:100vh;background:var(--paper);color:var(--text)">
+  <div style="position:sticky;top:0;z-index:20;background:color-mix(in srgb, var(--paper) 90%, transparent);backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);border-bottom:1px solid var(--line)">
+    <div style="max-width:1240px;margin:0 auto;padding:12px 24px;display:grid;gap:10px">
+      <div style="display:flex;align-items:center;flex-wrap:wrap;gap:10px 16px">
+        <img src="assets/app-icon.png" alt="" style="width:30px;height:30px;border-radius:8px">
+        <strong style="font-size:15px;font-weight:600;color:var(--text-strong)">Team bots · review</strong>
+        <span style="font-size:12.5px;color:var(--muted)">{{ progress }}</span>
+        <span style="flex:1"></span>
+        <div style="display:flex;gap:4px;padding:3px;border-radius:10px;background:var(--field)">
+          <sc-for list="{{ themeSeg }}" as="g" hint-placeholder-count="2"><button type="button" onClick="{{ g.on }}" style="border:0;cursor:pointer;padding:5px 12px;border-radius:8px;font-size:12.5px;color:{{ g.c }};background:{{ g.bg }};box-shadow:{{ g.sh }}">{{ g.label }}</button></sc-for>
+        </div>
+        <div style="display:flex;gap:4px;padding:3px;border-radius:10px;background:var(--field)">
+          <sc-for list="{{ deviceSeg }}" as="g" hint-placeholder-count="2"><button type="button" onClick="{{ g.on }}" style="border:0;cursor:pointer;padding:5px 12px;border-radius:8px;font-size:12.5px;color:{{ g.c }};background:{{ g.bg }};box-shadow:{{ g.sh }}">{{ g.label }}</button></sc-for>
+        </div>
+      </div>
+      <nav style="display:flex;flex-wrap:wrap;gap:6px">
+        <sc-for list="{{ steps }}" as="n" hint-placeholder-count="7"><a href="#{{ n.anchor }}" style="display:inline-flex;align-items:center;gap:7px;padding:5px 11px;border-radius:999px;background:var(--field);font-size:12.5px;color:var(--text);text-decoration:none"><i style="width:7px;height:7px;border-radius:50%;background:{{ n.dot }}"></i>{{ n.n }} · {{ n.title }}</a></sc-for>
+        <a href="#answers" style="display:inline-flex;align-items:center;gap:7px;padding:5px 11px;border-radius:999px;background:color-mix(in srgb, var(--accent) 12%, var(--paper));font-size:12.5px;color:var(--accent);text-decoration:none">Your answers</a>
+      </nav>
+    </div>
+  </div>
+
+  <main ref="{{ colRef }}" style="max-width:1240px;margin:0 auto;padding:40px 24px 140px;display:grid;gap:80px">
+    <header style="display:grid;gap:18px;max-width:860px">
+      <h1 style="margin:0;font-size:clamp(28px,4vw,40px);font-weight:700;letter-spacing:-1.2px;line-height:1.1;color:var(--text-strong);text-wrap:balance">Round 2, on one page. <span style="color:var(--accent)">Look, check, decide.</span></h1>
+      <div style="display:grid;gap:10px">
+        <sc-for list="{{ howto }}" as="h" hint-placeholder-count="3"><span style="display:flex;gap:12px;font-size:15px;line-height:1.55;color:var(--text)"><b style="flex:none;display:grid;place-items:center;width:24px;height:24px;border-radius:7px;background:var(--paper);box-shadow:var(--raised);font-size:12px;font-weight:600;color:var(--accent)">{{ h.n }}</b>{{ h.t }}</span></sc-for>
+      </div>
+      <div style="display:grid;gap:8px"><span style="font-size:13px;color:var(--muted)">Already decided in round 1</span><div style="display:flex;flex-wrap:wrap;gap:6px"><sc-for list="{{ decided }}" as="d" hint-placeholder-count="8"><span style="display:inline-flex;align-items:center;gap:6px;padding:4px 10px;border-radius:8px;background:color-mix(in srgb, var(--tone-mint) 26%, var(--paper));font-size:12.5px;color:var(--text-strong)"><svg style="width:12px;height:12px"><use href="#check-icon"></use></svg>{{ d }}</span></sc-for></div></div>
+      <div style="display:flex;flex-wrap:wrap;align-items:center;gap:8px 14px;padding:14px 16px;border-radius:14px;background:var(--paper);box-shadow:var(--inset);font-size:14px;line-height:1.5;color:var(--text)">
+        <shiki-spirit kind="kitsune" palette="peach" size="34" calm="1" track="1"></shiki-spirit>
+        <span style="flex:1;min-width:240px"><b style="font-weight:600;color:var(--text-strong)">The core story:</b> Mai signs in with her email, New chat opens with Biz grill bot already picked, she types. 0 clicks usually, 2 at most.</span>
+      </div>
+    </header>
+
+    <sc-for list="{{ steps }}" as="s" hint-placeholder-count="7">
+      <section id="{{ s.anchor }}" style="display:grid;gap:16px;scroll-margin-top:110px">
+        <div style="display:flex;align-items:flex-end;flex-wrap:wrap;gap:8px 16px">
+          <span style="display:grid;place-items:center;flex:none;width:44px;height:44px;border-radius:12px;background:var(--paper);box-shadow:var(--raised);font-size:18px;font-weight:700;color:var(--accent)">{{ s.n }}</span>
+          <div style="flex:1;min-width:240px;display:grid;gap:4px">
+            <span style="font-size:12px;color:var(--muted)">{{ s.screen }}</span>
+            <h2 style="margin:0;font-size:24px;font-weight:700;letter-spacing:-.5px;color:var(--text-strong)">{{ s.title }}</h2>
+          </div>
+          <a href="{{ s.board }}" style="font-size:13px">All states for this screen →</a>
+        </div>
+        <p style="margin:0;max-width:820px;font-size:15px;line-height:1.6;color:var(--text-soft);text-wrap:pretty">{{ s.what }}</p>
+        <sc-if value="{{ s.multi }}">
+          <div style="display:flex;flex-wrap:wrap;gap:4px;justify-self:start;padding:3px;border-radius:10px;background:var(--field)">
+            <sc-for list="{{ s.tabs }}" as="t" hint-placeholder-count="3"><button type="button" onClick="{{ t.on }}" style="border:0;cursor:pointer;padding:6px 12px;border-radius:8px;font-size:13px;color:{{ t.c }};background:{{ t.bg }};box-shadow:{{ t.sh }}">{{ t.label }}</button></sc-for>
+          </div>
+        </sc-if>
+        <sc-if value="{{ s.fallback }}"><span style="font-size:12.5px;color:var(--muted)">No phone version of this one. Showing desktop.</span></sc-if>
+        <div style="display:flex;flex-wrap:wrap;gap:28px;align-items:flex-start">
+          <div style="position:relative;flex:none;width:{{ s.boxW }};height:{{ s.boxH }};overflow:hidden;border-radius:12px;background:var(--field);box-shadow:var(--raised)">
+            <iframe ref="{{ s.ref }}" onLoad="{{ s.onLoad }}" src="{{ s.src }}" title="{{ s.title }}" style="position:absolute;left:0;top:0;width:{{ s.fw }};height:{{ s.fh }};border:0;transform:scale({{ s.scale }});transform-origin:0 0;visibility:{{ s.vis }}"></iframe>
+            <sc-if value="{{ s.loading }}"><div style="position:absolute;inset:0;display:grid;place-content:center;justify-items:center;gap:10px;font-size:13px;color:var(--muted)"><shiki-spirit kind="mochi" palette="sakura" size="44" state="thinking"></shiki-spirit>Loading the screen…</div></sc-if>
+            <sc-if value="{{ s.isNow }}"><span style="position:absolute;left:12px;top:12px;padding:3px 9px;border-radius:8px;background:#626e82;color:#fff;font-size:12px;font-weight:600">TODAY</span></sc-if>
+          </div>
+          <div style="flex:1 1 360px;min-width:0;display:grid;gap:16px;align-content:start">
+            <div style="display:grid;gap:10px">
+              <strong style="font-size:14px;font-weight:600;color:var(--text-strong)">Check</strong>
+              <sc-for list="{{ s.check }}" as="c" hint-placeholder-count="3"><span style="display:flex;gap:10px;font-size:14px;line-height:1.55;color:var(--text)"><svg style="flex:none;width:16px;height:16px;margin-top:2px;color:var(--accent)"><use href="#eye-icon"></use></svg>{{ c }}</span></sc-for>
+            </div>
+            <div style="display:grid;gap:12px;padding:16px 18px;border-radius:16px;background:var(--paper);box-shadow:var(--raised)">
+              <strong style="font-size:14px;font-weight:600;color:var(--text-strong)">Your call on this screen</strong>
+              <div style="display:flex;flex-wrap:wrap;gap:8px">
+                <sc-for list="{{ s.status }}" as="b" hint-placeholder-count="2"><button type="button" onClick="{{ b.on }}" style="display:inline-flex;align-items:center;gap:7px;border:0;cursor:pointer;min-height:36px;padding:0 14px;border-radius:10px;font-size:13.5px;color:{{ b.c }};background:{{ b.bg }};box-shadow:{{ b.sh }}"><svg style="width:15px;height:15px"><use href="{{ b.icon }}"></use></svg>{{ b.label }}</button></sc-for>
+              </div>
+              <sc-if value="{{ s.noting }}"><textarea value="{{ s.note }}" onChange="{{ s.onNote }}" rows="3" placeholder="What should change? A sentence is enough." style="resize:vertical;padding:10px 12px;border:0;border-radius:10px;background:var(--paper);box-shadow:var(--inset);font-size:14px;line-height:1.5;color:var(--text-strong);outline:none"></textarea></sc-if>
+            </div>
+            <sc-for list="{{ s.picks }}" as="p" hint-placeholder-count="0">
+              <div style="display:grid;gap:10px;padding:16px 18px;border-radius:16px;border:1px solid color-mix(in srgb, var(--accent) 40%, var(--line));background:color-mix(in srgb, var(--purple-bg) 40%, var(--paper))">
+                <span style="display:flex;align-items:center;gap:8px"><span style="padding:2px 8px;border-radius:6px;background:var(--accent);color:var(--paper);font-size:11px;font-weight:600">PICK</span><strong style="font-size:14px;font-weight:600;color:var(--text-strong)">{{ p.q }}</strong></span>
+                <sc-if value="{{ p.note }}"><span style="font-size:12.5px;line-height:1.5;color:var(--text-soft)">{{ p.note }}</span></sc-if>
+                <div style="display:grid;gap:6px">
+                  <sc-for list="{{ p.opts }}" as="o" hint-placeholder-count="2"><button type="button" onClick="{{ o.on }}" style="display:flex;align-items:center;gap:10px;width:100%;border:0;cursor:pointer;text-align:left;padding:9px 12px;border-radius:10px;font-size:13.5px;line-height:1.4;color:var(--text-strong);background:var(--paper);box-shadow:{{ o.sh }}"><span style="flex:none;display:grid;place-items:center;width:16px;height:16px;border-radius:50%;box-shadow:inset 0 0 0 1.5px {{ o.ring }}"><sc-if value="{{ o.on2 }}"><i style="width:8px;height:8px;border-radius:50%;background:var(--accent)"></i></sc-if></span><span style="flex:1">{{ o.label }}</span><sc-if value="{{ o.rec }}"><span style="flex:none;padding:1px 7px;border-radius:6px;background:var(--green-bg);color:var(--green-ink);font-size:11px">Recommended</span></sc-if></button></sc-for>
+                </div>
+              </div>
+            </sc-for>
+          </div>
+        </div>
+      </section>
+    </sc-for>
+
+    <section id="answers" style="display:grid;gap:16px;scroll-margin-top:110px">
+      <div style="display:grid;gap:6px"><h2 style="margin:0;font-size:24px;font-weight:700;letter-spacing:-.5px;color:var(--text-strong)">Your answers</h2><p style="margin:0;font-size:15px;line-height:1.6;color:var(--text-soft)">Anything you skip uses our recommendation. Copy this and paste it into chat.</p></div>
+      <div style="border-radius:16px;background:var(--paper);box-shadow:var(--raised);overflow:hidden">
+        <sc-for list="{{ summary }}" as="r" hint-placeholder-count="15">
+          <sc-if value="{{ r.head }}"><div style="padding:14px 18px 6px;font-size:11.5px;letter-spacing:.04em;text-transform:uppercase;color:var(--muted);border-top:{{ r.line }}">{{ r.head }}</div></sc-if>
+          <sc-if value="{{ r.label }}">
+            <div style="display:flex;flex-wrap:wrap;gap:4px 16px;padding:9px 18px">
+              <span style="flex:1 1 260px;min-width:0;font-size:13.5px;color:var(--text)">{{ r.label }}</span>
+              <span style="flex:1 1 320px;min-width:0;font-size:13.5px;color:{{ r.c }}">{{ r.value }}</span>
+            </div>
+          </sc-if>
+        </sc-for>
+      </div>
+      <div style="display:flex;flex-wrap:wrap;align-items:center;gap:10px">
+        <button type="button" onClick="{{ copy }}" style="display:inline-flex;align-items:center;gap:8px;border:0;cursor:pointer;min-height:40px;padding:0 18px;border-radius:10px;background:color-mix(in srgb, var(--accent) 10%, var(--paper));box-shadow:var(--raised);font-size:14px;font-weight:500;color:var(--accent)"><svg style="width:15px;height:15px"><use href="#copy-icon"></use></svg>{{ copyLabel }}</button>
+        <button type="button" onClick="{{ clear }}" style="border:0;cursor:pointer;min-height:40px;padding:0 14px;border-radius:10px;background:transparent;font-size:13.5px;color:var(--text-soft)">Clear my answers</button>
+        <span style="flex:1"></span>
+        <a href="Team Bots Overview.dc.html" style="font-size:13px">Full spec and rationale →</a>
+      </div>
+    </section>
+  </main>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script>
+const STEPS = [
+  { id: 'signin', n: 1, title: 'Sign in', screen: 'Screen 04', page: '04 Sign In.dc.html',
+    what: 'Email and password now. Shown before the app only when team mode is on.',
+    variants: [{ label: 'Sign-in page', desk: { sec: '4a' }, phone: { sec: '4a' } }],
+    check: ['Email instead of username, everywhere: sign-in, Users, Add user.', 'Still no sign-up and no reset link; the admin resets passwords. Right for you?', 'The spirit looks away while you type the password. This frame is live.'] },
+  { id: 'picker', n: 2, title: 'New chat and the bot picker', screen: 'Screen 01', page: '01 Bot Picker.dc.html',
+    what: 'No Default chat any more: every chat is with a bot. Dev and Admin also get New terminal for raw Claude Code or Codex.',
+    variants: [
+      { label: 'Biz user picks a bot', desk: { sec: '1a' }, phone: { sec: '1d' } },
+      { label: 'Dev: bots plus terminal', desk: { sec: '1-now' } },
+      { label: 'Recent bots shortcut', desk: { sec: '1e' } },
+      { label: 'Today', desk: { sec: '1-now', img: true }, phone: { sec: '1d', img: true } },
+    ],
+    check: ['Default is gone from the list and the composer.', 'Dev sees “New terminal instead” at the foot of the picker and New terminal in the sidebar. Biz doesn’t.', 'The bot chip now takes the bot’s colour.'] },
+  { id: 'chat', n: 3, title: 'Inside a chat (redesigned)', screen: 'Screen 03 v2', page: '03 Chat v2.dc.html',
+    what: 'Two directions from Grok Bot and OpenBot. A keeps today’s chat list; B turns the sidebar into a roster of bots and adds group chats. Pick one below.',
+    variants: [
+      { label: 'A · General bot answering', desk: { sec: 'a1' }, phone: { sec: 'a1' } },
+      { label: 'A · Blocked and Needs your OK', desk: { sec: 'a2' }, phone: { sec: 'a2' } },
+      { label: 'A · No longer available', desk: { sec: 'a3' }, phone: { sec: 'a3' } },
+      { label: 'B · Roster and group chat', desk: { sec: 'b1' }, phone: { sec: 'b3', nth: 1 } },
+      { label: 'B · Roster, one bot', desk: { sec: 'b2' }, phone: { sec: 'b3', nth: 0 } },
+    ],
+    check: ['Colour: each bot’s colour runs through its header, avatar and tool cards. Enough, or too much?', 'Blocked (red, never allowed) and Needs your OK (pink, approve to post) read as different things.', 'B shows every bot and what it’s doing at a glance. Worth the bigger change?'] },
+  { id: 'tools', n: 4, title: 'Tools and access (new)', screen: 'Screen 07', page: '07 Tools and Access.dc.html',
+    what: 'Your question: should power be global? Yes, per role. Admins connect tools once and set each role to Allowed, Asks first or Off. Bots turn on what they need within that.',
+    variants: [
+      { label: 'By role', desk: { sec: '7a' }, phone: { sec: '7c' } },
+      { label: 'Connectors', desk: { sec: '7b' } },
+    ],
+    check: ['Connectors now has its own sidebar button where Marketplace was; Marketplace moved to the account menu.', 'Projects, terminal, web, Slack, Drive, ClickUp, GitHub and MCP servers all sit in one matrix.', 'Turning something off names the bots it affects first.'] },
+  { id: 'bots', n: 5, title: 'The Bots screen', screen: 'Screen 02', page: '02 Bots.dc.html',
+    what: 'Each row now shows the bot’s colour, its power tag and a small tile per tool. Roles are colour-coded.',
+    variants: [
+      { label: 'Make a bot from a preset', desk: { sec: '2b' }, phone: { sec: '2c', nth: 1 } },
+      { label: 'All bots (admin)', desk: { sec: '2a' }, phone: { sec: '2c', nth: 0 } },
+    ],
+    check: ['Tool tiles (W, S, D…) next to the power tag: clear, or need labels?', 'Role colours: Admin lilac, Biz sakura, PO sky, Dev mint.', 'Making a bot: what the preset locks is listed as tools now.'] },
+  { id: 'config', n: 6, title: 'Bot configuration', screen: 'Screen 02E', page: '02E Bot Config.dc.html',
+    what: 'Power and projects became one Tools section that follows Tools and access. The test chat is redrawn in colour, with tool cards, a small data card and a Slack post waiting for OK. People get the same page for their own bots.',
+    variants: [
+      { label: 'Admin editing a preset', desk: { sec: '2e' }, phone: { sec: '2g', nth: 0 } },
+      { label: 'Tools, after a change', desk: { sec: '2f' }, phone: { sec: '2g', nth: 1 } },
+      { label: 'Person editing their own bot', desk: { sec: '2i' } },
+    ],
+    check: ['Is the new test chat example useful: files read, web searched, a data card, a post waiting for OK?', 'Tools a role can’t have stay visible, dimmed, with the reason.', 'Mai’s version has five sections and no roles or limits.'] },
+  { id: 'admin', n: 7, title: 'Admin: users and everyone’s chats', screen: 'Screen 05', page: '05 Admin.dc.html',
+    what: 'Now with role colours on avatars, role chips and the Everyone list, and emails instead of usernames.',
+    variants: [
+      { label: 'Users', desk: { sec: '5a' }, phone: { sec: '5c', nth: 0 } },
+      { label: 'Everyone’s chats', desk: { sec: '5b' }, phone: { sec: '5c', nth: 1 } },
+    ],
+    check: ['Enough colour now, or more?', 'Account menu: Users, Tools and access, Marketplace, Settings, Sign out.', 'Everyone groups chats by person, coloured by role.'] },
+  { id: 'member', n: 8, title: 'What Biz, PO and Dev see', screen: 'Screen 06', page: '06 Member View.dc.html',
+    what: 'Biz and PO: chats and bots only. Dev: plus terminals.',
+    variants: [
+      { label: 'Biz', desk: { sec: '6a' }, phone: { sec: '6b', nth: 0 } },
+      { label: 'Dev', desk: { sec: '6d' } },
+      { label: 'Today', desk: { sec: '6a', img: true }, phone: { sec: '6b', img: true } },
+    ],
+    check: ['This screen loads now (it was stuck before).', 'Dev keeps New terminal and sees terminals in the chat list.', 'Nothing Biz needs is missing.'] },
+];
+const PICKS = [
+  { id: 'devterm', step: 'picker', q: 'Who can open raw terminals?', opts: ['Dev and Admin', 'Admin only'], rec: 0 },
+  { id: 'chatdir', step: 'chat', q: 'Which chat direction?', opts: ['A · Today’s chat list, livelier chat', 'B · Bot roster in the sidebar, with group chats', 'B, but group chats later'], rec: 1 },
+  { id: 'powermodel', step: 'tools', q: 'Where is power set?', opts: ['Per role in Tools and access; each bot turns tools on within it', 'On each bot only, as before'], rec: 0 },
+  { id: 'askfirst', step: 'tools', q: 'Keep “Asks first” as a third option?', opts: ['Yes: Allowed, Asks first, Off', 'No: Allowed or Off only'], rec: 0 },
+  { id: 'tooltiles', step: 'bots', q: 'How should tools show on bot rows?', opts: ['Small letter tiles with names on hover', 'Short words (Web, Slack, Drive)'], rec: 0 },
+];
+const DECIDED = ['Last-used bot starts every new chat', 'Text power tag, only Full access red', 'Recent bots under the tagline', 'Animated characters everywhere', 'Bots in the sidebar footer', 'Test chat for people’s own bots too', 'Team-mode switch at the top of Users', 'Mine / Everyone, grouped by person'];
+const KEY = 'skd-team-bots-review-v2';
+
+class Component extends DCLogic {
+  state = (() => {
+    const base = { theme: 'light', device: 'desk', variant: {}, status: {}, notes: {}, picks: {}, colW: 1192, ready: {}, near: { 0: true, 1: true }, copied: false };
+    try { const s = JSON.parse(localStorage.getItem(KEY) || '{}'); return { ...base, ...s, ready: {}, near: { 0: true, 1: true }, copied: false }; } catch (e) { return base; }
+  })();
+  frames = {};
+  timers = {};
+  fns = {};
+
+  componentDidMount() {
+    this.io = new IntersectionObserver(entries => {
+      entries.forEach(en => {
+        if (!en.isIntersecting) return;
+        const i = Number(en.target.dataset.i);
+        this.io.unobserve(en.target);
+        if (!this.state.near[i]) this.setState(s => ({ near: { ...s.near, [i]: true } }));
+      });
+    }, { rootMargin: '900px 0px' });
+    Object.entries(this.frames).forEach(([i, el]) => { if (el) { el.dataset.i = i; this.io.observe(el); } });
+    this.check = () => {
+      const add = {};
+      Object.entries(this.frames).forEach(([i, el]) => {
+        if (!el || this.state.near[i]) return;
+        const r = el.getBoundingClientRect();
+        if (r.top < innerHeight + 900 && r.bottom > -900) add[i] = true;
+      });
+      if (Object.keys(add).length) this.setState(s => ({ near: { ...s.near, ...add } }));
+    };
+    addEventListener('scroll', this.check, { passive: true });
+    addEventListener('resize', this.check);
+    this.checkTimer = setInterval(this.check, 1000);
+    setTimeout(this.check, 0);
+    this.ro = new ResizeObserver(() => this.measure());
+    if (this.col) this.ro.observe(this.col);
+    this.measure();
+  }
+  componentWillUnmount() { this.ro?.disconnect(); this.io?.disconnect(); clearInterval(this.checkTimer); removeEventListener('scroll', this.check); removeEventListener('resize', this.check); Object.values(this.timers).forEach(clearTimeout); }
+  componentDidUpdate() { STEPS.forEach((s, i) => this.place(i)); }
+
+  measure() {
+    if (!this.col) return;
+    const cs = getComputedStyle(this.col);
+    const w = this.col.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight);
+    if (w > 0 && Math.abs(w - this.state.colW) > 0.5) this.setState({ colW: w });
+  }
+  save(patch) {
+    this.setState(patch, () => {
+      const { theme, device, variant, status, notes, picks } = this.state;
+      try { localStorage.setItem(KEY, JSON.stringify({ theme, device, variant, status, notes, picks })); } catch (e) {}
+    });
+  }
+  target(i) {
+    const st = STEPS[i], v = st.variants[this.state.variant[st.id] ?? 0] || st.variants[0];
+    const phone = this.state.device === 'phone' && v.phone;
+    return { ...(phone ? v.phone : v.desk), phone: !!phone, fallback: this.state.device === 'phone' && !v.phone };
+  }
+  place(i) {
+    const f = this.frames[i];
+    if (!f) return false;
+    let d, w;
+    try { d = f.contentDocument; w = f.contentWindow; } catch (e) { return false; }
+    if (!d || !d.body) return false;
+    const t = this.target(i);
+    const sec = d.querySelector(`[id="${t.sec}"]`);
+    if (!sec) return false;
+    let el;
+    if (t.img) el = sec.querySelector('img');
+    else {
+      const W = t.phone ? 390 : 1440;
+      el = [...sec.querySelectorAll(`[data-theme="${this.state.theme}"]`)].filter(e => e.offsetWidth === W)[t.nth || 0];
+    }
+    if (!el) return false;
+    d.documentElement.style.overflow = 'hidden';
+    const r = el.getBoundingClientRect();
+    w.scrollTo(r.left + w.scrollX, r.top + w.scrollY);
+    return true;
+  }
+  loaded(i) {
+    const f = this.frames[i];
+    if (!this.state.near[i]) return;
+    try {
+      if (!f.__wheel) {
+        f.contentWindow.addEventListener('wheel', e => { e.preventDefault(); window.scrollBy(0, e.deltaMode === 1 ? e.deltaY * 16 : e.deltaY); }, { passive: false });
+        f.__wheel = true;
+      }
+    } catch (e) {}
+    let tries = 0;
+    const tick = () => {
+      tries += 1;
+      const ok = this.place(i);
+      if (ok && !this.state.ready[i]) this.setState(s => ({ ready: { ...s.ready, [i]: true } }));
+      if (ok) this.okCount = { ...(this.okCount || {}), [i]: ((this.okCount || {})[i] || 0) + 1 };
+      if (!ok ? tries < 400 : (this.okCount[i] || 0) < 12) this.timers[i] = setTimeout(tick, ok ? 800 : 300);
+    };
+    clearTimeout(this.timers[i]);
+    tick();
+  }
+  fn(key, make) { return this.fns[key] || (this.fns[key] = make()); }
+
+  copyText() {
+    const lines = ['Shikidan team bots · review answers, round 2', ''];
+    STEPS.forEach(s => {
+      const st = this.state.status[s.id];
+      const note = (this.state.notes[s.id] || '').trim();
+      lines.push(`${s.n}. ${s.title}: ${st === 'ok' ? 'Looks right' : st === 'change' ? 'Needs changes' + (note ? ` — ${note}` : '') : 'Not checked'}`);
+    });
+    lines.push('', 'Picks');
+    PICKS.forEach(p => {
+      const v = this.state.picks[p.id];
+      lines.push(`- ${p.q} ${v == null ? p.opts[p.rec] + ' (recommended, not picked)' : p.opts[v]}`);
+    });
+    return lines.join('\n');
+  }
+
+  renderVals() {
+    const S = this.state;
+    const seg = (on) => on ? { c: 'var(--text-strong)', bg: 'var(--paper)', sh: 'var(--raised)' } : { c: 'var(--text-soft)', bg: 'transparent', sh: 'none' };
+    const answered = STEPS.filter(s => S.status[s.id]).length + PICKS.filter(p => S.picks[p.id] != null).length;
+    const total = STEPS.length + PICKS.length;
+    const steps = STEPS.map((st, i) => {
+      const vi = S.variant[st.id] ?? 0;
+      const t = this.target(i);
+      const phone = t.phone;
+      const fw = phone ? 390 : 1440, fh = phone ? 844 : 900;
+      const scale = phone ? Math.min(1, S.colW / 390) : S.colW / 1440;
+      const status = S.status[st.id];
+      const ready = !!S.ready[i];
+      return {
+        ...st, anchor: `step-${st.n}`, board: `${st.page}#${t.sec}`,
+        dot: status === 'ok' ? 'var(--green-ink)' : status === 'change' ? 'var(--danger)' : 'var(--q-line)',
+        multi: st.variants.length > 1, fallback: t.fallback, isNow: !!t.img,
+        tabs: st.variants.map((v, j) => ({ label: v.label, ...seg(j === vi), on: this.fn(`v${i}-${j}`, () => () => this.save({ variant: { ...this.state.variant, [st.id]: j } })) })),
+        src: S.near[i] ? encodeURI(st.page) : 'about:blank', ref: this.fn(`r${i}`, () => el => { this.frames[i] = el; if (el && this.io) { el.dataset.i = i; this.io.observe(el); } }), onLoad: this.fn(`l${i}`, () => () => this.loaded(i)),
+        fw: `${fw}px`, fh: `${fh}px`, scale: String(scale), boxW: `${Math.round(fw * scale)}px`, boxH: `${Math.round(fh * scale)}px`,
+        loading: !ready, vis: ready ? 'visible' : 'hidden',
+        status: [
+          { k: 'ok', label: 'Looks right', icon: '#check-icon', on: status === 'ok', c: status === 'ok' ? 'var(--green-ink)' : 'var(--text)', bg: status === 'ok' ? 'var(--green-bg)' : 'var(--paper)', sh: status === 'ok' ? 'none' : 'var(--raised)' },
+          { k: 'change', label: 'Needs changes', icon: '#pencil-icon', on: status === 'change', c: status === 'change' ? 'var(--red-ink)' : 'var(--text)', bg: status === 'change' ? 'var(--red-bg)' : 'var(--paper)', sh: status === 'change' ? 'none' : 'var(--raised)' },
+        ].map(b => ({ ...b, on: this.fn(`s${i}-${b.k}`, () => () => this.save({ status: { ...this.state.status, [st.id]: this.state.status[st.id] === b.k ? undefined : b.k } })) })),
+        noting: status === 'change', note: S.notes[st.id] || '',
+        onNote: this.fn(`n${i}`, () => e => this.save({ notes: { ...this.state.notes, [st.id]: e.target.value } })),
+        picks: PICKS.filter(p => p.step === st.id).map(p => ({
+          q: p.q, note: p.note || '',
+          opts: p.opts.map((label, j) => {
+            const on = S.picks[p.id] === j;
+            return { label, rec: j === p.rec, on2: on, sh: on ? 'var(--inset)' : 'var(--raised)', ring: on ? 'var(--accent)' : 'var(--q-line)', on: this.fn(`p${p.id}-${j}`, () => () => this.save({ picks: { ...this.state.picks, [p.id]: this.state.picks[p.id] === j ? undefined : j } })) };
+          }),
+        })),
+      };
+    });
+    const summary = [{ head: 'Screens', line: 'none' }];
+    STEPS.forEach(s => {
+      const st = S.status[s.id], note = (S.notes[s.id] || '').trim();
+      summary.push({ label: `${s.n}. ${s.title}`, value: st === 'ok' ? 'Looks right' : st === 'change' ? `Needs changes${note ? ': ' + note : ''}` : 'Not checked yet', c: st === 'ok' ? 'var(--green-ink)' : st === 'change' ? 'var(--red-ink)' : 'var(--muted)' });
+    });
+    summary.push({ head: 'Picks', line: '1px solid var(--line)' });
+    PICKS.forEach(p => {
+      const v = S.picks[p.id];
+      summary.push({ label: p.q, value: v == null ? `${p.opts[p.rec]} (recommended)` : p.opts[v], c: v == null ? 'var(--muted)' : 'var(--text-strong)' });
+    });
+    return {
+      theme: S.theme,
+      progress: `${answered} of ${total} answered`,
+      themeSeg: [['light', 'Light'], ['dark', 'Dark']].map(([k, label]) => ({ label, ...seg(S.theme === k), on: this.fn(`t${k}`, () => () => this.save({ theme: k })) })),
+      deviceSeg: [['desk', 'Desktop'], ['phone', 'Phone']].map(([k, label]) => ({ label, ...seg(S.device === k), on: this.fn(`d${k}`, () => () => this.save({ device: k })) })),
+      howto: [
+        { n: '1', t: 'Eight steps, in the order Mai meets them. Each one says what changed since your notes. Light/Dark and Desktop/Phone at the top switch every screen.' },
+        { n: '2', t: 'For each one, read the three things to check, then press Looks right or Needs changes.' },
+        { n: '3', t: 'Answer the purple PICK questions. Skip any and we use the recommended option. Then copy your answers at the bottom.' },
+      ],
+      colRef: this.fn('col', () => el => { this.col = el; if (el && this.ro) { this.ro.disconnect(); this.ro.observe(el); this.measure(); } }),
+      steps, summary, decided: DECIDED,
+      copyLabel: S.copied ? 'Copied' : 'Copy my answers',
+      copy: this.fn('copy', () => () => {
+        const text = this.copyText();
+        const done = () => { this.setState({ copied: true }); setTimeout(() => this.setState({ copied: false }), 1800); };
+        const fallback = () => { const ta = document.createElement('textarea'); ta.value = text; ta.style.cssText = 'position:fixed;opacity:0'; document.body.appendChild(ta); ta.select(); try { document.execCommand('copy'); } catch (e) {} ta.remove(); done(); };
+        if (navigator.clipboard?.writeText) navigator.clipboard.writeText(text).then(done, fallback); else fallback();
+      }),
+      clear: this.fn('clear', () => () => this.save({ status: {}, notes: {}, picks: {} })),
+    };
+  }
+}
+</script>
+</body>
+</html>

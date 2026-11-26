@@ -1,0 +1,268 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<meta name="design_doc_mode" content="canvas">
+<link rel="stylesheet" href="quiet-tokens.css">
+<script src="icons.js"></script>
+<script src="spirit.js"></script>
+</helmet>
+<div style="display:grid;gap:80px;padding:64px 72px 140px;width:max-content">
+  <header style="display:grid;gap:12px;max-width:1000px">
+    <a href="Team Bots Overview.dc.html" style="font-size:13px">← Overview, rationale and spec</a>
+    <h1 style="font-size:34px;font-weight:700;letter-spacing:-1px;color:#344155">07 · Tools and access. <span style="color:#8062bd">Set once per role, used by every bot.</span></h1>
+    <p style="font-size:16px;line-height:1.6;color:#505e75;text-wrap:pretty">Power is no longer set from scratch on each bot. An admin connects tools once (projects, terminal, web research, connectors such as Slack or Drive, and MCP servers) and decides here what each role may use: Allowed, Asks first, or Off. Each bot then turns on the tools it needs, within what its roles allow. A bot can be narrower than its role, never wider. Connectors has its own button in the sidebar footer, where Marketplace used to be; it opens the Connectors tab. Marketplace moves into the account menu, and “Browse marketplace” on the Connectors tab leads there too.</p>
+    <div style="display:flex;flex-wrap:wrap;gap:12px;margin-top:6px">
+      <sc-for list="{{ steps }}" as="s" hint-placeholder-count="3">
+        <div style="display:flex;align-items:center;gap:12px;padding:12px 16px 12px 12px;border-radius:14px;background:#eaedf6;box-shadow:5px 5px 10px #b4c1d699,-5px -5px 10px #ffffffd9">
+          <span style="display:grid;place-items:center;width:34px;height:34px;border-radius:10px;background:{{ s.bg }};font-size:14px;font-weight:700;color:#344155">{{ s.n }}</span>
+          <span style="display:grid;gap:1px"><strong style="font-size:14px;font-weight:600;color:#344155">{{ s.t }}</strong><span style="font-size:12.5px;color:#626e82">{{ s.d }}</span></span>
+        </div>
+      </sc-for>
+    </div>
+  </header>
+
+  <section id="7a" style="display:grid;gap:20px">
+    <h2 style="font-size:20px;font-weight:500;color:#344155">7A · By role</h2>
+    <p style="max-width:900px;font-size:15px;line-height:1.6;color:#505e75">One row per tool, one column per role. Admin is always allowed. Clicking a cell opens three choices and says which bots it touches before you pick.</p>
+    <div style="display:flex;gap:64px;align-items:flex-start">
+      <sc-for list="{{ themes }}" as="t" hint-placeholder-count="2">
+        <figure style="margin:0;display:grid;gap:14px">
+          <div style="display:flex;align-items:center;gap:10px;font-size:14px"><span style="padding:3px 9px;border-radius:8px;background:#8062bd;color:#fff;font-size:12px;font-weight:600">7A</span><strong style="font-weight:500">Admin · Slack posting for Biz, menu open</strong><span style="color:#626e82">1440 · {{ t.label }}</span></div>
+          <div data-theme="{{ t.id }}" style="position:relative;width:1440px;height:900px;overflow:hidden;display:grid;grid-template-columns:264px minmax(0,1fr);background:var(--paper);color:var(--text);box-shadow:0 2px 12px #1c203024">
+            <dc-import name="Roster" role="admin" sel="" hint-size="264px,900px"></dc-import>
+            <main style="position:relative;display:flex;flex-direction:column;min-width:0;min-height:0">
+              <dc-import name="Toolbar" role="admin" hint-size="100%,82px"></dc-import>
+              <div style="flex:1;min-height:0;overflow:hidden;padding:0 44px 40px">
+                <div style="display:grid;gap:16px;max-width:1080px;margin:0 auto">
+                  <div style="display:flex;align-items:center;gap:14px">
+                    <h1 style="font-size:24px;font-weight:700;letter-spacing:-.4px;color:var(--text-strong)">Tools and access</h1>
+                    <span style="flex:1"></span>
+                    <span style="display:inline-flex;align-items:center;gap:8px;padding:9px 14px;border-radius:10px;background:var(--paper);box-shadow:var(--raised);font-size:13px;color:var(--text)"><svg style="width:15px;height:15px;color:var(--accent)"><use href="#link-icon"></use></svg>Add connector</span>
+                    <span style="display:inline-flex;align-items:center;gap:8px;padding:9px 14px;border-radius:10px;background:var(--paper);box-shadow:var(--raised);font-size:13px;color:var(--text)"><svg style="width:15px;height:15px;color:var(--accent)"><use href="#plus-icon"></use></svg>Add MCP server</span>
+                  </div>
+                  <div style="display:flex;gap:4px;justify-self:start;padding:3px;border-radius:10px;background:var(--field)">
+                    <span style="padding:6px 14px;border-radius:8px;background:var(--paper);box-shadow:var(--raised);font-size:13px;color:var(--text-strong)">By role</span>
+                    <span style="padding:6px 14px;border-radius:8px;font-size:13px;color:var(--text-soft)">Connectors <span style="color:var(--muted)">5</span></span>
+                    <span style="padding:6px 14px;border-radius:8px;font-size:13px;color:var(--text-soft)">MCP servers <span style="color:var(--muted)">3</span></span>
+                  </div>
+                  <div style="border-radius:16px;background:var(--paper);box-shadow:var(--raised)">
+                    <div style="display:grid;grid-template-columns:minmax(0,1.35fr) repeat(4,minmax(0,1fr));gap:12px;align-items:center;padding:12px 16px;border-bottom:1px solid var(--line)">
+                      <span style="font-size:12px;color:var(--muted)">Tool</span>
+                      <sc-for list="{{ roles }}" as="r" hint-placeholder-count="4"><span style="display:inline-flex;align-items:center;gap:6px;justify-self:start;padding:4px 10px;border-radius:8px;background:{{ r.bg }};font-size:12.5px;font-weight:500;color:var(--text-strong)">{{ r.name }}<span style="font-weight:400;color:var(--text-soft)">{{ r.n }}</span></span></sc-for>
+                    </div>
+                    <sc-for list="{{ matrix }}" as="g" hint-placeholder-count="4">
+                      <div style="padding:10px 16px 2px;font-size:11.5px;letter-spacing:.03em;color:var(--muted)">{{ g.label }}</div>
+                      <sc-for list="{{ g.rows }}" as="r" hint-placeholder-count="3">
+                        <div style="display:grid;grid-template-columns:minmax(0,1.35fr) repeat(4,minmax(0,1fr));gap:12px;align-items:center;padding:7px 16px">
+                          <span style="display:flex;align-items:center;gap:10px;min-width:0"><span style="display:grid;place-items:center;flex:none;width:28px;height:28px;border-radius:8px;background:{{ r.tile }};color:var(--text-strong);font-size:11.5px;font-weight:600"><sc-if value="{{ r.icon }}"><svg style="width:14px;height:14px"><use href="{{ r.icon }}"></use></svg></sc-if><sc-if value="{{ r.mono }}">{{ r.mono }}</sc-if></span><span style="display:grid;min-width:0"><span style="font-size:13.5px;color:var(--text-strong);white-space:nowrap;overflow:hidden;text-overflow:ellipsis">{{ r.name }}</span><span style="font-size:11.5px;color:var(--muted)">{{ r.sub }}</span></span></span>
+                          <sc-for list="{{ r.cells }}" as="c" hint-placeholder-count="4">
+                            <span style="position:relative;display:flex;flex-wrap:wrap;gap:4px;align-items:center">
+                              <sc-if value="{{ c.chip }}"><span style="display:inline-flex;align-items:center;gap:5px;padding:3px 9px;border-radius:8px;background:{{ c.bg }};box-shadow:{{ c.sh }};font-size:12px;color:{{ c.c }}"><svg style="width:12px;height:12px"><use href="{{ c.icon }}"></use></svg>{{ c.chip }}</span></sc-if>
+                              <sc-for list="{{ c.projects }}" as="pj" hint-placeholder-count="0"><span style="display:inline-flex;align-items:center;gap:4px;padding:2px 8px;border-radius:7px;background:color-mix(in srgb, var(--tone-mint) 30%, var(--paper));font-size:12px;color:var(--text-strong)"><svg style="width:11px;height:11px"><use href="#folder-icon"></use></svg>{{ pj }}</span></sc-for>
+                              <sc-if value="{{ c.menu }}">
+                                <div style="position:absolute;left:0;top:30px;z-index:6;width:270px;display:grid;padding:6px;border:1px solid var(--float-edge);border-radius:12px;background:var(--paper);box-shadow:var(--float-shadow)">
+                                  <sc-for list="{{ cellMenu }}" as="m" hint-placeholder-count="3"><span style="display:grid;grid-template-columns:20px 1fr 16px;gap:2px 8px;align-items:start;padding:8px 9px;border-radius:8px;background:{{ m.bg }}"><span style="display:grid;place-items:center;width:20px;height:20px;border-radius:6px;background:{{ m.tile }}"><svg style="width:11px;height:11px;color:var(--text-strong)"><use href="{{ m.icon }}"></use></svg></span><span style="display:grid;gap:1px"><span style="font-size:13px;color:var(--text-strong)">{{ m.label }}</span><span style="font-size:11.5px;line-height:1.4;color:var(--muted)">{{ m.desc }}</span></span><span style="color:var(--accent)"><sc-if value="{{ m.on }}"><svg style="width:15px;height:15px"><use href="#check-icon"></use></svg></sc-if></span></span></sc-for>
+                                  <div style="display:flex;gap:8px;align-items:center;margin:6px 4px 2px;padding:8px 10px;border-radius:8px;background:var(--field);font-size:12px;line-height:1.45;color:var(--text)"><shiki-spirit kind="kumo" palette="mint" size="22" calm="1"></shiki-spirit><span>Used by 3 Biz bots, including Biz research.</span></div>
+                                </div>
+                              </sc-if>
+                            </span>
+                          </sc-for>
+                        </div>
+                      </sc-for>
+                    </sc-for>
+                    <div style="padding:12px 16px 14px;border-top:1px solid var(--line);font-size:12px;color:var(--muted)">Changes apply from each bot’s next message. A bot that loses a tool shows it off, with the reason, on its settings page.</div>
+                  </div>
+                </div>
+              </div>
+            </main>
+          </div>
+        </figure>
+      </sc-for>
+    </div>
+  </section>
+
+  <section id="7b" style="display:grid;gap:20px">
+    <h2 style="font-size:20px;font-weight:500;color:#344155">7B · Connectors, from the sidebar footer</h2>
+    <p style="max-width:900px;font-size:15px;line-height:1.6;color:#505e75">Each connector is signed in once, by an admin, for the whole team. A connector that needs signing in again shows it here and on every bot that uses it. MCP servers run on the Shikidan machine; each shows the tools it offers and whether it’s running.</p>
+    <div style="display:flex;gap:64px;align-items:flex-start">
+      <sc-for list="{{ themes }}" as="t" hint-placeholder-count="2">
+        <figure style="margin:0;display:grid;gap:14px">
+          <div style="display:flex;align-items:center;gap:10px;font-size:14px"><span style="padding:3px 9px;border-radius:8px;background:#8062bd;color:#fff;font-size:12px;font-weight:600">7B</span><strong style="font-weight:500">Admin · Connectors tab</strong><span style="color:#626e82">1440 · {{ t.label }}</span></div>
+          <div data-theme="{{ t.id }}" style="position:relative;width:1440px;height:900px;overflow:hidden;display:grid;grid-template-columns:264px minmax(0,1fr);background:var(--paper);color:var(--text);box-shadow:0 2px 12px #1c203024">
+            <dc-import name="Roster" role="admin" sel="connectors" hint-size="264px,900px"></dc-import>
+            <main style="position:relative;display:flex;flex-direction:column;min-width:0;min-height:0">
+              <dc-import name="Toolbar" role="admin" hint-size="100%,82px"></dc-import>
+              <div style="flex:1;min-height:0;overflow:hidden;padding:0 44px 40px">
+                <div style="display:grid;gap:16px;max-width:1080px;margin:0 auto">
+                  <div style="display:flex;align-items:center;gap:14px"><h1 style="font-size:24px;font-weight:700;letter-spacing:-.4px;color:var(--text-strong)">Tools and access</h1><span style="flex:1"></span><span style="display:inline-flex;align-items:center;gap:8px;padding:9px 14px;border-radius:10px;background:var(--paper);box-shadow:var(--raised);font-size:13px;color:var(--text)"><svg style="width:15px;height:15px;color:var(--accent)"><use href="#link-icon"></use></svg>Add connector</span><span style="display:inline-flex;align-items:center;gap:8px;padding:9px 14px;border-radius:10px;background:var(--paper);box-shadow:var(--raised);font-size:13px;color:var(--text)"><svg style="width:15px;height:15px;color:var(--accent)"><use href="#plus-icon"></use></svg>Add MCP server</span></div>
+                  <div style="display:flex;gap:4px;justify-self:start;padding:3px;border-radius:10px;background:var(--field)"><span style="padding:6px 14px;border-radius:8px;font-size:13px;color:var(--text-soft)">By role</span><span style="padding:6px 14px;border-radius:8px;background:var(--paper);box-shadow:var(--raised);font-size:13px;color:var(--text-strong)">Connectors <span style="color:var(--muted)">5</span></span><span style="padding:6px 14px;border-radius:8px;font-size:13px;color:var(--text-soft)">MCP servers <span style="color:var(--muted)">3</span></span></div>
+                  <div style="display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:16px">
+                    <sc-for list="{{ connectors }}" as="c" hint-placeholder-count="5">
+                      <div style="display:grid;gap:12px;align-content:start;padding:16px;border-radius:16px;background:var(--paper);box-shadow:var(--raised)">
+                        <div style="display:flex;align-items:center;gap:12px"><span style="display:grid;place-items:center;flex:none;width:40px;height:40px;border-radius:11px;background:{{ c.tile }};font-size:16px;font-weight:700;color:var(--text-strong)">{{ c.mono }}</span><span style="flex:1;display:grid;gap:1px;min-width:0"><strong style="font-size:15px;font-weight:600;color:var(--text-strong)">{{ c.name }}</strong><span style="font-size:12px;color:var(--muted)">{{ c.what }}</span></span><span style="display:grid;place-items:center;width:28px;height:28px;color:var(--muted)"><svg style="width:16px;height:16px"><use href="#more-icon"></use></svg></span></div>
+                        <span style="display:inline-flex;align-items:center;gap:7px;justify-self:start;padding:4px 10px;border-radius:8px;background:{{ c.stBg }};font-size:12px;color:var(--text-strong)"><i style="width:7px;height:7px;border-radius:50%;background:{{ c.dot }}"></i>{{ c.status }}</span>
+                        <div style="display:flex;flex-wrap:wrap;align-items:center;gap:6px"><span style="font-size:12px;color:var(--muted);margin-right:2px">Allowed for</span><sc-for list="{{ c.roles }}" as="r" hint-placeholder-count="3"><span style="padding:1px 8px;border-radius:6px;background:{{ r.bg }};font-size:11.5px;color:var(--text-strong)">{{ r.name }}</span></sc-for></div>
+                        <div style="display:flex;align-items:center;gap:8px;padding-top:10px;border-top:1px solid var(--line)"><span style="display:flex"><sc-for list="{{ c.bots }}" as="b" hint-placeholder-count="3"><span style="display:grid;place-items:center;width:26px;height:26px;margin-right:-6px;border-radius:50%;background:var(--paper);box-shadow:0 0 0 2px var(--paper)"><shiki-spirit kind="{{ b.sp }}" palette="{{ b.pal }}" size="24" calm="1"></shiki-spirit></span></sc-for></span><span style="flex:1;margin-left:8px;font-size:12px;color:var(--muted)">{{ c.used }}</span><sc-if value="{{ c.action }}"><span style="padding:5px 11px;border-radius:8px;background:color-mix(in srgb, var(--accent) 12%, var(--paper));box-shadow:var(--raised);font-size:12px;font-weight:500;color:var(--accent)">{{ c.action }}</span></sc-if></div>
+                      </div>
+                    </sc-for>
+                    <div style="display:grid;place-content:center;justify-items:center;gap:8px;min-height:180px;padding:16px;border-radius:16px;border:1.5px dashed var(--q-line);font-size:13px;color:var(--muted);text-align:center"><svg style="width:20px;height:20px;color:var(--accent)"><use href="#store-icon"></use></svg><span style="color:var(--text-strong)">Browse marketplace</span><span style="max-width:220px;font-size:12px;line-height:1.45">More connectors and MCP servers, ready to add.</span></div>
+                  </div>
+                  <div style="display:grid;gap:10px">
+                    <strong style="font-size:14px;font-weight:600;color:var(--text-strong)">MCP servers</strong>
+                    <div style="border-radius:16px;background:var(--paper);box-shadow:var(--raised);overflow:hidden">
+                      <sc-for list="{{ mcps }}" as="m" hint-placeholder-count="3">
+                        <div style="display:grid;grid-template-columns:28px minmax(0,1fr) minmax(0,1.4fr) 150px 120px;gap:14px;align-items:center;padding:10px 16px;border-top:{{ m.line }}">
+                          <span style="display:grid;place-items:center;width:28px;height:28px;border-radius:8px;background:{{ m.tile }};font-size:11.5px;font-weight:600;color:var(--text-strong)">{{ m.mono }}</span>
+                          <span style="display:grid"><span style="font-size:13.5px;color:var(--text-strong)">{{ m.name }}</span><span style="font-size:11.5px;color:var(--muted)">{{ m.tools }}</span></span>
+                          <code style="font-family:'JetBrains Mono',ui-monospace,monospace;font-size:12px;color:var(--text);white-space:nowrap;overflow:hidden;text-overflow:ellipsis">{{ m.cmd }}</code>
+                          <span style="display:inline-flex;align-items:center;gap:7px;justify-self:start;padding:3px 9px;border-radius:8px;background:{{ m.stBg }};font-size:12px;color:var(--text-strong)"><i style="width:7px;height:7px;border-radius:50%;background:{{ m.dot }}"></i>{{ m.status }}</span>
+                          <span style="display:flex;flex-wrap:wrap;gap:4px"><sc-for list="{{ m.roles }}" as="r" hint-placeholder-count="2"><span style="padding:1px 7px;border-radius:6px;background:{{ r.bg }};font-size:11px;color:var(--text-strong)">{{ r.name }}</span></sc-for></span>
+                        </div>
+                      </sc-for>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </main>
+          </div>
+        </figure>
+      </sc-for>
+    </div>
+  </section>
+
+  <section id="7c" style="display:grid;gap:20px">
+    <h2 style="font-size:20px;font-weight:500;color:#344155">7C · Phone, 390 wide</h2>
+    <p style="max-width:900px;font-size:15px;line-height:1.6;color:#505e75">The matrix turns into one role at a time. Pick the role at the top; each tool row shows its state, and tapping it opens the same three choices as a sheet.</p>
+    <div style="display:flex;gap:40px;align-items:flex-start">
+      <sc-for list="{{ themes }}" as="t" hint-placeholder-count="2">
+        <figure style="margin:0;display:grid;gap:14px">
+          <div style="display:flex;align-items:center;gap:10px;font-size:14px"><span style="padding:3px 9px;border-radius:8px;background:#8062bd;color:#fff;font-size:12px;font-weight:600">7C</span><strong style="font-weight:500">By role · Biz</strong><span style="color:#626e82">390 · {{ t.label }}</span></div>
+          <div data-theme="{{ t.id }}" style="position:relative;width:390px;height:844px;overflow:hidden;display:flex;flex-direction:column;background:var(--paper);color:var(--text);box-shadow:0 2px 12px #1c203024">
+            <dc-import name="Toolbar" phone="{{ true }}" role="admin" hint-size="390px,72px"></dc-import>
+            <div style="display:grid;gap:12px;padding:0 14px">
+              <h1 style="padding:0 4px;font-size:22px;font-weight:700;color:var(--text-strong)">Tools and access</h1>
+              <div style="display:flex;gap:4px;padding:3px;border-radius:10px;background:var(--field)"><sc-for list="{{ phoneRoles }}" as="r" hint-placeholder-count="4"><span style="flex:1;display:grid;place-items:center;min-height:40px;border-radius:8px;font-size:14px;color:var(--text-strong);background:{{ r.bg }};box-shadow:{{ r.sh }}">{{ r.name }}</span></sc-for></div>
+              <div style="border-radius:16px;background:var(--paper);box-shadow:var(--raised);overflow:hidden">
+                <sc-for list="{{ phoneRows }}" as="r" hint-placeholder-count="9">
+                  <div style="display:flex;align-items:center;gap:12px;min-height:52px;padding:6px 12px;border-top:{{ r.line }}">
+                    <span style="display:grid;place-items:center;flex:none;width:30px;height:30px;border-radius:8px;background:{{ r.tile }};color:var(--text-strong);font-size:12px;font-weight:600"><sc-if value="{{ r.icon }}"><svg style="width:14px;height:14px"><use href="{{ r.icon }}"></use></svg></sc-if><sc-if value="{{ r.mono }}">{{ r.mono }}</sc-if></span>
+                    <span style="flex:1;min-width:0;font-size:14.5px;color:var(--text-strong);white-space:nowrap;overflow:hidden;text-overflow:ellipsis">{{ r.name }}</span>
+                    <span style="display:inline-flex;align-items:center;gap:5px;padding:3px 9px;border-radius:8px;background:{{ r.c.bg }};font-size:12px;color:{{ r.c.c }}"><svg style="width:12px;height:12px"><use href="{{ r.c.icon }}"></use></svg>{{ r.c.chip }}</span>
+                  </div>
+                </sc-for>
+              </div>
+            </div>
+          </div>
+        </figure>
+      </sc-for>
+    </div>
+  </section>
+
+  <section id="7d" style="display:grid;gap:20px">
+    <h2 style="font-size:20px;font-weight:500;color:#344155">7D · Dialogs and failure states</h2>
+    <div style="display:flex;gap:56px;align-items:flex-start">
+      <sc-for list="{{ themes }}" as="t" hint-placeholder-count="2">
+        <div data-theme="{{ t.id }}" style="display:grid;grid-template-columns:repeat(2, 420px);gap:32px;padding:36px 40px 44px;background:var(--paper);color:var(--text);box-shadow:0 2px 12px #1c203024">
+          <div style="grid-column:1 / -1;font-size:13px;color:var(--muted)">{{ t.label }}</div>
+          <sc-for list="{{ dialogs }}" as="d" hint-placeholder-count="4">
+            <div style="display:grid;gap:12px;align-content:start">
+              <div style="display:grid;gap:3px"><strong style="font-size:13px;font-weight:500;color:var(--text-strong)">{{ d.title }}</strong><span style="font-size:12px;line-height:1.5;color:var(--muted)">{{ d.note }}</span></div>
+              <div style="display:grid;gap:14px;padding:18px;border-radius:16px;background:var(--paper);box-shadow:var(--dialog-shadow)">
+                <div style="display:flex;align-items:center;gap:10px"><span style="display:grid;place-items:center;flex:none;width:32px;height:32px;border-radius:9px;background:{{ d.tile }};font-size:13px;font-weight:700;color:var(--text-strong)">{{ d.mono }}</span><strong style="font-size:15.5px;font-weight:600;color:var(--text-strong)">{{ d.head }}</strong></div>
+                <sc-if value="{{ d.body }}"><p style="margin:0;font-size:13px;line-height:1.55;color:var(--text-soft)">{{ d.body }}</p></sc-if>
+                <sc-for list="{{ d.fields }}" as="x" hint-placeholder-count="0"><label style="display:grid;gap:5px"><span style="font-size:12px;color:var(--muted)">{{ x.label }}</span><span style="display:flex;align-items:center;min-height:38px;padding:0 12px;border-radius:10px;background:var(--paper);box-shadow:var(--inset);font-family:{{ x.ff }};font-size:13px;color:var(--text-strong)">{{ x.value }}</span></label></sc-for>
+                <sc-if value="{{ d.result }}"><div style="display:flex;gap:8px;align-items:flex-start;padding:9px 12px;border-radius:10px;background:{{ d.resBg }};font-size:12.5px;line-height:1.45;color:var(--text-strong)"><svg style="flex:none;width:14px;height:14px;margin-top:2px"><use href="{{ d.resIcon }}"></use></svg>{{ d.result }}</div></sc-if>
+                <sc-for list="{{ d.bots }}" as="b" hint-placeholder-count="0"><div style="display:flex;align-items:center;gap:10px;font-size:13px;color:var(--text)"><shiki-spirit kind="{{ b.sp }}" palette="{{ b.pal }}" size="26" calm="1"></shiki-spirit><span style="flex:1">{{ b.name }}</span><span style="font-size:12px;color:var(--muted)">{{ b.owner }}</span></div></sc-for>
+                <div style="display:flex;justify-content:flex-end;gap:8px"><sc-for list="{{ d.btns }}" as="b" hint-placeholder-count="2"><span style="padding:7px 13px;border-radius:10px;font-size:12.5px;font-weight:{{ b.fw }};color:{{ b.c }};background:{{ b.bg }};box-shadow:{{ b.sh }}">{{ b.label }}</span></sc-for></div>
+              </div>
+            </div>
+          </sc-for>
+        </div>
+      </sc-for>
+    </div>
+  </section>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script>
+class Component extends DCLogic {
+  renderVals() {
+    const themes = [{ id: 'light', label: 'Light' }, { id: 'dark', label: 'Dark' }];
+    const tile = t => `color-mix(in srgb, var(--tone-${t}) 36%, var(--paper))`;
+    const ROLE = { Admin: 'var(--role-admin)', Biz: 'var(--role-biz)', PO: 'var(--role-po)', Dev: 'var(--role-dev)' };
+    const C = {
+      on: { chip: 'Allowed', icon: '#check-icon', bg: 'color-mix(in srgb, var(--tone-mint) 34%, var(--paper))', c: 'var(--text-strong)', sh: 'none' },
+      ask: { chip: 'Asks first', icon: '#bell-icon', bg: 'color-mix(in srgb, var(--tone-sakura) 32%, var(--paper))', c: 'var(--text-strong)', sh: 'none' },
+      off: { chip: 'Off', icon: '#close-icon', bg: 'transparent', c: 'var(--muted)', sh: 'none' },
+      always: { chip: 'Always', icon: '#lock-icon', bg: 'var(--field)', c: 'var(--text-soft)', sh: 'none' },
+    };
+    const cell = (k, extra = {}) => k === 'p' ? { chip: '', projects: extra.p, menu: false } : { ...C[k], projects: [], menu: false, ...extra };
+    const R = (name, sub, t, icon, mono, cells) => ({ name, sub, tile: tile(t), icon, mono, cells: [cell('always'), ...cells] });
+    const matrix = [
+      { label: 'Files and commands', rows: [
+        R('Read projects', 'Used by 11 bots', 'mint', '#eye-icon', '', [cell('p', { p: ['eiz', 'kchat'] }), cell('p', { p: ['kchat'] }), cell('p', { p: ['kchat', 'army'] })]),
+        R('Edit projects and run commands', 'Shows as Full access', 'peach', '#terminal-icon', '', [cell('off'), cell('off'), cell('on')]),
+        R('Terminal', 'Raw Claude Code or Codex', 'lilac', '#terminal-icon', '', [cell('off'), cell('off'), cell('on')]),
+      ] },
+      { label: 'Research', rows: [R('Web search and pages', 'Used by 9 bots', 'sky', '#search-icon', '', [cell('on'), cell('on'), cell('on')])] },
+      { label: 'Connectors', rows: [
+        R('Slack · read', 'Channels you’re in', 'sakura', '', 'S', [cell('on'), cell('on'), cell('on')]),
+        R('Slack · post', 'Send messages', 'sakura', '', 'S', [cell('ask', { menu: true, sh: '0 0 0 2px var(--accent)' }), cell('ask'), cell('off')]),
+        R('Google Drive', 'Shared drives', 'mint', '', 'D', [cell('on'), cell('on'), cell('off')]),
+        R('ClickUp', 'Tasks and docs', 'lilac', '', 'C', [cell('off'), cell('on'), cell('on')]),
+        R('GitHub', 'Issues and PRs', 'paper', '', 'G', [cell('off'), cell('ask'), cell('on')]),
+      ] },
+      { label: 'MCP servers', rows: [
+        R('army-db', 'Read-only database', 'sky', '', 'A', [cell('off'), cell('off'), cell('on')]),
+        R('figma', 'Design files', 'peach', '', 'F', [cell('off'), cell('on'), cell('off')]),
+      ] },
+    ];
+    const cellMenu = [
+      { label: 'Allowed', desc: 'Bots can use it without asking.', icon: '#check-icon', tile: C.on.bg },
+      { label: 'Asks first', desc: 'The person approves each use in the chat.', icon: '#bell-icon', tile: C.ask.bg, on: true },
+      { label: 'Off', desc: 'Biz bots can’t use it.', icon: '#close-icon', tile: 'var(--field)', bg: 'var(--field-hover)' },
+    ].map(m => ({ on: false, bg: 'transparent', ...m }));
+    const roles = [['Admin', '1'], ['Biz', '2'], ['PO', '1'], ['Dev', '2']].map(([name, n]) => ({ name, n, bg: ROLE[name] }));
+    const rl = arr => arr.map(name => ({ name, bg: ROLE[name] }));
+    const connectors = [
+      { name: 'Slack', mono: 'S', what: 'kumo.slack.com', tile: tile('sakura'), status: 'Connected as aiko@kumo.co', stBg: 'color-mix(in srgb, var(--tone-mint) 28%, var(--paper))', dot: 'var(--green-ink)', roles: rl(['Biz', 'PO', 'Dev']), bots: [{ sp: 'kumo', pal: 'mint' }, { sp: 'kitsune', pal: 'peach' }, { sp: 'ofuda', pal: 'lilac' }], used: 'Used by 6 bots' },
+      { name: 'Google Drive', mono: 'D', what: 'Shared drives: Sales, Product', tile: tile('mint'), status: 'Needs signing in again', stBg: 'color-mix(in srgb, var(--tone-peach) 34%, var(--paper))', dot: 'var(--danger)', roles: rl(['Biz', 'PO']), bots: [{ sp: 'kumo', pal: 'mint' }, { sp: 'mochi', pal: 'sakura' }], used: '3 bots can’t read Drive', action: 'Sign in' },
+      { name: 'ClickUp', mono: 'C', what: 'Workspace: Kumo', tile: tile('lilac'), status: 'Connected as aiko@kumo.co', stBg: 'color-mix(in srgb, var(--tone-mint) 28%, var(--paper))', dot: 'var(--green-ink)', roles: rl(['PO', 'Dev']), bots: [{ sp: 'ofuda', pal: 'lilac' }, { sp: 'hoshi', pal: 'sky' }], used: 'Used by 2 bots' },
+      { name: 'GitHub', mono: 'G', what: 'kumo-co org · 14 repos', tile: tile('paper'), status: 'Connected as kumo-bot', stBg: 'color-mix(in srgb, var(--tone-mint) 28%, var(--paper))', dot: 'var(--green-ink)', roles: rl(['PO', 'Dev']), bots: [{ sp: 'mochi', pal: 'sky' }, { sp: 'kitsune', pal: 'lilac' }, { sp: 'hoshi', pal: 'mint' }], used: 'Used by 4 bots' },
+      { name: 'Notion', mono: 'N', what: 'Not connected', tile: 'var(--field)', status: 'Not connected', stBg: 'var(--field)', dot: 'var(--q-line)', roles: [], bots: [], used: 'No bots yet', action: 'Connect' },
+    ];
+    const mcps = [
+      { name: 'army-db', mono: 'A', tile: tile('sky'), tools: '4 tools · query, list tables', cmd: 'npx @kumo/army-db-mcp --read-only', status: 'Running', stBg: 'color-mix(in srgb, var(--tone-mint) 28%, var(--paper))', dot: 'var(--green-ink)', roles: rl(['Dev']) },
+      { name: 'figma', mono: 'F', tile: tile('peach'), tools: '6 tools · read frames, comments', cmd: 'https://mcp.figma.com/sse', status: 'Running', stBg: 'color-mix(in srgb, var(--tone-mint) 28%, var(--paper))', dot: 'var(--green-ink)', roles: rl(['PO']) },
+      { name: 'sentry', mono: 'S', tile: tile('lilac'), tools: '0 tools', cmd: 'npx @sentry/mcp-server', status: 'Failing · token expired', stBg: 'var(--red-bg)', dot: 'var(--danger)', roles: rl(['Dev']) },
+    ].map((m, i) => ({ ...m, line: i ? '1px solid var(--line)' : 'none' }));
+    const phoneRoles = ['Admin', 'Biz', 'PO', 'Dev'].map(name => ({ name, bg: name === 'Biz' ? ROLE.Biz : 'transparent', sh: name === 'Biz' ? 'var(--raised)' : 'none' }));
+    const phoneRows = matrix.flatMap(g => g.rows).map((r, i) => {
+      const c = r.cells[1];
+      return { name: r.name, tile: r.tile, icon: r.icon, mono: r.mono, line: i ? '1px solid var(--line)' : 'none', c: c.chip ? c : { ...C.on, chip: c.projects.join(', '), icon: '#folder-icon' } };
+    });
+    const b = (label, k) => ({ label, fw: k ? 500 : 400, c: k === 'danger' ? 'var(--danger)' : k === 'primary' ? 'var(--accent)' : 'var(--text-soft)', bg: k ? 'var(--paper)' : 'transparent', sh: k ? 'var(--raised)' : 'none' });
+    const mono = "'JetBrains Mono',ui-monospace,monospace";
+    const dialogs = [
+      { title: 'Turning a tool off for a role', note: 'Names the bots that lose it before you confirm. Their chats keep working without it.', mono: 'S', tile: tile('sakura'), head: 'Turn off Slack posting for Biz?', body: 'These bots stop posting from their next message. They can still read Slack.', bots: [{ sp: 'kumo', pal: 'mint', name: 'Biz research', owner: 'Preset' }, { sp: 'kitsune', pal: 'peach', name: 'Biz grill bot', owner: 'Mai Tanaka' }, { sp: 'mochi', pal: 'sakura', name: 'Pricing explainer', owner: 'Mai Tanaka' }], fields: [], btns: [b('Cancel'), b('Turn off', 'danger')] },
+      { title: 'Add MCP server', note: 'Command or URL. Test connection lists the tools it offers before anything is saved.', mono: '+', tile: tile('lilac'), head: 'Add an MCP server', fields: [{ label: 'Name', value: 'sentry', ff: 'inherit' }, { label: 'Command or URL', value: 'npx @sentry/mcp-server', ff: mono }], result: 'Connected. Offers 5 tools: list issues, get issue, search events, list projects, resolve issue.', resBg: 'color-mix(in srgb, var(--tone-mint) 28%, var(--paper))', resIcon: '#check-icon', btns: [b('Cancel'), b('Add server', 'primary')] },
+      { title: 'Connector needs signing in again', note: 'Shown on the card, on each bot that uses it, and in their chats as a quiet line.', mono: 'D', tile: tile('mint'), head: 'Google Drive signed out', body: 'Drive stopped accepting Shikidan’s sign-in on Nov 24. 3 bots can’t read Drive until an admin signs in again.', fields: [], btns: [b('Later'), b('Sign in again', 'primary')] },
+      { title: 'MCP server failing', note: 'The server’s own error, in plain words where possible. Bots skip its tools and say so.', mono: 'S', tile: tile('lilac'), head: 'sentry isn’t responding', body: 'It started, then stopped: “401 token expired”. Dev bots that use it answer without Sentry data until it’s fixed.', result: 'Last worked 2 hours ago', resBg: 'var(--red-bg)', resIcon: '#alert-icon', fields: [], btns: [b('View log'), b('Restart', 'primary')] },
+    ].map(d => ({ fields: [], bots: [], result: '', body: '', ...d }));
+    const steps = [
+      { n: '1', t: 'Connect once', d: 'Slack, Drive, GitHub, MCP servers', bg: 'color-mix(in srgb, #e48fad 34%, #eaedf6)' },
+      { n: '2', t: 'Allow per role', d: 'Allowed, Asks first, or Off', bg: 'color-mix(in srgb, #9dcaa8 40%, #eaedf6)' },
+      { n: '3', t: 'Bots turn on what they need', d: 'Never more than their roles allow', bg: 'color-mix(in srgb, #a58be2 34%, #eaedf6)' },
+    ];
+    return { themes, matrix, cellMenu, roles, connectors, mcps, phoneRoles, phoneRows, dialogs, steps };
+  }
+}
+</script>
+</body>
+</html>

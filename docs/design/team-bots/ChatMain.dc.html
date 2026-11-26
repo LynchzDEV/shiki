@@ -1,0 +1,151 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<div style="display:flex;flex-direction:column;height:100%;min-height:0;width:100%;background-color:var(--paper);background-image:radial-gradient(circle, var(--studio-dots) 1.3px, transparent 1.9px);background-size:22px 22px;color:var(--text)">
+  <div style="flex:none;display:flex;align-items:center;flex-wrap:wrap;gap:12px 16px;padding:{{ headPad }};background:color-mix(in srgb, {{ tone }} 20%, var(--paper));border-bottom:1px solid color-mix(in srgb, {{ tone }} 38%, var(--line))">
+    <sc-if value="{{ navBtn }}"><span style="display:grid;place-items:center;flex:none;width:44px;height:44px;border-radius:10px;background:var(--paper);box-shadow:var(--raised);color:var(--text-soft)"><svg style="width:18px;height:18px"><use href="#sidebar-icon"></use></svg></span></sc-if>
+    <sc-if value="{{ solo }}">
+      <span style="display:grid;place-items:center;flex:none;width:{{ avBox }};height:{{ avBox }};border-radius:14px;background:color-mix(in srgb, {{ tone }} 36%, var(--paper));box-shadow:var(--raised)"><shiki-spirit kind="{{ head.sp }}" palette="{{ head.pal }}" size="{{ avSize }}" state="{{ head.state }}" track="1"></shiki-spirit></span>
+      <span style="flex:1;min-width:0;display:grid;gap:3px">
+        <span style="display:flex;align-items:center;flex-wrap:wrap;gap:6px 10px"><strong style="font-size:{{ nameFs }};font-weight:700;letter-spacing:-.2px;color:var(--text-strong);white-space:nowrap">{{ head.name }}</strong><span style="font-size:12.5px;color:{{ head.stC }};white-space:nowrap">{{ head.status }}</span></span>
+        <sc-if value="{{ desk }}"><span style="display:flex;align-items:center;flex-wrap:wrap;gap:6px;font-size:12.5px;color:var(--text-soft)">{{ head.desc }}<sc-for list="{{ head.tools }}" as="t" hint-placeholder-count="2"><span style="flex:none;display:inline-flex;align-items:center;gap:4px;padding:1px 7px;border-radius:6px;background:{{ t.bg }};font-size:11px;color:var(--text-strong);white-space:nowrap"><svg style="width:11px;height:11px"><use href="{{ t.icon }}"></use></svg>{{ t.name }}</span></sc-for></span></sc-if>
+      </span>
+    </sc-if>
+    <sc-if value="{{ group }}">
+      <span style="flex:1;min-width:0;display:grid;gap:8px">
+        <span style="display:flex;align-items:baseline;flex-wrap:wrap;gap:6px 10px"><strong style="font-size:{{ nameFs }};font-weight:700;letter-spacing:-.2px;color:var(--text-strong)">Q3 launch review</strong><span style="font-size:12.5px;color:var(--text-soft)">Group · 3 bots · you and Lena</span></span>
+        <span style="display:flex;align-items:flex-end;gap:{{ castGap }}">
+          <sc-for list="{{ cast }}" as="c" hint-placeholder-count="3">
+            <span title="{{ c.doing }}" style="display:grid;justify-items:center;gap:4px">
+              <span style="display:grid;place-items:center;width:{{ c.box }};height:{{ c.box }};border-radius:14px;background:color-mix(in srgb, var(--tone-{{ c.pal }}) {{ c.k }}%, var(--paper));box-shadow:{{ c.sh }}"><shiki-spirit kind="{{ c.sp }}" palette="{{ c.pal }}" size="{{ c.size }}" state="{{ c.state }}" track="1"></shiki-spirit></span>
+              <sc-if value="{{ desk }}"><span style="font-size:11.5px;color:{{ c.nc }};white-space:nowrap">{{ c.name }}</span></sc-if>
+            </span>
+          </sc-for>
+          <sc-if value="{{ desk }}"><span style="display:grid;justify-items:center;gap:4px"><span style="display:grid;place-items:center;width:44px;height:44px;border-radius:14px;border:1.5px dashed var(--q-line);color:var(--muted)"><svg style="width:16px;height:16px"><use href="#plus-icon"></use></svg></span><span style="font-size:11.5px;color:var(--muted);white-space:nowrap">Add bot</span></span></sc-if>
+        </span>
+      </span>
+    </sc-if>
+    <sc-if value="{{ desk }}"><span style="display:inline-flex;align-items:center;gap:7px;padding:7px 12px;border-radius:10px;background:var(--paper);box-shadow:var(--raised);font-size:12.5px;color:var(--text)"><svg style="width:14px;height:14px;color:var(--muted)"><use href="#history-icon"></use></svg>{{ chats }}<svg style="width:11px;height:11px;color:var(--muted)"><use href="#chevron-icon"></use></svg></span></sc-if>
+  </div>
+  <div style="flex:1;min-height:0;overflow:hidden;display:flex;flex-direction:column;justify-content:flex-end;padding:0 {{ pad }}">
+    <div style="display:grid;gap:{{ gap }};width:100%;max-width:760px;margin:0 auto;padding-top:20px">
+      <sc-for list="{{ turns }}" as="u" hint-placeholder-count="3">
+        <sc-if value="{{ u.user }}"><div style="justify-self:end;max-width:85%;padding:11px 16px;border-radius:14px 14px 4px 14px;background:var(--paper);box-shadow:var(--raised);font-size:{{ fs }};line-height:1.5;color:var(--text-strong)">{{ u.user }}</div></sc-if>
+        <sc-if value="{{ u.bot }}">
+          <div style="display:grid;grid-template-columns:{{ av }} minmax(0,1fr);gap:{{ avGap }};align-items:start">
+            <span style="display:grid;place-items:center;width:{{ av }};height:{{ av }};border-radius:10px;background:color-mix(in srgb, var(--tone-{{ u.pal }}) 32%, var(--paper))"><shiki-spirit kind="{{ u.sp }}" palette="{{ u.pal }}" size="{{ spSize }}" state="{{ u.state }}"></shiki-spirit></span>
+            <div style="display:grid;gap:10px;min-width:0">
+              <div style="display:grid;gap:2px"><span style="display:flex;align-items:center;flex-wrap:wrap;gap:4px 10px;font-size:13.5px;color:var(--text-strong)"><span style="white-space:nowrap">{{ u.bot }}</span><span style="font-size:12.5px;color:var(--muted);white-space:nowrap">{{ u.time }}</span></span><span style="display:flex;align-items:center;gap:6px;font-size:12.5px;color:{{ u.stC }}"><sc-if value="{{ u.live }}"><i style="width:6px;height:6px;border-radius:50%;background:var(--accent)"></i></sc-if>{{ u.status }}</span></div>
+              <sc-for list="{{ u.events }}" as="e" hint-placeholder-count="0">
+                <div style="display:grid;gap:6px;padding:9px 12px;border-radius:12px;background:color-mix(in srgb, var(--tone-{{ e.tone }}) 15%, var(--paper));border:1px solid color-mix(in srgb, var(--tone-{{ e.tone }}) 34%, transparent)">
+                  <span style="display:flex;align-items:center;gap:9px;font-size:12.5px;color:var(--text-strong)"><span style="display:grid;place-items:center;flex:none;width:22px;height:22px;border-radius:7px;background:color-mix(in srgb, var(--tone-{{ e.tone }}) 45%, var(--paper));font-size:10.5px;font-weight:600"><sc-if value="{{ e.icon }}"><svg style="width:12px;height:12px"><use href="{{ e.icon }}"></use></svg></sc-if><sc-if value="{{ e.mono }}">{{ e.mono }}</sc-if></span><span style="flex:1;min-width:0">{{ e.title }}</span><span style="font-size:11.5px;color:var(--muted)">{{ e.meta }}</span><svg style="width:12px;height:12px;color:var(--muted)"><use href="#chevron-icon"></use></svg></span>
+                </div>
+              </sc-for>
+              <sc-if value="{{ u.blocked }}">
+                <div style="display:grid;gap:8px;padding:12px 14px;border-radius:12px;background:var(--red-bg)">
+                  <div style="display:flex;align-items:center;gap:8px;min-width:0"><span style="flex:none;display:inline-flex;align-items:center;gap:5px;padding:2px 8px;border-radius:6px;background:var(--paper);color:var(--red-ink);font-size:11.5px;font-weight:600"><svg style="width:12px;height:12px"><use href="#lock-icon"></use></svg>Blocked</span><code style="min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-family:'JetBrains Mono',ui-monospace,monospace;font-size:12.5px;color:var(--red-ink)">{{ u.blocked }}</code></div>
+                  <span style="font-size:13px;line-height:1.5;color:var(--red-ink)">{{ u.why }}</span>
+                  <span style="display:flex;flex-wrap:wrap;gap:6px 14px;font-size:12.5px"><span style="color:var(--red-ink);text-decoration:underline">What this bot can do</span><span style="color:var(--red-ink);opacity:.8">Nothing ran.</span></span>
+                </div>
+              </sc-if>
+              <sc-for list="{{ u.text }}" as="t" hint-placeholder-count="1"><p style="margin:0;font-size:{{ fs }};line-height:1.7;color:var(--text);text-wrap:pretty">{{ t }}</p></sc-for>
+              <sc-if value="{{ u.stream }}"><p style="margin:0;font-size:{{ fs }};line-height:1.7;color:var(--text);text-wrap:pretty">{{ u.stream }}<i style="display:inline-block;width:7px;height:1em;margin-left:3px;vertical-align:-2px;border-radius:2px;background:var(--accent)"></i></p></sc-if>
+              <sc-if value="{{ u.stats }}">
+                <div style="display:grid;gap:8px;padding:12px;border-radius:14px;background:var(--paper);box-shadow:var(--raised)">
+                  <span style="font-size:12px;color:var(--muted)">{{ u.statsTitle }}</span>
+                  <div style="display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px"><sc-for list="{{ u.stats }}" as="st" hint-placeholder-count="3"><span style="display:grid;gap:2px;padding:9px 10px;border-radius:10px;background:color-mix(in srgb, var(--tone-{{ st.tone }}) 24%, var(--paper))"><b style="font-size:16px;font-weight:600;color:var(--text-strong)">{{ st.v }}</b><span style="font-size:11.5px;color:var(--text-soft)">{{ st.l }}</span></span></sc-for></div>
+                </div>
+              </sc-if>
+              <sc-if value="{{ u.ask }}">
+                <div style="display:grid;gap:10px;padding:12px 14px;border-radius:14px;background:color-mix(in srgb, var(--tone-{{ u.ask.pal }}) 14%, var(--paper));border:1px solid color-mix(in srgb, var(--tone-{{ u.ask.pal }}) 40%, transparent)">
+                  <div style="display:flex;align-items:center;gap:10px"><span style="display:grid;place-items:center;flex:none;width:32px;height:32px;border-radius:10px;background:color-mix(in srgb, var(--tone-{{ u.ask.pal }}) 36%, var(--paper))"><shiki-spirit kind="{{ u.ask.sp }}" palette="{{ u.ask.pal }}" size="28" state="{{ u.ask.state }}"></shiki-spirit></span><span style="flex:1;min-width:0;display:grid;gap:1px"><span style="display:flex;align-items:center;flex-wrap:wrap;gap:6px;font-size:13px;color:var(--text-strong)">{{ u.ask.name }}<span style="padding:0 6px;border-radius:5px;background:var(--paper);font-size:10.5px;line-height:16px;color:var(--text-soft);white-space:nowrap">General bot</span></span><span style="display:flex;align-items:center;gap:6px;font-size:12px;color:var(--accent)"><i style="width:6px;height:6px;border-radius:50%;background:var(--accent)"></i>Answering…</span></span><span style="display:inline-flex;align-items:center;gap:6px;min-height:{{ btn }};padding:0 11px;border-radius:9px;background:var(--paper);box-shadow:var(--raised);font-size:12px;color:var(--text-soft)"><svg style="width:12px;height:12px"><use href="#stop-icon"></use></svg>Stop</span></div>
+                  <div style="display:flex;gap:8px;align-items:flex-start;padding:8px 10px;border-radius:10px;background:var(--paper);font-size:12.5px;line-height:1.5;color:var(--text-soft)"><svg style="flex:none;width:13px;height:13px;margin-top:3px;color:var(--muted)"><use href="#mk-chat"></use></svg><span><b style="font-weight:500;color:var(--text-strong)">Asked</b> · {{ u.ask.q }}</span></div>
+                  <p style="margin:0;font-size:{{ fs }};line-height:1.65;color:var(--text)">{{ u.ask.a }}<i style="display:inline-block;width:7px;height:1em;margin-left:3px;vertical-align:-2px;border-radius:2px;background:var(--accent)"></i></p>
+                  <span style="font-size:11.5px;color:var(--muted)">Starts fresh each time. It doesn’t see the rest of this chat.</span>
+                </div>
+              </sc-if>
+              <sc-if value="{{ u.approve }}">
+                <div style="display:grid;gap:10px;padding:12px 14px;border-radius:14px;background:color-mix(in srgb, var(--tone-sakura) 18%, var(--paper));border:1px solid color-mix(in srgb, var(--tone-sakura) 45%, transparent)">
+                  <span style="display:flex;align-items:center;gap:9px;font-size:13px;color:var(--text-strong)"><span style="display:grid;place-items:center;width:24px;height:24px;border-radius:7px;background:color-mix(in srgb, var(--tone-sakura) 50%, var(--paper));font-size:11px;font-weight:600">S</span><span style="flex:1">Post to #sales in Slack</span><span style="flex:none;padding:0 7px;border-radius:6px;background:var(--paper);font-size:11px;line-height:18px;white-space:nowrap">Needs your OK</span></span>
+                  <span style="padding:10px 12px;border-radius:10px;background:var(--paper);font-size:13px;line-height:1.55;color:var(--text)">{{ u.approve }}</span>
+                  <span style="display:flex;flex-wrap:wrap;gap:8px"><span style="display:inline-flex;align-items:center;min-height:{{ btn }};padding:0 14px;border-radius:9px;background:var(--accent);box-shadow:var(--raised);font-size:12.5px;font-weight:500;color:var(--paper)">Post</span><span style="display:inline-flex;align-items:center;min-height:{{ btn }};padding:0 12px;border-radius:9px;background:var(--paper);box-shadow:var(--raised);font-size:12.5px;color:var(--text)">Edit first</span><span style="display:inline-flex;align-items:center;min-height:{{ btn }};padding:0 12px;font-size:12.5px;color:var(--text-soft)">Don’t post</span></span>
+                </div>
+              </sc-if>
+            </div>
+          </div>
+        </sc-if>
+      </sc-for>
+    </div>
+  </div>
+  <div style="flex:none;width:{{ compW }};margin:0 auto">
+    <dc-import name="Composer" phone="{{ phone }}" kind="{{ ckind }}" bot="{{ cbot }}" sp="{{ csp }}" pal="{{ cpal }}" power="talk" ntext="{{ ntext }}" hint-size="100%,110px"></dc-import>
+  </div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props="{&quot;$preview&quot;:{&quot;width&quot;:1176,&quot;height&quot;:900},&quot;state&quot;:{&quot;editor&quot;:&quot;enum&quot;,&quot;options&quot;:[&quot;general&quot;,&quot;blocked&quot;,&quot;unavailable&quot;,&quot;group&quot;],&quot;default&quot;:&quot;general&quot;,&quot;tsType&quot;:&quot;string&quot;},&quot;phone&quot;:{&quot;editor&quot;:&quot;boolean&quot;,&quot;default&quot;:false,&quot;tsType&quot;:&quot;boolean&quot;}}">
+class Component extends DCLogic {
+  renderVals() {
+    const p = this.props;
+    const state = p.state ?? 'general'; // general | blocked | unavailable | group
+    const phone = !!p.phone;
+    const T = (name, icon, tone) => ({ name, icon, bg: `color-mix(in srgb, var(--tone-${tone}) 34%, var(--paper))` });
+    const grill = { sp: 'kitsune', pal: 'peach', name: 'Biz grill bot', desc: 'Grills your pitch like a CFO would.', tools: [T('Talk only', '#mk-chat', 'paper'), T('Web', '#search-icon', 'sky'), T('Slack', '#link-icon', 'sakura')] };
+    let head, turns, ck = 'locked', cbot = 'Biz grill bot', csp = 'kitsune', cpal = 'peach', ntext = '', chats = '6 chats';
+    if (state === 'general') {
+      head = { ...grill, state: 'talking', status: 'Asking Super Dev…', stC: 'var(--accent)' };
+      turns = [
+        { user: 'Would a CFO believe we cut onboarding from 3 days to 1?' },
+        { bot: 'Biz grill bot', sp: 'kitsune', pal: 'peach', state: 'thinking', time: '3:02 PM', status: 'Waiting for Super Dev', stC: 'var(--accent)', live: true,
+          text: ['Maybe. The first thing they’ll ask is whether the product can actually do it, so I’ve asked Super Dev.'],
+          ask: { name: 'Super Dev', sp: 'hoshi', pal: 'lilac', state: 'talking', q: 'Can a new customer finish onboarding in one day with the current import tool?', a: 'Mostly yes. The CSV import handles 40k rows in under two minutes, so data setup fits in a day. The slow part is SSO: two of the last five customers waited on their own IT team for' } },
+      ];
+    } else if (state === 'blocked') {
+      head = { ...grill, state: 'idle', status: 'Needs your OK', stC: 'var(--text-soft)' };
+      turns = [
+        { user: 'Run the pricing script on the Q3 sheet and give me the numbers.' },
+        { bot: 'Biz grill bot', sp: 'kitsune', pal: 'peach', state: 'blocked', time: '2:41 PM', status: 'Answered · 1 action blocked', stC: 'var(--muted)', blocked: 'Bash · python pricing.py --quarter q3', why: 'Biz grill bot can’t run commands or open project files. Its tools are web search and Slack.', text: ['I can’t run scripts here. Paste the Q3 figures and I’ll question them the way a CFO would.'] },
+        { user: 'OK. Post your three hardest questions to #sales so the team can prep.' },
+        { bot: 'Biz grill bot', sp: 'kitsune', pal: 'peach', state: 'idle', time: '2:44 PM', status: 'Waiting for your OK', stC: 'var(--text-soft)', text: [], approve: 'Before the Q3 pitch, prep answers for: 1) “1 day” for whom, median or largest? 2) What does SSO add? 3) Where do we recover onboarding cost?' },
+      ];
+    } else if (state === 'unavailable') {
+      head = { sp: 'kumo', pal: 'paper', name: 'Churn analyst', state: 'sleep', status: 'No longer available', stC: 'var(--danger)', desc: 'Preset removed on Nov 20.', tools: [] };
+      turns = [
+        { user: 'Summarise the top churn reasons from last quarter.' },
+        { bot: 'Churn analyst', sp: 'kumo', pal: 'paper', state: 'sleep', time: 'Apr 3, 4:15 PM', status: 'Answered · read 1 file', stC: 'var(--muted)', events: [{ title: 'Read 1 file', meta: 'eiz/reports/churn-q1.csv', tone: 'mint', icon: '#eye-icon' }], text: ['Three reasons cover about 70% of churn: missing SSO for larger teams, slow first imports, and price at renewal for accounts under 20 seats.', 'Accounts that finished onboarding in under a week churned half as often.'] },
+      ];
+      ck = 'unavailable'; cbot = 'Churn analyst'; csp = 'kumo'; cpal = 'paper'; chats = '2 chats';
+      ntext = 'Churn analyst’s preset was removed. You can read this chat but not continue it.';
+    } else {
+      head = null;
+      turns = [
+        { user: '@Market research how do competitors price onboarding?' },
+        { bot: 'Market research', sp: 'kumo', pal: 'sky', state: 'happy', time: '3:10 PM', status: 'Answered · searched 5 pages', stC: 'var(--muted)', events: [{ title: 'Searched the web', meta: '5 pages', tone: 'sky', icon: '#search-icon' }], text: ['Two of three charge for it. Brightly includes onboarding in every plan.'], statsTitle: 'Onboarding price', stats: [{ v: '$2k', l: 'Loop · flat fee', tone: 'sky' }, { v: '$40', l: 'Tally · per seat', tone: 'lilac' }, { v: '$0', l: 'Brightly · included', tone: 'mint' }] },
+        { user: '@Biz grill bot grill that from a CFO’s side.' },
+        { bot: 'Biz grill bot', sp: 'kitsune', pal: 'peach', state: 'talking', time: '3:11 PM', status: 'Answering…', stC: 'var(--accent)', live: true, text: [], stream: 'If two rivals charge and we don’t, the CFO will ask where we recover that cost. Have a number ready: what does one onboarding day cost us per customer, and' },
+      ];
+      cbot = 'Q3 launch review'; csp = 'kitsune'; cpal = 'peach'; chats = '1 chat';
+    }
+    const castRaw = [
+      { name: 'Market research', sp: 'kumo', pal: 'sky', state: 'happy', doing: 'Answered 1 min ago' },
+      { name: 'Biz grill bot', sp: 'kitsune', pal: 'peach', state: 'talking', doing: 'Writing an answer', on: true },
+      { name: 'Super Dev', sp: 'hoshi', pal: 'lilac', state: 'idle', doing: 'Idle' },
+    ];
+    const cast = castRaw.map(c => ({ ...c, box: c.on ? (phone ? '48px' : '56px') : (phone ? '38px' : '44px'), size: c.on ? (phone ? '42' : '50') : (phone ? '32' : '38'), k: c.on ? 40 : 24, sh: c.on ? 'var(--raised), 0 0 0 2px var(--accent)' : 'var(--raised)', nc: c.on ? 'var(--text-strong)' : 'var(--muted)' }));
+    const tone = `var(--tone-${head ? head.pal : 'lilac'})`;
+    return {
+      state, phone, navBtn: phone && !p.nonav, desk: !phone, solo: !!head, group: !head, head: head || {}, turns, cast, tone, chats,
+      ckind: ck, cbot, csp, cpal, ntext,
+      headPad: phone ? '12px 14px' : '16px 28px', avBox: phone ? '44px' : '56px', avSize: phone ? '38' : '50', nameFs: phone ? '16px' : '18px', castGap: phone ? '10px' : '14px',
+      pad: phone ? '14px' : '28px', gap: phone ? '18px' : '24px', fs: phone ? '15px' : '15.5px', av: phone ? '30px' : '36px', avGap: phone ? '12px' : '16px', spSize: phone ? '27' : '32', btn: phone ? '44px' : '30px', compW: phone ? 'calc(100% - 28px)' : 'min(760px, calc(100% - 56px))',
+    };
+  }
+}
+</script>
+</body>
+</html>

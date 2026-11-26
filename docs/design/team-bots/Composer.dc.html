@@ -1,0 +1,92 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<div style="position:relative;width:100%;padding:{{ areaPad }}">
+  <sc-if value="{{ session }}">
+    <div style="display:flex;align-items:center;gap:12px;min-width:0;padding:8px 12px;margin-bottom:10px;border:1px solid var(--line);border-radius:12px;background:color-mix(in srgb, var(--hi) 45%, var(--paper))">
+      <span style="flex:none;font-size:12px;font-weight:500;color:var(--text);white-space:nowrap">This session</span>
+      <span style="flex:1;min-width:0;font-size:12px;color:var(--muted);padding:3px 0">No actions yet</span>
+      <span style="flex:none;display:inline-flex;gap:8px;font-size:11.5px;font-weight:500;white-space:nowrap"><span style="color:var(--green-ink)"><b style="font-weight:600">0</b> passed</span><span style="color:var(--red-ink)"><b style="font-weight:600">0</b> failed</span></span>
+    </div>
+  </sc-if>
+  <sc-if value="{{ normal }}" hint-placeholder-val="{{ true }}">
+    <div style="display:flex;align-items:center;gap:{{ gap }};min-height:{{ minH }};border-radius:16px;background:var(--paper);box-shadow:var(--inset);padding:{{ pad }}">
+      <span style="display:inline-flex;align-items:center;gap:8px;flex:none;min-width:0;max-width:{{ chipMax }}">
+        <sc-if value="{{ isDefault }}">
+          <span style="display:inline-flex;align-items:center;gap:6px;padding:5px 10px;border-radius:12px;background:var(--paper);box-shadow:{{ chipSh }};font-size:12px;color:var(--accent);white-space:nowrap"><span style="flex:none;width:16px;height:16px;background:url(assets/s.png) center/contain no-repeat"></span>Default<svg style="width:11px;height:11px"><use href="#chevron-icon"></use></svg></span>
+          <span style="display:inline-flex;align-items:center;gap:6px;padding:5px 10px;border-radius:12px;background:var(--paper);box-shadow:var(--raised);font-size:12px;color:var(--accent);white-space:nowrap"><svg style="width:14px;height:14px"><use href="#folder-icon"></use></svg>{{ project }}<svg style="width:11px;height:11px"><use href="#chevron-icon"></use></svg></span>
+          <sc-if value="{{ expanded }}">
+            <span style="display:inline-flex;align-items:center;gap:6px;padding:5px 10px;border-radius:12px;background:var(--paper);box-shadow:var(--raised);font-size:12px;color:var(--accent);white-space:nowrap"><span style="width:16px;height:16px;background:var(--img-claude) center/contain no-repeat"></span>Chat default<svg style="width:11px;height:11px"><use href="#chevron-icon"></use></svg></span>
+            <span style="display:inline-flex;align-items:center;gap:6px;padding:5px 10px;border-radius:12px;background:var(--paper);box-shadow:var(--raised);font-size:12px;color:var(--text-soft);white-space:nowrap"><svg style="width:14px;height:14px"><use href="#lock-icon"></use></svg>My settings<svg style="width:11px;height:11px"><use href="#chevron-icon"></use></svg></span>
+            <span style="display:inline-flex;align-items:center;padding:5px 10px;border-radius:12px;background:var(--paper);box-shadow:var(--raised);color:var(--muted)"><svg style="width:14px;height:14px"><use href="#pencil-icon"></use></svg></span>
+          </sc-if>
+        </sc-if>
+        <sc-if value="{{ isBot }}">
+          <span title="{{ powerLong }}" style="display:inline-flex;align-items:center;gap:6px;min-width:0;max-width:100%;padding:5px 10px 5px 6px;border-radius:12px;background:{{ chipBg }};box-shadow:{{ chipSh }};font-size:12px;color:var(--text-strong);white-space:nowrap"><shiki-spirit kind="{{ sp }}" palette="{{ pal }}" size="20" calm="1"></shiki-spirit><span style="min-width:0;overflow:hidden;text-overflow:ellipsis">{{ name }}</span><svg style="flex:none;width:12px;height:12px;color:var(--muted)"><use href="{{ powerIcon }}"></use></svg><svg style="flex:none;width:11px;height:11px"><use href="#chevron-icon"></use></svg></span>
+        </sc-if>
+        <sc-if value="{{ isPick }}">
+          <span style="display:inline-flex;align-items:center;gap:7px;padding:5px 10px;border-radius:12px;background:var(--paper);box-shadow:{{ chipSh }};font-size:12px;color:var(--accent);white-space:nowrap"><svg style="width:15px;height:15px"><use href="#bot-icon"></use></svg>Pick a bot<svg style="width:11px;height:11px"><use href="#chevron-icon"></use></svg></span>
+        </sc-if>
+        <sc-if value="{{ isLocked }}">
+          <span title="This chat stays with {{ name }}. Start a new chat to use another bot." style="display:inline-flex;align-items:center;gap:6px;min-width:0;max-width:100%;padding:5px 10px 5px 6px;border-radius:12px;background:{{ lockBg }};font-size:12px;color:var(--text);white-space:nowrap"><shiki-spirit kind="{{ sp }}" palette="{{ pal }}" size="20" calm="1"></shiki-spirit><span style="min-width:0;overflow:hidden;text-overflow:ellipsis">{{ name }}</span><svg style="flex:none;width:12px;height:12px;color:var(--muted)"><use href="{{ powerIcon }}"></use></svg></span>
+        </sc-if>
+      </span>
+      <span style="flex:1;min-width:0;padding:8px 0;font-size:16px;line-height:1.5;color:{{ textColor }};white-space:nowrap;overflow:hidden;text-overflow:ellipsis">{{ shown }}<sc-if value="{{ caret }}"><i style="display:inline-block;width:2px;height:1.05em;margin-left:2px;vertical-align:-2px;background:var(--accent)"></i></sc-if></span>
+      <sc-if value="{{ phone }}"><span style="display:grid;place-items:center;flex:0 0 44px;width:44px;height:44px;border-radius:10px;background:var(--paper);box-shadow:var(--raised);color:var(--text-soft)"><svg style="width:17px;height:17px"><use href="#clip-icon"></use></svg></span></sc-if>
+      <span style="display:grid;place-items:center;flex:0 0 {{ send }};width:{{ send }};height:{{ send }};border-radius:10px;background:{{ sendBg }};box-shadow:{{ sendSh }};color:{{ sendC }}"><svg style="width:17px;height:17px"><use href="#arrow-icon"></use></svg></span>
+    </div>
+  </sc-if>
+  <sc-if value="{{ notice }}">
+    <div style="display:flex;align-items:center;flex-wrap:{{ wrap }};gap:12px 14px;min-height:56px;padding:10px 12px 10px 14px;border:1px solid var(--line);border-radius:16px;background:color-mix(in srgb, var(--hi) 35%, var(--paper))">
+      <sc-if value="{{ nSleep }}"><shiki-spirit kind="{{ sp }}" palette="{{ pal }}" size="34" state="sleep"></shiki-spirit></sc-if><sc-if value="{{ nTile }}"><span style="display:grid;place-items:center;flex:0 0 28px;width:28px;height:28px;border-radius:6px;background:var(--field);color:var(--text-soft)"><svg style="width:15px;height:15px"><use href="{{ nIcon }}"></use></svg></span></sc-if>
+      <span style="flex:1;min-width:0;display:grid;gap:2px;flex-basis:{{ textBasis }}"><strong style="font-size:14px;font-weight:500;color:var(--text-strong)">{{ nTitle }}</strong><span style="font-size:12.5px;line-height:1.45;color:var(--muted)">{{ nText }}</span></span>
+      <sc-if value="{{ nAction }}"><span style="display:inline-flex;align-items:center;justify-content:center;gap:8px;flex:{{ btnFlex }};min-height:{{ btnH }};padding:0 14px;border-radius:10px;background:color-mix(in srgb, var(--accent) 10%, var(--paper));box-shadow:var(--raised);font-size:13px;font-weight:500;color:var(--accent);white-space:nowrap"><svg style="width:15px;height:15px"><use href="#plus-icon"></use></svg>{{ nAction }}</span></sc-if>
+    </div>
+  </sc-if>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props="{&quot;$preview&quot;:{&quot;width&quot;:760,&quot;height&quot;:120},&quot;kind&quot;:{&quot;editor&quot;:&quot;enum&quot;,&quot;options&quot;:[&quot;bot&quot;,&quot;pick&quot;,&quot;locked&quot;,&quot;unavailable&quot;,&quot;others&quot;],&quot;default&quot;:&quot;bot&quot;,&quot;tsType&quot;:&quot;string&quot;},&quot;name&quot;:{&quot;editor&quot;:&quot;text&quot;,&quot;default&quot;:&quot;Biz grill bot&quot;,&quot;tsType&quot;:&quot;string&quot;},&quot;letter&quot;:{&quot;editor&quot;:&quot;text&quot;,&quot;default&quot;:&quot;B&quot;,&quot;tsType&quot;:&quot;string&quot;},&quot;engine&quot;:{&quot;editor&quot;:&quot;enum&quot;,&quot;options&quot;:[&quot;claude&quot;,&quot;glm&quot;,&quot;codex&quot;],&quot;default&quot;:&quot;claude&quot;,&quot;tsType&quot;:&quot;string&quot;},&quot;power&quot;:{&quot;editor&quot;:&quot;enum&quot;,&quot;options&quot;:[&quot;talk&quot;,&quot;read&quot;,&quot;full&quot;],&quot;default&quot;:&quot;talk&quot;,&quot;tsType&quot;:&quot;string&quot;},&quot;text&quot;:{&quot;editor&quot;:&quot;text&quot;,&quot;default&quot;:&quot;&quot;,&quot;tsType&quot;:&quot;string&quot;},&quot;expanded&quot;:{&quot;editor&quot;:&quot;boolean&quot;,&quot;default&quot;:false,&quot;tsType&quot;:&quot;boolean&quot;},&quot;open&quot;:{&quot;editor&quot;:&quot;boolean&quot;,&quot;default&quot;:false,&quot;tsType&quot;:&quot;boolean&quot;},&quot;session&quot;:{&quot;editor&quot;:&quot;boolean&quot;,&quot;default&quot;:false,&quot;tsType&quot;:&quot;boolean&quot;},&quot;phone&quot;:{&quot;editor&quot;:&quot;boolean&quot;,&quot;default&quot;:false,&quot;tsType&quot;:&quot;boolean&quot;}}">
+class Component extends DCLogic {
+  renderVals() {
+    const p = this.props;
+    const kind = p.kind ?? 'bot';  // bot | pick | locked | unavailable | others (default: legacy, unused)
+    const TONE = { sakura: 'var(--tone-sakura)', lilac: 'var(--tone-lilac)', sky: 'var(--tone-sky)', mint: 'var(--tone-mint)', peach: 'var(--tone-peach)', paper: 'var(--tone-paper)' };
+    const tone = TONE[p.pal ?? 'peach'] || TONE.peach;
+    const phone = !!p.phone;
+    const ENG = { claude: '#d4a091', glm: '#91b0dc', codex: '#bfd38b' };
+    const POWER = { talk: ['#mk-chat', 'Talk only. It can’t open files or run commands.'], read: ['#eye-icon', 'Can read files in its projects. It can’t change them or run commands.'], full: ['#terminal-icon', 'Full access. It can edit files and run commands.'] };
+    const pw = POWER[p.power ?? 'talk'] || POWER.talk;
+    const text = p.text ?? '';
+    const notice = kind === 'unavailable' || kind === 'others';
+    return {
+      areaPad: phone ? '16px 0 30px' : '18px 0 44px',
+      session: !!p.session,
+      normal: !notice, notice,
+      isDefault: kind === 'default', isBot: kind === 'bot', isLocked: kind === 'locked', isPick: kind === 'pick',
+      chipBg: `color-mix(in srgb, ${tone} 24%, var(--paper))`, lockBg: `color-mix(in srgb, ${tone} 16%, var(--field))`,
+      sendBg: kind === 'pick' ? 'var(--field)' : 'var(--paper)', sendSh: kind === 'pick' ? 'none' : 'var(--raised)', sendC: kind === 'pick' ? 'var(--muted)' : 'var(--accent)',
+      expanded: !!p.expanded,
+      chipSh: p.open ? 'var(--inset)' : 'var(--raised)',
+      chipMax: phone ? '170px' : '540px',
+      gap: phone ? '7px' : '14px', pad: phone ? '8px' : '6px 12px', minH: phone ? '56px' : '54px', send: phone ? '30px' : '34px',
+      name: p.bot ?? 'Biz grill bot', project: p.project ?? 'kchat', sp: p.sp ?? 'kitsune', pal: p.pal ?? 'peach', nSleep: kind === 'unavailable', nTile: kind !== 'unavailable', letter: p.letter ?? 'B', tile: `color-mix(in srgb, ${ENG[p.engine ?? 'claude'] || ENG.claude} 22%, var(--hi))`,
+      powerIcon: pw[0], powerLong: pw[1],
+      shown: text || (kind === 'pick' ? 'Pick a bot to start' : 'Write a message here…'), textColor: text ? 'var(--text)' : 'var(--muted)', caret: !!text && !!p.caret,
+      phone,
+      wrap: phone ? 'wrap' : 'nowrap', textBasis: phone ? 'calc(100% - 50px)' : 'auto', btnFlex: phone ? '1 1 100%' : 'none', btnH: phone ? '44px' : '34px',
+      nIcon: kind === 'others' ? '#eye-icon' : '#lock-icon',
+      nTitle: kind === 'others' ? (p.title ?? 'Mai Tanaka’s chat') : 'This bot is no longer available',
+      nText: p.ntext ?? (kind === 'others' ? 'You can read it. Only Mai can reply.' : 'Its preset was removed or is no longer shared with your role. You can read this chat but not continue it.'),
+      nAction: kind === 'unavailable' ? 'New chat' : '',
+    };
+  }
+}
+</script>
+</body>
+</html>

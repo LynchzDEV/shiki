@@ -1,0 +1,156 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<meta name="design_doc_mode" content="canvas">
+<link rel="stylesheet" href="quiet-tokens.css">
+<script src="icons.js"></script>
+<script src="spirit.js"></script>
+</helmet>
+<div style="display:grid;gap:80px;padding:64px 72px 140px;width:max-content">
+  <header style="display:grid;gap:12px;max-width:980px">
+    <a href="Team Bots Overview.dc.html" style="font-size:13px">← Overview, rationale and spec</a>
+    <h1 style="font-size:34px;font-weight:700;letter-spacing:-1px;color:#344155">06 · What Biz, PO and Dev see. <span style="color:#8062bd">Bots for everyone, terminals for Dev.</span></h1>
+    <p style="font-size:16px;line-height:1.6;color:#505e75;text-wrap:pretty">Things are taken away rather than added. Biz and PO keep New chat, search, their own chats, Bots and All history. Dev also keeps New terminal and their terminals, for raw Claude Code or Codex sessions (<a href="#6d">6D</a>). The toolbar is empty. Settings moves into the account menu, which for these roles holds only the theme and Sign out.</p>
+  </header>
+
+  <section id="6a" style="display:grid;gap:20px">
+    <h2 style="font-size:20px;font-weight:500;color:#344155">6A · NOW vs NEW · open chat, 1440</h2>
+    <div style="display:flex;gap:64px;align-items:flex-start">
+      <figure style="margin:0;display:grid;gap:14px">
+        <div style="display:flex;align-items:center;gap:10px;font-size:14px"><span style="padding:3px 9px;border-radius:8px;background:#626e82;color:#fff;font-size:12px;font-weight:600">NOW</span><strong style="font-weight:500">Everyone sees everything</strong><span style="color:#626e82">real capture now-03 · Light</span></div>
+        <img src="assets/now/now-03.png" alt="Today: open chat with full sidebar and toolbar" style="display:block;width:1440px;height:900px;box-shadow:0 2px 12px #1c203024">
+      </figure>
+      <sc-for list="{{ desk }}" as="f" hint-placeholder-count="2">
+        <figure style="margin:0;display:grid;gap:14px">
+          <div style="display:flex;align-items:center;gap:10px;font-size:14px"><span style="padding:3px 9px;border-radius:8px;background:#8062bd;color:#fff;font-size:12px;font-weight:600">NEW</span><strong style="font-weight:500">Mai, Biz · account menu open</strong><span style="color:#626e82">1440 · {{ f.label }}</span></div>
+          <div data-theme="{{ f.id }}" style="position:relative;width:1440px;height:900px;overflow:hidden;display:grid;grid-template-columns:264px minmax(0,1fr);background:var(--paper);color:var(--text);box-shadow:0 2px 12px #1c203024">
+            <dc-import name="Roster" role="member" sel="Biz grill bot" menu="account" dark="{{ f.dark }}" hint-size="264px,900px"></dc-import>
+            <main style="position:relative;display:flex;flex-direction:column;min-width:0;min-height:0;background-color:var(--paper);background-image:radial-gradient(circle, var(--studio-dots) 1.3px, transparent 1.9px);background-size:22px 22px">
+              <dc-import name="Toolbar" role="member" hint-size="100%,82px"></dc-import>
+              <div style="flex:1;min-height:0;overflow:hidden;display:flex;flex-direction:column;justify-content:flex-end;padding:0 28px">
+                <div style="display:grid;gap:26px;width:100%;max-width:760px;margin:0 auto">
+                  <sc-for list="{{ turns }}" as="u" hint-placeholder-count="4">
+                    <sc-if value="{{ u.user }}"><div style="justify-self:end;max-width:85%;padding:12px 18px;border-radius:10px;background:var(--paper);box-shadow:var(--raised);font-size:15.5px;line-height:1.5">{{ u.user }}</div></sc-if>
+                    <sc-if value="{{ u.text }}">
+                      <div style="display:grid;grid-template-columns:34px minmax(0,1fr);gap:18px">
+                        <span style="display:grid;place-items:center;width:34px;height:34px;border-radius:8px;background:var(--paper);box-shadow:var(--raised)"><shiki-spirit kind="kitsune" palette="peach" size="32" state="{{ u.state }}"></shiki-spirit></span>
+                        <div style="display:grid;gap:10px"><div style="display:grid;gap:3px"><span style="display:flex;gap:10px;font-size:13.5px;color:var(--text-strong)">Biz grill bot<span style="font-size:12.5px;color:var(--muted)">{{ u.time }}</span></span><span style="font-size:12.5px;color:var(--muted)">Answered</span></div><p style="font-size:15.5px;line-height:1.7;color:var(--text);text-wrap:pretty">{{ u.text }}</p></div>
+                      </div>
+                    </sc-if>
+                  </sc-for>
+                </div>
+              </div>
+              <div style="width:760px;margin:0 auto"><dc-import name="Composer" kind="locked" bot="Biz grill bot" hint-size="760px,110px"></dc-import></div>
+            </main>
+          </div>
+        </figure>
+      </sc-for>
+    </div>
+  </section>
+
+  <section id="6b" style="display:grid;gap:20px">
+    <h2 style="font-size:20px;font-weight:500;color:#344155">6B · NOW vs NEW · phone, 390</h2>
+    <div style="display:flex;gap:48px;align-items:flex-start">
+      <figure style="margin:0;display:grid;gap:14px">
+        <div style="display:flex;align-items:center;gap:10px;font-size:14px"><span style="padding:3px 9px;border-radius:8px;background:#626e82;color:#fff;font-size:12px;font-weight:600">NOW</span><span style="color:#626e82">now-07 · Light</span></div>
+        <img src="assets/now/now-07.png" alt="Today on a phone" style="display:block;width:390px;height:844px;box-shadow:0 2px 12px #1c203024">
+      </figure>
+      <sc-for list="{{ phones }}" as="f" hint-placeholder-count="4">
+        <figure style="margin:0;display:grid;gap:14px">
+          <div style="display:flex;align-items:center;gap:10px;font-size:14px"><span style="padding:3px 9px;border-radius:8px;background:#8062bd;color:#fff;font-size:12px;font-weight:600">NEW</span><strong style="font-weight:500">{{ f.title }}</strong><span style="color:#626e82">390 · {{ f.label }}</span></div>
+          <div data-theme="{{ f.id }}" style="position:relative;width:390px;height:844px;overflow:hidden;display:flex;flex-direction:column;background-color:var(--paper);background-image:radial-gradient(circle, var(--studio-dots) 1.3px, transparent 1.9px);background-size:22px 22px;color:var(--text);box-shadow:0 2px 12px #1c203024">
+            <sc-if value="{{ f.chat }}">
+              <dc-import name="Toolbar" phone="{{ true }}" role="member" hint-size="390px,72px"></dc-import>
+              <div style="flex:1;min-height:0;overflow:hidden;display:flex;flex-direction:column;justify-content:flex-end;padding:0 14px">
+                <div style="display:grid;gap:20px">
+                  <sc-for list="{{ turns }}" as="u" hint-placeholder-count="4">
+                    <sc-if value="{{ u.user }}"><div style="justify-self:end;max-width:88%;padding:11px 16px;border-radius:10px;background:var(--paper);box-shadow:var(--raised);font-size:15px;line-height:1.5">{{ u.user }}</div></sc-if>
+                    <sc-if value="{{ u.text }}"><div style="display:grid;grid-template-columns:30px minmax(0,1fr);gap:12px"><span style="display:grid;place-items:center;width:30px;height:30px;border-radius:8px;background:var(--paper);box-shadow:var(--raised)"><shiki-spirit kind="kitsune" palette="peach" size="28" state="{{ u.state }}"></shiki-spirit></span><div style="display:grid;gap:8px"><span style="display:flex;gap:8px;font-size:13px;color:var(--text-strong)">Biz grill bot<span style="color:var(--muted)">{{ u.time }}</span></span><p style="font-size:15px;line-height:1.65;color:var(--text)">{{ u.text }}</p></div></div></sc-if>
+                  </sc-for>
+                </div>
+              </div>
+              <div style="width:calc(100% - 28px);margin:0 auto"><dc-import name="Composer" phone="{{ true }}" kind="locked" bot="Biz grill bot" hint-size="362px,100px"></dc-import></div>
+            </sc-if>
+            <sc-if value="{{ f.side }}">
+              <div style="flex:1;min-height:0;display:flex"><div style="position:relative;z-index:2;width:320px;height:100%;box-shadow:var(--float-shadow)"><dc-import name="Roster" role="member" phone="{{ true }}" sel="Biz grill bot" hint-size="320px,844px"></dc-import></div><div style="flex:1;background:var(--scrim)"></div></div>
+            </sc-if>
+          </div>
+        </figure>
+      </sc-for>
+    </div>
+  </section>
+
+  <section id="6d" style="display:grid;gap:20px">
+    <h2 style="font-size:20px;font-weight:500;color:#344155">6D · Ravi, a Dev user: bots plus terminals</h2>
+    <p style="max-width:900px;font-size:15px;line-height:1.6;color:#505e75">Same roster as Biz, plus New terminal and a Terminals section under his bots. Terminals open today’s terminal view, unchanged. The Dev builder bot is Full access, so its chip shows the terminal icon and its picker row is red.</p>
+    <div style="display:flex;gap:64px;align-items:flex-start">
+      <sc-for list="{{ desk }}" as="f" hint-placeholder-count="2">
+        <figure style="margin:0;display:grid;gap:14px">
+          <div style="display:flex;align-items:center;gap:10px;font-size:14px"><span style="padding:3px 9px;border-radius:8px;background:#8062bd;color:#fff;font-size:12px;font-weight:600">6D</span><strong style="font-weight:500">Ravi, Dev · New chat</strong><span style="color:#626e82">1440 · {{ f.label }}</span></div>
+          <div data-theme="{{ f.id }}" style="position:relative;width:1440px;height:900px;overflow:hidden;display:grid;grid-template-columns:264px minmax(0,1fr);background:var(--paper);color:var(--text);box-shadow:0 2px 12px #1c203024">
+            <dc-import name="Roster" role="dev" sel="" hint-size="264px,900px"></dc-import>
+            <main style="position:relative;display:flex;flex-direction:column;min-width:0;min-height:0;background-color:var(--paper);background-image:radial-gradient(circle, var(--studio-dots) 1.3px, transparent 1.9px);background-size:22px 22px">
+              <dc-import name="Toolbar" role="member" hint-size="100%,82px"></dc-import>
+              <div style="flex:1;min-height:0;display:flex;padding:20px 28px">
+                <section style="align-self:center;width:100%;text-align:center;margin:-20px 0 0;padding-bottom:38px">
+                  <div style="width:450px;height:175px;margin:-5px auto 9px;background:url(assets/logo-wide.png) center/contain no-repeat"></div>
+                  <p style="font-size:14px;color:var(--muted)">What should your team build today?</p>
+                  <div style="display:flex;justify-content:center;flex-wrap:wrap;gap:12px;margin-top:26px">
+                    <sc-for list="{{ devRecent }}" as="r" hint-placeholder-count="4"><span style="display:inline-flex;align-items:center;gap:8px;padding:5px 12px 5px 6px;border-radius:12px;background:{{ r.bg }};box-shadow:{{ r.sh }};font-size:13px;color:var(--text-strong)"><shiki-spirit kind="{{ r.sp }}" palette="{{ r.pal }}" size="24" calm="1"></shiki-spirit>{{ r.name }}</span></sc-for>
+                  </div>
+                </section>
+              </div>
+              <div style="width:760px;margin:0 auto"><dc-import name="Composer" kind="bot" bot="Dev builder" sp="kitsune" pal="lilac" power="full" hint-size="760px,110px"></dc-import></div>
+            </main>
+          </div>
+        </figure>
+      </sc-for>
+    </div>
+  </section>
+
+  <section id="6c" style="display:grid;gap:20px">
+    <h2 style="font-size:20px;font-weight:500;color:#344155">6C · What changes for each role</h2>
+    <div style="display:grid;grid-template-columns:repeat(3, 420px);gap:28px">
+      <sc-for list="{{ lists }}" as="l" hint-placeholder-count="3">
+        <div style="display:grid;gap:12px;align-content:start;padding:22px 24px;border-radius:16px;background:#eaedf6;box-shadow:5px 5px 10px #b4c1d699,-5px -5px 10px #ffffffd9">
+          <strong style="font-size:15px;font-weight:600;color:#344155">{{ l.title }}</strong>
+          <sc-for list="{{ l.items }}" as="i" hint-placeholder-count="5"><span style="display:flex;gap:10px;font-size:13.5px;line-height:1.5;color:#505e75"><svg style="flex:none;width:15px;height:15px;margin-top:2px;color:{{ l.c }}"><use href="{{ l.icon }}"></use></svg>{{ i }}</span></sc-for>
+        </div>
+      </sc-for>
+    </div>
+  </section>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script>
+class Component extends DCLogic {
+  renderVals() {
+    const turns = [
+      { user: 'Grill my Q3 pitch: we cut onboarding from 3 days to 1.' },
+      { state: 'idle', time: '2:58 PM', text: 'First question from a CFO: one day for whom? Your smallest customer or your largest? Give me the median and the slowest case from last quarter.' },
+      { user: 'Median 1 day, slowest 4 days. The slow ones wait on SSO.' },
+      { state: 'happy', time: '3:01 PM', text: 'Better. Lead with the median, then say SSO is the customer’s step, not yours, and show what you do to shorten it.' },
+    ];
+    const devRecent = [['Dev builder', 'kitsune', 'lilac', true], ['Review buddy', 'mochi', 'sky'], ['Test triage', 'hoshi', 'mint'], ['Super Dev', 'hoshi', 'lilac']].map(([name, sp, pal, on]) => ({ name, sp, pal, bg: on ? `color-mix(in srgb, var(--tone-${pal}) 26%, var(--paper))` : 'var(--paper)', sh: on ? 'var(--inset)' : 'var(--raised)' }));
+    return {
+      devRecent,
+      turns,
+      desk: [{ id: 'light', label: 'Light', dark: false }, { id: 'dark', label: 'Dark', dark: true }],
+      phones: [{ id: 'light', label: 'Light', title: 'Chat', chat: true }, { id: 'dark', label: 'Dark', title: 'Chat', chat: true }, { id: 'light', label: 'Light', title: 'Sidebar open', side: true }, { id: 'dark', label: 'Dark', title: 'Sidebar open', side: true }],
+      lists: [
+        { title: 'Hidden for Biz, PO and Dev', icon: '#close-icon', c: '#a13f58', items: ['Waiting on you, Queue, Flow, Agents, Studio', 'Provider usage meters in the toolbar', 'Connectors, Marketplace, Users and Settings', 'Other people’s chats', 'Terminals, for Biz and PO only'] },
+        { title: 'Kept', icon: '#check-icon', c: '#3f7352', items: ['New chat, search and ⌘1–5 shortcuts', 'Their own bots and groups in the roster', 'All history (their own)', 'Bots: My bots, presets and general bots for their role', 'Dev: New terminal and their terminals'] },
+        { title: 'Moved or new', icon: '#spark-icon', c: '#8062bd', items: ['No Default chat: every chat is with a bot', 'Account row at the foot of the sidebar, coloured by role', 'Account menu: Dark theme, Sign out', 'Bot chip replaces the AI and model chips', 'A lock on chats whose bot is no longer available'] },
+      ],
+    };
+  }
+}
+</script>
+</body>
+</html>

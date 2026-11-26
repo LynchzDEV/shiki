@@ -1,0 +1,251 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<meta name="design_doc_mode" content="canvas">
+<link rel="stylesheet" href="quiet-tokens.css">
+<script src="icons.js"></script>
+<script src="spirit.js"></script>
+</helmet>
+<div style="display:grid;gap:80px;padding:64px 72px 140px;width:max-content">
+  <header style="display:grid;gap:12px;max-width:980px">
+    <span style="display:flex;gap:18px;font-size:13px"><a href="Team Bots Overview.dc.html">← Overview, rationale and spec</a><a href="02E Bot Config.dc.html">02E Bot configuration (admin) →</a></span>
+    <h1 style="font-size:34px;font-weight:700;letter-spacing:-1px;color:#344155">02 · Bots. <span style="color:#8062bd">Yours, your role’s, everyone’s.</span></h1>
+    <p style="font-size:16px;line-height:1.6;color:#505e75;text-wrap:pretty">One screen, three sections: My bots, Presets, General bots. Rows instead of cards, so 20+ bots across four roles stay scannable. Each row says who the bot is (character, name, AI), what it may do (power, plus a tile for each tool) and who can use it (roles). An admin also sees a fourth section, People’s bots, and a role filter. Reached from “Bots” at the top of the sidebar footer, for every role.</p>
+  </header>
+
+  <sc-for list="{{ desk }}" as="f" hint-placeholder-count="2">
+    <section id="{{ f.id }}" style="display:grid;gap:20px">
+      <h2 style="font-size:20px;font-weight:500;color:#344155">{{ f.title }}</h2>
+      <p style="max-width:900px;font-size:15px;line-height:1.6;color:#505e75">{{ f.note }}</p>
+      <div style="display:flex;gap:64px;align-items:flex-start">
+        <sc-for list="{{ f.themes }}" as="t" hint-placeholder-count="2">
+          <figure style="margin:0;display:grid;gap:14px">
+            <div style="display:flex;align-items:center;gap:10px;font-size:14px"><span style="padding:3px 9px;border-radius:8px;background:#8062bd;color:#fff;font-size:12px;font-weight:600">{{ f.badge }}</span><strong style="font-weight:500">{{ f.label }}</strong><span style="color:#626e82">1440 · {{ t.label }}</span></div>
+            <div data-theme="{{ t.id }}" style="position:relative;width:1440px;height:900px;overflow:hidden;display:grid;grid-template-columns:264px minmax(0,1fr);background:var(--paper);color:var(--text);box-shadow:0 2px 12px #1c203024">
+              <dc-import name="Roster" role="{{ f.role }}" sel="bots" hint-size="264px,900px"></dc-import>
+              <main style="position:relative;display:flex;flex-direction:column;min-width:0;min-height:0">
+                <dc-import name="Toolbar" role="{{ f.role }}" hint-size="100%,82px"></dc-import>
+                <div style="flex:1;min-height:0;overflow:hidden;padding:0 48px 40px">
+                  <div style="display:flex;align-items:center;gap:14px;max-width:1000px;margin:0 auto 18px">
+                    <h1 style="font-size:24px;font-weight:700;letter-spacing:-.4px;color:var(--text-strong)">Bots</h1>
+                    <span style="font-size:13px;color:var(--muted)">{{ f.count }}</span>
+                    <span style="flex:1"></span>
+                    <span style="display:flex;align-items:center;gap:8px;width:260px;padding:9px 12px;border-radius:10px;background:var(--paper);box-shadow:var(--inset);font-size:13px;color:var(--muted)"><svg style="width:15px;height:15px"><use href="#search-icon"></use></svg>Find a bot</span>
+                    <span style="display:inline-flex;align-items:center;gap:8px;padding:9px 14px;border-radius:10px;background:var(--paper);box-shadow:var(--raised);font-size:13px;color:var(--accent)"><svg style="width:15px;height:15px"><use href="#plus-icon"></use></svg>New bot</span>
+                  </div>
+                  <sc-if value="{{ f.filter }}">
+                    <div style="display:flex;align-items:center;gap:8px;max-width:1000px;margin:0 auto 18px">
+                      <sc-for list="{{ roleFilter }}" as="rf" hint-placeholder-count="5">
+                        <span style="display:inline-flex;align-items:center;gap:6px;padding:5px 11px;border-radius:999px;font-size:12.5px;color:{{ rf.c }};background:{{ rf.bg }};box-shadow:{{ rf.sh }}">{{ rf.label }}<span style="color:var(--muted)">{{ rf.n }}</span></span>
+                      </sc-for>
+                      <span style="flex:1"></span>
+                      <span style="font-size:12px;color:var(--muted)">Filter applies to presets, general bots and people’s bots</span>
+                    </div>
+                  </sc-if>
+                  <div style="display:grid;gap:22px;max-width:1000px;margin:0 auto">
+                    <sc-for list="{{ f.sections }}" as="s" hint-placeholder-count="3">
+                      <div style="display:grid;gap:10px">
+                        <div style="display:flex;align-items:baseline;gap:10px;padding:0 4px"><strong style="font-size:14px;font-weight:600;color:var(--text-strong)">{{ s.title }}</strong><span style="font-size:12px;color:var(--muted)">{{ s.n }}</span><span style="font-size:12px;color:var(--muted)">{{ s.hint }}</span></div>
+                        <div style="border-radius:16px;background:var(--paper);box-shadow:var(--raised);overflow:hidden">
+                          <sc-for list="{{ s.rows }}" as="b" hint-placeholder-count="3">
+                            <div style="display:grid;grid-template-columns:38px minmax(0,1.3fr) 190px minmax(0,1fr) 190px;align-items:center;gap:14px;padding:9px 14px 9px 12px;border-top:{{ b.line }};background:{{ b.bg }}">
+                              <span style="display:grid;place-items:center;width:38px;height:38px;border-radius:11px;background:{{ b.tint }}"><shiki-spirit kind="{{ b.sp }}" palette="{{ b.pal }}" size="34" calm="1" track="1"></shiki-spirit></span>
+                              <span style="min-width:0;display:grid;gap:3px"><span style="display:flex;align-items:center;gap:8px;min-width:0"><strong style="font-size:14px;font-weight:500;color:var(--text-strong);white-space:nowrap;overflow:hidden;text-overflow:ellipsis">{{ b.name }}</strong><sc-if value="{{ b.badge }}"><span style="flex:none;padding:1px 6px;border-radius:6px;font-size:10.5px;background:var(--field);color:var(--muted)">{{ b.badge }}</span></sc-if></span><span style="display:flex;align-items:center;gap:6px;font-size:12px;color:var(--muted);white-space:nowrap;overflow:hidden"><img src="{{ b.icon }}" alt="" style="flex:none;width:14px;height:14px;border-radius:4px">{{ b.ai }}</span></span>
+                              <span style="display:flex;align-items:center;gap:4px;min-width:0"><span style="flex:none;display:inline-flex;align-items:center;gap:4px;padding:2px 7px;border-radius:6px;font-size:11px;white-space:nowrap;background:{{ b.tagBg }};color:{{ b.tagC }}"><svg style="width:12px;height:12px"><use href="{{ b.tagIcon }}"></use></svg>{{ b.tag }}</span><sc-for list="{{ b.tools }}" as="tl" hint-placeholder-count="0"><span title="{{ tl.name }}" style="flex:none;display:grid;place-items:center;width:20px;height:20px;border-radius:6px;background:{{ tl.bg }};font-size:10px;font-weight:600;color:var(--text-strong)">{{ tl.mono }}</span></sc-for></span>
+                              <span style="display:flex;flex-wrap:wrap;gap:5px;min-width:0;font-size:12px;color:var(--muted)"><sc-for list="{{ b.roles }}" as="ro" hint-placeholder-count="1"><span style="padding:2px 7px;border-radius:6px;font-size:11px;background:{{ ro.bg }};color:var(--text-strong)">{{ ro.name }}</span></sc-for><span style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis">{{ b.meta }}</span></span>
+                              <span style="display:flex;align-items:center;justify-content:flex-end;gap:6px">
+                                <sc-if value="{{ b.alt }}"><span style="display:inline-flex;align-items:center;gap:6px;padding:6px 10px;border-radius:10px;font-size:12.5px;color:var(--text-soft);white-space:nowrap"><svg style="width:14px;height:14px"><use href="{{ b.altIcon }}"></use></svg>{{ b.alt }}</span></sc-if>
+                                <span style="display:inline-flex;align-items:center;gap:6px;padding:6px 12px;border-radius:10px;background:var(--paper);box-shadow:var(--raised);font-size:12.5px;color:var(--accent);white-space:nowrap"><svg style="width:14px;height:14px"><use href="#mk-chat"></use></svg>Chat</span>
+                                <span style="display:grid;place-items:center;width:28px;height:28px;border-radius:8px;color:var(--muted)"><svg style="width:16px;height:16px"><use href="#more-icon"></use></svg></span>
+                              </span>
+                            </div>
+                          </sc-for>
+                        </div>
+                      </div>
+                    </sc-for>
+                  </div>
+                </div>
+                <sc-if value="{{ f.menu }}">
+                  <div style="position:absolute;right:58px;top:222px;z-index:5;width:220px;display:grid;padding:6px;border:1px solid var(--float-edge);border-radius:12px;background:var(--paper);box-shadow:var(--float-shadow)">
+                    <sc-for list="{{ rowMenu }}" as="m" hint-placeholder-count="4">
+                      <span style="display:flex;align-items:center;gap:10px;padding:8px 10px;border-radius:8px;font-size:13px;color:{{ m.c }};background:{{ m.bg }}"><svg style="width:15px;height:15px"><use href="{{ m.icon }}"></use></svg>{{ m.label }}</span>
+                      <sc-if value="{{ m.div }}"><div style="height:1px;background:var(--line);margin:4px 6px"></div></sc-if>
+                    </sc-for>
+                  </div>
+                </sc-if>
+              </main>
+              <sc-if value="{{ f.dialog }}">
+                <div style="position:absolute;inset:0;z-index:8;display:grid;place-items:center;background:var(--scrim)">
+                  <div style="width:620px;display:grid;border-radius:16px;background:var(--paper);box-shadow:var(--dialog-shadow)">
+                    <div style="display:flex;align-items:center;gap:10px;padding:18px 20px 6px"><strong style="font-size:17px;font-weight:600;color:var(--text-strong)">New bot</strong><span style="font-size:13px;color:var(--muted)">from Biz preset</span><span style="flex:1"></span><span style="display:grid;place-items:center;width:30px;height:30px;border-radius:8px;color:var(--muted)"><svg style="width:15px;height:15px"><use href="#close-icon"></use></svg></span></div>
+                    <div style="display:grid;gap:16px;padding:10px 20px 18px">
+                      <div style="display:grid;grid-template-columns:96px 1fr;gap:16px;align-items:center;padding:12px;border-radius:12px;background:var(--field)">
+                        <span style="display:grid;place-items:center;width:96px;height:96px;border-radius:12px;background:var(--paper);box-shadow:var(--inset)"><shiki-spirit kind="kitsune" palette="peach" size="84" state="listening" track="1"></shiki-spirit></span>
+                        <div style="display:grid;gap:10px">
+                          <span style="font-size:12px;color:var(--muted)">Character</span>
+                          <div style="display:flex;gap:8px">
+                            <sc-for list="{{ kinds }}" as="k" hint-placeholder-count="6"><span style="display:grid;place-items:center;width:40px;height:40px;border-radius:10px;background:var(--paper);box-shadow:{{ k.sh }}"><shiki-spirit kind="{{ k.kind }}" palette="{{ k.pal }}" size="32" still="1"></shiki-spirit></span></sc-for>
+                          </div>
+                          <div style="display:flex;align-items:center;gap:8px"><span style="font-size:12px;color:var(--muted);margin-right:4px">Colour</span><sc-for list="{{ swatches }}" as="w" hint-placeholder-count="6"><span title="{{ w.name }}" style="width:18px;height:18px;border-radius:50%;background:{{ w.bg }};box-shadow:{{ w.sh }}"></span></sc-for></div>
+                        </div>
+                      </div>
+                      <label style="display:grid;gap:6px"><span style="font-size:12px;color:var(--muted)">Name</span><span style="display:flex;align-items:center;padding:10px 12px;border-radius:10px;background:var(--paper);box-shadow:var(--inset);font-size:14px;color:var(--text)">Biz grill bot<i style="display:inline-block;width:2px;height:16px;margin-left:2px;background:var(--accent)"></i></span></label>
+                      <label style="display:grid;gap:6px"><span style="display:flex;font-size:12px;color:var(--muted)"><span style="flex:1">Instructions</span><span>Starts from the preset. Yours to change.</span></span><span style="padding:10px 12px;min-height:78px;border-radius:10px;background:var(--paper);box-shadow:var(--inset);font-size:13.5px;line-height:1.55;color:var(--text)">Act as a tough, fair buyer. Grill my pitch with the questions a CFO would ask. Keep each answer short.</span></label>
+                      <div style="display:grid;grid-template-columns:1fr 1fr;gap:12px">
+                        <label style="display:grid;gap:6px"><span style="font-size:12px;color:var(--muted)">Model</span><span style="display:flex;align-items:center;gap:8px;padding:9px 12px;border-radius:10px;background:var(--paper);box-shadow:var(--raised);font-size:13.5px;color:var(--text)"><img src="assets/p-claude.png" alt="" style="width:16px;height:16px;border-radius:4px">Claude · sonnet<span style="flex:1"></span><svg style="width:12px;height:12px;color:var(--muted)"><use href="#chevron-icon"></use></svg></span></label>
+                        <div style="display:grid;gap:6px"><span style="font-size:12px;color:var(--muted)">Can ask</span><span style="display:flex;align-items:center;gap:6px;padding:9px 0;font-size:13px;color:var(--text)"><shiki-spirit kind="hoshi" palette="lilac" size="20" calm="1"></shiki-spirit>Super Dev<shiki-spirit kind="kumo" palette="sky" size="20" calm="1"></shiki-spirit>Market research</span></div>
+                      </div>
+                      <div style="display:grid;gap:8px;padding:12px 14px;border-radius:12px;border:1px solid var(--line)">
+                        <div style="display:flex;align-items:center;gap:8px;font-size:12px;color:var(--muted)"><svg style="width:13px;height:13px"><use href="#lock-icon"></use></svg>Set by the Biz preset. You can turn tools off later in the bot’s settings.</div>
+                        <div style="display:grid;grid-template-columns:80px 1fr 80px 1fr;row-gap:6px;font-size:13px;color:var(--text)"><span style="color:var(--muted)">Tools</span><span>Web, Slack</span><span style="color:var(--muted)">Projects</span><span>None</span><span style="color:var(--muted)">AI family</span><span>Claude</span><span style="color:var(--muted)">Visible to</span><span>Only you</span></div>
+                      </div>
+                    </div>
+                    <div style="display:flex;align-items:center;gap:10px;padding:14px 20px;border-top:1px solid var(--line)"><span style="font-size:12px;color:var(--muted)">You can edit or remove it later in Bots.</span><span style="flex:1"></span><span style="padding:8px 14px;border-radius:10px;font-size:13px;color:var(--text-soft)">Cancel</span><span style="padding:8px 16px;border-radius:10px;background:color-mix(in srgb, var(--accent) 10%, var(--paper));box-shadow:var(--raised);font-size:13px;font-weight:500;color:var(--accent)">Create bot</span></div>
+                  </div>
+                </div>
+              </sc-if>
+            </div>
+          </figure>
+        </sc-for>
+      </div>
+    </section>
+  </sc-for>
+
+  <section id="2c" style="display:grid;gap:20px">
+    <h2 style="font-size:20px;font-weight:500;color:#344155">2C · Phone, 390 wide</h2>
+    <p style="max-width:900px;font-size:15px;line-height:1.6;color:#505e75">Rows keep the same order: character, name and AI, power. Roles drop to the second line. Tapping a row opens the bot sheet; “Chat” is the sheet’s main button. The editor becomes a full-height sheet with the save button pinned above the keyboard.</p>
+    <div style="display:flex;gap:40px;align-items:flex-start">
+      <sc-for list="{{ phones }}" as="t" hint-placeholder-count="4">
+        <figure style="margin:0;display:grid;gap:14px">
+          <div style="display:flex;align-items:center;gap:10px;font-size:14px"><span style="padding:3px 9px;border-radius:8px;background:#8062bd;color:#fff;font-size:12px;font-weight:600">2C</span><strong style="font-weight:500">{{ t.title }}</strong><span style="color:#626e82">390 · {{ t.label }}</span></div>
+          <div data-theme="{{ t.id }}" style="position:relative;width:390px;height:844px;overflow:hidden;display:flex;flex-direction:column;background:var(--paper);color:var(--text);box-shadow:0 2px 12px #1c203024">
+            <sc-if value="{{ t.list }}">
+              <dc-import name="Toolbar" phone="{{ true }}" role="member" hint-size="390px,72px"></dc-import>
+              <div style="display:flex;align-items:center;gap:10px;padding:4px 18px 14px"><h1 style="font-size:22px;font-weight:700;letter-spacing:-.3px;color:var(--text-strong)">Bots</h1><span style="flex:1"></span><span style="display:inline-flex;align-items:center;gap:8px;min-height:44px;padding:0 14px;border-radius:10px;background:var(--paper);box-shadow:var(--raised);font-size:14px;color:var(--accent)"><svg style="width:15px;height:15px"><use href="#plus-icon"></use></svg>New bot</span></div>
+              <div style="display:grid;gap:18px;padding:0 14px">
+                <sc-for list="{{ phoneSections }}" as="s" hint-placeholder-count="3">
+                  <div style="display:grid;gap:8px">
+                    <div style="display:flex;gap:8px;align-items:baseline;padding:0 6px"><strong style="font-size:13px;font-weight:600;color:var(--text-strong)">{{ s.title }}</strong><span style="font-size:12px;color:var(--muted)">{{ s.n }}</span></div>
+                    <div style="border-radius:16px;background:var(--paper);box-shadow:var(--raised);overflow:hidden">
+                      <sc-for list="{{ s.rows }}" as="b" hint-placeholder-count="2">
+                        <div style="display:flex;align-items:center;gap:12px;min-height:60px;padding:8px 12px;border-top:{{ b.line }}">
+                          <shiki-spirit kind="{{ b.sp }}" palette="{{ b.pal }}" size="36" calm="1"></shiki-spirit>
+                          <span style="flex:1;min-width:0;display:grid;gap:3px"><strong style="font-size:14.5px;font-weight:500;color:var(--text-strong);white-space:nowrap;overflow:hidden;text-overflow:ellipsis">{{ b.name }}</strong><span style="display:flex;align-items:center;gap:6px;font-size:12px;color:var(--muted);white-space:nowrap;overflow:hidden"><img src="{{ b.icon }}" alt="" style="width:13px;height:13px;border-radius:4px">{{ b.ai }}</span></span>
+                          <span style="flex:none;display:inline-flex;align-items:center;gap:4px;padding:2px 7px;border-radius:6px;font-size:11px;background:{{ b.tagBg }};color:{{ b.tagC }}"><svg style="width:12px;height:12px"><use href="{{ b.tagIcon }}"></use></svg>{{ b.tag }}</span>
+                        </div>
+                      </sc-for>
+                    </div>
+                  </div>
+                </sc-for>
+              </div>
+            </sc-if>
+            <sc-if value="{{ t.sheet }}">
+              <div style="display:flex;align-items:center;gap:8px;padding:14px"><span style="display:grid;place-items:center;width:44px;height:44px;border-radius:10px;color:var(--text-soft)"><svg style="width:17px;height:17px"><use href="#close-icon"></use></svg></span><strong style="font-size:16px;font-weight:600;color:var(--text-strong)">New bot</strong><span style="font-size:13px;color:var(--muted)">from Biz preset</span></div>
+              <div style="flex:1;min-height:0;display:grid;align-content:start;gap:16px;padding:0 18px">
+                <div style="display:flex;align-items:center;gap:14px"><span style="display:grid;place-items:center;flex:none;width:76px;height:76px;border-radius:12px;background:var(--paper);box-shadow:var(--inset)"><shiki-spirit kind="kitsune" palette="peach" size="66" state="listening" track="1"></shiki-spirit></span><div style="display:grid;gap:8px;min-width:0"><div style="display:flex;gap:6px;flex-wrap:wrap"><sc-for list="{{ kinds }}" as="k" hint-placeholder-count="6"><span style="display:grid;place-items:center;width:34px;height:34px;border-radius:8px;background:var(--paper);box-shadow:{{ k.sh }}"><shiki-spirit kind="{{ k.kind }}" palette="{{ k.pal }}" size="27" still="1"></shiki-spirit></span></sc-for></div><div style="display:flex;gap:8px"><sc-for list="{{ swatches }}" as="w" hint-placeholder-count="6"><span style="width:20px;height:20px;border-radius:50%;background:{{ w.bg }};box-shadow:{{ w.sh }}"></span></sc-for></div></div></div>
+                <label style="display:grid;gap:6px"><span style="font-size:12px;color:var(--muted)">Name</span><span style="display:flex;align-items:center;min-height:44px;padding:0 12px;border-radius:10px;background:var(--paper);box-shadow:var(--inset);font-size:16px;color:var(--text)">Biz grill bot</span></label>
+                <label style="display:grid;gap:6px"><span style="font-size:12px;color:var(--muted)">Instructions</span><span style="padding:10px 12px;min-height:110px;border-radius:10px;background:var(--paper);box-shadow:var(--inset);font-size:15px;line-height:1.5;color:var(--text)">Act as a tough, fair buyer. Grill my pitch with the questions a CFO would ask. Keep each answer short.</span></label>
+                <label style="display:grid;gap:6px"><span style="font-size:12px;color:var(--muted)">Model</span><span style="display:flex;align-items:center;gap:8px;min-height:44px;padding:0 12px;border-radius:10px;background:var(--paper);box-shadow:var(--raised);font-size:15px;color:var(--text)"><img src="assets/p-claude.png" alt="" style="width:16px;height:16px;border-radius:4px">Claude · sonnet<span style="flex:1"></span><svg style="width:12px;height:12px;color:var(--muted)"><use href="#chevron-icon"></use></svg></span></label>
+                <div style="display:grid;gap:6px;padding:12px 14px;border-radius:12px;border:1px solid var(--line);font-size:13px;color:var(--text)"><span style="display:flex;align-items:center;gap:8px;font-size:12px;color:var(--muted)"><svg style="width:13px;height:13px"><use href="#lock-icon"></use></svg>Set by the Biz preset</span><span>Web, Slack · No projects · Claude</span></div>
+              </div>
+              <div style="display:flex;gap:10px;padding:12px 14px 30px;border-top:1px solid var(--line)"><span style="flex:1;display:grid;place-items:center;min-height:44px;border-radius:10px;font-size:15px;color:var(--text-soft)">Cancel</span><span style="flex:2;display:grid;place-items:center;min-height:44px;border-radius:10px;background:color-mix(in srgb, var(--accent) 10%, var(--paper));box-shadow:var(--raised);font-size:15px;font-weight:500;color:var(--accent)">Create bot</span></div>
+            </sc-if>
+          </div>
+        </figure>
+      </sc-for>
+    </div>
+  </section>
+
+  <section id="2d" style="display:grid;gap:20px">
+    <h2 style="font-size:20px;font-weight:500;color:#344155">2D · Empty, error and disabled states</h2>
+    <div style="display:flex;gap:64px;align-items:flex-start">
+      <sc-for list="{{ themes }}" as="t" hint-placeholder-count="2">
+        <div data-theme="{{ t.id }}" style="display:grid;grid-template-columns:repeat(2, 440px);gap:32px 36px;padding:36px 40px 40px;background:var(--paper);color:var(--text);box-shadow:0 2px 12px #1c203024">
+          <div style="grid-column:1 / -1;font-size:13px;color:var(--muted)">{{ t.label }}</div>
+          <sc-for list="{{ states }}" as="s" hint-placeholder-count="6">
+            <div style="display:grid;gap:10px;align-content:start">
+              <div style="display:grid;gap:3px"><strong style="font-size:13px;font-weight:500;color:var(--text-strong)">{{ s.title }}</strong><span style="font-size:12px;line-height:1.5;color:var(--muted)">{{ s.note }}</span></div>
+              <div style="display:grid;gap:12px;padding:16px;border-radius:16px;background:var(--paper);box-shadow:{{ s.sh }}">
+                <div style="display:flex;gap:14px;align-items:flex-start">
+                  <shiki-spirit kind="{{ s.sp }}" palette="{{ s.pal }}" size="44" state="{{ s.state }}"></shiki-spirit>
+                  <div style="display:grid;gap:4px;min-width:0"><strong style="font-size:14px;font-weight:500;color:var(--text-strong)">{{ s.head }}</strong><span style="font-size:12.5px;line-height:1.5;color:var(--text-soft)">{{ s.body }}</span></div>
+                </div>
+                <sc-if value="{{ s.field }}"><span style="display:grid;gap:5px"><span style="display:flex;align-items:center;padding:9px 12px;border-radius:10px;background:var(--paper);box-shadow:var(--inset);outline:1px solid var(--danger);font-size:13.5px;color:var(--text)">{{ s.field }}</span><span style="font-size:12px;color:var(--danger)">{{ s.err }}</span></span></sc-if>
+                <sc-if value="{{ s.seg }}"><div style="display:flex;gap:4px;padding:3px;border-radius:10px;background:var(--field)"><sc-for list="{{ s.seg }}" as="g" hint-placeholder-count="3"><span title="{{ g.why }}" style="flex:1;display:flex;align-items:center;justify-content:center;gap:5px;padding:6px 8px;border-radius:8px;font-size:12px;color:{{ g.c }};background:{{ g.bg }};box-shadow:{{ g.sh }};opacity:{{ g.op }}"><svg style="width:12px;height:12px"><use href="{{ g.icon }}"></use></svg>{{ g.label }}</span></sc-for></div></sc-if>
+                <sc-if value="{{ s.btns }}"><div style="display:flex;justify-content:flex-end;gap:8px"><sc-for list="{{ s.btns }}" as="x" hint-placeholder-count="2"><span style="display:inline-flex;align-items:center;gap:6px;padding:7px 13px;border-radius:10px;font-size:12.5px;color:{{ x.c }};background:{{ x.bg }};box-shadow:{{ x.sh }}">{{ x.label }}</span></sc-for></div></sc-if>
+              </div>
+            </div>
+          </sc-for>
+        </div>
+      </sc-for>
+    </div>
+  </section>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script>
+class Component extends DCLogic {
+  renderVals() {
+    const themes = [{ id: 'light', label: 'Light' }, { id: 'dark', label: 'Dark' }];
+    const ICON = { claude: 'assets/p-claude.png', glm: 'assets/p-glm.png', codex: 'assets/p-codex.png' };
+    const TAG = {
+      talk: { tag: 'Talk only', tagIcon: '#mk-chat', tagBg: 'var(--field)', tagC: 'var(--text-soft)' },
+      read: { tag: 'Reads files', tagIcon: '#eye-icon', tagBg: 'var(--field)', tagC: 'var(--text-soft)' },
+      full: { tag: 'Full access', tagIcon: '#terminal-icon', tagBg: 'var(--red-bg)', tagC: 'var(--red-ink)' },
+    };
+    const ROLE = { Admin: 'var(--role-admin)', Biz: 'var(--role-biz)', PO: 'var(--role-po)', Dev: 'var(--role-dev)' };
+    const TL = { W: ['Web search', 'sky'], S: ['Slack', 'sakura'], D: ['Google Drive', 'mint'], C: ['ClickUp', 'lilac'], G: ['GitHub', 'paper'], F: ['figma', 'peach'], A: ['army-db', 'sky'] };
+    const TOOLS = { 'Biz research': 'WSD', 'Biz preset': 'WS', 'Biz grill bot': 'WS', 'Pricing explainer': 'D', 'PO preset': 'WC', 'PO ticket writer': 'C', 'Dev preset': 'G', 'Dev reviewer': 'G', 'Dev builder': 'GA', 'Ops runbook': 'A', 'Super Dev': 'W', 'Market research': 'W', 'Release captain': 'GC', 'Docs gardener': 'W' };
+    const B = (name, sp, pal, eng, model, power, roles, meta, extra) => ({ name, sp, pal, tint: `color-mix(in srgb, var(--tone-${pal}) 28%, var(--paper))`, tools: (TOOLS[name] || '').split('').filter(Boolean).map(m => ({ mono: m, name: TL[m][0], bg: `color-mix(in srgb, var(--tone-${TL[m][1]}) 36%, var(--paper))` })), icon: ICON[eng], ai: `${eng === 'glm' ? 'GLM' : eng === 'codex' ? 'Codex' : 'Claude'} · ${model}`, roles: roles.map(r => ({ name: r, bg: ROLE[r] })), meta, ...TAG[power], ...extra });
+    const rows = list => list.map((b, i) => ({ ...b, line: i ? '1px solid var(--line)' : 'none', bg: b.hot ? 'var(--field-hover)' : 'transparent' }));
+    const use = { alt: 'Use preset', altIcon: '#plus-icon' }, edit = { alt: 'Edit', altIcon: '#pencil-icon' };
+    const adminSections = [
+      { title: 'My bots', n: '2', hint: 'Only you can see these', rows: rows([B('Release captain', 'tama', 'lilac', 'codex', 'gpt-5.6-sol', 'full', [], 'kchat · used today', edit), B('Docs gardener', 'mochi', 'mint', 'claude', 'sonnet', 'read', [], 'eiz · 3 chats', edit)]) },
+      { title: 'Presets', n: '8', hint: 'Starting points for each role. People make their own bots from these.', rows: rows([
+        B('Biz preset', 'ofuda', 'sakura', 'claude', 'sonnet', 'talk', ['Biz'], '3 bots made', { ...edit, hot: true }), B('Biz research', 'kumo', 'mint', 'claude', 'opus', 'read', ['Biz'], 'eiz, kchat', edit),
+        B('PO preset', 'ofuda', 'lilac', 'claude', 'sonnet', 'read', ['PO'], 'kchat', edit), B('PO ticket writer', 'hoshi', 'sky', 'glm', 'glm-5.3-flash', 'talk', ['PO'], '1 bot made', edit),
+        B('Dev preset', 'ofuda', 'sky', 'claude', 'opus', 'read', ['Dev'], 'kchat, army', edit), B('Dev reviewer', 'tama', 'mint', 'glm', 'glm-5.3[1m]', 'read', ['Dev'], 'army', edit),
+        B('Dev builder', 'kitsune', 'lilac', 'codex', 'gpt-5.6-sol', 'full', ['Admin'], 'Edit and run is off for other roles', edit), B('Ops runbook', 'kumo', 'paper', 'codex', 'gpt-5.6-sol', 'full', ['Admin'], 'army', edit)]) },
+      { title: 'General bots', n: '6', hint: 'Any bot can ask these. Each question starts fresh.', rows: rows([B('Super Dev', 'hoshi', 'lilac', 'claude', 'opus', 'read', ['Biz', 'PO', 'Dev'], '', edit), B('Market research', 'kumo', 'sky', 'glm', 'glm-5.3[1m]', 'talk', ['Biz', 'PO'], '', edit)]) },
+    ];
+    const memberSections = [
+      { title: 'My bots', n: '2', hint: '', rows: rows([B('Biz grill bot', 'kitsune', 'peach', 'claude', 'sonnet', 'talk', [], 'from Biz preset · 6 chats', edit), B('Pricing explainer', 'mochi', 'sakura', 'claude', 'opus', 'read', [], 'from Biz research · 2 chats', edit)]) },
+      { title: 'Presets for Biz', n: '2', hint: 'Use one to make your own bot', rows: rows([B('Biz preset', 'ofuda', 'sakura', 'claude', 'sonnet', 'talk', [], 'Short answers for sales and accounts', use), B('Biz research', 'kumo', 'mint', 'claude', 'opus', 'read', [], 'Reads eiz and kchat', use)]) },
+      { title: 'General bots', n: '2', hint: 'Your bots can ask these mid-chat', rows: rows([B('Super Dev', 'hoshi', 'lilac', 'claude', 'opus', 'read', [], 'Answers technical questions', {}), B('Market research', 'kumo', 'sky', 'glm', 'glm-5.3[1m]', 'talk', [], 'Competitors and pricing', {})]) },
+    ];
+    const desk = [
+      { id: '2a', badge: '2A', title: '2A · Admin: every bot, filterable by role', label: 'Admin · row menu open on a preset', note: 'Admins see My bots, all Presets, all General bots and People’s bots (below the fold, grouped by owner). The role filter narrows everything to what one role can start. A preset’s menu shows who uses it before you change it.', role: 'admin', list: 'admin', count: '21 bots · 4 roles', filter: true, sections: adminSections, menu: true, dialog: false, themes },
+      { id: '2b', badge: '2B', title: '2B · Biz user: make a bot from a preset', label: 'Biz user · “Use preset” on Biz preset', note: 'Mai clicks “Use preset”. The dialog copies the preset’s instructions and picks a character for her. She can change the name, instructions, model, character and colour. Power, projects and AI family are shown, locked, with the reason. The new bot goes to the top of My bots and is picked in the composer next time.', role: 'member', list: 'member', count: '6 bots', filter: false, sections: memberSections, menu: false, dialog: true, themes },
+    ];
+    const roleFilter = [['All roles', '21', true], ['Admin', '4'], ['Biz', '6'], ['PO', '5'], ['Dev', '6']].map(([label, n, on]) => ({ label, n, c: on ? 'var(--text-strong)' : 'var(--text-soft)', bg: on ? 'var(--paper)' : 'transparent', sh: on ? 'var(--inset)' : 'none' }));
+    const rowMenu = [
+      { label: 'Configure and test', icon: '#pencil-icon' }, { label: 'Share with roles…', icon: '#users-icon' }, { label: 'Duplicate', icon: '#duplicate-icon', div: true },
+      { label: 'Remove…', icon: '#trash-icon', c: 'var(--danger)' },
+    ].map(m => ({ c: 'var(--text)', bg: 'transparent', ...m }));
+    const kinds = [['kitsune', 'peach', true], ['mochi', 'sakura'], ['kumo', 'sky'], ['ofuda', 'paper'], ['hoshi', 'lilac'], ['tama', 'lilac']].map(([kind, pal, on]) => ({ kind, pal, sh: on ? 'var(--inset)' : 'var(--raised)' }));
+    const SW = { sakura: ['#f2b9cc', '#e48fad'], lilac: ['#e6def7', '#c8b6f3'], sky: ['#c3d4ec', '#91b0dc'], mint: ['#dcece1', '#9dcaa8'], peach: ['#e9cfc8', '#d4a091'], paper: ['#f6f7fb', '#e2e6f0'] };
+    const swatches = Object.entries(SW).map(([name, [a, b]]) => ({ name, bg: `linear-gradient(160deg, ${a}, ${b})`, sh: name === 'peach' ? '0 0 0 2px var(--field), 0 0 0 3.5px var(--accent)' : 'inset 0 0 0 1px #8a94a833' }));
+    const phones = [{ id: 'light', label: 'Light', title: 'Bots list', list: true }, { id: 'dark', label: 'Dark', title: 'Bots list', list: true }, { id: 'light', label: 'Light', title: 'New bot sheet', sheet: true }, { id: 'dark', label: 'Dark', title: 'New bot sheet', sheet: true }];
+    const phoneSections = memberSections.map(s => ({ ...s, rows: s.rows }));
+    const btn = (label, kind) => ({ label, c: kind === 'danger' ? 'var(--danger)' : kind === 'primary' ? 'var(--accent)' : 'var(--text-soft)', bg: kind ? 'var(--paper)' : 'transparent', sh: kind ? 'var(--raised)' : 'none' });
+    const seg = [['Talk only', '#mk-chat', 'on'], ['Reads files', '#eye-icon', ''], ['Full access', '#terminal-icon', 'off']].map(([label, icon, st]) => ({ label, icon, why: st === 'off' ? 'Off for Biz in Tools and access' : '', c: st === 'on' ? 'var(--text-strong)' : 'var(--text-soft)', bg: st === 'on' ? 'var(--paper)' : 'transparent', sh: st === 'on' ? 'var(--raised)' : 'none', op: st === 'off' ? 0.45 : 1 }));
+    const states = [
+      { title: 'My bots is empty', note: 'First visit. Presets sit right below, so this never blocks.', sp: 'mochi', pal: 'sakura', state: 'idle', sh: 'var(--inset)', head: 'No bots of your own yet', body: 'Pick a preset below and make it yours, or start a chat with one directly.', btns: [btn('Browse presets', 'primary')] },
+      { title: 'Nothing shared with your role', note: 'Only in team mode. Biz, PO or Dev with no presets or general bots.', sp: 'ofuda', pal: 'paper', state: 'sleep', sh: 'var(--inset)', head: 'No bots for Biz yet', body: 'An admin shares presets and general bots with each role. Until then you can’t start a chat.', btns: [] },
+      { title: 'Remove a bot', note: 'Confirm names the bot and what happens to its chats.', sp: 'mochi', pal: 'sakura', state: 'blocked', sh: 'var(--raised)', head: 'Remove Pricing explainer?', body: 'Its 2 chats stay in your history but become read-only. This can’t be undone.', btns: [btn('Cancel'), btn('Remove bot', 'danger')] },
+      { title: 'Remove a preset (admin)', note: 'Shows the reach before the click.', sp: 'ofuda', pal: 'sakura', state: 'blocked', sh: 'var(--raised)', head: 'Remove Biz preset?', body: '3 bots were made from it, by Mai, Lena and Jun. They stop working and their 14 chats become read-only.', btns: [btn('Cancel'), btn('Remove preset', 'danger')] },
+      { title: 'Save failed', note: 'Inline, on the field that caused it. The dialog stays open with input kept.', sp: 'kitsune', pal: 'peach', state: 'blocked', sh: 'var(--raised)', head: 'Couldn’t save', body: 'Fix the name and try again.', field: 'Biz grill bot', err: 'You already have a bot called Biz grill bot.' },
+      { title: 'A tool the role can’t have', note: 'Admin editing a Biz preset. Disabled, with the reason, and a link to Tools and access.', sp: 'ofuda', pal: 'sakura', state: 'idle', sh: 'var(--raised)', head: 'Power', body: 'Editing projects and running commands is off for Biz in Tools and access, so Full access can’t be picked here. Codex always needs it, so Codex is dimmed too.', seg },
+    ];
+    return { themes, desk, roleFilter, rowMenu, kinds, swatches, phones, phoneSections, states };
+  }
+}
+</script>
+</body>
+</html>

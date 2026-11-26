@@ -1,0 +1,207 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<aside style="position:relative;display:flex;flex-direction:column;height:100%;min-height:0;width:100%;background:var(--paper);color:var(--text)">
+<sc-if value="{{ expanded }}" hint-placeholder-val="{{ true }}">
+<div style="display:flex;flex-direction:column;gap:6px;height:100%;min-height:0;padding:{{ outerPad }}">
+  <sc-if value="{{ head }}"><div style="display:flex;align-items:center;margin-bottom:10px">
+    <span style="display:grid;place-items:center;width:{{ icon }};height:{{ icon }};border-radius:8px;background:var(--paper);box-shadow:var(--raised);color:var(--text-soft)"><svg style="width:18px;height:18px"><use href="#sidebar-icon"></use></svg></span>
+    <span style="flex:1"></span>
+    <span style="width:68px;height:52px;margin:-4px 0;background:var(--img-stacked) center/contain no-repeat"></span>
+    <span style="flex:1"></span>
+    <span style="display:grid;place-items:center;width:{{ icon }};height:{{ icon }};border-radius:8px;background:var(--paper);box-shadow:var(--raised);color:var(--text-soft)"><svg style="width:18px;height:18px"><use href="#search-icon"></use></svg></span>
+  </div></sc-if>
+  <sc-if value="{{ showDest }}">
+    <div style="display:flex;flex-direction:column;gap:8px;padding-bottom:10px">
+      <sc-for list="{{ dest }}" as="d" hint-placeholder-count="5"><span style="display:flex;align-items:center;gap:10px;min-height:44px;padding:10px 16px;border-radius:10px;background:var(--paper);box-shadow:var(--raised);font-size:13px;color:var(--text-soft)"><svg style="width:17px;height:17px"><use href="{{ d.icon }}"></use></svg>{{ d.label }}</span></sc-for>
+    </div>
+  </sc-if>
+  <sc-if value="{{ head }}"><span style="display:flex;align-items:center;gap:10px;min-height:{{ btnH }};padding:11px 16px;margin-bottom:4px;border-radius:10px;background:var(--paper);box-shadow:var(--raised);font-size:14px;color:var(--accent)"><svg style="width:17px;height:17px"><use href="#plus-icon"></use></svg>New chat<span style="flex:1"></span><span style="font-size:11.5px;color:var(--muted)">bot or group</span></span></sc-if>
+  <sc-if value="{{ bareTitle }}"><div style="display:flex;align-items:baseline;gap:10px;padding:6px 8px 0"><strong style="font-size:20px;font-weight:700;letter-spacing:-.3px;color:var(--text-strong)">Bots and groups</strong><span style="font-size:12px;color:var(--muted)">{{ me.name }}</span></div></sc-if>
+  <sc-if value="{{ showTerminal }}"><span style="display:flex;align-items:center;gap:10px;min-height:{{ btnH }};padding:11px 16px;margin-bottom:4px;border-radius:10px;background:var(--paper);box-shadow:var(--raised);font-size:14px;color:var(--text)"><svg style="width:17px;height:17px;color:var(--accent)"><use href="#terminal-icon"></use></svg>New terminal</span></sc-if>
+  <sc-if value="{{ showScope }}">
+    <div style="display:flex;gap:4px;padding:3px;margin-top:6px;border-radius:10px;background:var(--field)">
+      <span style="flex:1;text-align:center;padding:6px 10px;border-radius:8px;font-size:12.5px;color:{{ scopeMine.c }};background:{{ scopeMine.bg }};box-shadow:{{ scopeMine.sh }}">Mine</span>
+      <span style="flex:1;text-align:center;padding:6px 10px;border-radius:8px;font-size:12.5px;color:{{ scopeAll.c }};background:{{ scopeAll.bg }};box-shadow:{{ scopeAll.sh }}">Everyone <span style="color:var(--muted)">5</span></span>
+    </div>
+  </sc-if>
+  <div style="flex:1;min-height:0;overflow:hidden;margin:0 -14px;padding:0 14px 8px;display:grid;align-content:start;gap:2px">
+    <sc-for list="{{ sections }}" as="g" hint-placeholder-count="2">
+      <div style="display:flex;align-items:baseline;gap:8px;margin:14px 10px 6px;font-size:11px;letter-spacing:.5px;text-transform:uppercase;color:var(--muted)">{{ g.label }}<span style="letter-spacing:0">{{ g.n }}</span></div>
+      <sc-for list="{{ g.rows }}" as="r" hint-placeholder-count="3">
+        <div title="{{ r.doing }}" style="display:flex;align-items:center;gap:11px;min-height:{{ rowH }};padding:7px 10px 7px 8px;border-radius:12px;background:{{ r.bg }};box-shadow:{{ r.sh }};opacity:{{ r.op }}">
+          <span style="position:relative;flex:none;display:grid;place-items:center;width:40px;height:40px;border-radius:12px;background:{{ r.tint }};color:var(--text-soft)">
+            <sc-if value="{{ r.solo }}"><shiki-spirit kind="{{ r.sp }}" palette="{{ r.pal }}" size="34" state="{{ r.state }}" calm="{{ r.calm }}"></shiki-spirit></sc-if>
+            <sc-if value="{{ r.group }}"><span style="position:absolute;left:0;top:2px"><shiki-spirit kind="{{ r.g1.sp }}" palette="{{ r.g1.pal }}" size="22" calm="1"></shiki-spirit></span><span style="position:absolute;right:0;top:4px"><shiki-spirit kind="{{ r.g2.sp }}" palette="{{ r.g2.pal }}" size="20" calm="1"></shiki-spirit></span><span style="position:absolute;left:9px;bottom:0"><shiki-spirit kind="{{ r.g3.sp }}" palette="{{ r.g3.pal }}" size="22" state="{{ r.state }}"></shiki-spirit></span></sc-if>
+            <sc-if value="{{ r.term }}"><svg style="width:18px;height:18px"><use href="#terminal-icon"></use></svg></sc-if>
+            <sc-if value="{{ r.unread }}"><i style="position:absolute;top:-2px;right:-2px;width:10px;height:10px;border-radius:50%;background:var(--accent);box-shadow:0 0 0 2px var(--paper)"></i></sc-if>
+          </span>
+          <span style="flex:1;min-width:0;display:grid;gap:2px">
+            <span style="display:flex;align-items:baseline;gap:8px;min-width:0"><strong style="flex:1;min-width:0;font-size:13.5px;font-weight:{{ r.fw }};color:var(--text-strong);white-space:nowrap;overflow:hidden;text-overflow:ellipsis">{{ r.name }}</strong><span style="flex:none;font-size:11px;color:var(--muted)">{{ r.time }}</span></span>
+            <span style="display:flex;align-items:center;gap:6px;min-width:0"><sc-if value="{{ r.badge }}"><span style="flex:none;padding:0 6px;border-radius:5px;background:{{ r.badgeBg }};font-size:10.5px;line-height:16px;color:var(--text-strong)">{{ r.badge }}</span></sc-if><sc-if value="{{ r.lock }}"><svg style="flex:none;width:11px;height:11px;color:var(--muted)"><use href="#lock-icon"></use></svg></sc-if><span style="min-width:0;font-size:12px;color:{{ r.pc }};white-space:nowrap;overflow:hidden;text-overflow:ellipsis">{{ r.preview }}</span></span>
+          </span>
+        </div>
+      </sc-for>
+    </sc-for>
+    <sc-for list="{{ people }}" as="p" hint-placeholder-count="0">
+      <div style="display:flex;align-items:center;gap:10px;padding:8px 8px 8px 10px;margin-top:6px;border-radius:10px">
+        <span style="display:grid;place-items:center;flex:0 0 24px;width:24px;height:24px;border-radius:7px;background:{{ p.bg }};color:var(--text-strong);font-size:9.5px;font-weight:600">{{ p.ini }}</span>
+        <span style="flex:1;min-width:0;display:flex;align-items:center;gap:6px;white-space:nowrap;overflow:hidden"><strong style="font-size:13px;font-weight:500;color:var(--text-strong);overflow:hidden;text-overflow:ellipsis">{{ p.name }}</strong><span style="flex:none;padding:0 6px;border-radius:5px;font-size:10.5px;line-height:16px;background:{{ p.bg }};color:var(--text-strong)">{{ p.role }}</span></span>
+        <sc-if value="{{ p.live }}"><i title="A bot is answering" style="width:6px;height:6px;border-radius:50%;background:var(--accent)"></i></sc-if>
+        <span style="font-size:12px;color:var(--muted);font-variant-numeric:tabular-nums">{{ p.count }}</span>
+        <span style="display:grid;place-items:center;width:22px;height:22px;color:var(--muted)"><svg style="width:14px;height:14px;stroke-width:1.8;rotate:{{ p.rot }}"><use href="#chevron-icon"></use></svg></span>
+      </div>
+      <sc-if value="{{ p.open }}">
+        <div style="display:grid;gap:2px;margin:0 0 4px 21px;padding-left:8px;border-left:1px solid var(--line)">
+          <sc-for list="{{ p.rows }}" as="r" hint-placeholder-count="2">
+            <div style="display:flex;align-items:center;gap:10px;padding:6px 8px;border-radius:10px;background:{{ r.bg }};box-shadow:{{ r.sh }}">
+              <span style="display:grid;place-items:center;flex:none;width:30px;height:30px;border-radius:9px;background:{{ r.tint }};color:var(--text-soft)"><sc-if value="{{ r.solo }}"><shiki-spirit kind="{{ r.sp }}" palette="{{ r.pal }}" size="26" state="{{ r.state }}" calm="{{ r.calm }}"></shiki-spirit></sc-if><sc-if value="{{ r.term }}"><svg style="width:15px;height:15px"><use href="#terminal-icon"></use></svg></sc-if></span>
+              <span style="flex:1;min-width:0;display:grid;white-space:nowrap"><span style="font-size:13px;color:var(--text-strong);overflow:hidden;text-overflow:ellipsis">{{ r.name }}</span><small style="font-size:11px;color:{{ r.pc }};overflow:hidden;text-overflow:ellipsis">{{ r.preview }}</small></span>
+            </div>
+          </sc-for>
+          <sc-if value="{{ p.more }}"><div style="padding:3px 8px 6px;font-size:12px;color:var(--muted)">Show {{ p.more }} more</div></sc-if>
+        </div>
+      </sc-if>
+    </sc-for>
+  </div>
+  <sc-if value="{{ head }}"><div style="position:relative;display:flex;flex-direction:column;gap:8px;padding-top:12px">
+    <sc-for list="{{ foot }}" as="f" hint-placeholder-count="2"><span style="display:flex;align-items:center;justify-content:center;gap:10px;min-height:{{ linkH }};padding:10px;border-radius:10px;background:var(--paper);box-shadow:{{ f.sh }};font-size:13px;color:{{ f.c }}"><svg style="width:17px;height:17px"><use href="{{ f.icon }}"></use></svg>{{ f.label }}</span></sc-for>
+    <div style="display:flex;align-items:center;gap:10px;min-height:44px;padding:6px 8px 6px 10px;border-radius:10px;background:{{ acctBg }}">
+      <span style="display:grid;place-items:center;flex:0 0 28px;width:28px;height:28px;border-radius:8px;background:{{ me.bg }};color:var(--text-strong);font-size:11px;font-weight:600">{{ me.ini }}</span>
+      <span style="flex:1;min-width:0;display:grid;line-height:1.3"><strong style="font-size:13px;font-weight:500;color:var(--text-strong);white-space:nowrap;overflow:hidden;text-overflow:ellipsis">{{ me.name }}</strong><small style="font-size:11.5px;color:var(--muted)">{{ me.role }}</small></span>
+      <span style="display:grid;place-items:center;width:28px;height:28px;color:var(--muted)"><svg style="width:16px;height:16px"><use href="#more-icon"></use></svg></span>
+    </div>
+    <sc-if value="{{ menuOpen }}">
+      <div style="position:absolute;left:0;right:0;bottom:54px;z-index:6;display:grid;padding:6px;border:1px solid var(--float-edge);border-radius:12px;background:var(--paper);box-shadow:var(--float-shadow)">
+        <div style="padding:8px 10px 6px;font-size:11px;color:var(--muted)">Signed in as <b style="font-weight:600;color:var(--text)">{{ me.email }}</b></div>
+        <sc-for list="{{ menu }}" as="m" hint-placeholder-count="2">
+          <span style="display:flex;align-items:center;gap:10px;padding:8px 10px;border-radius:8px;font-size:13px;color:var(--text)"><svg style="width:16px;height:16px;color:var(--muted)"><use href="{{ m.icon }}"></use></svg><span style="flex:1">{{ m.label }}</span><sc-if value="{{ m.sw }}"><span style="position:relative;width:30px;height:18px;border-radius:9px;background:{{ swBg }}"><i style="position:absolute;top:2px;left:{{ swX }};width:14px;height:14px;border-radius:50%;background:var(--paper);box-shadow:0 1px 2px #0003"></i></span></sc-if></span>
+          <sc-if value="{{ m.div }}"><div style="height:1px;background:var(--line);margin:4px 6px"></div></sc-if>
+        </sc-for>
+      </div>
+    </sc-if>
+  </div></sc-if>
+</div>
+</sc-if>
+<sc-if value="{{ collapsed }}">
+<div style="display:flex;flex-direction:column;align-items:center;gap:12px;padding:16px 0;height:100%;min-height:0">
+  <sc-if value="{{ stripLogo }}"><span style="width:52px;height:40px;background:var(--img-stacked) center/contain no-repeat"></span></sc-if>
+  <span style="display:grid;place-items:center;width:32px;height:32px;border-radius:8px;background:var(--paper);box-shadow:var(--raised);color:var(--text-soft)"><svg style="width:18px;height:18px"><use href="#sidebar-icon"></use></svg></span>
+  <span style="display:grid;place-items:center;width:32px;height:32px;border-radius:8px;background:var(--paper);box-shadow:var(--raised);color:var(--accent)"><svg style="width:18px;height:18px"><use href="#plus-icon"></use></svg></span>
+  <span style="display:grid;place-items:center;width:32px;height:32px;border-radius:8px;background:var(--paper);box-shadow:var(--raised);color:var(--text-soft)"><svg style="width:18px;height:18px"><use href="#search-icon"></use></svg></span>
+  <span style="width:24px;height:1px;background:var(--line);margin:4px 0"></span>
+  <sc-for list="{{ minis }}" as="r" hint-placeholder-count="5">
+    <span title="{{ r.name }}" style="position:relative;display:grid;place-items:center;width:40px;height:40px;border-radius:12px;background:{{ r.tint }};opacity:{{ r.op }}"><shiki-spirit kind="{{ r.sp }}" palette="{{ r.pal }}" size="32" state="{{ r.state }}" calm="1"></shiki-spirit><sc-if value="{{ r.unread }}"><i style="position:absolute;top:-2px;right:-2px;width:9px;height:9px;border-radius:50%;background:var(--accent);box-shadow:0 0 0 2px var(--paper)"></i></sc-if></span>
+  </sc-for>
+  <span style="flex:1"></span>
+  <sc-for list="{{ foot }}" as="f" hint-placeholder-count="2"><span style="display:grid;place-items:center;width:32px;height:32px;border-radius:8px;background:var(--paper);box-shadow:var(--raised);color:{{ f.c }}"><svg style="width:18px;height:18px"><use href="{{ f.icon }}"></use></svg></span></sc-for>
+  <span style="display:grid;place-items:center;width:32px;height:32px;border-radius:8px;background:{{ me.bg }};color:var(--text-strong);font-size:11px;font-weight:600">{{ me.ini }}</span>
+</div>
+</sc-if>
+</aside>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props="{&quot;$preview&quot;:{&quot;width&quot;:280,&quot;height&quot;:900},&quot;role&quot;:{&quot;editor&quot;:&quot;enum&quot;,&quot;options&quot;:[&quot;member&quot;,&quot;admin&quot;,&quot;dev&quot;],&quot;default&quot;:&quot;member&quot;,&quot;tsType&quot;:&quot;string&quot;},&quot;scope&quot;:{&quot;editor&quot;:&quot;enum&quot;,&quot;options&quot;:[&quot;mine&quot;,&quot;everyone&quot;],&quot;default&quot;:&quot;mine&quot;,&quot;tsType&quot;:&quot;string&quot;},&quot;sel&quot;:{&quot;editor&quot;:&quot;text&quot;,&quot;default&quot;:&quot;Biz grill bot&quot;,&quot;tsType&quot;:&quot;string&quot;},&quot;collapsed&quot;:{&quot;editor&quot;:&quot;boolean&quot;,&quot;default&quot;:false,&quot;tsType&quot;:&quot;boolean&quot;},&quot;phone&quot;:{&quot;editor&quot;:&quot;boolean&quot;,&quot;default&quot;:false,&quot;tsType&quot;:&quot;boolean&quot;},&quot;menu&quot;:{&quot;editor&quot;:&quot;enum&quot;,&quot;options&quot;:[&quot;&quot;,&quot;account&quot;],&quot;default&quot;:&quot;&quot;,&quot;tsType&quot;:&quot;string&quot;}}">
+class Component extends DCLogic {
+  renderVals() {
+    const p = this.props;
+    const role = p.role ?? 'member';           // member | admin | dev
+    const admin = role === 'admin', dev = role === 'dev';
+    const everyone = admin && p.scope === 'everyone';
+    const sel = p.sel ?? '';
+    const phone = !!p.phone, collapsed = !!p.collapsed;
+    const tint = (pal, k = 26) => `color-mix(in srgb, var(--tone-${pal}) ${k}%, var(--paper))`;
+    const row = (o, key = o.name) => {
+      const on = key === sel;
+      return { solo: !o.group && !o.term, group: !!o.group, term: !!o.term, badge: '', badgeBg: '', lock: false, unread: false, doing: '', pc: 'var(--muted)', op: 1, state: 'idle', ...o,
+        calm: (o.state ?? 'idle') === 'idle' ? '1' : null, fw: on || o.unread ? 600 : 500,
+        tint: o.group || o.term ? 'var(--field)' : tint(o.pal, on ? 40 : 26), bg: on ? tint(o.pal || 'lilac', 14) : 'transparent', sh: on ? 'var(--raised)' : 'none' };
+    };
+    const G = (a, b, c) => ({ g1: { sp: a[0], pal: a[1] }, g2: { sp: b[0], pal: b[1] }, g3: { sp: c[0], pal: c[1] } });
+    let sections;
+    if (dev) {
+      sections = [
+        { label: 'Bots', n: '4', rows: [
+          row({ name: 'Dev builder', sp: 'kitsune', pal: 'lilac', time: '20m', preview: 'Migrate auth to v2' }),
+          row({ name: 'Review buddy', sp: 'mochi', pal: 'sky', state: 'talking', time: 'now', preview: 'Reviewing PR 318…', pc: 'var(--accent)' }),
+          row({ name: 'Test triage', sp: 'hoshi', pal: 'mint', time: '2h', badge: 'Needs your OK', badgeBg: tint('sakura', 36), preview: 'Comment on issue 92?', unread: true }),
+          row({ name: 'Super Dev', sp: 'hoshi', pal: 'lilac', time: '1d', badge: 'General', badgeBg: 'var(--field)', preview: 'Import handles 40k rows.' }),
+        ] },
+        { label: 'Terminals', n: '2', rows: [
+          row({ name: 'kchat', term: true, time: 'now', preview: 'npm test --watch · running', pc: 'var(--green-ink)' }),
+          row({ name: 'army', term: true, time: '3h', preview: 'Codex · exited' }),
+        ] },
+      ];
+    } else if (admin) {
+      sections = everyone ? [] : [
+        { label: 'Bots', n: '4', rows: [
+          row({ name: 'Release captain', sp: 'tama', pal: 'lilac', state: 'talking', time: 'now', preview: 'Drafting release notes…', pc: 'var(--accent)' }),
+          row({ name: 'Biz research', sp: 'kumo', pal: 'mint', time: '1h', preview: 'Testing as Biz' }),
+          row({ name: 'Docs gardener', sp: 'mochi', pal: 'mint', time: '1d', preview: '3 stale pages in kchat/docs' }),
+          row({ name: 'Super Dev', sp: 'hoshi', pal: 'lilac', time: '2d', badge: 'General', badgeBg: 'var(--field)', preview: 'Import handles 40k rows.' }),
+        ] },
+        { label: 'Groups', n: '1', rows: [row({ name: 'Team bots rollout', group: true, ...G(['tama', 'lilac'], ['ofuda', 'sakura'], ['hoshi', 'sky']), time: 'Mon', preview: 'You: who tests Biz first?', pal: 'lilac' })] },
+        { label: 'Terminals', n: '1', rows: [row({ name: 'kchat', term: true, time: '4h', preview: 'Claude Code · idle' })] },
+      ];
+    } else {
+      sections = [
+        { label: 'Bots', n: '5', rows: [
+          row({ name: 'Biz grill bot', sp: 'kitsune', pal: 'peach', state: sel === 'Q3 launch review' ? 'idle' : 'talking', time: 'now', preview: 'Asking Super Dev…', pc: 'var(--accent)', doing: 'Waiting for Super Dev’s answer' }),
+          row({ name: 'Pricing explainer', sp: 'mochi', pal: 'sakura', time: '3h', badge: 'Needs your OK', badgeBg: tint('sakura', 36), preview: 'Post to #sales?', unread: true }),
+          row({ name: 'Biz research', sp: 'kumo', pal: 'mint', time: '1d', preview: 'Acme is at 38 seats (+6).' }),
+          row({ name: 'Market research', sp: 'kumo', pal: 'sky', state: sel === 'Q3 launch review' ? 'happy' : 'idle', time: '2d', badge: 'General', badgeBg: 'var(--field)', preview: 'Two of three charge for it.' }),
+          row({ name: 'Churn analyst', sp: 'kumo', pal: 'paper', state: 'sleep', time: 'Apr 3', lock: true, preview: 'No longer available', op: 0.7 }),
+        ] },
+        { label: 'Groups', n: '2', rows: [
+          row({ name: 'Q3 launch review', group: true, ...G(['kumo', 'sky'], ['hoshi', 'lilac'], ['kitsune', 'peach']), state: sel === 'Q3 launch review' ? 'talking' : 'idle', time: sel === 'Q3 launch review' ? 'now' : '1h', preview: 'Biz grill bot is answering…', pc: 'var(--accent)', pal: 'lilac' }),
+          row({ name: 'Renewals', group: true, ...G(['mochi', 'sakura'], ['kumo', 'mint'], ['kitsune', 'peach']), time: 'Mon', preview: 'You: who renews in December?', pal: 'sakura' }),
+        ] },
+      ];
+    }
+    const ROLE = { Admin: 'var(--role-admin)', Biz: 'var(--role-biz)', PO: 'var(--role-po)', Dev: 'var(--role-dev)' };
+    const PEOPLE = [
+      { name: 'You', ini: 'AS', role: 'Admin', count: 6, rows: [['Release captain', 'tama', 'lilac', 'Drafting release notes · now', 'talking'], ['Biz research', 'kumo', 'mint', 'Testing as Biz · 1h']], more: 4 },
+      { name: 'Mai Tanaka', ini: 'MT', role: 'Biz', count: 7, live: true, rows: [['Biz grill bot', 'kitsune', 'peach', 'Grill the Q3 pitch · now', 'talking'], ['Pricing explainer', 'mochi', 'sakura', 'Renewal email for Hoshi · 3h'], ['Q3 launch review', '', '', 'Group · 1h']], more: 4 },
+      { name: 'Lena Weber', ini: 'LW', role: 'Biz', count: 6, rows: [['Deal desk bot', 'kitsune', 'sakura', 'RFP answers draft · 1h'], ['Lena’s research', 'kumo', 'sky', 'Security FAQ for buyers · 5h']], more: 4 },
+      { name: 'Tom Reyes', ini: 'TR', role: 'PO', count: 6, rows: [['Sprint scribe', 'ofuda', 'lilac', 'Acceptance criteria · 20m']], more: 5 },
+      { name: 'Ravi Patel', ini: 'RP', role: 'Dev', count: 9, rows: [['Review buddy', 'mochi', 'sky', 'Review PR 318 · now', 'talking'], ['kchat', '', '', 'Terminal · npm test --watch']], more: 7 },
+    ];
+    const openSet = new Set((p.open ?? 'Mai Tanaka,Lena Weber,Tom Reyes').split(','));
+    const people = !everyone ? [] : PEOPLE.map(pp => ({
+      ...pp, bg: ROLE[pp.role], open: openSet.has(pp.name), rot: openSet.has(pp.name) ? '0deg' : '-90deg',
+      rows: pp.rows.map(([name, sp, pal, preview, state]) => {
+        const key = `${pp.name}/${name}`, on = key === sel, group = !sp && preview.startsWith('Group');
+        const term = !sp && !group;
+        return { name, sp: sp || 'tama', pal: pal || 'lilac', preview, state: state || 'idle', calm: state ? null : '1', solo: !!sp || group, term,
+          pc: state === 'talking' ? 'var(--accent)' : 'var(--muted)', tint: sp ? tint(pal, on ? 40 : 26) : 'var(--field)', bg: on ? tint(pal || 'lilac', 14) : 'transparent', sh: on ? 'var(--raised)' : 'none' };
+      }),
+    }));
+    const footOn = k => sel === k;
+    const footRaw = [{ k: 'bots', label: 'Bots', icon: '#bot-icon' }, ...(admin ? [{ k: 'connectors', label: 'Connectors', icon: '#link-icon' }] : []), { k: 'history', label: 'All history', icon: '#history-icon' }];
+    const foot = footRaw.map(f => ({ ...f, c: footOn(f.k) ? 'var(--accent)' : 'var(--text-soft)', sh: footOn(f.k) ? 'var(--inset)' : 'var(--raised)' }));
+    const ME = admin ? { name: 'Aiko Sato', ini: 'AS', role: 'Admin', email: 'aiko@kumo.co', bg: ROLE.Admin } : dev ? { name: 'Ravi Patel', ini: 'RP', role: 'Dev', email: 'ravi@kumo.co', bg: ROLE.Dev } : { name: 'Mai Tanaka', ini: 'MT', role: 'Biz', email: 'mai@kumo.co', bg: ROLE.Biz };
+    const menu = admin
+      ? [{ label: 'Users', icon: '#users-icon' }, { label: 'Tools and access', icon: '#key-icon' }, { label: 'Marketplace', icon: '#store-icon' }, { label: 'Settings', icon: '#settings-icon', div: true }, { label: 'Sign out', icon: '#signout-icon' }]
+      : [{ label: 'Dark theme', icon: '#moon-icon', sw: true, div: true }, { label: 'Sign out', icon: '#signout-icon' }];
+    const seg = on => (on ? { c: 'var(--text-strong)', bg: 'var(--paper)', sh: 'var(--raised)' } : { c: 'var(--text-soft)', bg: 'transparent', sh: 'none' });
+    const minis = sections.flatMap(s => s.rows).filter(r => r.solo).slice(0, 5).map(r => ({ name: r.name, sp: r.sp, pal: r.pal, state: r.state, unread: r.unread, op: r.op, tint: tint(r.pal, r.name === sel ? 40 : 26) }));
+    const dark = !!p.dark;
+    return {
+      expanded: !collapsed, collapsed, head: !p.bare, bareTitle: !!p.bare && !p.notitle, outerPad: p.bare ? '12px 12px 8px' : '16px 14px', stripLogo: !p.home, sections, people, foot, minis, me: ME, menu,
+      showDest: phone && admin,
+      dest: [{ label: 'Waiting on you', icon: '#bell-icon' }, { label: 'Queue', icon: '#q-queue' }, { label: 'Flow', icon: '#flow-icon' }, { label: 'Agents', icon: '#agents-icon' }, { label: 'Studio', icon: '#spark-icon' }],
+      showTerminal: admin || dev, showScope: admin, scopeMine: seg(!everyone), scopeAll: seg(everyone),
+      menuOpen: p.menu === 'account', acctBg: p.menu === 'account' ? 'color-mix(in srgb, var(--hi) 30%, var(--paper))' : 'transparent',
+      swBg: dark ? 'var(--accent)' : 'var(--q-line)', swX: dark ? '14px' : '2px',
+      icon: phone ? '44px' : '32px', btnH: phone ? '44px' : '0px', linkH: phone ? '44px' : '0px', rowH: phone ? '60px' : '54px',
+    };
+  }
+}
+</script>
+</body>
+</html>

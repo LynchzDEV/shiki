@@ -1,0 +1,194 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<meta name="design_doc_mode" content="canvas">
+<link rel="stylesheet" href="quiet-tokens.css">
+<script src="icons.js"></script>
+<script src="spirit.js"></script>
+</helmet>
+<div style="display:grid;gap:80px;padding:64px 72px 140px;width:max-content">
+  <header style="display:grid;gap:12px;max-width:980px">
+    <a href="Team Bots Overview.dc.html" style="font-size:13px">← Overview, rationale and spec</a>
+    <h1 style="font-size:34px;font-weight:700;letter-spacing:-1px;color:#344155">05 · Admin. <span style="color:#8062bd">People, roles and every chat.</span></h1>
+    <p style="font-size:16px;line-height:1.6;color:#505e75;text-wrap:pretty">Users opens from the account menu at the foot of the sidebar, next to Tools and access and Settings. Roles are colour-coded everywhere they appear: Admin lilac, Biz sakura, PO sky, Dev mint. The team-mode switch sits at the top of Users, because that is where its consequences are (who can sign in, as what). Settings keeps a one-line row that links here. The sidebar is the bot roster chosen in round 2. Admins get a Mine / Everyone switch on top of it; Everyone groups each person’s bots and groups under them.</p>
+  </header>
+
+  <section id="5a" style="display:grid;gap:20px">
+    <h2 style="font-size:20px;font-weight:500;color:#344155">5A · Users</h2>
+    <p style="max-width:900px;font-size:15px;line-height:1.6;color:#505e75">Role is a menu right in the row. Before applying, it says what the change does to that person’s bots. Reset password and Remove are icon buttons with labels on hover and focus. You can’t demote or remove the last admin.</p>
+    <div style="display:flex;gap:64px;align-items:flex-start">
+      <sc-for list="{{ themes }}" as="t" hint-placeholder-count="2">
+        <figure style="margin:0;display:grid;gap:14px">
+          <div style="display:flex;align-items:center;gap:10px;font-size:14px"><span style="padding:3px 9px;border-radius:8px;background:#8062bd;color:#fff;font-size:12px;font-weight:600">5A</span><strong style="font-weight:500">Users · role menu open for Tom</strong><span style="color:#626e82">1440 · {{ t.label }}</span></div>
+          <div data-theme="{{ t.id }}" style="position:relative;width:1440px;height:900px;overflow:hidden;display:grid;grid-template-columns:264px minmax(0,1fr);background:var(--paper);color:var(--text);box-shadow:0 2px 12px #1c203024">
+            <dc-import name="Roster" role="admin" sel="" hint-size="264px,900px"></dc-import>
+            <main style="position:relative;display:flex;flex-direction:column;min-width:0;min-height:0">
+              <dc-import name="Toolbar" role="admin" hint-size="100%,82px"></dc-import>
+              <div style="flex:1;min-height:0;overflow:hidden;padding:0 48px 40px">
+                <div style="display:grid;gap:18px;max-width:1000px;margin:0 auto">
+                  <div style="display:flex;align-items:center;gap:14px">
+                    <h1 style="font-size:24px;font-weight:700;letter-spacing:-.4px;color:var(--text-strong)">Users</h1><span style="font-size:13px;color:var(--muted)">6 people · 1 admin</span><span style="flex:1"></span>
+                    <span style="display:flex;align-items:center;gap:8px;width:240px;padding:9px 12px;border-radius:10px;background:var(--paper);box-shadow:var(--inset);font-size:13px;color:var(--muted)"><svg style="width:15px;height:15px"><use href="#search-icon"></use></svg>Find a person</span>
+                    <span style="display:inline-flex;align-items:center;gap:8px;padding:9px 14px;border-radius:10px;background:var(--paper);box-shadow:var(--raised);font-size:13px;color:var(--accent)"><svg style="width:15px;height:15px"><use href="#userplus-icon"></use></svg>Add user</span>
+                  </div>
+                  <div style="display:flex;align-items:center;gap:16px;padding:16px 18px;border-radius:16px;background:var(--paper);box-shadow:var(--raised)">
+                    <span style="display:grid;place-items:center;flex:none;width:40px;height:40px;border-radius:10px;background:var(--purple-bg);color:var(--purple-ink)"><svg style="width:20px;height:20px"><use href="#shield-icon"></use></svg></span>
+                    <span style="flex:1;display:grid;gap:3px"><strong style="font-size:14.5px;font-weight:500;color:var(--text-strong)">Team mode is on</strong><span style="font-size:13px;line-height:1.5;color:var(--muted)">Everyone signs in. Biz, PO and Dev see only their own chats and the bots shared with their role. Sessions last 7 days.</span></span>
+                    <span role="switch" aria-checked="true" style="position:relative;flex:none;width:44px;height:26px;border-radius:13px;background:var(--accent)"><i style="position:absolute;top:3px;left:21px;width:20px;height:20px;border-radius:50%;background:var(--paper);box-shadow:0 1px 3px #0003"></i></span>
+                  </div>
+                  <div style="border-radius:16px;background:var(--paper);box-shadow:var(--raised);overflow:visible">
+                    <div style="display:grid;grid-template-columns:minmax(0,1.5fr) 180px 150px 70px 130px 84px;gap:14px;align-items:center;padding:10px 16px;font-size:11.5px;color:var(--muted)"><span>Person</span><span>Email</span><span>Role</span><span>Chats</span><span>Last active</span><span></span></div>
+                    <sc-for list="{{ users }}" as="u" hint-placeholder-count="6">
+                      <div style="position:relative;display:grid;grid-template-columns:minmax(0,1.5fr) 180px 150px 70px 130px 84px;gap:14px;align-items:center;padding:10px 16px;border-top:1px solid var(--line);background:{{ u.bg }}">
+                        <span style="display:flex;align-items:center;gap:12px;min-width:0"><span style="display:grid;place-items:center;flex:none;width:32px;height:32px;border-radius:8px;background:{{ u.avBg }};color:{{ u.avC }};font-size:11.5px;font-weight:600">{{ u.ini }}</span><span style="display:grid;min-width:0"><span style="font-size:14px;color:var(--text-strong);white-space:nowrap;overflow:hidden;text-overflow:ellipsis">{{ u.name }}</span><sc-if value="{{ u.note }}"><span style="font-size:11.5px;color:var(--muted)">{{ u.note }}</span></sc-if></span></span>
+                        <span style="min-width:0;font-size:12.5px;color:var(--text);white-space:nowrap;overflow:hidden;text-overflow:ellipsis">{{ u.user }}</span>
+                        <span title="{{ u.roleWhy }}" style="justify-self:start;display:inline-flex;align-items:center;gap:8px;padding:5px 10px;border-radius:10px;background:{{ u.roleBg }};box-shadow:{{ u.roleSh }};font-size:12.5px;color:{{ u.roleC }}">{{ u.role }}<svg style="width:11px;height:11px;color:var(--muted)"><use href="#chevron-icon"></use></svg></span>
+                        <span style="font-size:13px;color:var(--text);font-variant-numeric:tabular-nums">{{ u.chats }}</span>
+                        <span style="font-size:12.5px;color:var(--muted)">{{ u.seen }}</span>
+                        <span style="display:flex;justify-content:flex-end;gap:4px"><span title="Reset password" style="display:grid;place-items:center;width:32px;height:32px;border-radius:8px;color:var(--text-soft)"><svg style="width:16px;height:16px"><use href="#key-icon"></use></svg></span><span title="{{ u.rmWhy }}" style="display:grid;place-items:center;width:32px;height:32px;border-radius:8px;color:var(--danger);opacity:{{ u.rmOp }}"><svg style="width:16px;height:16px"><use href="#trash-icon"></use></svg></span></span>
+                        <sc-if value="{{ u.menu }}">
+                          <div style="position:absolute;left:588px;top:46px;z-index:6;width:300px;display:grid;padding:6px;border:1px solid var(--float-edge);border-radius:12px;background:var(--paper);box-shadow:var(--float-shadow)">
+                            <sc-for list="{{ roleMenu }}" as="m" hint-placeholder-count="4">
+                              <span style="display:grid;grid-template-columns:1fr 16px;gap:2px 10px;padding:8px 10px;border-radius:8px;background:{{ m.bg }}"><span style="font-size:13px;color:var(--text-strong)">{{ m.label }}</span><span style="grid-row:span 2;color:var(--accent)"><sc-if value="{{ m.on }}"><svg style="width:16px;height:16px"><use href="#check-icon"></use></svg></sc-if></span><span style="font-size:11.5px;line-height:1.4;color:var(--muted)">{{ m.desc }}</span></span>
+                            </sc-for>
+                            <div style="margin:6px 4px 2px;padding:9px 10px;border-radius:8px;background:var(--field);font-size:12px;line-height:1.45;color:var(--text)">Moving Tom to Dev: <b style="font-weight:600">Sprint scribe</b> uses the PO preset and will stop working. His 6 chats stay.</div>
+                          </div>
+                        </sc-if>
+                      </div>
+                    </sc-for>
+                  </div>
+                </div>
+              </div>
+            </main>
+          </div>
+        </figure>
+      </sc-for>
+    </div>
+  </section>
+
+  <section id="5b" style="display:grid;gap:20px">
+    <h2 style="font-size:20px;font-weight:500;color:#344155">5B · Sidebar: everyone’s bots and chats</h2>
+    <p style="max-width:900px;font-size:15px;line-height:1.6;color:#505e75">Mine is the admin’s own roster: bots, groups and terminals. Everyone groups every person’s bots under them, most recently active person first, coloured by role, two or three rows each with “Show N more”. Each row shows the bot’s character and its latest chat, so the owner comes from the group and the bot from the row. A dot marks someone whose bot is answering now. Opening someone else’s chat is read-only: the composer says whose it is.</p>
+    <div style="display:flex;gap:64px;align-items:flex-start">
+      <sc-for list="{{ themes }}" as="t" hint-placeholder-count="2">
+        <figure style="margin:0;display:grid;gap:14px">
+          <div style="display:flex;align-items:center;gap:10px;font-size:14px"><span style="padding:3px 9px;border-radius:8px;background:#8062bd;color:#fff;font-size:12px;font-weight:600">5B</span><strong style="font-weight:500">Admin · Everyone, reading Mai’s chat</strong><span style="color:#626e82">1440 · {{ t.label }}</span></div>
+          <div data-theme="{{ t.id }}" style="position:relative;width:1440px;height:900px;overflow:hidden;display:grid;grid-template-columns:264px minmax(0,1fr);background:var(--paper);color:var(--text);box-shadow:0 2px 12px #1c203024">
+            <dc-import name="Roster" scope="everyone" role="admin" sel="Mai Tanaka/Biz grill bot" hint-size="264px,900px"></dc-import>
+            <main style="position:relative;display:flex;flex-direction:column;min-width:0;min-height:0;background-color:var(--paper);background-image:radial-gradient(circle, var(--studio-dots) 1.3px, transparent 1.9px);background-size:22px 22px">
+              <dc-import name="Toolbar" role="admin" hint-size="100%,82px"></dc-import>
+              <div style="flex:1;min-height:0;display:flex;flex-direction:column;justify-content:flex-end;padding:0 28px">
+                <div style="display:grid;gap:26px;width:100%;max-width:760px;margin:0 auto">
+                  <div style="justify-self:end;max-width:85%;padding:12px 18px;border-radius:10px;background:var(--paper);box-shadow:var(--raised);font-size:15.5px;line-height:1.5">Would a CFO believe we cut onboarding from 3 days to 1?</div>
+                  <div style="display:grid;grid-template-columns:34px minmax(0,1fr);gap:18px">
+                    <span style="display:grid;place-items:center;width:34px;height:34px;border-radius:8px;background:var(--paper);box-shadow:var(--raised)"><shiki-spirit kind="kitsune" palette="peach" size="32" state="talking"></shiki-spirit></span>
+                    <div style="display:grid;gap:10px"><div style="display:grid;gap:3px"><span style="display:flex;gap:10px;font-size:13.5px;color:var(--text-strong)">Biz grill bot<span style="font-size:12.5px;color:var(--muted)">Mai Tanaka · 3:02 PM</span></span><span style="display:flex;align-items:center;gap:6px;font-size:12.5px;color:var(--accent)"><i style="width:6px;height:6px;border-radius:50%;background:var(--accent)"></i>Answering…</span></div><p style="font-size:15.5px;line-height:1.7;color:var(--text)">Maybe. The first thing they’ll ask is whether the product can actually do it. Show the import time on a real customer file, and name the one step that still takes a day<i style="display:inline-block;width:7px;height:1em;margin-left:3px;vertical-align:-2px;border-radius:2px;background:var(--accent)"></i></p></div>
+                  </div>
+                </div>
+              </div>
+              <div style="width:760px;margin:0 auto"><dc-import name="Composer" kind="others" hint-size="760px,110px"></dc-import></div>
+            </main>
+          </div>
+        </figure>
+      </sc-for>
+    </div>
+  </section>
+
+  <section id="5c" style="display:grid;gap:20px">
+    <h2 style="font-size:20px;font-weight:500;color:#344155">5C · Phone, 390 wide</h2>
+    <div style="display:flex;gap:40px;align-items:flex-start">
+      <sc-for list="{{ phones }}" as="t" hint-placeholder-count="4">
+        <figure style="margin:0;display:grid;gap:14px">
+          <div style="display:flex;align-items:center;gap:10px;font-size:14px"><span style="padding:3px 9px;border-radius:8px;background:#8062bd;color:#fff;font-size:12px;font-weight:600">5C</span><strong style="font-weight:500">{{ t.title }}</strong><span style="color:#626e82">390 · {{ t.label }}</span></div>
+          <div data-theme="{{ t.id }}" style="position:relative;width:390px;height:844px;overflow:hidden;display:flex;flex-direction:column;background:var(--paper);color:var(--text);box-shadow:0 2px 12px #1c203024">
+            <sc-if value="{{ t.users }}">
+              <dc-import name="Toolbar" phone="{{ true }}" role="admin" hint-size="390px,72px"></dc-import>
+              <div style="display:flex;align-items:center;gap:10px;padding:4px 18px 14px"><h1 style="font-size:22px;font-weight:700;color:var(--text-strong)">Users</h1><span style="flex:1"></span><span style="display:inline-flex;align-items:center;gap:8px;min-height:44px;padding:0 14px;border-radius:10px;background:var(--paper);box-shadow:var(--raised);font-size:14px;color:var(--accent)"><svg style="width:15px;height:15px"><use href="#userplus-icon"></use></svg>Add user</span></div>
+              <div style="display:grid;gap:14px;padding:0 14px">
+                <div style="display:flex;align-items:center;gap:12px;padding:12px 14px;border-radius:16px;background:var(--paper);box-shadow:var(--raised)"><span style="flex:1;display:grid;gap:2px"><strong style="font-size:14px;font-weight:500;color:var(--text-strong)">Team mode is on</strong><span style="font-size:12px;color:var(--muted)">Everyone signs in</span></span><span style="position:relative;width:44px;height:26px;border-radius:13px;background:var(--accent)"><i style="position:absolute;top:3px;left:21px;width:20px;height:20px;border-radius:50%;background:var(--paper)"></i></span></div>
+                <div style="border-radius:16px;background:var(--paper);box-shadow:var(--raised);overflow:hidden">
+                  <sc-for list="{{ users }}" as="u" hint-placeholder-count="6">
+                    <div style="display:flex;align-items:center;gap:12px;min-height:60px;padding:8px 8px 8px 12px;border-top:{{ u.line }}">
+                      <span style="display:grid;place-items:center;flex:none;width:34px;height:34px;border-radius:8px;background:{{ u.avBg }};color:{{ u.avC }};font-size:11.5px;font-weight:600">{{ u.ini }}</span>
+                      <span style="flex:1;min-width:0;display:grid;gap:2px"><span style="font-size:14.5px;color:var(--text-strong);white-space:nowrap;overflow:hidden;text-overflow:ellipsis">{{ u.name }}</span><span style="font-size:12px;color:var(--muted)">{{ u.role }} · {{ u.user }} · {{ u.seen }}</span></span>
+                      <span style="display:grid;place-items:center;width:44px;height:44px;color:var(--muted)"><svg style="width:17px;height:17px"><use href="#more-icon"></use></svg></span>
+                    </div>
+                  </sc-for>
+                </div>
+              </div>
+            </sc-if>
+            <sc-if value="{{ t.side }}">
+              <div style="flex:1;min-height:0;display:flex"><div style="width:320px;height:100%;box-shadow:var(--float-shadow);position:relative;z-index:2"><dc-import name="Roster" scope="everyone" role="admin" phone="{{ true }}" open="Mai Tanaka" sel="Mai Tanaka/Biz grill bot" hint-size="320px,844px"></dc-import></div><div style="flex:1;background:var(--scrim)"></div></div>
+            </sc-if>
+          </div>
+        </figure>
+      </sc-for>
+    </div>
+  </section>
+
+  <section id="5d" style="display:grid;gap:20px">
+    <h2 style="font-size:20px;font-weight:500;color:#344155">5D · Dialogs and guarded states</h2>
+    <div style="display:flex;gap:56px;align-items:flex-start">
+      <sc-for list="{{ themes }}" as="t" hint-placeholder-count="2">
+        <div data-theme="{{ t.id }}" style="display:grid;grid-template-columns:repeat(3, 400px);gap:32px;padding:36px 40px 44px;background:var(--paper);color:var(--text);box-shadow:0 2px 12px #1c203024">
+          <div style="grid-column:1 / -1;font-size:13px;color:var(--muted)">{{ t.label }}</div>
+          <sc-for list="{{ dialogs }}" as="d" hint-placeholder-count="6">
+            <div style="display:grid;gap:12px;align-content:start">
+              <div style="display:grid;gap:3px"><strong style="font-size:13px;font-weight:500;color:var(--text-strong)">{{ d.title }}</strong><span style="font-size:12px;line-height:1.5;color:var(--muted)">{{ d.note }}</span></div>
+              <div style="display:grid;gap:14px;padding:18px;border-radius:16px;background:var(--paper);box-shadow:var(--dialog-shadow)">
+                <strong style="font-size:15.5px;font-weight:600;color:var(--text-strong)">{{ d.head }}</strong>
+                <sc-if value="{{ d.body }}"><p style="font-size:13px;line-height:1.55;color:var(--text-soft)">{{ d.body }}</p></sc-if>
+                <sc-for list="{{ d.fields }}" as="x" hint-placeholder-count="0">
+                  <label style="display:grid;gap:5px"><span style="font-size:12px;color:var(--muted)">{{ x.label }}</span><span style="display:flex;align-items:center;gap:8px;min-height:38px;padding:0 6px 0 12px;border-radius:10px;background:var(--paper);box-shadow:var(--inset);outline:{{ x.ol }};font-size:13.5px;font-family:{{ x.ff }};color:var(--text-strong)"><span style="flex:1">{{ x.value }}</span><sc-if value="{{ x.copy }}"><span style="display:inline-flex;align-items:center;gap:5px;padding:4px 9px;border-radius:8px;background:var(--paper);box-shadow:var(--raised);font-family:'Helvetica Neue',sans-serif;font-size:12px;color:var(--accent)"><svg style="width:12px;height:12px"><use href="#copy-icon"></use></svg>{{ x.copy }}</span></sc-if></span><sc-if value="{{ x.help }}"><span style="font-size:11.5px;color:{{ x.helpC }}">{{ x.help }}</span></sc-if></label>
+                </sc-for>
+                <sc-if value="{{ d.seg }}"><div style="display:grid;gap:5px"><span style="font-size:12px;color:var(--muted)">Role</span><div style="display:flex;gap:4px;padding:3px;border-radius:10px;background:var(--field)"><sc-for list="{{ d.seg }}" as="g" hint-placeholder-count="4"><span style="flex:1;text-align:center;padding:6px;border-radius:8px;font-size:12.5px;color:{{ g.c }};background:{{ g.bg }};box-shadow:{{ g.sh }}">{{ g.label }}</span></sc-for></div></div></sc-if>
+                <div style="display:flex;justify-content:flex-end;gap:8px"><sc-for list="{{ d.btns }}" as="b" hint-placeholder-count="2"><span style="padding:7px 13px;border-radius:10px;font-size:12.5px;font-weight:{{ b.fw }};color:{{ b.c }};background:{{ b.bg }};box-shadow:{{ b.sh }};opacity:{{ b.op }}">{{ b.label }}</span></sc-for></div>
+              </div>
+            </div>
+          </sc-for>
+        </div>
+      </sc-for>
+    </div>
+  </section>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script>
+class Component extends DCLogic {
+  renderVals() {
+    const themes = [{ id: 'light', label: 'Light' }, { id: 'dark', label: 'Dark' }];
+    const U = (name, ini, user, role, chats, seen, extra = {}) => ({ name, ini, user, role, chats, seen, avBg: ({ Admin: 'var(--role-admin)', Biz: 'var(--role-biz)', PO: 'var(--role-po)', Dev: 'var(--role-dev)' })[role], roleBg: ({ Admin: 'var(--role-admin)', Biz: 'var(--role-biz)', PO: 'var(--role-po)', Dev: 'var(--role-dev)' })[role], avC: 'var(--text-strong)', roleSh: 'var(--raised)', roleC: 'var(--text-strong)', rmOp: 1, rmWhy: 'Remove', roleWhy: 'Change role', bg: 'transparent', ...extra });
+    const users = [
+      U('Aiko Sato', 'AS', 'aiko@kumo.co', 'Admin', 8, 'Now', { note: 'You · the only admin', roleSh: 'none', roleC: 'var(--text-soft)', rmOp: 0.35, rmWhy: 'You can’t remove yourself', roleWhy: 'Make someone else admin first' }),
+      U('Mai Tanaka', 'MT', 'mai@kumo.co', 'Biz', 7, '2 min ago'),
+      U('Lena Weber', 'LW', 'lena@kumo.co', 'Biz', 6, '1 hour ago'),
+      U('Tom Reyes', 'TR', 'tom.reyes@kumo.co', 'PO', 6, '20 min ago', { menu: true, bg: 'var(--field-hover)', roleSh: 'var(--inset)' }),
+      U('Ravi Patel', 'RP', 'ravi@kumo.co', 'Dev', 7, '8 min ago'),
+      U('Jun Mori', 'JM', 'jun.mori@kumo.co', 'Dev', 0, 'Never signed in', { note: 'Temporary password' }),
+    ].map((u, i) => ({ ...u, line: i ? '1px solid var(--line)' : 'none' }));
+    const roleMenu = [['Admin', 'Everything, including Users, terminals and Full access bots.'], ['Biz', 'Chats and bots shared with Biz.'], ['PO', 'Chats and bots shared with PO.', true], ['Dev', 'Chats and bots shared with Dev.', false, true]].map(([label, desc, on, hot]) => ({ label, desc, on: !!on, bg: hot ? 'var(--field-hover)' : 'transparent' }));
+    const phones = [{ id: 'light', label: 'Light', title: 'Users', users: true }, { id: 'dark', label: 'Dark', title: 'Users', users: true }, { id: 'light', label: 'Light', title: 'Everyone’s chats', side: true }, { id: 'dark', label: 'Dark', title: 'Everyone’s chats', side: true }];
+    const b = (label, k) => ({ label, fw: k === 'primary' || k === 'danger' ? 500 : 400, c: k === 'danger' ? 'var(--danger)' : k === 'primary' ? 'var(--accent)' : k === 'off' ? 'var(--muted)' : 'var(--text-soft)', bg: k === 'off' ? 'var(--field)' : k ? 'var(--paper)' : 'transparent', sh: k && k !== 'off' ? 'var(--raised)' : 'none', op: 1 });
+    const F = (label, value, extra = {}) => ({ label, value, ol: 'none', ff: 'inherit', helpC: 'var(--muted)', ...extra });
+    const seg = ['Admin', 'Biz', 'PO', 'Dev'].map(label => ({ label, c: label === 'Biz' ? 'var(--text-strong)' : 'var(--text-soft)', bg: label === 'Biz' ? 'var(--paper)' : 'transparent', sh: label === 'Biz' ? 'var(--raised)' : 'none' }));
+    const mono = "'JetBrains Mono',ui-monospace,monospace";
+    const dialogs = [
+      { title: 'Add user', note: 'Email is checked as you type. The password is generated and shown once; Shikidan sends no email, so share it yourself.', head: 'Add a person', fields: [F('Name', 'Kenji Ito'), F('Email', 'kenji@kumo.co', { help: 'Used to sign in. Shikidan sends no email.' }), F('Temporary password', 'plum-river-48', { ff: mono, copy: 'Copy', help: 'Share it with Kenji directly. You can reset it any time.' })], seg, btns: [b('Cancel'), b('Add user', 'primary')] },
+      { title: 'Email already used', note: 'Inline error on the field. Add user stays disabled until it’s fixed.', head: 'Add a person', fields: [F('Name', 'Mai Tanaka'), F('Email', 'mai@kumo.co', { ol: '1px solid var(--danger)', help: 'mai@kumo.co already has an account.', helpC: 'var(--danger)' })], btns: [b('Cancel'), { ...b('Add user', 'off') }] },
+      { title: 'Reset password', note: 'One step: the new password is shown once, and the person is signed out everywhere.', head: 'New password for Mai', body: 'Mai is signed out on every device. Share this with her; it won’t be shown again.', fields: [F('Password', 'cedar-lamp-17', { ff: mono, copy: 'Copy' })], btns: [b('Done', 'primary')] },
+      { title: 'Remove user', note: 'Names exactly what goes and what stays.', head: 'Remove Lena Weber?', body: 'Lena can’t sign in any more and her 2 bots are removed. Her 6 chats stay readable for admins under Everyone, marked “Removed”.', fields: [], btns: [b('Cancel'), b('Remove Lena', 'danger')] },
+      { title: 'Turn team mode on', note: 'First time only. Your current setup becomes the first admin, so you can’t lock yourself out.', head: 'Turn on team mode', body: 'People will need to sign in. You become the first admin; set your own sign-in first.', fields: [F('Your email', 'aiko@kumo.co'), F('Your password', '••••••••••', { help: 'At least 10 characters.' })], btns: [b('Cancel'), b('Turn on', 'primary')] },
+      { title: 'Turn team mode off', note: 'The riskiest switch, so it says who gets what.', head: 'Turn off team mode?', body: 'Everyone is signed out. Shikidan opens without sign-in, and anyone who can reach 127.0.0.1:7777 gets full access, as before. Users, roles and owners are kept for when you turn it back on.', fields: [], btns: [b('Cancel'), b('Turn off', 'danger')] },
+    ];
+    return { themes, users, roleMenu, phones, dialogs };
+  }
+}
+</script>
+</body>
+</html>

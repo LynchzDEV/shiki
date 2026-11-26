@@ -1,0 +1,246 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="quiet-tokens.css">
+<script src="icons.js"></script>
+<script src="spirit.js"></script>
+</helmet>
+<div data-theme="light" style="min-height:100vh;background:var(--paper);color:var(--text)">
+<main style="max-width:1080px;margin:0 auto;padding:56px 28px 120px;display:grid;gap:64px">
+  <header style="display:grid;gap:18px">
+    <div style="display:grid;gap:8px;padding:16px 18px;border-radius:14px;background:color-mix(in srgb, var(--tone-sakura) 16%, var(--paper));border:1px solid color-mix(in srgb, var(--tone-sakura) 40%, transparent)">
+      <strong style="font-size:14.5px;font-weight:600;color:var(--text-strong)">Signed off after round 2</strong>
+      <sc-for list="{{ round2 }}" as="r" hint-placeholder-count="6"><span style="display:flex;gap:10px;font-size:13.5px;line-height:1.5;color:var(--text)"><i style="flex:none;width:6px;height:6px;margin-top:8px;border-radius:50%;background:var(--tone-sakura)"></i>{{ r }}</span></sc-for>
+    </div>
+    <a href="Review.dc.html" style="display:flex;align-items:center;gap:12px;justify-self:start;padding:10px 16px;border-radius:12px;background:color-mix(in srgb, var(--accent) 10%, var(--paper));box-shadow:var(--raised);font-size:14px;font-weight:500;color:var(--accent);text-decoration:none">Start here: review everything on one page →</a>
+    <div style="display:flex;align-items:center;gap:14px"><img src="assets/app-icon.png" alt="Shikidan" style="width:44px;height:44px;border-radius:10px"><span style="font-size:13px;color:var(--muted)">Shikidan · team bots · design handoff</span></div>
+    <h1 style="font-size:clamp(30px,5vw,46px);font-weight:700;letter-spacing:-1.4px;line-height:1.08;color:var(--text-strong);text-wrap:balance">Every chat is a chat with a bot. <span style="color:var(--accent)">Pick one, start typing.</span></h1>
+    <p style="max-width:760px;font-size:16px;line-height:1.65;color:var(--text-soft);text-wrap:pretty">The six screens from the brief plus Tools and access and iPhone Duo, built from quiet.css tokens with the website’s logo, raised cards and sakura accents. Each mockup shows 1440 and 390, light and dark. Screens 1 and 6 include NOW vs NEW against the real captures. Bots appear as small animated characters; the character set and colours are on their own page.</p>
+  </header>
+
+  <section style="display:grid;gap:18px">
+    <h2 style="font-size:22px;font-weight:700;letter-spacing:-.4px;color:var(--text-strong)">Screens</h2>
+    <div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(240px,1fr));gap:16px">
+      <sc-for list="{{ screens }}" as="s" hint-placeholder-count="7">
+        <a href="{{ s.href }}" style="display:grid;gap:10px;align-content:start;padding:16px 18px;border-radius:16px;background:var(--paper);box-shadow:var(--raised);color:var(--text);text-decoration:none">
+          <span style="display:flex;align-items:center;gap:12px"><shiki-spirit kind="{{ s.sp }}" palette="{{ s.pal }}" size="36" calm="1" track="1"></shiki-spirit><strong style="font-size:15px;font-weight:600;color:var(--text-strong)">{{ s.n }} · {{ s.title }}</strong></span>
+          <span style="font-size:13px;line-height:1.5;color:var(--muted)">{{ s.desc }}</span>
+        </a>
+      </sc-for>
+    </div>
+  </section>
+
+  <section style="display:grid;gap:18px">
+    <h2 style="font-size:22px;font-weight:700;letter-spacing:-.4px;color:var(--text-strong)">The core story, counted</h2>
+    <p style="max-width:760px;font-size:15px;line-height:1.65;color:var(--text-soft)">A Biz user signs in, starts a chat with “Biz grill bot” and types. After sign-in the app opens on New chat with the message box focused and the last-used bot already picked.</p>
+    <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:16px">
+      <sc-for list="{{ story }}" as="s" hint-placeholder-count="3">
+        <div style="display:grid;gap:6px;padding:16px 18px;border-radius:16px;background:var(--paper);box-shadow:var(--inset)"><strong style="font-size:28px;font-weight:700;letter-spacing:-.6px;color:var(--accent)">{{ s.n }}</strong><span style="font-size:14px;font-weight:500;color:var(--text-strong)">{{ s.title }}</span><span style="font-size:13px;line-height:1.5;color:var(--muted)">{{ s.body }}</span></div>
+      </sc-for>
+    </div>
+  </section>
+
+  <section style="display:grid;gap:18px">
+    <h2 style="font-size:22px;font-weight:700;letter-spacing:-.4px;color:var(--text-strong)">Open decisions</h2>
+    <sc-for list="{{ decisions }}" as="d" hint-placeholder-count="4">
+      <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:12px 32px;padding:20px 22px;border-radius:16px;background:var(--paper);box-shadow:var(--raised)">
+        <div style="display:grid;gap:8px;align-content:start"><span style="font-size:12px;color:var(--muted)">{{ d.q }}</span><strong style="font-size:17px;font-weight:600;line-height:1.35;color:var(--text-strong)">{{ d.a }}</strong><a href="{{ d.href }}" style="font-size:13px">{{ d.link }}</a></div>
+        <div style="display:grid;gap:8px"><sc-for list="{{ d.why }}" as="w" hint-placeholder-count="3"><p style="font-size:14px;line-height:1.6;color:var(--text)">{{ w }}</p></sc-for></div>
+      </div>
+    </sc-for>
+  </section>
+
+  <section style="display:grid;gap:18px">
+    <h2 style="font-size:22px;font-weight:700;letter-spacing:-.4px;color:var(--text-strong)">Proposed beyond the brief</h2>
+    <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:16px">
+      <sc-for list="{{ proposals }}" as="p" hint-placeholder-count="5">
+        <div style="display:grid;gap:6px;align-content:start;padding:16px 18px;border-radius:16px;border:1px solid var(--line)"><strong style="font-size:14.5px;font-weight:600;color:var(--text-strong)">{{ p.t }}</strong><span style="font-size:13.5px;line-height:1.55;color:var(--text-soft)">{{ p.b }}</span><span style="font-size:12px;color:var(--muted)">{{ p.cost }}</span></div>
+      </sc-for>
+    </div>
+  </section>
+
+  <section style="display:grid;gap:18px">
+    <h2 style="font-size:22px;font-weight:700;letter-spacing:-.4px;color:var(--text-strong)">At scale</h2>
+    <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:16px">
+      <sc-for list="{{ scale }}" as="p" hint-placeholder-count="3">
+        <div style="display:grid;gap:8px;align-content:start;padding:16px 18px;border-radius:16px;background:var(--paper);box-shadow:var(--inset)"><strong style="font-size:14.5px;font-weight:600;color:var(--text-strong)">{{ p.t }}</strong><sc-for list="{{ p.items }}" as="i" hint-placeholder-count="4"><span style="display:flex;gap:8px;font-size:13.5px;line-height:1.5;color:var(--text)"><i style="flex:none;width:5px;height:5px;margin-top:8px;border-radius:50%;background:var(--accent)"></i>{{ i }}</span></sc-for></div>
+      </sc-for>
+    </div>
+  </section>
+
+  <section id="spec" style="display:grid;gap:26px">
+    <div style="display:grid;gap:8px"><h2 style="font-size:22px;font-weight:700;letter-spacing:-.4px;color:var(--text-strong)">Interaction spec</h2><p style="max-width:760px;font-size:14.5px;line-height:1.6;color:var(--text-soft)">Every control on the six screens: what it does, then its empty, error and disabled states. A dash means the state can’t happen. Keyboard: every control is reachable with Tab, opens with Enter or Space, and menus close with Esc and return focus to their trigger.</p></div>
+    <sc-for list="{{ spec }}" as="g" hint-placeholder-count="6">
+      <div style="display:grid;gap:10px">
+        <div style="display:flex;align-items:baseline;gap:12px"><strong style="font-size:16px;font-weight:600;color:var(--text-strong)">{{ g.title }}</strong><a href="{{ g.href }}" style="font-size:12.5px">Open mockup</a></div>
+        <div style="border-radius:16px;background:var(--paper);box-shadow:var(--raised);overflow:hidden">
+          <sc-for list="{{ g.rows }}" as="r" hint-placeholder-count="4">
+            <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:6px 22px;padding:14px 18px;border-top:{{ r.line }}">
+              <div style="display:grid;gap:4px;align-content:start"><strong style="font-size:13.5px;font-weight:600;color:var(--text-strong)">{{ r.c }}</strong><span style="font-size:13px;line-height:1.55;color:var(--text)">{{ r.does }}</span></div>
+              <div style="display:grid;gap:5px;align-content:start;font-size:12.5px;line-height:1.5;color:var(--text-soft)"><span><b style="font-weight:600;color:var(--muted)">Empty</b> · {{ r.empty }}</span><span><b style="font-weight:600;color:var(--muted)">Error</b> · {{ r.error }}</span><span><b style="font-weight:600;color:var(--muted)">Disabled</b> · {{ r.dis }}</span></div>
+            </div>
+          </sc-for>
+        </div>
+      </div>
+    </sc-for>
+  </section>
+
+  <section style="display:grid;gap:12px">
+    <h2 style="font-size:22px;font-weight:700;letter-spacing:-.4px;color:var(--text-strong)">Notes for build</h2>
+    <sc-for list="{{ notes }}" as="n" hint-placeholder-count="5"><span style="display:flex;gap:10px;font-size:14px;line-height:1.6;color:var(--text)"><i style="flex:none;width:5px;height:5px;margin-top:9px;border-radius:50%;background:var(--accent)"></i>{{ n }}</span></sc-for>
+  </section>
+</main>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script>
+class Component extends DCLogic {
+  renderVals() {
+    const screens = [
+      { n: '01', title: 'Bot picker', href: '01 Bot Picker.dc.html', sp: 'kitsune', pal: 'peach', desc: 'Bots only, no Default. Dev and Admin also get New terminal. NOW vs NEW, states, phone.' },
+      { n: '02', title: 'Bots', href: '02 Bots.dc.html', sp: 'ofuda', pal: 'sakura', desc: 'My bots, Presets, General bots. Make a bot from a preset, edit, remove. Admin role filter.' },
+      { n: '02E', title: 'Bot configuration', href: '02E Bot Config.dc.html', sp: 'kumo', pal: 'mint', desc: 'Admin editor for presets and general bots: seven sections of settings, live test chat on the right.' },
+      { n: '03', title: 'Inside a chat, v2', href: '03 Chat v2.dc.html', sp: 'hoshi', pal: 'lilac', desc: 'Two directions from Grok Bot and OpenBot: livelier chat, or a bot roster with group chats. v1 kept.' },
+      { n: '04', title: 'Sign in', href: '04 Sign In.dc.html', sp: 'mochi', pal: 'sakura', desc: 'Email and password. Live spirit that looks away from your password. Six states.' },
+      { n: '05', title: 'Admin', href: '05 Admin.dc.html', sp: 'tama', pal: 'lilac', desc: 'Users with team-mode switch, role menu, dialogs. Sidebar with everyone’s chats by owner.' },
+      { n: '07', title: 'Tools and access', href: '07 Tools and Access.dc.html', sp: 'ofuda', pal: 'mint', desc: 'Power set per role: Allowed, Asks first or Off for projects, terminal, web, connectors and MCP servers.' },
+      { n: '08', title: 'iPhone Duo', href: '08 iPhone Duo.dc.html', sp: 'mochi', pal: 'sakura', desc: 'In Safari on Apple’s foldable: page is 382 px closed, 951 or 669 open. Safari owns the side strip; roster and chat split by width.' },
+      { n: '06', title: 'Member view', href: '06 Member View.dc.html', sp: 'kumo', pal: 'mint', desc: 'What Biz, PO and Dev see: the bot roster and bots; terminals for Dev. NOW vs NEW at 1440 and 390.' },
+      { n: '✦', title: 'Bot characters', href: 'Bot Characters.dc.html', sp: 'kumo', pal: 'sky', desc: 'Six characters, six colours, seven moods. Eyes follow the cursor; reduced motion respected.' },
+    ];
+    const story = [
+      { n: '0', title: 'Clicks, usual case', body: 'Biz grill bot was her last bot, so it’s already picked. She types and presses Enter.' },
+      { n: '1', title: 'Click, switching bots', body: 'On New chat, her recent bots sit under the tagline (1E). One click picks Biz grill bot and focuses the box.' },
+      { n: '2', title: 'Clicks, from an open chat', body: 'New chat, then the bot chip’s row or the recent pill. The brief’s limit is 2.' },
+    ];
+    const decisions = [
+      { q: 'Where does Bots live in navigation?', a: '“Bots” at the top of the sidebar footer, for every role.', href: '02 Bots.dc.html', link: 'See 02 Bots', why: ['The footer holds places you visit (Marketplace, All history); the top nav holds admin work surfaces that Biz, PO and Dev never see. Putting Bots in the footer keeps one rule for everyone, and for members the footer is just Bots and All history, so it’s never buried.', 'Two shortcuts lead to the same screen: “Manage bots” at the foot of the picker, and “All bots” after the recent pills on New chat. In the collapsed sidebar strip it is the first footer icon.', 'Rejected: a top-level “Bots” nav item. Members have no nav section, so it would be a lone item, and it competes with New chat for attention.'] },
+      { q: 'How does the picker show power at a glance?', a: 'A short text tag on every row: Talk only, Reads files, Full access. Only Full access is coloured.', href: '01 Bot Picker.dc.html', link: 'See 01 Bot Picker', why: ['Words plus an icon, never colour alone. Full access is the only power that can change files or run commands, so it alone gets the red pill; the other two stay quiet and grey.', 'The detail card beside the list (hover or keyboard focus) states the whole rule: “Can read files in its projects. It can’t change them or run commands.” The composer chip repeats the power icon with the same sentence as its tooltip.', 'Bots a person can’t use are not listed at all, so there are no greyed-out rows to explain. The character never encodes power.'] },
+      { q: 'Where does the team-mode switch go?', a: 'At the top of the Users screen. Settings keeps a one-line link to it.', href: '05 Admin.dc.html', link: 'See 05 Admin', why: ['The switch only makes sense with its consequences in view: who has an account and in which role. Turning it on first asks for the admin’s own username and password, so you can’t lock yourself out.', 'Turning it off is the risky direction (anyone reaching the address gets full access), so it gets a confirm that says exactly that, and keeps users and roles for next time.', 'Settings (now-05) gets a row “Team mode · On · Manage in Users”, so people who look there still find it.'] },
+      { q: 'How do a person’s list and the admin’s all-chats list differ?', a: 'One sidebar for everyone: the bot roster. Admins get a Mine / Everyone switch on top; Everyone groups each person’s bots under them.', href: '05 Admin.dc.html#5b', link: 'See 05 Admin, 5B', why: ['Mine is the roster every role sees: Bots, Groups and, for Dev and Admin, Terminals. Each row is a bot with its character, what it is doing now and its last line, so the sidebar shows the whole team at a glance (chosen as direction B in round 2).', 'Everyone shows one group per person, most recently active first, coloured by role, with a dot when one of their bots is answering. Each group shows two or three bots with their latest chat and “Show N more”; groups collapse. The owner comes from the group, the bot from the row.', 'Opening someone else’s chat is read-only, and the composer says whose it is.'] },
+    ];
+    const proposals = [
+      { t: 'Last-used bot is preselected', b: 'New chat opens with your last bot in the chip. The core story becomes zero clicks after sign-in.', cost: 'Small: store last bot id per user.' },
+      { t: 'Recent bots on New chat (1E)', b: 'Up to four pills under the tagline. One click picks and focuses. Hidden when you can start only one bot.', cost: 'Small: reuses picker data.' },
+      { t: 'Bot characters', b: 'Each bot gets a character and colour (a new “look” field). Identity at a glance in lists, and the mood carries chat state: thinking, talking, blocked, asleep.', cost: 'Medium: one small web component, no library. Cosmetic, any owner can change it.' },
+      { t: 'Rows, not cards, on Bots', b: 'Rows hold 20+ bots in one screen and line up power and roles in columns for comparison.', cost: 'None.' },
+      { t: 'Consequences before role changes', b: 'The role menu says which of the person’s bots will stop working before you apply it, with Undo after.', cost: 'Small: server already knows preset roles.' },
+    ];
+    const scale = [
+      { t: 'Picker with 20+ bots', items: ['Groups: Recent (3), My bots, Presets, General bots', 'Search appears from 8 bots; matches name, preset, role, model', 'Max height 640 px, scrolls, fade at the bottom', 'Arrow keys move; typing jumps into search'] },
+      { t: 'Bots screen, 4 roles', items: ['Rows, about 58 px each; 21 bots fit in two screens', 'Admin role filter with counts narrows every section', 'People’s bots grouped by owner, collapsed by default', 'Search across all sections'] },
+      { t: 'Admin sidebar, 30+ chats, 5 people', items: ['Grouped by person, 3 rows each + “Show N more”', 'Groups collapse; state remembered', 'Search filters across everyone in Everyone mode', 'Answering chats get a dot on the row and the group'] },
+    ];
+    const R = (c, does, empty, error, dis) => ({ c, does, empty, error, dis });
+    const spec = [
+      { title: '01 · Bot picker', href: '01 Bot Picker.dc.html', rows: [
+        R('Bot chip (composer)', 'Opens the bot list above the composer. Shows the current bot’s character, name and power icon; tooltip gives the power sentence.', 'Nothing shared with your role: chip reads “No bot”, list explains, Send is disabled.', 'List failed to load: chip keeps the last bot, list shows “Couldn’t load your bots · Try again”.', 'In an open chat the chip is flat and doesn’t open: “This chat stays with Biz grill bot. Start a new chat to use another bot.”'),
+        R('Bot row', 'Picks the bot, closes the list, focuses the message box. Hover or focus shows the detail card. Check mark on the current bot.', '—', 'Bot was removed while the list was open: row disappears, toast “Biz research is no longer available”.', 'Never shown disabled. Bots you can’t use aren’t listed.'),
+        R('New terminal instead', 'Dev and Admin only, at the foot of the picker. Opens today’s terminal view.', '—', '—', 'Hidden for Biz and PO. (Full access is admin-only).'),
+        R('Find a bot', 'Shown from 8 bots. Filters all groups as you type; Enter picks the first match; Esc clears, then closes.', '“No bot matches ‘invoice’. Clear the search to see all 15.”', '—', '—'),
+                R('Manage bots', 'Opens the Bots screen. The draft message is kept.', '—', '—', '—'),
+        R('Recent bot pills (1E)', 'One click picks the bot and focuses the message box. “All bots” opens the picker.', 'Hidden when you can start fewer than two bots.', '—', '—'),
+      ] },
+      { title: '02 · Bots', href: '02 Bots.dc.html', rows: [
+        R('New bot', 'Opens the editor with a “Start from” preset list (presets for your role; admins can also start blank).', 'No presets for your role: button disabled, see Disabled.', '—', 'No presets shared with your role: “Ask an admin to share a preset with Biz.”'),
+        R('Use preset', 'Opens the editor prefilled from that preset, with a suggested character.', '—', '—', '—'),
+        R('Chat (row)', 'Starts a new chat with that bot and focuses the message box.', '—', 'Bot became unavailable: toast, row is removed.', '—'),
+        R('Row menu ⋯', 'My bots: Edit, Duplicate, Remove. Admin on presets and general bots: Edit, Share with roles, Duplicate, Remove.', '—', '—', 'Members have no menu on presets or general bots.'),
+        R('Role filter (admin)', 'Chips: All roles, Admin, Biz, PO, Dev, with counts. Narrows presets, general bots and people’s bots to what that role can start.', 'A section with no matches collapses to one line: “No general bots for PO.”', '—', '—'),
+        R('Character and Colour', 'Six characters, six colours. Preview updates live; the big character reacts as you type.', '—', '—', '—'),
+        R('Name', 'Required, up to 40 characters, unique among your bots.', 'Create stays disabled until filled.', '“You already have a bot called Biz grill bot.”', '—'),
+        R('Instructions', 'Prefilled from the preset. Up to 4,000 characters; counter appears from 3,500.', 'Allowed; the bot uses the preset’s instructions.', 'Over the limit: counter turns red, Save disabled.', '—'),
+        R('Model', 'Models of the preset’s AI family only.', '—', 'Model no longer offered: “sonnet-4 was retired. Pick another model.”', 'Admin can lock it on the preset; then shown read-only.'),
+        R('Power, Projects, AI family', 'Read-only for personal bots, with “Set by the Biz preset”. Editable on presets and general bots (admin).', 'Projects: “None” for Talk only.', '—', 'Full access disabled unless the only role is Admin. Talk only and Reads files hide Codex; Codex forces Full access.'),
+        R('Create bot / Save', 'Saves, closes, highlights the row for 2 s. A new bot becomes the picked bot for your next chat.', '—', 'Inline on the field, or a banner “Couldn’t save. Your changes are kept.” with Try again.', 'Until the name is valid, and while saving (“Saving…”).'),
+        R('Remove', 'Confirm names the bot and its chats, which become read-only. Presets also list the people affected.', '—', '“Couldn’t remove. Try again.”', '—'),
+      ] },
+      { title: '02E · Bot configuration (admin)', href: '02E Bot Config.dc.html', rows: [
+        R("Back and leave", "Returns to Bots. With unsaved changes, asks first and names what would be lost.", "—", "—", "—"),
+        R("Section tabs", "Jump to a section; follow the scroll. A dot marks sections with unsaved changes, red when a section has an error.", "—", "—", "—"),
+        R("Character and Colour", "Six characters, six colours. The header and preview update live.", "—", "—", "—"),
+        R("Name", "Required, up to 40 characters, unique among presets and general bots.", "Save disabled.", "“A preset called Biz research already exists.”", "—"),
+        R("Description", "One line under the name in the picker and on Bots. Up to 80 characters.", "Allowed; the picker shows the AI and model instead.", "Over 80: counter turns red.", "—"),
+        R("Kind", "Preset or General bot. Changing it moves the bot to the other section on save.", "—", "—", "Locked to Preset while bots made from it exist (“3 bots were made from it”)."),
+        R("Instructions", "Sent before every chat. Up to 4,000 characters, counter always shown.", "Allowed; the AI runs with no instructions.", "Over the limit: counter red, Save disabled.", "—"),
+        R("Starter prompts", "Up to 4 short prompts shown on New chat for this bot. Click a chip to edit, × to remove, Add for a new one.", "Section shows only Add.", "Over 60 characters: inline.", "Add hidden at 4."),
+        R("AI family", "Claude, GLM or Codex. Codex switches power to Full access and removes non-admin roles, with Undo.", "—", "—", "Codex dimmed with the reason when a non-admin role is picked; picking it shows the Undo notice."),
+        R("Model and People can switch to", "Default model, plus the models bots made from this preset may switch to. The default is always included.", "—", "Model retired: “sonnet-4 was retired. Pick another model.”", "The default model’s chip can’t be unticked."),
+        R("Tools", "Grouped into files and commands, research, connectors and MCP servers. A tool can be on only if Tools and access allows it for every ticked role. The picker’s power tag comes from it: no project access is Talk only, read is Reads files, edit and run is Full access.", "No tools on: the bot only talks.", "A connector signed out: the row says so, with a link for admins.", "Tools a role can’t have: dimmed, with “Off for Biz in Tools and access”."),
+        R("Read projects", "Tick projects (kchat, army, eiz). Only projects the roles may read can be ticked.", "Read projects on with none ticked: “Pick at least one project, or turn this off.” Save disabled.", "A project was removed: struck through with “No longer exists”.", "Unticked and dimmed for projects a role can’t read."),
+        R("Who can use it", "Admin is always on. Tick Biz, PO, Dev.", "None ticked: inline error, Save disabled.", "—", "Admin can’t be unticked. Non-admin roles disabled while power is Full access."),
+        R("People can make their own bot from it", "Off hides “Use preset” for members; existing bots keep working.", "—", "—", "Hidden for general bots."),
+        R("Start new people here", "Preselects this preset in the composer for people of these roles who haven’t chosen a bot. One per role; turning it on here turns it off on the other preset, named in a toast.", "—", "—", "—"),
+        R("Can ask", "Toggle each general bot shared with at least one of the same roles.", "No general bots yet: “No general bots yet. Make one on the Bots screen.”", "—", "General bots not shared with these roles are listed dimmed with the reason."),
+        R("Limits", "Steppers: answer time 1–30 min, answers per person per day (0 = no limit), questions to general bots per answer 0–10.", "—", "Out of range: clamps and says so under the field.", "—"),
+        R("Test as", "Runs the test chat as Admin, Biz, PO or Dev, with that role’s power and limits.", "—", "—", "Only roles ticked in Who can use it are listed."),
+        R("Test chat composer", "Sends to the AI using the settings on screen, saved or not. Enter sends. Nothing is saved to history.", "Empty: starter prompts as chips.", "Provider error in the turn with Try again; settings untouched.", "While a reply is running, Send becomes Stop."),
+        R("Restart", "Clears the test chat. The change note appears whenever settings changed since the first message.", "—", "—", "Disabled when the test chat is empty."),
+        R("Save preset", "Saves. If power, projects, AI or roles changed, a confirm lists the bots made from it first.", "—", "“Couldn’t save. Your changes are kept.” with Try again.", "Until there are changes and no errors; while saving."),
+        R("Discard", "Reverts to the last save. No confirm; Undo toast for 8 s.", "—", "—", "Without unsaved changes."),
+        R("Remove…", "Confirm lists bots made from it and chats that become read-only.", "—", "“Couldn’t remove.”", "—"),
+      ] },
+      { title: '08 · iPhone Duo (Safari)', href: '08 iPhone Duo.dc.html', rows: [
+        R("Layout switch", "Below 900 px page width: the phone layout. From 900 px: roster and chat side by side, split at 50%, so the divider lands on the fold when open. Same rule for iPad and wide windows.", "—", "—", "—"),
+        R("Open / close (resize)", "The selected bot and chat, the draft and the scroll position survive the resize. Closing shows the right column full width, or the roster if nothing was selected.", "—", "—", "—"),
+        R("Safari’s side strip and top bar", "Not ours. Only the page background colour shows in the strip. Nothing of Shikidan is placed there.", "—", "—", "—"),
+      ] },
+      { title: '07 · Tools and access (admin)', href: '07 Tools and Access.dc.html', rows: [
+        R("Matrix cell", "Opens Allowed, Asks first, Off, and names the bots that use it. Applies from each bot’s next message, with Undo.", "—", "“Couldn’t save. Nothing changed.”", "Admin column is always allowed."),
+        R("Read projects cell", "Pick which projects the role may read.", "None: the role can’t read any project.", "—", "—"),
+        R("Connectors button (sidebar footer)", "Admins only. Opens the Connectors tab. Marketplace moved to the account menu.", "—", "—", "Hidden for other roles."),
+        R("Add connector", "Sign in once for the team; pick which roles may use it.", "—", "Sign-in failed: the provider’s message, Try again.", "—"),
+        R("Add MCP server", "Name plus command or URL. Test connection lists its tools before saving.", "—", "Can’t start or reach it: the error, and Add stays disabled.", "Until a test succeeds."),
+        R("Connector or server failing", "Card and row turn red with the reason; bots skip its tools and say so in the chat.", "—", "—", "—"),
+      ] },
+      { title: '03 · In-chat states (v1 and v2)', href: '03 Chat v2.dc.html', rows: [
+        R('Blocked block', 'Shown in the turn when the server refuses a tool call. Names the tool, the bot and its power, and says nothing ran.', '—', '—', 'No retry or override; the server decides.'),
+        R('What this bot can do', 'Opens the bot’s detail card (power sentence, AI, projects, can ask).', '—', '—', '—'),
+        R('General bot turn', 'New turn with the general bot’s character, “General bot”, who asked, the exact question, and streamed text.', '—', 'Failed: outcome “Couldn’t answer” with the reason; the asking bot continues without it.', 'General bot unshared mid-answer: “Super Dev is no longer shared with Biz.”'),
+        R('Stop', 'Cancels this general bot’s answer only. The asking bot is told it was stopped.', '—', '—', 'Hidden once the answer is complete.'),
+        R('Unavailable notice', 'Replaces the composer. Explains why. Transcript stays readable and copyable.', '—', '—', 'No sending, editing or retrying in this chat.'),
+        R('New chat (in notice)', 'Starts a new chat with your last available bot, composer focused.', 'No bots available: opens the picker’s empty state.', '—', '—'),
+      ] },
+      { title: '04 · Sign in', href: '04 Sign In.dc.html', rows: [
+        R('Email', 'Focused on load. Trims spaces, not case-sensitive. Browser autofill works.', 'Sign in disabled.', 'Shared message with password (below).', 'While signing in.'),
+        R('Password', 'Eye button shows or hides it. Caps Lock warning under the field.', 'Sign in disabled.', '“That email and password don’t match.” Password cleared, focus returns.', 'While signing in.'),
+        R('Sign in', 'Enter or click. Session lasts 7 days on this device. Opens New chat with the last bot picked.', '—', 'Too many tries: 1-minute wait with countdown. Server unreachable: banner, input kept, “Try again”.', 'Until both fields have text; while signing in (“Signing in…”).'),
+        R('Spirit', 'Decorative (aria-hidden). Follows the pointer, watches the email field, looks away while the password has focus.', '—', 'Winces on a failed sign-in.', 'Static under reduced motion.'),
+      ] },
+      { title: '05 · Admin', href: '05 Admin.dc.html', rows: [
+        R('Account row', 'Opens the account menu. Admin: Users, Tools and access, Marketplace, Settings, Sign out. Others: Dark theme, Sign out.', '—', '—', '—'),
+        R('Team mode switch', 'On: asks for your admin sign-in first time, then turns on. Off: confirm that spells out the access change.', '—', '“Couldn’t change team mode. Nothing changed.”', 'Not shown to non-admins.'),
+        R('Add user', 'Dialog: name, email, role, generated temporary password with Copy and regenerate.', '—', 'Email already has an account, or isn’t valid: inline under the field.', 'Add user disabled until valid.'),
+        R('Role menu', 'Admin, Biz, PO, Dev, each with what it allows. Shows which of the person’s bots stop working. Applies on pick, with an 8 s Undo toast.', '—', '“Couldn’t change Tom’s role.” Menu reopens with the old role.', 'Last admin: “Make someone else admin first.”'),
+        R('Reset password', 'One step: shows a new password once with Copy, signs the person out everywhere.', '—', '“Couldn’t reset. Try again.”', '—'),
+        R('Remove', 'Confirm: they can’t sign in, their bots go, their chats stay readable for admins, marked Removed.', '—', '“Couldn’t remove.”', 'Yourself, and the last admin.'),
+        R('Users list', 'Sorted by last active. Search by name or email.', 'Only you: “Just you so far. Add the first person.”', 'Failed to load: “Couldn’t load users · Try again”.', '—'),
+        R('Mine / Everyone', 'Admins in team mode, above the roster. Everyone groups each person’s bots and groups under them; the header collapses; “Show N more” expands in place.', 'Everyone with no other people: “No one else has chats yet.”', '—', 'Hidden when team mode is off.'),
+        R('Someone else’s chat', 'Opens read-only. Composer replaced by “Mai Tanaka’s chat · You can read it. Only Mai can reply.”', '—', '—', 'No sending.'),
+      ] },
+      { title: '06 · Member view', href: '06 Member View.dc.html', rows: [
+        R('Roster (sidebar)', 'New chat (bot or group), search, then Bots and Groups. Each row: character showing what the bot is doing, name, time, last line or a badge (Needs your OK, General, No longer available). Dev also gets New terminal and Terminals. Footer: Bots, All history, account row. ⌘1–5 open the first five rows.', 'No bots yet: the presets for your role, each with Chat.', 'Couldn’t load: last known roster with “Reconnecting…”.', 'Unavailable bots stay listed, dimmed and asleep, with a lock.'),
+        R('Group chat', 'New chat → Group: pick two or more bots. In the chat, @name addresses one bot; the cast in the header shows who is answering.', 'One bot only: it becomes a normal chat.', 'A bot in the group becomes unavailable: it falls asleep in the cast and is skipped, with a line in the chat.', 'Add bot hidden for bots your role can’t use.'),
+        R('Hidden routes', 'Typing a hidden URL (Queue, Flow, Studio, terminals, Settings) lands on New chat with a quiet toast “That page is for admins.”', '—', '—', '—'),
+      ] },
+    ].map(g => ({ ...g, rows: g.rows.map((r, i) => ({ ...r, line: i ? '1px solid var(--line)' : 'none' })) }));
+    const notes = [
+      'Colours, radii and shadows are quiet.css tokens, copied verbatim in quiet-tokens.css; only sakura and bark come from the website. Character fills use the same hex values.',
+      'The bot picker sends only the bot id, per the backend contract. Personal bots can change name, instructions and model; character and colour are a proposed cosmetic “look” field.',
+      'Characters are one plain-JS web component, <shiki-spirit>, with no library. One shared animation loop, paused off-screen and under reduced motion. Lists use the calm mode (blinks only).',
+      'Out of scope and unchanged: terminals, Studio, Flow, Queue, Agents and the Marketplace screen itself (only its entry moved to the account menu). The chat transcript was redesigned in 03 v2 at your request. The toolbar area on admin screens is today’s capture.',
+      'Every screen is shown at 1440 and 390 in light and dark; screen 08 adds iPhone Duo in Safari (382 px closed, 951 and 669 open). Phone hit targets are 44 px or larger.',
+    ];
+    const round2 = ['All eight steps approved.', 'Sign-in by email and password.', 'No Default chat. Dev and Admin can also open raw terminals; Biz and PO get bots only.', 'Chat direction B: the sidebar is a roster of bots, with group chats. Admins keep Mine / Everyone on top of it.', 'Power is set per role in Tools and access (Allowed, Asks first, Off); each bot turns tools on within that.', 'Bot rows show tools as small letter tiles, with names on hover.']
+    return { screens, story, decisions, proposals, scale, spec, notes, round2 };
+  }
+}
+</script>
+</body>
+</html>
