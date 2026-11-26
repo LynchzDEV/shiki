@@ -78,7 +78,7 @@ async function readSse(response: Response, signal: AbortSignal, onData: (payload
   }
 }
 
-async function follow(ctx: Context, id: string, fromStart: boolean): Promise<number> {
+export async function follow(ctx: Context, id: string, fromStart: boolean): Promise<number> {
   const controller = new AbortController()
   const response = await ctx.client.stream(`/api/jobs/${segment(id)}/stream`, fromStart ? { offset: '0' } : {}, controller.signal)
   let printed = ''

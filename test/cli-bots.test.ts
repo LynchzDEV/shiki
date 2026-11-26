@@ -1,0 +1,198 @@
+import { afterEach, beforeEach, describe, expect, test } from 'bun:test'
+import { mkdtemp, rm } from 'node:fs/promises'
+import { homedir, tmpdir } from 'node:os'
+import { join } from 'node:path'
+
+import { main, type MainDeps } from '../cli/shiki'
+
+let configDir: string
+
+beforeEach(async () => {
+  configDir = await mkdtemp(join(tmpdir(), 'mc-cli-bots-config-'))
+})
+
+afterEach(async () => {
+  await rm(configDir, { recursive: true, force: true })
+})
+
+type Call = { method: string; path: string; body: Record<string, unknown> | undefined }
+
+const BOT = {
+  id: 'bot-1', name: 'Grill', description: '', kind: 'preset', ownerId: 'owner', presetId: null,
+  look: { kind: 'mochi', palette: 'sky' }, engine: 'claude', model: 'sonnet', allowedModels: [], instructions: '', starters: [],
+  tools: { read: true, edit: false, web: false }, projects: [], roles: ['biz'], canAsk: [], limits: { maxRunMinutes: 5, answersPerDay: 0, generalAsks: 3 },
+  power: 'read', usable: true, unavailable: null,
+}
+const POLICY = {
+  biz: { read: 'allowed', edit: 'off', web: 'ask', readProjects: [] },
+  po: { read: 'allowed', edit: 'off', web: 'allowed', readProjects: ['/p'] },
+  dev: { read: 'allowed', edit: 'off', web: 'allowed', readProjects: [], terminal: 'off' },
+}
+
+function harness(reply: (call: Call) => Response | undefined = () => undefined) {
+  const calls: Call[] = []
+  let out = ''
+  let err = ''
+  const deps: MainDeps = {
+    fetch: async (request) => {
+      const url = new URL(request.url)
+      const text = await request.text()
+      const call = { method: request.method, path: url.pathname, body: text === '' ? undefined : JSON.parse(text) as Record<string, unknown> }
+      calls.push(call)
+      return reply(call) ?? Response.json({ ok: true })
+    },
+    stdout: (chunk) => { out += chunk },
+    stderr: (chunk) => { err += chunk },
+    env: { SKD_CONFIG_DIR: configDir },
+    stdin: async () => 'from stdin\n',
+    cwd: '/work/here',
+  }
+  return { deps, calls, out: () => out, err: () => err }
+}
+
+describe('shiki bots', () => {
+  test('bots list prints a table with power labels', async () => {
+    const h = harness(() => Response.json({
+      bots: [BOT, { ...BOT, id: 'shikidan', name: 'Shikidan', kind: 'general', model: null, power: 'full', roles: ['biz', 'dev'] }, { ...BOT, id: 'gone', name: 'Old', power: 'talk', unavailable: 'x' }],
+      recent: ['bot-1'], lastBotId: null,
+    }))
+    expect(await main(['bots'], h.deps)).toBe(0)
+    const lines = h.out().split('\n')
+    expect(lines[0]).toMatch(/^ID\s+NAME\s+KIND\s+AI\s+POWER\s+ROLES$/)
+    expect(lines[1]).toMatch(/^bot-1 \*\s+Grill\s+preset\s+claude · sonnet\s+Reads files\s+biz$/)
+    expect(lines[2]).toMatch(/^shikidan\s+Shikidan\s+general\s+claude\s+Full access\s+biz,dev$/)
+    expect(lines[3]).toMatch(/^gone\s+Old \(no longer available\)\s+preset\s+claude · sonnet\s+Talk only/)
+  })
+
+  test('bots add sends the expected body', async () => {
+    const h = harness(() => Response.json({ bot: { ...BOT, id: 'bot-9' } }))
+    expect(await main(['bots', 'add', 'Grill', '--kind', 'preset', '--tools', 'read,web', '--role', 'biz', '--project', '~/x'], h.deps)).toBe(0)
+    expect(h.calls[0]).toEqual({
+      method: 'POST', path: '/api/bots',
+      body: {
+        name: 'Grill', description: '', kind: 'preset', presetId: null, look: { kind: 'mochi', palette: 'sky' },
+        engine: 'claude', model: null, allowedModels: [], instructions: '', starters: [],
+        tools: { read: true, edit: false, web: true }, projects: [join(homedir(), 'x')], roles: ['biz'], canAsk: [],
+        limits: { maxRunMinutes: 5, answersPerDay: 0, generalAsks: 3 },
+      },
+    })
+    expect(h.out()).toBe('Bot bot-9 added.\n')
+  })
+
+  test('bots add personal needs --from', async () => {
+    const h = harness()
+    expect(await main(['bots', 'add', 'Mine', '--kind', 'personal'], h.deps)).toBe(2)
+    expect(h.err()).toContain('--from <presetId> is required for a personal bot')
+    expect(h.calls).toEqual([])
+  })
+
+  test('bots add rejects an unknown tool', async () => {
+    const h = harness()
+    expect(await main(['bots', 'add', 'X', '--kind', 'preset', '--tools', 'read,fly'], h.deps)).toBe(2)
+    expect(h.calls).toEqual([])
+  })
+
+  test('bots edit overlays only the given options onto the saved bot', async () => {
+    const h = harness(() => Response.json({ bot: BOT }))
+    expect(await main(['bots', 'edit', 'bot-1', '--model', 'opus', '--tools', 'read,edit'], h.deps)).toBe(0)
+    expect(h.calls[1]!.method).toBe('PUT')
+    expect(h.calls[1]!.path).toBe('/api/bots/bot-1')
+    expect(h.calls[1]!.body).toMatchObject({ name: 'Grill', model: 'opus', engine: 'claude', roles: ['biz'], tools: { read: true, edit: true, web: false } })
+    expect(h.calls[1]!.body).not.toHaveProperty('power')
+    expect(h.out()).toBe('Bot bot-1 saved.\n')
+  })
+
+  test('bots remove needs --yes', async () => {
+    const h = harness()
+    expect(await main(['bots', 'remove', 'bot-1'], h.deps)).toBe(2)
+    expect(h.err()).toContain('This deletes bot bot-1; chats with it become read-only. Re-run with --yes.')
+    expect(h.calls).toEqual([])
+    expect(await main(['bots', 'remove', 'bot-1', '--yes'], h.deps)).toBe(0)
+    expect(h.calls[0]).toEqual({ method: 'DELETE', path: '/api/bots/bot-1', body: undefined })
+    expect(h.out()).toBe('Bot bot-1 removed.\n')
+  })
+
+  test.each(['bot-1', 'shikidan'])('bots chat with %s sends purpose chat, the bot and its engine', async (id) => {
+    const h = harness((call) => (call.method === 'GET' ? Response.json({ bot: { ...BOT, id } }) : Response.json({ id: 'job-4', status: 'running' })))
+    expect(await main(['bots', 'chat', id, 'hello', '--cwd', '/w'], h.deps)).toBe(0)
+    expect(h.calls[1]).toEqual({ method: 'POST', path: '/api/jobs', body: { purpose: 'chat', bot: id, engine: 'claude', cwd: '/w', prompt: 'hello' } })
+    expect(h.out()).toBe(`Chat job-4 started with ${id}. Follow it with: shiki job follow job-4\n`)
+  })
+
+  test('bots chat --follow streams the reply and exits 0', async () => {
+    const h = harness((call) => {
+      if (call.path === '/api/bots/bot-1') return Response.json({ bot: BOT })
+      if (call.method === 'POST') return Response.json({ id: 'job-4' })
+      if (call.path === '/api/jobs') return Response.json({ jobs: [{ id: 'job-4', status: 'done' }] })
+      if (call.path.endsWith('/stream')) return new Response('data: hi back\n\n')
+      if (call.path.endsWith('/log')) return new Response('hi back')
+      return undefined
+    })
+    expect(await main(['bots', 'chat', 'bot-1', 'hello', '--follow'], h.deps)).toBe(0)
+    expect(h.out()).toBe('hi back')
+    expect(h.err()).toBe('Started chat job-4\n')
+  })
+
+  test('bots show prints nested values readably', async () => {
+    const h = harness(() => Response.json({ bot: { ...BOT, tools: { read: true, edit: false, web: true }, projects: ['/a', '/b'] } }))
+    expect(await main(['bots', 'show', 'bot-1'], h.deps)).toBe(0)
+    expect(h.out()).toContain('tools: read, web\n')
+    expect(h.out()).toContain('look: mochi · sky\n')
+    expect(h.out()).toContain('roles: biz\n')
+    expect(h.out()).toContain('projects: /a, /b\n')
+    expect(h.out()).toContain('starters: none\n')
+    expect(h.out()).toContain('limits: 5 min · no daily cap · 3 asks\n')
+  })
+
+  test('bots test posts the saved bot as the draft', async () => {
+    const h = harness((call) => (call.method === 'GET' ? Response.json({ bot: BOT }) : Response.json({ id: 'job-5' })))
+    expect(await main(['bots', 'test', 'bot-1', 'hi'], h.deps)).toBe(0)
+    expect(h.calls[1]!.path).toBe('/api/bots/test')
+    expect(h.calls[1]!.body).toMatchObject({ message: 'hi', cwd: '/work/here', draft: { id: 'bot-1', name: 'Grill' } })
+    expect(h.out()).toBe('Test chat job-5 started (not saved to history). Follow it with: shiki job follow job-5\n')
+  })
+})
+
+describe('shiki access', () => {
+  test('access show prints the matrix', async () => {
+    const h = harness(() => Response.json({ policy: POLICY }))
+    expect(await main(['access', 'show'], h.deps)).toBe(0)
+    const lines = h.out().split('\n')
+    expect(lines[0]).toMatch(/^TOOL\s+ADMIN\s+BIZ\s+PO\s+DEV$/)
+    expect(lines[1]).toMatch(/^read\s+allowed\s+allowed\s+allowed\s+allowed$/)
+    expect(lines[3]).toMatch(/^web\s+allowed\s+asks first\s+allowed\s+allowed$/)
+    expect(lines[4]).toMatch(/^terminal\s+allowed\s+—\s+—\s+off$/)
+    expect(lines[5]).toMatch(/^slack\s+allowed\s+off\s+off\s+off$/)
+    expect(h.out()).toContain('Read projects (biz): none')
+    expect(h.out()).toContain('Read projects (po): /p')
+  })
+
+  test('access set posts role, tool and access', async () => {
+    const h = harness(() => Response.json({ policy: POLICY }))
+    expect(await main(['access', 'set', 'biz', 'web', 'ask'], h.deps)).toBe(0)
+    expect(h.calls[0]).toEqual({ method: 'PUT', path: '/api/policy', body: { role: 'biz', tool: 'web', access: 'ask' } })
+  })
+
+  test('access set dev terminal allowed needs --yes', async () => {
+    const h = harness(() => Response.json({ policy: POLICY }))
+    expect(await main(['access', 'set', 'dev', 'terminal', 'allowed'], h.deps)).toBe(2)
+    expect(h.err()).toContain("A Dev terminal can read everything on this machine: other people's chats, saved secrets and the API token. Re-run with --yes.")
+    expect(h.calls).toEqual([])
+    expect(await main(['access', 'set', 'dev', 'terminal', 'allowed', '--yes'], h.deps)).toBe(0)
+    expect(h.calls[0]!.body).toEqual({ role: 'dev', tool: 'terminal', access: 'allowed' })
+  })
+
+  test("access set prints the server's refusal", async () => {
+    const h = harness(() => Response.json({ error: 'Terminals are for Dev only.' }, { status: 400 }))
+    expect(await main(['access', 'set', 'biz', 'terminal', 'off'], h.deps)).toBe(1)
+    expect(h.err()).toContain('Terminals are for Dev only.')
+  })
+
+  test('access projects sends the expanded paths, none clears', async () => {
+    const h = harness(() => Response.json({ policy: POLICY }))
+    expect(await main(['access', 'projects', 'po', '~/a', '/b'], h.deps)).toBe(0)
+    expect(h.calls[0]!.body).toEqual({ role: 'po', readProjects: [join(homedir(), 'a'), '/b'] })
+    expect(await main(['access', 'projects', 'po'], h.deps)).toBe(0)
+    expect(h.calls[1]!.body).toEqual({ role: 'po', readProjects: [] })
+  })
+})

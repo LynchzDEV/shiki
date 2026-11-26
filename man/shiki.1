@@ -529,6 +529,46 @@ Call one of the plugin's own server methods and print its result.
 Manage marketplaces directly;
 .B add
 on an existing one refreshes it.
+.SS Bots
+.TP
+.BR "shiki bots" ", " "shiki bots list"
+Table of bots with the AI, what they may do (Talk only, Reads files, Full access) and the roles that can use them.
+A
+.B *
+marks recently used bots.
+.TP
+.BI "shiki bots show " id
+One bot in full.
+.TP
+.BI "shiki bots add " name " \fB\-\-kind\fR preset|general|personal \fR[\fB\-\-from\fR \fIpreset\fR] [\fB\-\-engine\fR \fIid\fR] [\fB\-\-model\fR \fImodel\fR] [\fB\-\-tools\fR \fIread,edit,web\fR] [\fB\-\-project\fR \fIpath\fR]... [\fB\-\-role\fR \fIrole\fR]... [\fB\-\-instructions\-file\fR \fIfile\fR] [\fB\-\-description\fR \fItext\fR]"
+Create a bot. It runs on claude and has no tools unless you say so.
+A personal bot needs
+.BR \-\-from .
+Characters, colours, starters and limits stay in the browser.
+.TP
+.BI "shiki bots edit " id " \fR[same options as add]"
+Change only the options you give.
+.TP
+.BI "shiki bots remove " id " \fB\-\-yes\fR"
+Delete a bot; chats with it become read\-only.
+.TP
+.BI "shiki bots chat " "id prompt" " \fR[\fB\-\-cwd\fR \fIdir\fR] [\fB\-\-follow\fR]"
+Start a chat with a bot
+.RB ( \- " reads stdin)."
+.TP
+.BI "shiki bots test " "id message" " \fR[\fB\-\-cwd\fR \fIdir\fR]"
+Try the saved bot in a chat that is not kept in history.
+.TP
+.BR "shiki access" ", " "shiki access show"
+What each role lets bots use: one row per tool, one column per role, then the projects each role may read.
+.TP
+.BI "shiki access set " "role tool " allowed|ask|off " \fR[\fB\-\-yes\fR]"
+Change one cell. Giving a Dev terminal needs
+.BR \-\-yes ;
+the server refuses combinations that are not allowed.
+.TP
+.BI "shiki access projects " "role " "\fR[\fIpath\fR...]"
+Set the projects a role may read; no path clears them.
 .SH CLICKUP BOARD
 Commands for the ClickUp board plugin (clickup\-board). A board is named by its
 id or its name.
