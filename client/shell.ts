@@ -4,6 +4,9 @@ import { initScreenActions } from './screen-actions'
 import './sidebar'
 import { rosterStartsOpen } from './roster'
 import './spirit'
+import { initBotPicker } from './bot-picker'
+
+initBotPicker()
 
 const $ = (id: string): HTMLElement => document.getElementById(id) as HTMLElement
 const screens = ['welcome', 'history', 'conversation', 'studio', 'plugin', 'marketplace', 'queue', 'queue-review', 'bots'] as const
@@ -72,6 +75,7 @@ $('new-chat').onclick = () => {
   showScreen('welcome')
   message.focus()
 }
+if (location.search === '' && location.hash === '' && !$('welcome').hidden && !matchMedia(PHONE_QUERY).matches) message.focus()
 addEventListener('quiet:show', (event) => showScreen((event as CustomEvent<(typeof screens)[number]>).detail))
 
 let beforeHistory: { screen: (typeof screens)[number]; live: boolean } | null = null

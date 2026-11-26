@@ -77,8 +77,8 @@ describe('shipped layout at phone width', () => {
 
   test('dialogs and chip menus are capped by the viewport', () => {
     expect(quietNarrow).toContain('.access-dialog, .confirm-dialog { width: min(460px, calc(100vw - 32px)); overflow: auto; }')
-    expect(quietNarrow).toContain('.mention-menu, .chat-slash-menu, .chat-model-menu, .model-menu { left: 0; width: min(300px, 100%); overflow: auto; }')
-    expect(quiet).toContain('.chip-menu { left: 0; width: min(300px, 100%); }')
+    expect(quietNarrow).toContain('.mention-menu, .chat-slash-menu { left: 0; width: min(300px, 100%); overflow: auto; }')
+    expect(quiet).toContain('.bot-menu { left: 0; right: 0; width: auto; bottom: calc(100% - 22px); }')
     expect(pluginsNarrow).toContain('.mk-dialog > section { width: min(520px, calc(100vw - 32px)); }')
     expect(pluginUiNarrow).toContain('.mk-dialog > section { width: min(520px, calc(100vw - 32px)); }')
   })
@@ -267,7 +267,14 @@ function auditSurfaces(longText: string): Audit {
   if (!phone) for (const id of destinations) reachable(`#${id}`, id)
   reachable('#message', 'message')
   reachable('button.send', 'send')
-  reachable('#project-chip', 'project chip')
+  reachable('#bot-chip', 'bot chip')
+  const chip = document.getElementById('bot-chip')!
+  const [chipKind, chipHtml] = [chip.dataset.kind ?? 'pending', chip.innerHTML]
+  chip.dataset.kind = 'bot'
+  chip.innerHTML = `<span class="bot-chip-name">${longText}</span>`
+  if (phone && chip.getBoundingClientRect().width > 170.5) misses.push(`bot chip with a long name is ${Math.round(chip.getBoundingClientRect().width)}px, over 170`)
+  chip.dataset.kind = chipKind
+  chip.innerHTML = chipHtml
   reachable(phone ? '#phone-sessions' : '.sb-strip [data-sidebar-toggle]', 'sidebar toggle')
 
   showStage('history')
@@ -332,8 +339,21 @@ function auditSurfaces(longText: string): Audit {
     pageFits(label)
     menu.hidden = true
   }
-  openMenu('#project-menu', '#project-menu')
-  openMenu('#model-menu', '#model-menu')
+  const openBotMenu = (label: string) => {
+    const menu = document.getElementById('bot-menu')
+    if (!menu) {
+      misses.push(`${label} missing`)
+      return
+    }
+    menu.hidden = false
+    document.getElementById('bot-list')!.innerHTML = `<button class="bot-row" type="button"><span class="bot-text"><span class="bot-name">${longText}</span></span></button>`
+    reachable('#bot-menu', label)
+    pageFits(label)
+    const area = menu.parentElement!.getBoundingClientRect().width
+    if (innerWidth < 900 && Math.abs(menu.getBoundingClientRect().width - area) > 1) misses.push(`${label} is ${menu.getBoundingClientRect().width}px, not the composer's ${area}px`)
+    menu.hidden = true
+  }
+  openBotMenu('bot menu')
   openMenu('.mention-menu', 'mention')
   openMenu('.chat-slash-menu', 'slash')
 
@@ -369,9 +389,8 @@ function auditSurfaces(longText: string): Audit {
   pageFits('studio sidebar open')
   showStage('welcome')
   openMenu('.mention-menu', 'mention sidebar open')
-  openMenu('#model-menu', 'model sidebar open')
+  openBotMenu('bot menu sidebar open')
   openMenu('.chat-slash-menu', 'slash sidebar open')
-  openMenu('#project-menu', 'project sidebar open')
   pageFits('sidebar open')
   if (phone) for (const id of destinations) reachable(`.sb-destinations [data-proxy="${id}"]`, `${id} in drawer`)
   else reachable('#open-studio', 'studio with sidebar')

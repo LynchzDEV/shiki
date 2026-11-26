@@ -51,7 +51,7 @@ Open http://127.0.0.1:7777. On your first message, Shikidan asks **where your pr
 
 Check what's connected: `bun cli/shiki.ts status` (or `shiki status` after `bun link`, with `~/.bun/bin` on your PATH).
 
-> If the first reply fails with `Claude Code native binary not found`, Claude Code isn't installed or isn't on PATH. Install it, or pick another AI with the AI chip.
+> If the first reply fails with `Claude Code native binary not found`, Claude Code isn't installed or isn't on PATH. Install it, or pick a bot that uses another AI.
 
 ### Just looking? Try it with no accounts
 ```sh
@@ -65,7 +65,7 @@ This swaps every AI for harmless stand-ins so you can click through chat, agents
 
 ### Chat
 
-Type what you want. The folder chip picks the project, or leave it on **Auto** and the chat works it out. The AI chip picks who answers, and the pencil chip lets the chat edit files directly.
+Every chat is with a bot. New chat opens with your last bot picked and the cursor in the message box, so you can just type. The bot chip in the composer opens the list of bots you can start, grouped into Recent, My bots, Presets and General bots, with a search box once there are 8 or more. Each row shows what the bot can do: Talk only, Reads files, or Full access (red). Hover or arrow onto a row to see its AI, projects and instructions. Your recent bots also sit under the New chat tagline for one-click picks. Inside a chat the bot is fixed; start a new chat to use another.
 
 - **Replies stream in** as they are written. While the AI works you see a live `Thinking · 4s` / `Writing · 12s` line and a single fading line with the step it is on (`Reading client/chat.ts`, `Running bun test`). When it finishes, the steps fold under `Worked 39s · used 4 tools`.
 - **Full markdown**: links, tables, code blocks, lists. Model output is sanitized before it reaches the page.

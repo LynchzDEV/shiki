@@ -1952,12 +1952,12 @@ describe('chats run with a bot', () => {
     expect(own).toContain(hidden.job.id)
   })
 
-  test('starting a chat updates the recent bots, newest first, max 4', async () => {
+  test('starting a chat updates the recent bots, newest first, keeping history past the 4 shown', async () => {
     const store = createBotStore()
     for (const id of ['a', 'b', 'c', 'd', 'e']) await store.save(readsBot({ id }))
     const app = buildApp(createJobManager(), capture([]))
     for (const id of ['a', 'b', 'c', 'd', 'e', 'c']) await startChat(app, { bot: id })
-    expect(await readBotRecents('admin')).toEqual({ lastBotId: 'c', recent: ['c', 'e', 'd', 'b'] })
+    expect(await readBotRecents('admin')).toEqual({ lastBotId: 'c', recent: ['c', 'e', 'd', 'b', 'a'] })
   })
 
   test('recent bots skip ephemeral chats', async () => {

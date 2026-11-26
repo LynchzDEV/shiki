@@ -6,21 +6,11 @@ export type PermissionView = { requestId: string; toolName: string; title: strin
 
 export type ChatPermissionChoice = 'settings' | 'ask' | 'acceptEdits' | 'plan' | 'bypass'
 
-export const CHAT_MODES: Array<{ id: ChatPermissionChoice; label: string; chip: string }> = [
-  { id: 'settings', label: 'Use my settings', chip: 'My settings' },
-  { id: 'ask', label: 'Ask first', chip: 'Ask first' },
-  { id: 'acceptEdits', label: 'Accept edits', chip: 'Accept edits' },
-  { id: 'plan', label: 'Plan only', chip: 'Plan only' },
-  { id: 'bypass', label: 'Never ask', chip: 'Never ask' },
-]
+const CHAT_MODES: ChatPermissionChoice[] = ['settings', 'ask', 'acceptEdits', 'plan', 'bypass']
 
-export const NEW_CHAT_MODE_KEY = 'skd.shell.mode'
-
-export const chatModeKey = (root: string | null): string => (root === null ? NEW_CHAT_MODE_KEY : `skd.chat.mode.${root}`)
-
-export function chatModeChoice(root: string | null, read: (key: string) => string | null): ChatPermissionChoice {
-  const value = read(chatModeKey(root))
-  return CHAT_MODES.find(mode => mode.id === value)?.id ?? 'settings'
+export function chatModeChoice(root: string, read: (key: string) => string | null): ChatPermissionChoice {
+  const value = read(`skd.chat.mode.${root}`)
+  return CHAT_MODES.find(mode => mode === value) ?? 'settings'
 }
 
 export type ChatCommand = { name: string; description: string; argumentHint: string }

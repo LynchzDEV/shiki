@@ -1,0 +1,411 @@
+import { reveal } from './morph'
+import { PHONE_QUERY, getJson, providerName, readArray, terminalEngineName, type JsonRecord } from './shared'
+
+export type Power = 'talk' | 'read' | 'full'
+export type BotLook = { kind: string; palette: string }
+export type PickerBot = { id: string; name: string; description: string; kind: string; presetId: string | null; look: BotLook; engine: string; model: string | null; projects: string[]; web: boolean; canAsk: string[]; instructions: string; power: Power; usable: boolean }
+export type RemovedBot = { id: string; name: string; look: BotLook }
+export type BotsFeed = { bots: PickerBot[]; recent: string[]; lastBotId: string | null; removed: RemovedBot[] }
+export type BotGroup = { label: string; bots: PickerBot[] }
+export type PickedBot = { id: string; engine: string }
+export type BotAsk = { bot: PickedBot | null; pending: boolean }
+type Chip = { kind: 'pending' } | { kind: 'pick' } | { kind: 'bot'; bot: PickerBot } | { kind: 'locked'; name: string; look: BotLook; power: Power | null; asleep: boolean }
+
+export const POWER: Record<Power, { label: string; icon: string; rule: string; long: string }> = {
+  talk: { label: 'Talk only', icon: 'mk-chat', rule: 'It can’t open files or run commands.', long: 'Talk only. It can’t open files or run commands.' },
+  read: { label: 'Reads files', icon: 'eye-icon', rule: 'Can read files in its projects. It can’t change them or run commands.', long: 'Can read files in its projects. It can’t change them or run commands.' },
+  full: { label: 'Full access', icon: 'terminal-icon', rule: 'It can edit files and run commands.', long: 'Full access. It can edit files and run commands.' },
+}
+
+const SHIKIDAN_BOT_ID = 'shikidan'
+const ROLE = 'Admin'
+const SEARCH_FROM = 8
+const RECENT_ROWS = 3
+const RECENT_PILLS = 4
+const REMOVED_BOT: RemovedBot = { id: '', name: 'Removed bot', look: { kind: 'mochi', palette: 'paper' } }
+
+const text = (value: unknown): string => typeof value === 'string' ? value : ''
+const strings = (value: unknown): string[] => Array.isArray(value) ? value.filter((item): item is string => typeof item === 'string') : []
+const lookOf = (value: unknown): BotLook | null => {
+  const look = value as Partial<BotLook> | null | undefined
+  return typeof look?.kind === 'string' && typeof look.palette === 'string' ? { kind: look.kind, palette: look.palette } : null
+}
+const basename = (path: string): string => path.replace(/\/+$/, '').split('/').pop() || path
+
+export function readFeed(payload: unknown): BotsFeed | null {
+  const data = payload as JsonRecord | null
+  if (!Array.isArray(data?.bots)) return null
+  const bots = readArray(data.bots).flatMap((bot): PickerBot[] => {
+    const look = lookOf(bot.look)
+    if (typeof bot.id !== 'string' || typeof bot.name !== 'string' || look === null) return []
+    const power = bot.power === 'full' || bot.power === 'read' ? bot.power : 'talk'
+    return [{ id: bot.id, name: bot.name, description: text(bot.description), kind: text(bot.kind), presetId: typeof bot.presetId === 'string' ? bot.presetId : null, look, engine: text(bot.engine), model: typeof bot.model === 'string' ? bot.model : null, projects: strings(bot.projects), web: (bot.tools as JsonRecord | undefined)?.web === true, canAsk: strings(bot.canAsk), instructions: text(bot.instructions), power, usable: bot.usable === true }]
+  })
+  const removed = readArray(data.removed).flatMap((bot): RemovedBot[] => {
+    const look = lookOf(bot.look)
+    return typeof bot.id === 'string' && typeof bot.name === 'string' && look !== null ? [{ id: bot.id, name: bot.name, look }] : []
+  })
+  return { bots, recent: strings(data.recent), lastBotId: typeof data.lastBotId === 'string' ? data.lastBotId : null, removed }
+}
+
+const listedOf = (feed: BotsFeed | null): PickerBot[] => feed?.bots.filter(bot => bot.usable) ?? []
+
+export function pickerGroups(feed: BotsFeed, query: string): BotGroup[] {
+  const listed = listedOf(feed)
+  const needle = query.trim().toLowerCase()
+  const matches = (bot: PickerBot): boolean => `${bot.name}\n${bot.description}`.toLowerCase().includes(needle)
+  return [
+    { label: 'Recent', bots: listed.length < SEARCH_FROM ? [] : feed.recent.slice(0, RECENT_ROWS).flatMap(id => listed.filter(bot => bot.id === id)) },
+    { label: 'My bots', bots: listed.filter(bot => bot.kind === 'personal') },
+    { label: `Presets for ${ROLE}`, bots: listed.filter(bot => bot.kind === 'preset') },
+    { label: 'General bots', bots: listed.filter(bot => bot.kind === 'general') },
+  ].map(group => ({ ...group, bots: group.bots.filter(matches) })).filter(group => group.bots.length > 0)
+}
+
+const presetOf = (bot: PickerBot, feed: BotsFeed): PickerBot | undefined => bot.kind === 'personal' ? feed.bots.find(entry => entry.id === bot.presetId) : undefined
+
+export function botLine(bot: PickerBot, feed: BotsFeed, provider: (engine: string) => string): string {
+  const ai = [provider(bot.engine), bot.model].filter(Boolean).join(' ')
+  const preset = presetOf(bot, feed)
+  const where = bot.projects.length > 0 ? bot.projects.map(basename).join(', ') : preset ? `from ${preset.name}` : ''
+  return [ai, where, bot.web ? 'web' : ''].filter(part => part !== '').join(' · ')
+}
+
+const tag = <K extends keyof HTMLElementTagNameMap>(name: K, className: string, content?: string): HTMLElementTagNameMap[K] => Object.assign(document.createElement(name), { className, ...(content === undefined ? {} : { textContent: content }) })
+const icon = (id: string, className = ''): string => `<svg${className ? ` class="${className}"` : ''} aria-hidden="true"><use href="#${id}"/></svg>`
+
+function spirit(look: BotLook, size: number, extra: Record<string, string> = { calm: '1' }): HTMLElement {
+  const element = document.createElement('shiki-spirit')
+  for (const [name, value] of Object.entries({ kind: look.kind, palette: look.palette, size: String(size), ...extra })) element.setAttribute(name, value)
+  element.setAttribute('aria-hidden', 'true')
+  return element
+}
+
+function kindLine(bot: PickerBot, feed: BotsFeed): string {
+  if (bot.kind === 'general') return 'General bot'
+  if (bot.kind !== 'personal') return `Preset for ${ROLE}`
+  const preset = presetOf(bot, feed)
+  return preset ? `My bot · from ${preset.name}` : 'My bot'
+}
+
+export function botCardParts(bot: PickerBot, feed: BotsFeed, provider: (engine: string) => string): HTMLElement[] {
+  const head = tag('div', 'bot-card-head')
+  const names = tag('span', '')
+  names.append(tag('strong', 'bot-card-name', bot.name), tag('span', 'bot-card-kind', kindLine(bot, feed)))
+  head.append(spirit(bot.look, 44, { track: '1' }), names)
+  const power = tag('div', 'bot-card-power')
+  power.innerHTML = icon(POWER[bot.power].icon)
+  power.append(tag('strong', '', POWER[bot.power].label), tag('span', '', POWER[bot.power].rule))
+  const facts = tag('dl', 'bot-card-facts')
+  const asks = bot.canAsk.flatMap(id => feed.bots.filter(entry => entry.id === id).map(entry => entry.name))
+  const rows: Array<[string, string]> = [['AI', [provider(bot.engine), bot.model].filter(Boolean).join(' · ')], ['Projects', bot.projects.map(basename).join(', ') || 'None'], ['Can ask', asks.join(', ') || 'None']]
+  for (const [label, value] of rows) if (label !== 'Projects' || bot.id !== SHIKIDAN_BOT_ID) facts.append(tag('dt', '', label), tag('dd', '', value))
+  const said = bot.instructions.trim()
+  return [head, power, facts, ...(said === '' ? [] : [tag('p', 'bot-card-said', `“${said}”`)])]
+}
+
+export function initBotPicker(): void {
+  const $ = (id: string): HTMLElement => document.getElementById(id) as HTMLElement
+  const chip = $('bot-chip') as HTMLButtonElement
+  const menu = $('bot-menu')
+  const list = $('bot-list')
+  const searchField = $('bot-search-field')
+  const search = $('bot-search') as HTMLInputElement
+  const card = $('bot-card')
+  const pills = $('recent-bots')
+  const message = $('message') as HTMLTextAreaElement
+  const send = $('composer').querySelector('.send') as HTMLButtonElement
+  const phone = matchMedia(PHONE_QUERY)
+  const typedPlaceholder = message.placeholder
+  let feed: BotsFeed | null = null
+  let failed = false
+  let signature = ''
+  let picked: string | null = null
+  let held: string | null = null
+  let inChat = false
+  let chatBot: string | null = null
+  let names = new Map<string, string>()
+
+  const provider = (engine: string): string => names.get(engine) ?? providerName(engine)
+  const listed = (): PickerBot[] => listedOf(feed)
+  const isListed = (id: string | null): id is string => id !== null && listed().some(bot => bot.id === id)
+  const pickedBot = (): PickerBot | undefined => listed().find(bot => bot.id === picked)
+  const isOpen = (): boolean => chip.getAttribute('aria-expanded') === 'true'
+  const toast = (detail: string): void => { dispatchEvent(new CustomEvent('quiet:toast', { detail })) }
+  const defaultPick = (): string | null => [feed?.lastBotId ?? null, SHIKIDAN_BOT_ID, listed()[0]?.id ?? null].find(isListed) ?? null
+
+  function chipState(): Chip {
+    if (!inChat) {
+      const bot = pickedBot()
+      if (bot) return { kind: 'bot', bot }
+      return feed === null && !failed ? { kind: 'pending' } : { kind: 'pick' }
+    }
+    if (chatBot === null || feed === null) return { kind: 'pending' }
+    const bot = feed.bots.find(entry => entry.id === chatBot)
+    if (bot?.usable) return { kind: 'locked', name: bot.name, look: bot.look, power: bot.power, asleep: false }
+    const gone = bot ?? feed.removed.find(entry => entry.id === chatBot) ?? REMOVED_BOT
+    return { kind: 'locked', name: gone.name, look: { ...gone.look, palette: 'paper' }, power: null, asleep: true }
+  }
+
+  function paintChip(): void {
+    const state = chipState()
+    chip.dataset.kind = state.kind
+    const opens = state.kind === 'bot' || state.kind === 'pick'
+    chip.tabIndex = opens ? 0 : -1
+    for (const [name, value] of [['aria-haspopup', 'true'], ['aria-controls', 'bot-menu'], ['aria-expanded', String(isOpen())]]) {
+      if (opens) chip.setAttribute(name, value)
+      else chip.removeAttribute(name)
+    }
+    chip.replaceChildren()
+    chip.style.removeProperty('--tone')
+    if (state.kind === 'pick') chip.innerHTML = `${icon('bot-icon')}<span class="bot-chip-name">Pick a bot</span>${icon('chevron-icon', 'caret-sm')}`
+    if (state.kind === 'bot' || state.kind === 'locked') {
+      const [name, look, power, asleep] = state.kind === 'bot' ? [state.bot.name, state.bot.look, state.bot.power, false] : [state.name, state.look, state.power, state.asleep]
+      chip.style.setProperty('--tone', `var(--tone-${look.palette})`)
+      chip.append(spirit(look, 20, asleep ? { state: 'sleep' } : { calm: '1' }), tag('span', 'bot-chip-name', name))
+      if (power) chip.insertAdjacentHTML('beforeend', icon(POWER[power].icon, 'bot-power'))
+      if (state.kind === 'bot') chip.insertAdjacentHTML('beforeend', icon('chevron-icon', 'caret-sm'))
+      chip.title = state.kind === 'bot' ? POWER[state.bot.power].long : `This chat stays with ${name}. Start a new chat to use another bot.`
+    } else chip.title = ''
+    const choosing = state.kind === 'pick'
+    send.disabled = choosing
+    message.placeholder = choosing ? 'Pick a bot to start' : typedPlaceholder
+  }
+
+  function paintPills(): void {
+    const bots = listed()
+    const recent = (feed?.recent ?? []).slice(0, RECENT_PILLS).flatMap(id => bots.filter(bot => bot.id === id))
+    pills.hidden = bots.length < 2 || recent.length === 0
+    const all = tag('button', 'recent-all')
+    all.type = 'button'
+    all.innerHTML = `All bots${icon('chevron-icon')}`
+    all.onclick = () => open()
+    pills.replaceChildren(...recent.map(bot => {
+      const pill = tag('button', 'recent-pill')
+      pill.type = 'button'
+      pill.setAttribute('aria-pressed', String(bot.id === picked))
+      pill.append(spirit(bot.look, 24), bot.name)
+      pill.onclick = () => pick(bot.id)
+      return pill
+    }), all)
+  }
+
+  function note(iconId: string, tone: string, head: string, body: string, action?: { label: string; run: () => void }): HTMLElement {
+    const block = tag('div', 'bot-note')
+    block.dataset.tone = tone
+    block.innerHTML = `<span class="bot-note-icon">${icon(iconId)}</span>`
+    const words = tag('span', '')
+    words.append(tag('span', 'bot-note-head', head))
+    if (body !== '') words.append(tag('span', 'bot-note-body', body))
+    block.append(words)
+    if (action) {
+      const button = tag('button', 'bot-note-action')
+      button.type = 'button'
+      button.innerHTML = `${icon('mk-refresh')}${action.label}`
+      button.onclick = action.run
+      block.append(button)
+    }
+    return block
+  }
+
+  function rowElement(bot: PickerBot, current: boolean): HTMLButtonElement {
+    const row = tag('button', `bot-row${current ? ' current' : ''}`)
+    row.type = 'button'
+    row.dataset.bot = bot.id
+    const face = tag('span', 'bot-face')
+    face.append(spirit(bot.look, phone.matches ? 30 : 28))
+    const words = tag('span', 'bot-text')
+    words.append(tag('span', 'bot-name', bot.name), tag('small', 'bot-line', botLine(bot, feed!, provider)))
+    const power = tag('span', 'bot-tag')
+    power.dataset.power = bot.power
+    power.innerHTML = `${icon(POWER[bot.power].icon)}${POWER[bot.power].label}`
+    const check = tag('span', 'bot-check')
+    if (current) check.innerHTML = icon('check-icon')
+    row.append(face, words, power, check)
+    row.onclick = () => pick(bot.id)
+    return row
+  }
+
+  function paintList(): void {
+    const bots = listed()
+    const query = search.value
+    searchField.hidden = failed || bots.length < SEARCH_FROM
+    $('bot-count').textContent = `${bots.length} you can start`
+    $('bot-count').hidden = query !== ''
+    $('bot-clear').hidden = query === ''
+    $('bot-all').textContent = searchField.hidden ? '' : `All ${bots.length}`
+    const focused = (document.activeElement as HTMLElement | null)?.closest?.<HTMLElement>('.bot-row')?.dataset.bot
+    if (failed) {
+      const last = pickedBot()
+      list.replaceChildren(note('mk-refresh', 'error', 'Couldn’t load your bots', last ? `Your last bot, ${last.name}, is still picked.` : '', { label: 'Try again', run: () => void reload() }))
+    } else if (bots.length === 0) {
+      list.replaceChildren(note('lock-icon', 'muted', `No bots for ${ROLE} yet`, `An admin shares presets and general bots with each role. Ask them to share one with ${ROLE}.`))
+    } else {
+      const groups = pickerGroups(feed!, query)
+      let marked = false
+      const row = (bot: PickerBot): HTMLButtonElement => {
+        const current = !marked && bot.id === picked
+        marked ||= current
+        return rowElement(bot, current)
+      }
+      list.replaceChildren(...(groups.length === 0
+        ? [note('search-icon', 'muted', `No bot matches ‘${query.trim()}’`, `Clear the search to see all ${bots.length}.`)]
+        : groups.flatMap(group => [tag('div', 'group-label', group.label), ...group.bots.map(row)])))
+    }
+    if (focused) list.querySelector<HTMLElement>(`.bot-row[data-bot="${CSS.escape(focused)}"]`)?.focus()
+    fadeList()
+  }
+
+  function fadeList(): void {
+    list.toggleAttribute('data-more', list.scrollTop + list.clientHeight < list.scrollHeight - 1)
+  }
+
+  function showCard(row: Element | null): void {
+    const bot = listed().find(entry => entry.id === (row as HTMLElement | null)?.dataset.bot)
+    card.hidden = !bot || !isOpen()
+    if (bot && card.dataset.bot !== bot.id) {
+      card.dataset.bot = bot.id
+      card.replaceChildren(...botCardParts(bot, feed!, provider))
+    }
+  }
+
+  function setQuery(query: string): void {
+    search.value = query
+    paintList()
+  }
+
+  function open(): void {
+    if (isOpen() || (chip.dataset.kind !== 'bot' && chip.dataset.kind !== 'pick')) return
+    search.value = ''
+    paintList()
+    reveal(menu, true, 'left bottom')
+    chip.setAttribute('aria-expanded', 'true')
+    fadeList()
+    if (!searchField.hidden) search.focus()
+    else (list.querySelector<HTMLElement>('.bot-row.current') ?? list.querySelector<HTMLElement>('.bot-row, button'))?.focus()
+    showCard(document.activeElement?.closest('.bot-row') ?? null)
+  }
+
+  function close(refocus: boolean): void {
+    if (!isOpen()) return
+    reveal(menu, false, 'left bottom')
+    chip.setAttribute('aria-expanded', 'false')
+    card.hidden = true
+    if (refocus) chip.focus()
+  }
+
+  function pick(id: string): void {
+    picked = id
+    close(false)
+    paintChip()
+    paintPills()
+    message.focus()
+  }
+
+  function take(payload: unknown): void {
+    const next = payload === null ? null : readFeed(payload)
+    if (next === null) {
+      failed = true
+      signature = ''
+      if (isOpen()) paintList()
+      paintChip()
+      return
+    }
+    const nextSignature = JSON.stringify(next)
+    if (!failed && nextSignature === signature) return
+    failed = false
+    signature = nextSignature
+    const before = listed()
+    feed = next
+    if (isOpen()) for (const bot of before) if (!isListed(bot.id)) toast(`${bot.name} is no longer available`)
+    if (isListed(held)) picked = held
+    held = null
+    if (!isListed(picked)) picked = defaultPick()
+    paintChip()
+    paintPills()
+    if (isOpen()) paintList()
+    card.dataset.bot = ''
+  }
+
+  async function reload(): Promise<void> {
+    const result = await getJson('/api/bots')
+    take(result.ok ? result.data : null)
+  }
+
+  function onKey(event: KeyboardEvent): void {
+    if (!isOpen()) return
+    const rows = [...list.querySelectorAll<HTMLElement>('.bot-row')]
+    const at = rows.indexOf(document.activeElement as HTMLElement)
+    const move = (row: HTMLElement | undefined): void => { event.preventDefault(); row?.focus(); showCard(row ?? null) }
+    if (event.key === 'Escape') {
+      event.preventDefault()
+      if (search.value !== '') { setQuery(''); search.focus() } else close(true)
+    } else if (event.key === 'ArrowDown') move(rows[at < 0 ? 0 : Math.min(at + 1, rows.length - 1)])
+    else if (event.key === 'ArrowUp') {
+      if (at > 0) move(rows[at - 1])
+      else if (!searchField.hidden) { event.preventDefault(); search.focus() }
+    } else if (event.key === 'Enter' && event.target === search) { event.preventDefault(); rows[0]?.click() }
+    else if (event.target !== search && !searchField.hidden && event.key.length === 1 && event.key !== ' ' && !event.ctrlKey && !event.metaKey && !event.altKey) {
+      event.preventDefault()
+      search.focus()
+      setQuery(search.value + event.key)
+    }
+  }
+
+  chip.onclick = () => { if (isOpen()) close(true); else open() }
+  chip.addEventListener('keydown', onKey)
+  menu.addEventListener('keydown', onKey)
+  search.addEventListener('input', () => paintList())
+  $('bot-clear').onclick = () => { setQuery(''); search.focus() }
+  $('bot-manage').onclick = () => { close(false); dispatchEvent(new CustomEvent('quiet:show', { detail: 'bots' })) }
+  $('bot-terminal').onclick = () => { close(false); dispatchEvent(new CustomEvent('quiet:open-terminal', { detail: { restore: false } })) }
+  list.addEventListener('scroll', fadeList, { passive: true })
+  list.addEventListener('mouseover', (event) => { const row = (event.target as Element).closest('.bot-row'); if (row) showCard(row) })
+  list.addEventListener('focusin', (event) => showCard((event.target as Element).closest('.bot-row')))
+  menu.addEventListener('mouseleave', () => showCard(document.activeElement?.closest('.bot-row') ?? null))
+  document.addEventListener('click', (event) => {
+    if (isOpen() && event.target instanceof Node && ![menu, chip, card, pills].some(host => host.contains(event.target as Node))) close(false)
+  })
+
+  addEventListener('quiet:bots', (event) => take((event as CustomEvent<unknown>).detail))
+  addEventListener('quiet:collect-bot', (event) => {
+    const ask = (event as CustomEvent<BotAsk>).detail
+    const bot = inChat ? undefined : pickedBot()
+    if (bot) ask.bot = { id: bot.id, engine: bot.engine }
+    ask.pending = !inChat && feed === null && !failed
+  })
+  addEventListener('quiet:new-chat', () => {
+    inChat = false
+    chatBot = null
+    close(false)
+    if (feed !== null) picked = defaultPick()
+    paintChip()
+    paintPills()
+  })
+  addEventListener('quiet:pick-bot', (event) => {
+    const id = (event as CustomEvent<{ botId?: unknown }>).detail?.botId
+    if (typeof id !== 'string') return
+    if (feed === null) held = id
+    else if (isListed(id)) pick(id)
+    message.focus()
+  })
+  addEventListener('quiet:chat-open', () => {
+    inChat = true
+    chatBot = document.body.dataset.chatBot ?? null
+    close(false)
+    paintChip()
+  })
+  addEventListener('quiet:chat-bot', (event) => {
+    chatBot = (event as CustomEvent<string>).detail
+    if (inChat) paintChip()
+  })
+
+  void getJson('/api/providers').then(result => {
+    if (!result.ok) return
+    const known = readArray(result.data.providers).filter(entry => typeof entry.id === 'string' && typeof entry.name === 'string') as Array<{ id: string; name: string; signedIn?: unknown }>
+    names = new Map(known.map(entry => [entry.id, entry.name]))
+    $('bot-terminal-ais').textContent = known.filter(entry => entry.signedIn === true).map(entry => entry.id === 'claude' ? terminalEngineName(entry.id) : entry.name).join(', ')
+    if (isOpen()) paintList()
+  })
+  paintChip()
+}

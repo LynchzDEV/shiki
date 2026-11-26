@@ -418,8 +418,8 @@ transpiled on the fly by `GET /js/:file`:
 
 | Script | Owns |
 |---|---|
-| `shell.js` (`client/shell.ts`) | Boot: routing between welcome/history/conversation/Studio panels, dialog wiring |
-| `shell-composer.js` | The composer form: folder/model/edit chips, send |
+| `shell.js` (`client/shell.ts`) | Boot: routing between welcome/history/conversation/Studio panels, dialog wiring, the roster, and the composer's bot chip and picker (`client/bot-picker.ts`) |
+| `shell-composer.js` | The composer form: attachments, paste and drop |
 | `chat.js` | `openChat`, sending messages, rendering a chat's turns, team cards, streaming activity |
 | `studio.js` (from `client/studio.tsx` + `studio-settings.tsx`, React) | The Studio workflow graph editor, connections manager, run viewer |
 | `terminals.js` | Terminal rail, panes, xterm.js wiring, drag-to-split, drops |

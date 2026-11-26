@@ -129,7 +129,8 @@ export function botUsableBy(bot: ResolvedBot, role: Role): boolean {
   return bot.roles.includes(role)
 }
 
-const RECENT_BOTS_MAX = 4
+export const RECENT_BOTS_MAX = 4
+const RECENT_BOTS_STORED = 12
 type Recents = { lastBotId: string | null; recent: string[] }
 const recentsFile = (base: string) => join(base, 'bot-recents.json')
 
@@ -155,7 +156,7 @@ export async function readBotRecents(role: Role, base = configDir()): Promise<Re
 
 export async function recordRecentBot(role: Role, botId: string, base = configDir()): Promise<void> {
   const all = await readRecentsFile(base)
-  const recent = [botId, ...(all[role]?.recent ?? []).filter(id => id !== botId)].slice(0, RECENT_BOTS_MAX)
+  const recent = [botId, ...(all[role]?.recent ?? []).filter(id => id !== botId)].slice(0, RECENT_BOTS_STORED)
   await mkdir(base, { recursive: true, mode: 0o700 })
   await atomicJson(recentsFile(base), { ...all, [role]: { lastBotId: botId, recent } })
 }

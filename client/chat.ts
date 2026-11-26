@@ -1,9 +1,10 @@
 import { renderMarkdown } from './markdown'
 import { MORPH_EASE, MORPH_MS, blendColor, morph, reveal, rollText } from './morph'
 import { copyButton, enterIntent, errorText, getJson, postJson, readArray, showInBackground } from './shared'
-import { launchChoice, type LaunchProvider } from './shell-launch'
+import { type LaunchProvider } from './shell-launch'
+import type { BotAsk } from './bot-picker'
 import { createOutcomeStrip } from './outcome-strip'
-import { chatModeChoice, chatModeKey, chatSignal, costText, filterSlashCommands, historyAction, historyDay, historyLabel, historyOpen, mentionMarks, mentionToken, parseAgentReport, runningLabel, slashQuery, teamRows, titleFrom, turnsFrom, workedLine, type AgentJob, type ChatCommand, type HistoryItem, type PermissionView, type TeamRow, type ThreadMessage, type Turn, type TurnJob } from './chat-view'
+import { chatModeChoice, chatSignal, costText, filterSlashCommands, historyAction, historyDay, historyLabel, historyOpen, mentionMarks, mentionToken, parseAgentReport, runningLabel, slashQuery, teamRows, titleFrom, turnsFrom, workedLine, type AgentJob, type ChatCommand, type HistoryItem, type PermissionView, type TeamRow, type ThreadMessage, type Turn, type TurnJob } from './chat-view'
 import { ansiHtml, capOutput, type ToolCard, type ToolCardKind } from './tool-cards'
 import { collectRowStates, rowScrollOf, setRowScroll, trackRowScroll, type RowState } from './tool-row-scroll'
 import { createLiveFeed, steadyLiveText, type LiveFeed } from './live-text'
@@ -14,6 +15,7 @@ const RUNNING_POLL_MS = 700
 const STEP_FADE_MS = 300
 const IDLE_POLL_MS = 5000
 const TICK_MS = 1000
+const SHIKIDAN_BOT_ID = 'shikidan'
 const ENGINE_COLORS: Record<string, string> = { claude: '#d4a091', glm: '#91b0dc', codex: '#bfd38b' }
 const composer = $('composer') as HTMLFormElement
 const message = $('message') as HTMLTextAreaElement
@@ -25,9 +27,11 @@ const stage = document.querySelector('.stage') as HTMLElement
 const outcomes = createOutcomeStrip()
 composer.before(outcomes.element)
 const stored = (key: string): string | null => { try { return localStorage.getItem(key) } catch { return null } }
-const keep = (key: string, value: string): void => { try { localStorage.setItem(key, value) } catch {} }
+const toast = (detail: string): void => { dispatchEvent(new CustomEvent('quiet:toast', { detail })) }
 
 let root: string | null = null
+let rootBot: string | null | undefined
+let sendWhenBotsLoad = false
 let easterEggRun: AbortController | null = null
 let rootCwd: string | null = null
 let running = false
@@ -847,7 +851,7 @@ async function refresh(): Promise<void> {
     chatError(`Could not reach the chat: ${errorText(thread)}. Retrying…`); schedule(); return
   }
   clearChatError()
-  const all = readArray(jobs.ok ? jobs.data.jobs : []) as unknown as Array<AgentJob & TurnJob & { threadRoot?: string; purpose?: string; project?: string | null; cwd?: string | null }>
+  const all = readArray(jobs.ok ? jobs.data.jobs : []) as unknown as Array<AgentJob & TurnJob & { threadRoot?: string; purpose?: string; project?: string | null; cwd?: string | null; bot?: string }>
   const turnsJobs = all.filter(job => job.threadRoot === root)
   agents = all.filter(job => job.purpose !== 'chat')
   const rootJob = all.find(job => job.id === root)
@@ -855,6 +859,7 @@ async function refresh(): Promise<void> {
     document.body.dataset.chatEngine = rootJob.engine
     dispatchEvent(new Event('quiet:chat-engine'))
   }
+  if (rootJob !== undefined) showChatBot(typeof rootJob.bot === 'string' ? rootJob.bot : null)
   rootCwd = rootJob?.cwd ?? null
   const project = rootJob?.project ?? null
   threadVersions = (thread.data.versions ?? {}) as Record<string, VersionEntry>
@@ -1002,14 +1007,29 @@ async function ensureHome(): Promise<string | null> {
   return askHome(status.data.reason === 'home' ? 'Your projects share only your home folder. Pick the folder that holds them.' : 'No projects yet. Type the folder where your projects live.', candidates)
 }
 
-async function createChat(options: { engine: string; model: string; cwd: string; prompt: string; images: string[]; mode: string | null; project: string | null }): Promise<void> {
-  const result = await postJson('/api/jobs', { engine: options.engine, ...(options.model ? { model: options.model } : {}), ...(options.mode === null ? {} : { permissionMode: options.mode }), cwd: options.cwd, prompt: options.prompt, label: titleFrom(options.prompt), purpose: 'chat', edit: stored('skd.shell.edit') === '1', ...(options.project ? { project: options.project } : {}), ...(options.images.length > 0 ? { images: options.images.map(path => ({ path })) } : {}) })
+type ChatStart = { engine: string; cwd: string; prompt: string; images: string[]; bot?: string; model?: string; project?: string; edit?: boolean; permissionMode?: string }
+
+function showChatBot(bot: string | null): void {
+  rootBot = bot
+  const shown = bot ?? SHIKIDAN_BOT_ID
+  if (document.body.dataset.chatBot === shown) return
+  document.body.dataset.chatBot = shown
+  dispatchEvent(new CustomEvent('quiet:chat-bot', { detail: shown }))
+}
+
+function askBot(): BotAsk {
+  const ask: BotAsk = { bot: null, pending: false }
+  dispatchEvent(new CustomEvent('quiet:collect-bot', { detail: ask }))
+  return ask
+}
+
+async function createChat(start: ChatStart): Promise<void> {
+  const result = await postJson('/api/jobs', { purpose: 'chat', ...(start.bot ? { bot: start.bot } : {}), engine: start.engine, ...(start.model ? { model: start.model } : {}), ...(start.project ? { project: start.project } : {}), ...(start.edit === undefined ? {} : { edit: start.edit }), ...(start.permissionMode ? { permissionMode: start.permissionMode } : {}), cwd: start.cwd, prompt: start.prompt, label: titleFrom(start.prompt), ...(start.images.length > 0 ? { images: start.images.map(path => ({ path })) } : {}) })
   if (!result.ok) { chatError(errorText(result)); return }
   root = String(result.data.id)
-  if (options.model) keep(`skd.chat.model.${root}`, options.model)
-  if (options.mode !== null) keep(chatModeKey(root), options.mode)
   document.body.dataset.chat = root
-  document.body.dataset.chatEngine = options.engine
+  document.body.dataset.chatEngine = start.engine
+  showChatBot(start.bot ?? SHIKIDAN_BOT_ID)
   setUrl(root)
   dispatchEvent(new CustomEvent('quiet:chat-agents', { detail: root }))
   dispatchEvent(new CustomEvent('quiet:chat-open', { detail: root }))
@@ -1017,21 +1037,17 @@ async function createChat(options: { engine: string; model: string; cwd: string;
 }
 
 async function startChat(prompt: string, images: string[]): Promise<void> {
+  const { bot } = askBot()
+  if (bot === null) { chatError('Pick a bot to start'); return }
   const home = await ensureHome()
   if (!home) return
-  await providersReady
-  const choice = launchChoice(providers, stored('skd.shell.engine'), stored('skd.shell.model'))
-  if (!choice.engine) { chatError('No AI is connected yet. Add one in Studio → Manage AIs.'); return }
-  const project = stored('skd.shell.project')
-  const mode = choice.engine === 'codex' ? null : chatModeChoice(null, stored)
-  await createChat({ engine: choice.engine, model: choice.model, cwd: home, prompt, images, mode, project })
+  await createChat({ bot: bot.id, engine: bot.engine, cwd: home, prompt, images })
 }
 
 addEventListener('quiet:start-chat', (event) => {
-  const detail = (event as CustomEvent<{ engine: string; model?: string; cwd: string; prompt: string }>).detail
+  const detail = (event as CustomEvent<{ engine: string; model?: string; cwd: string; prompt: string; project?: string; edit?: boolean; permissionMode?: string }>).detail
   show('conversation')
-  const mode = detail.engine === 'codex' ? null : chatModeChoice(null, stored)
-  void createChat({ engine: detail.engine, model: detail.model ?? '', cwd: detail.cwd, prompt: detail.prompt, images: [], mode, project: stored('skd.shell.project') })
+  void createChat({ engine: detail.engine, model: detail.model, cwd: detail.cwd, prompt: detail.prompt, images: [], project: detail.project, edit: detail.edit, permissionMode: detail.permissionMode })
 })
 
 function restoreComposer(text: string, images: string[]): void {
@@ -1080,6 +1096,7 @@ async function sendMessage(prompt: string, images: string[] = []): Promise<void>
 }
 
 function replyChoices(): { model?: string; permissionMode?: string } {
+  if (rootBot !== null || root === null) return {}
   const model = stored(`skd.chat.model.${root}`)
   const engine = document.body.dataset.chatEngine
   return {
@@ -1156,6 +1173,8 @@ async function pollJobs(): Promise<void> {
 export function openChat(id: string): void {
   clearEasterEgg()
   root = id
+  rootBot = undefined
+  delete document.body.dataset.chatBot
   agents = []
   shownTurns = []
   closeLiveText()
@@ -1179,6 +1198,14 @@ composer.onsubmit = (event) => {
   event.preventDefault()
   const prompt = message.value.trim()
   if (!prompt || (running && !root)) return
+  if (!root) {
+    const ask = askBot()
+    if (ask.bot === null) {
+      if (ask.pending) sendWhenBotsLoad = true
+      else toast('Pick a bot to start')
+      return
+    }
+  }
   closeSlashMenu()
   closeMentionMenu()
   if (isBadApple(prompt)) {
@@ -1485,12 +1512,22 @@ message.addEventListener('keydown', event => {
 })
 
 addEventListener('quiet:chat-agents', (event) => outcomes.setSource(`chat=${encodeURIComponent((event as CustomEvent<string>).detail)}`))
-addEventListener('quiet:new-chat', () => { clearEasterEgg(); outcomes.setSource(null); liveShown.clear(); liveRendered = new WeakMap(); root = null; agents = []; shownTurns = []; threadVersions = {}; branchPoints = []; pendingFrom = null; paintComposerBanner(); closeLiveText(); messages.replaceChildren(); paintQueue([]); setRunning(false); stopPolling(); setUrl(null); delete document.body.dataset.chat; delete document.body.dataset.chatEngine; dispatchEvent(new CustomEvent('quiet:activity-scope', { detail: null })) })
+addEventListener('quiet:new-chat', () => { clearEasterEgg(); outcomes.setSource(null); liveShown.clear(); liveRendered = new WeakMap(); root = null; rootBot = undefined; agents = []; shownTurns = []; threadVersions = {}; branchPoints = []; pendingFrom = null; paintComposerBanner(); closeLiveText(); messages.replaceChildren(); paintQueue([]); setRunning(false); stopPolling(); setUrl(null); delete document.body.dataset.chat; delete document.body.dataset.chatEngine; delete document.body.dataset.chatBot; dispatchEvent(new CustomEvent('quiet:activity-scope', { detail: null })) })
 addEventListener('quiet:open-chat', (event) => openChat((event as CustomEvent<string>).detail))
+addEventListener('quiet:bots', (event) => {
+  if (!sendWhenBotsLoad) return
+  sendWhenBotsLoad = false
+  const loaded = (event as CustomEvent<unknown>).detail !== null
+  setTimeout(() => {
+    if (root) return
+    if (loaded) composer.requestSubmit()
+    else toast('Couldn’t load your bots, so the message wasn’t sent. Try again.')
+  }, 0)
+})
 addEventListener('quiet:show', (event) => { if ((event as CustomEvent<string>).detail === 'conversation') schedule(); else stopPolling() })
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') schedule(); else stopPolling() })
 
-const providersReady = getJson('/api/providers').then(result => {
+void getJson('/api/providers').then(result => {
   if (result.ok) providers = (readArray(result.data.providers) as unknown as LaunchProvider[]).filter(item => typeof item.id === 'string')
 })
 addEventListener('quiet:screen', (event) => { if ((event as CustomEvent<string>).detail === 'history') void pollJobs() })

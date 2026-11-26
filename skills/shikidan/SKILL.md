@@ -64,7 +64,7 @@ The browser handles what the CLI can't: revealing or rotating secrets, editing w
 
 | Symptom | Fix |
 |---|---|
-| `Claude Code native binary not found` | Claude Code isn't installed or isn't on PATH. Install it, or pick another AI in the chat's AI chip. |
+| `Claude Code native binary not found` | Claude Code isn't installed or isn't on PATH. Install it, or start the chat with a bot that uses another AI. |
 | `glm: unavailable (zaiAuthToken not configured)` | Add GLM in Studio, or `shiki roles set execute claude --model sonnet` |
 | `cwd must be under $HOME` | Move or clone the repo under home. On WSL that means never under `/mnt/c`. |
 | Port 7777 used by something else | `SKD_PORT=7778 bun start`, then `--url http://127.0.0.1:7778` |

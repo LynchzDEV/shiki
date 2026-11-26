@@ -3,7 +3,7 @@ import { z, ZodError } from 'zod'
 
 import { requireLocal } from '../auth'
 import { engineStatus, isFailure, validateBotInput } from '../bot-validation'
-import { PHASE1_ROLE, SHIKIDAN_BOT, botUsableBy, createBotStore, readBotRecents, readRemovedBots, readRoster, resolveBot, resolveDraftBot, saveRoster, type Bot } from '../bots'
+import { PHASE1_ROLE, RECENT_BOTS_MAX, SHIKIDAN_BOT, botUsableBy, createBotStore, readBotRecents, readRemovedBots, readRoster, resolveBot, resolveDraftBot, saveRoster, type Bot } from '../bots'
 import type { JobManager } from '../jobs'
 import { engineSupportsResume, type EngineResolver } from '../jobs-engine-iface'
 import { PolicyError, effectiveProjects, effectiveTools, powerTag, readPolicy, setAccess, setReadProjects, type Access, type Policy } from '../tool-policy'
@@ -52,7 +52,7 @@ export function botsRoutes(manager: JobManager, resolver: EngineResolver): Elysi
       return {
         bots: all,
         removed: Object.entries(await readRemovedBots()).filter(([id]) => !stored.has(id)).map(([id, bot]) => ({ id, ...bot })),
-        recent: recents.recent.filter(id => usable.has(id)),
+        recent: recents.recent.filter(id => usable.has(id)).slice(0, RECENT_BOTS_MAX),
         lastBotId: recents.lastBotId !== null && usable.has(recents.lastBotId) ? recents.lastBotId : null,
       }
     })

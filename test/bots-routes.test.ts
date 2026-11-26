@@ -193,6 +193,18 @@ describe('bots CRUD', () => {
     expect(body.lastBotId).toBeNull()
   })
 
+  test('recent still lists 4 usable bots after one of them is deleted', async () => {
+    const app = buildApp()
+    for (const id of ['a', 'b', 'c', 'd', 'e']) {
+      await createBotStore().save(storedBot({ id }))
+      await recordRecentBot('admin', id)
+    }
+    const recent = async (): Promise<string[]> => ((await (await send(app, 'GET', '/api/bots')).json()) as { recent: string[] }).recent
+    expect(await recent()).toEqual(['e', 'd', 'c', 'b'])
+    await send(app, 'DELETE', '/api/bots/e')
+    expect(await recent()).toEqual(['d', 'c', 'b', 'a'])
+  })
+
   test('a personal bot is listed with its preset engine, model, tools and projects', async () => {
     const store = createBotStore()
     await store.save(storedBot({ id: 'preset-one', kind: 'preset', engine: 'claude', model: 'sonnet', allowedModels: ['sonnet'] }))

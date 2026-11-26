@@ -143,6 +143,7 @@ const BODY = `
       <section id="welcome" class="welcome" aria-labelledby="welcome-title">
         <h1 id="welcome-title" class="welcome-logo"><img src="/logo-wide.png" alt="Shikidan" width="440" height="165"></h1>
         <p>What should your team build today?</p>
+        <div class="recent-bots" id="recent-bots" hidden></div>
       </section>
 
       <section id="history" class="history content-width" aria-labelledby="history-title" hidden>
@@ -167,20 +168,18 @@ const BODY = `
     </div>
 
     <div class="composer-area content-width">
-      <div class="popover chip-menu" id="project-menu" role="menu" hidden></div>
-      <div class="popover chip-menu model-menu" id="model-menu" role="menu" hidden></div>
-      <div class="popover chip-menu" id="mode-menu" role="menu" hidden></div>
+      <div class="popover bot-menu" id="bot-menu" hidden>
+        <div class="bot-search" id="bot-search-field" hidden><svg aria-hidden="true"><use href="#search-icon"/></svg><input id="bot-search" type="text" placeholder="Find a bot" aria-label="Find a bot" autocomplete="off" spellcheck="false"><small id="bot-count"></small><button type="button" class="bot-clear" id="bot-clear" aria-label="Clear the search" hidden><svg aria-hidden="true"><use href="#close-icon"/></svg></button></div>
+        <div class="bot-list" id="bot-list" aria-label="Bots"></div>
+        <div class="divider"></div>
+        <button type="button" class="bot-foot" id="bot-manage"><svg aria-hidden="true"><use href="#bot-icon"/></svg><span>Manage bots</span><small id="bot-all"></small></button>
+        <button type="button" class="bot-foot" id="bot-terminal"><svg aria-hidden="true"><use href="#terminal-icon"/></svg><span>New terminal instead</span><small id="bot-terminal-ais"></small></button>
+      </div>
+      <div class="bot-card" id="bot-card" hidden></div>
       <form id="composer" class="composer nui-neuromorphic-inset">
         <div class="composer-banner" id="composer-banner" hidden><span id="composer-banner-text"></span><button type="button" class="text-button" id="composer-banner-cancel">Cancel</button></div>
         <div id="attach-tray" class="attach-tray" hidden></div>
-        <span class="chip-group" id="chip-group" data-expanded="false">
-          <button type="button" class="chip" id="project-chip" aria-expanded="false" aria-controls="project-menu" title="Project for this chat"><svg><use href="#folder-icon"/></svg><span id="project-name">Project</span></button>
-          <span class="chip-extra chat-chip-extra" id="chip-extra" inert>
-            <button type="button" class="chip" id="model-chip" aria-expanded="false" aria-controls="model-menu" title="AI for this chat"><img id="model-logo" src="/providers/claude.svg" alt=""><span id="model-name">Chat default</span><svg class="caret-sm"><use href="#chevron-icon"/></svg></button>
-            <button type="button" class="chip chat-mode-chip" id="mode-chip" aria-expanded="false" aria-controls="mode-menu" title="Permission mode for the next reply" hidden><svg><use href="#lock-icon"/></svg><span id="mode-name">My settings</span><svg class="caret-sm"><use href="#chevron-icon"/></svg></button>
-            <button type="button" class="chip off" id="edit-chip" aria-pressed="false" title="Let the chat edit directly"><svg><use href="#pencil-icon"/></svg></button>
-          </span>
-        </span>
+        <button type="button" class="chip bot-chip" id="bot-chip" data-kind="pending"></button>
         <textarea id="message" rows="1" placeholder="Write a message here…" aria-label="Message" required></textarea>
         <span class="ctx-meter" id="ctx-meter" hidden title="Excludes stopped replies"><svg viewBox="0 0 20 20" aria-hidden="true"><circle class="track" cx="10" cy="10" r="7.5"></circle><circle class="fill" cx="10" cy="10" r="7.5"></circle></svg><span id="ctx-text"></span></span>
         <button type="button" id="attach-files" class="round touch-only" aria-label="Attach files" title="Attach files"><svg><use href="#clip-icon"/></svg></button><input type="file" multiple id="attach-input" hidden>
