@@ -165,9 +165,9 @@ export async function uploadDrop(file: File): Promise<string> {
   return payload.path
 }
 
-export const PHONE_QUERY = '(max-width: 600px)'
-export const PHONE_TERMINAL_QUERY = '(max-width: 600px), (orientation: landscape) and (max-height: 500px) and (pointer: coarse)'
-export const DUO_OPEN_QUERY = '(min-width: 901px) and (max-width: 1100px) and (pointer: coarse) and (orientation: landscape)'
+export const PHONE_QUERY = '(max-width: 899px)'
+export const PHONE_TERMINAL_QUERY = '(max-width: 899px), (orientation: landscape) and (max-height: 500px) and (pointer: coarse)'
+export const DUO_OPEN_QUERY = '(min-width: 900px) and (max-width: 1100px) and (pointer: coarse) and (orientation: landscape)'
 
 const matches = (query: string): boolean => typeof matchMedia === 'function' && matchMedia(query).matches
 export const isPhone = (): boolean => matches(PHONE_QUERY)

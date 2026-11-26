@@ -29,7 +29,7 @@ const openDrawer = (): void => { if (shell().classList.contains('collapsed')) by
 
 beforeAll(async () => {
   Object.assign(globalThis, {
-    window, document: doc, Element: window.Element, HTMLElement: window.HTMLElement, Node: window.Node, Event: window.Event, CustomEvent: window.CustomEvent,
+    window, document: doc, customElements: window.customElements, Element: window.Element, HTMLElement: window.HTMLElement, Node: window.Node, Event: window.Event, CustomEvent: window.CustomEvent,
     localStorage: window.localStorage, location: window.location, history: window.history, getComputedStyle: window.getComputedStyle,
     matchMedia: (query: string) => ({ get matches() { return phone && query === PHONE_TERMINAL_QUERY }, media: query, addEventListener() {}, removeEventListener() {} }),
     requestAnimationFrame: (run: () => void) => setTimeout(run, 0),

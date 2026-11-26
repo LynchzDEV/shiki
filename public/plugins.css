@@ -103,7 +103,7 @@
 .mk-link-add button { justify-self: start; }
 .plugin-screen, .mk-cols, .mk-dialog > section { min-width: 0; max-width: 100%; }
 .mk-dialog > section { max-height: calc(100dvh - 32px); overflow: auto; }
-@media (max-width: 600px) {
+@media (max-width: 899px) {
   .plugin-launch-fields { grid-template-columns: minmax(0, 1fr); }
   .mk-dialog > section { width: min(520px, calc(100vw - 32px)); }
   .mk-dialog footer, .mk-market-add, .mk-board-bar { flex-wrap: wrap; }

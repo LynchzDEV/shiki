@@ -1,4 +1,4 @@
-import { getJson, readArray, readRecord, type JsonRecord } from './shared'
+import { PHONE_QUERY, getJson, readArray, readRecord, type JsonRecord } from './shared'
 
 type FlowJob = { id: string; label: string; engine: string; runId: string; nodeId: string; startedAt: number }
 type RunNames = { label: string | null; steps: Map<string, string> }
@@ -78,6 +78,6 @@ const agents = typeof document === 'undefined' ? null : document.getElementById(
 if (agents !== null && document.getElementById('flow-agents') !== null && document.getElementById('open-agents') !== null) {
   const poll = (): void => { if (agents.open && !document.hidden) void refreshFlowAgents() }
   document.getElementById('open-agents')!.addEventListener('click', () => setTimeout(poll))
-  addEventListener('quiet:flow-watch', () => { if (agents.open && matchMedia('(max-width: 600px)').matches) agents.close() })
+  addEventListener('quiet:flow-watch', () => { if (agents.open && matchMedia(PHONE_QUERY).matches) agents.close() })
   setInterval(poll, POLL_MS)
 }

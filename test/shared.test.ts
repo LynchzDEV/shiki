@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test'
 
-import { DUO_OPEN_QUERY, PHONE_TERMINAL_QUERY, enterIntent, errorText, getJson, pathsFromUriList, shellQuote, streamJobLog } from '../client/shared'
+import { DUO_OPEN_QUERY, PHONE_QUERY, PHONE_TERMINAL_QUERY, enterIntent, errorText, getJson, pathsFromUriList, shellQuote, streamJobLog } from '../client/shared'
 
 const originalFetch = globalThis.fetch
 
@@ -145,4 +145,9 @@ describe('enterIntent', () => {
     expect(enterIntent({ ...enter, isComposing: true }, false)).toBe('none')
     expect(enterIntent({ ...enter, key: 'a' }, false)).toBe('none')
   })
+})
+
+test('the phone layout applies below 900px page width', () => {
+  expect(PHONE_QUERY).toBe('(max-width: 899px)')
+  expect(PHONE_TERMINAL_QUERY.startsWith('(max-width: 899px)')).toBe(true)
 })

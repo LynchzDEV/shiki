@@ -246,7 +246,7 @@ input:focus-visible, select:focus-visible, textarea:focus-visible { border-color
 }
 .mk-cols, .connections-view, .mk-dialog > section { min-width: 0; max-width: 100%; }
 .mk-dialog > section { max-height: calc(100dvh - 32px); overflow: auto; }
-@media (max-width: 600px) {
+@media (max-width: 899px) {
   #root { padding: 0 14px; }
   .connections-view { grid-template-columns: minmax(0, 1fr); padding-top: 8px; }
   .connection-list { display: flex; flex-wrap: wrap; gap: 12px; }

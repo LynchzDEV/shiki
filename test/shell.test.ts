@@ -58,7 +58,7 @@ describe('quiet shell', () => {
 
   test('on a narrow screen the flow actions wrap under the title and a row keeps its graph beside the name', async () => {
     const quiet = await Bun.file(join(import.meta.dir, '../public/quiet.css')).text()
-    const narrow = [...quiet.matchAll(/@media \(max-width: 600px\) \{([^@]*)\n\}/g)].map(match => match[1]).join('\n')
+    const narrow = [...quiet.matchAll(/@media \(max-width: 899px\) \{([^@]*)\n\}/g)].map(match => match[1]).join('\n')
     expect(narrow).toContain('.flow-actions { flex: 1 1 100%; flex-wrap: wrap; justify-content: flex-end; }')
     expect(narrow).toContain('.flow-row { grid-template-columns: minmax(0, 40%) minmax(0, 1fr) 16px; gap: 10px; }')
   })

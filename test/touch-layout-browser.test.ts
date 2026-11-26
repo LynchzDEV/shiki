@@ -85,10 +85,10 @@ describe.skipIf(chromiumPath === undefined)('touch layouts in Chromium', () => {
     await page.context().close()
   }, 60000)
 
-  test('on iPhone Duo open the Waiting panel, Agents and Flow open beside the 320px sessions list, never over it', async () => {
+  test('on iPhone Duo open the Waiting panel, Agents and Flow open beside the half-width sessions list, never over it', async () => {
     const page = await open(DUO_OPEN)
     expect(await page.evaluate(query => matchMedia(query).matches, DUO_OPEN_QUERY)).toBe(true)
-    expect(Math.round((await page.locator('#sidebar').boundingBox())!.width)).toBe(320)
+    expect(Math.abs((await page.locator('#sidebar').boundingBox())!.width - DUO_OPEN.viewport.width / 2)).toBeLessThan(1)
     const overlays: Array<[string, string]> = [['#open-attention', '#attention'], ['#open-agents', '#agents'], ['#toggle-flow', '#flow']]
     for (const [button, overlay] of overlays) {
       await page.click(button)
@@ -96,7 +96,7 @@ describe.skipIf(chromiumPath === undefined)('touch layouts in Chromium', () => {
       const box = await page.locator(overlay).boundingBox()
       expect(box, overlay).not.toBeNull()
       expect(box!.width, overlay).toBeGreaterThan(0)
-      expect(box!.x, overlay).toBeGreaterThanOrEqual(320)
+      expect(box!.x, overlay).toBeGreaterThanOrEqual(Math.floor(DUO_OPEN.viewport.width / 2))
       await page.click(button)
       await page.waitForTimeout(400)
     }
