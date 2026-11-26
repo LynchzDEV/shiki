@@ -1,6 +1,7 @@
 import { fold, morph, reveal } from './morph'
 import { PHONE_QUERY, PHONE_TERMINAL_QUERY, enterIntent, isBackground } from './shared'
 import { initScreenActions } from './screen-actions'
+import { initBotChats } from './bot-chats'
 import './sidebar'
 import { rosterStartsOpen } from './roster'
 import './spirit'
@@ -134,7 +135,7 @@ function holdFocusInDrawer(): void {
 function setSidebarOpen(open: boolean): void {
   const covered = drawerCovers()
   sidebarShell.classList.toggle('collapsed', !open)
-  document.getElementById('phone-sessions')?.setAttribute('aria-expanded', String(open))
+  document.querySelectorAll('#phone-sessions, .chat-head-nav').forEach(toggle => toggle.setAttribute('aria-expanded', String(open)))
   if (covered !== drawerCovers()) holdFocusInDrawer()
   dispatchEvent(new Event('quiet:sidebar-toggle'))
 }
@@ -162,6 +163,7 @@ const closeDrawerOnPhone = (): void => { if (drawerLayout.matches && sidebarOpen
 addEventListener('quiet:show', (event) => { if (!isBackground(event)) closeDrawerOnPhone() })
 for (const opened of ['quiet:open-chat', 'quiet:agent-open']) addEventListener(opened, closeDrawerOnPhone)
 initScreenActions()
+initBotChats()
 document.querySelectorAll<HTMLElement>('[data-click]').forEach(button => {
   button.onclick = () => $(button.dataset.click ?? '').click()
 })

@@ -286,6 +286,16 @@ function auditSurfaces(longText: string): Audit {
   const messages = document.getElementById('messages')!
   messages.innerHTML = `<div class="msg assistant"><div class="msg-body"><div class="md"><p>${longText}</p><pre><code>${longText}</code></pre></div><article class="tool-card"><details class="tool-row" open><summary><svg></svg><svg class="tool-caret"></svg><span class="tool-verb">Ran</span><span class="tool-target">${longText}</span><span class="tool-status">done</span></summary></details></article><article class="diff-card"><header class="diff-head"><span class="diff-path">${longText}</span></header><div class="diff-body"><div class="diff-line"><span class="n">1</span><span class="n">1</span><span class="s">+</span><code>${longText}</code></div></div></article></div></div>`
   pageFits('conversation')
+  const chatCanvas = document.querySelector('.canvas') as HTMLElement
+  const chatHead = document.getElementById('chat-head')!
+  chatCanvas.dataset.screen = 'conversation'
+  chatHead.hidden = false
+  messages.insertAdjacentHTML('beforeend', '<div class="msg user" style="height: 2000px"></div>')
+  ;(document.querySelector('.stage') as HTMLElement).scrollTop = 0
+  const topGap = messages.firstElementChild!.getBoundingClientRect().top - chatHead.getBoundingClientRect().bottom
+  if (Math.abs(topGap - 20) > 0.5) misses.push(`first turn sits ${topGap.toFixed(1)}px under the chat header, not 20px`)
+  chatHead.hidden = true
+  chatCanvas.dataset.screen = ''
 
   showStage('welcome')
   const flow = document.getElementById('flow')!

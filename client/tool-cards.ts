@@ -8,6 +8,8 @@ export type DiffLine = { old: number | null; new: number | null; sign: ' ' | '+'
 
 export type EditDiff = { tool: 'Edit' | 'MultiEdit' | 'Write'; path: string; additions: number; deletions: number; lines: DiffLine[] }
 
+export type BlockedCall = { target: string; reason: string }
+
 export type ToolCard = {
   kind: ToolCardKind
   verb: string
@@ -22,6 +24,7 @@ export type ToolCard = {
   toolUseId: string
   undone: boolean
   diff: EditDiff | null
+  blocked: BlockedCall | null
 }
 
 export type ToolCardMessage = { title: string; detail: string; input: string; result: string; resultIsError: boolean; toolUseId?: string; undone?: boolean }
@@ -39,6 +42,8 @@ const KIND_BY_TITLE: Record<string, ToolCardKind> = {
   Agent: 'agent',
 }
 
+const BLOCKED = 'Blocked: '
+const BLOCKED_TARGET_FIELDS = ['file_path', 'path', 'pattern', 'url']
 const OUTPUT_MAX_LINES = 400
 const OUTPUT_MAX_CHARS = 20_000
 const EXIT_LINE = /^Exit code (\d+)$/
@@ -127,6 +132,13 @@ export function editDiff(title: string, input: Record<string, unknown>): EditDif
   return lines.length > 0 ? { tool: 'MultiEdit', path, additions, deletions, lines } : null
 }
 
+function blockedCall(title: string, input: Record<string, unknown>, result: string): BlockedCall | null {
+  if (!result.startsWith(BLOCKED)) return null
+  const fields = title === 'Bash' ? ['command', ...BLOCKED_TARGET_FIELDS] : BLOCKED_TARGET_FIELDS
+  const value = fields.map(field => textOf(input[field])).find(text => text !== '')
+  return { target: value === undefined ? title : `${title} · ${value}`, reason: result.slice(BLOCKED.length) }
+}
+
 function summaryFor(card: Omit<ToolCard, 'summary'>, title: string, input: Record<string, unknown>, isImage: boolean): string {
   switch (card.kind) {
     case 'read':
@@ -178,6 +190,7 @@ export function toolCard(message: ToolCardMessage, turnRunning: boolean, index: 
     toolUseId: message.toolUseId ?? '',
     undone: message.undone === true,
     diff: kind === 'edit' ? editDiff(message.title, input) : null,
+    blocked: blockedCall(message.title, input, message.result),
   }
   return { ...partial, summary: summaryFor(partial, message.title, input, isImage) }
 }

@@ -28,6 +28,7 @@ const markup = `<div class="sb-shell" id="sb-shell">
         <div id="term-park" hidden></div>
       </div>
     </section>
+    <header id="chat-head" class="chat-head" hidden><span id="chat-head-tile"></span><strong id="chat-head-name"></strong><span id="chat-head-status"></span><span id="chat-head-about"></span><span class="chat-chats"><button type="button" id="chat-chats" hidden></button></span></header>
     <div class="stage">
       <section id="welcome" class="welcome" aria-labelledby="welcome-title"><h1 id="welcome-title">A little space to build.</h1></section>
       <section id="history" class="history content-width" aria-labelledby="history-title" hidden><header class="history-heading"><h1 id="history-title">History <span id="history-count"></span></h1></header><div class="history-list" id="history-list"></div></section>
@@ -41,6 +42,7 @@ const markup = `<div class="sb-shell" id="sb-shell">
     </div>
     <div class="composer-area content-width">
       <form id="composer" class="composer"><div class="composer-banner" id="composer-banner" hidden><span id="composer-banner-text"></span><button type="button" class="text-button" id="composer-banner-cancel">Cancel</button></div><textarea id="message" rows="1" placeholder="Write a message here…" aria-label="Message"></textarea><span class="ctx-meter" id="ctx-meter" hidden><span id="ctx-text"></span></span><button type="submit" class="round send" aria-label="Send message"><svg><use href="#arrow-icon"/></svg></button></form>
+      <div class="chat-notice" id="chat-notice" hidden><span id="chat-notice-spirit"></span><button type="button" id="chat-notice-new">New chat</button></div>
     </div>
     </div>
     <dialog id="live-launch" class="access-dialog flat" aria-labelledby="live-launch-title">

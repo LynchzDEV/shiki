@@ -1,0 +1,398 @@
+import { beforeAll, expect, test } from 'bun:test'
+import { JSDOM, VirtualConsole } from 'jsdom'
+
+import { ShellPage } from '../server/views/shell'
+
+const page = ShellPage({ workspaceDir: '/work' })
+const virtualConsole = new VirtualConsole()
+virtualConsole.on('jsdomError', () => {})
+const { window } = new JSDOM(`<body>${page.slice(page.indexOf('<body>') + 6, page.indexOf('</body>'))}</body>`, { url: 'http://127.0.0.1:7777/', pretendToBeVisual: true, virtualConsole })
+const doc = window.document
+
+const GONE = 'This bot is no longer available'
+const REMOVED_AT = '2026-11-20T09:00:00.000Z'
+const REMOVED_DAY = new Date(REMOVED_AT).toLocaleDateString([], { month: 'short', day: 'numeric' })
+const bot = (id: string, name: string, look: [string, string], power: string, extra: Record<string, unknown> = {}) => ({
+  id, name, description: '', kind: 'preset', ownerId: 'owner', presetId: null, look: { kind: look[0], palette: look[1] }, engine: 'claude', model: 'sonnet', allowedModels: [], instructions: '', starters: [],
+  tools: { read: false, edit: false, web: false }, projects: [], roles: ['admin'], canAsk: [], limits: {}, power, usable: true, unavailable: null, ...extra,
+})
+const feed = {
+  bots: [
+    bot('shikidan', 'Shikidan', ['mochi', 'lilac'], 'full', { tools: { read: true, edit: true, web: true } }),
+    bot('grill', 'Biz grill bot', ['kitsune', 'peach'], 'talk', { description: 'Grills your pitch like a CFO would.', tools: { read: false, edit: false, web: true }, instructions: 'Act as a tough buyer.' }),
+    bot('churn', 'Churn analyst', ['kumo', 'sky'], 'read', { description: 'Finds churn reasons.', usable: false, unavailable: GONE }),
+    bot('mine', 'Pricing coach', ['ofuda', 'mint'], 'talk', { kind: 'personal', presetId: 'p-gone', usable: false, unavailable: GONE }),
+  ],
+  recent: [], lastBotId: 'grill', removed: [{ id: 'p-gone', name: 'Pricing preset', look: { kind: 'ofuda', palette: 'mint' }, removedAt: REMOVED_AT }, { id: 'helper', name: 'Old helper', look: { kind: 'kumo', palette: 'mint' }, removedAt: REMOVED_AT }],
+}
+const root = (id: string, botId?: string) => ({ id, threadRoot: id, purpose: 'chat', engine: 'claude', cwd: '/work', label: id, status: 'done', startedAt: 1000, endedAt: 2000, ...(botId ? { bot: botId } : {}) })
+const roots: Record<string, Record<string, unknown>> = { 'c-grill': root('c-grill', 'grill'), 'c-grill-2': root('c-grill-2', 'grill'), 'c-old': root('c-old'), 'c-churn': root('c-churn', 'churn'), 'c-flip': root('c-flip', 'grill'), 'c-fold': { ...root('c-fold'), endedAt: 19_000 }, 'c-three': root('c-three'), 'c-mine': root('c-mine', 'mine'), 'c-helper': root('c-helper', 'helper') }
+const prompt = (jobId: string, text: string) => ({ role: 'user', kind: 'prompt', jobId, ts: 1000, text })
+const threads: Record<string, unknown[]> = {
+  'c-grill': [
+    prompt('c-grill', 'Run the pricing script on the Q3 sheet.'),
+    { role: 'assistant', kind: 'tool', jobId: 'c-grill', title: 'Bash', detail: 'python pricing.py --quarter q3', input: JSON.stringify({ command: 'python pricing.py --quarter q3' }), result: 'Blocked: Biz grill bot can’t run commands or change files. It can only talk.', resultIsError: true },
+    { role: 'assistant', kind: 'text', jobId: 'c-grill', text: 'I can’t run scripts here.' },
+  ],
+  'c-churn': [
+    prompt('c-churn', 'Summarise the top churn reasons.'),
+    { role: 'assistant', kind: 'tool', jobId: 'c-churn', title: 'Read', detail: 'eiz/reports/churn-q1.csv', input: JSON.stringify({ file_path: '/work/eiz/reports/churn-q1.csv' }), result: 'a,b\n1,2\n', resultIsError: false },
+    { role: 'assistant', kind: 'text', jobId: 'c-churn', text: 'Three reasons cover most churn.' },
+  ],
+}
+const ranTool = (jobId: string, index: number) => ({ role: 'assistant', kind: 'tool', jobId, title: 'Read', detail: `notes/${index}.md`, input: JSON.stringify({ file_path: `/work/notes/${index}.md` }), result: 'ok', resultIsError: false })
+const blockedTool = (jobId: string) => ({ role: 'assistant', kind: 'tool', jobId, title: 'Bash', detail: 'rm -rf build', input: JSON.stringify({ command: 'rm -rf build' }), result: 'Blocked: Shikidan can’t delete files here.', resultIsError: true })
+threads['c-fold'] = [prompt('c-fold', 'Read my notes.'), ...[1, 2, 3, 4, 5].map(index => ranTool('c-fold', index)), blockedTool('c-fold'), { role: 'assistant', kind: 'text', jobId: 'c-fold', text: 'Read them all.' }]
+threads['c-three'] = [prompt('c-three', 'Read three notes.'), ...[1, 2, 3].map(index => ranTool('c-three', index)), blockedTool('c-three'), { role: 'assistant', kind: 'text', jobId: 'c-three', text: 'Done.' }]
+const chatItem = (id: string, title: string, botId: string, updatedAt: number) => ({ kind: 'chat', id, title, updatedAt, project: null, bot: botId, running: false, agents: [] })
+const historyItems = [chatItem('c-grill', 'Pricing page objections', 'grill', Date.now() - 60_000), chatItem('c-grill-2', 'Grill the Q3 pitch', 'grill', Date.now() - 3_600_000), chatItem('c-old', 'Old chat', 'shikidan', Date.now() - 7_200_000), chatItem('c-churn', 'Churn reasons', 'churn', Date.now() - 9_000_000)]
+const requests: Array<{ url: string; method: string; body: Record<string, unknown> }> = []
+const flush = async (times = 12): Promise<void> => { for (let index = 0; index < times; index++) await new Promise(resolve => setTimeout(resolve, 0)) }
+const byId = (id: string): HTMLElement => doc.getElementById(id) as HTMLElement
+const head = (): HTMLElement => byId('chat-head')
+const openChat = async (id: string): Promise<void> => { dispatchEvent(new window.CustomEvent('quiet:open-chat', { detail: id })); await flush(16) }
+const key = (target: Element, name: string): void => { target.dispatchEvent(new window.KeyboardEvent('keydown', { key: name, bubbles: true, cancelable: true })) }
+let feedVersion = 0
+const repaintInPlace = async (): Promise<void> => { dispatchEvent(new window.CustomEvent('quiet:bots', { detail: { ...feed, recent: [`v${++feedVersion}`] } })); await flush() }
+const chatsMenu = (): HTMLElement | null => doc.querySelector<HTMLElement>('.chats-menu')
+const chatRows = (): HTMLElement[] => [...(chatsMenu()?.querySelectorAll<HTMLElement>('.chats-item') ?? [])]
+
+beforeAll(async () => {
+  Object.assign(globalThis, {
+    window, document: doc, customElements: window.customElements, Element: window.Element, HTMLElement: window.HTMLElement, Node: window.Node, Event: window.Event, CustomEvent: window.CustomEvent, KeyboardEvent: window.KeyboardEvent,
+    localStorage: window.localStorage, location: window.location, history: window.history, getComputedStyle: window.getComputedStyle,
+    matchMedia: (query: string) => ({ matches: query === '(prefers-reduced-motion: reduce)', media: query, addEventListener() {}, removeEventListener() {} }),
+    requestAnimationFrame: (run: () => void) => setTimeout(run, 0),
+    cancelAnimationFrame: (id: number) => clearTimeout(id),
+    addEventListener: window.addEventListener.bind(window),
+    removeEventListener: window.removeEventListener.bind(window),
+    dispatchEvent: window.dispatchEvent.bind(window),
+    EventSource: class { onmessage = null; onerror = null; close(): void {} },
+    CSS: { escape: (value: string) => value },
+    ResizeObserver: class { observe(): void {} unobserve(): void {} disconnect(): void {} },
+  })
+  window.HTMLElement.prototype.scrollTo = () => {}
+  Object.defineProperty(globalThis, 'navigator', { configurable: true, value: { userAgent: '', clipboard: { writeText: async () => {} }, serviceWorker: { register: async () => ({}), ready: new Promise(() => {}), addEventListener() {} } } })
+  globalThis.fetch = (async (input: string, init?: RequestInit) => {
+    const url = String(input)
+    const method = init?.method ?? 'GET'
+    if (method !== 'GET') {
+      requests.push({ url, method, body: JSON.parse(String(init?.body ?? '{}')) as Record<string, unknown> })
+      if (url === '/api/jobs/c-flip/reply') return Response.json({ error: GONE }, { status: 409 })
+      return Response.json({ ok: true, id: 'turn-2' })
+    }
+    if (url === '/api/bots') return Response.json(feed)
+    if (url === '/api/providers') return Response.json({ providers: [{ id: 'claude', name: 'Claude', models: [], signedIn: true }] })
+    if (url === '/api/history') return Response.json({ items: historyItems })
+    if (url === '/api/roster') return Response.json({ pinned: [] })
+    const chat = new URL(url, 'http://x').searchParams.get('chat')
+    if (url.startsWith('/api/jobs?chat=') && chat) return Response.json({ jobs: roots[chat] ? [roots[chat]] : [] })
+    const thread = /^\/api\/jobs\/([^/]+)\/thread/.exec(url)?.[1]
+    if (thread) return Response.json({ messages: threads[thread] ?? [prompt(thread, 'Hello')], versions: {}, branchPoints: [], running: false })
+    if (url.includes('/queue')) return Response.json({ items: [] })
+    return Response.json({})
+  }) as typeof fetch
+  await import('../client/shell')
+  await import('../client/shell-composer')
+  await import('../client/chat')
+  await flush()
+})
+
+test('the header uses the bot\'s tone and name', async () => {
+  await openChat('c-grill')
+  expect(head().hidden).toBe(false)
+  expect(head().getAttribute('style')).toContain('--tone: var(--tone-peach)')
+  expect(byId('chat-head-name').textContent).toBe('Biz grill bot')
+  const spirit = byId('chat-head-tile').querySelector('shiki-spirit')!
+  expect([spirit.getAttribute('kind'), spirit.getAttribute('palette'), spirit.getAttribute('size'), spirit.getAttribute('state'), spirit.hasAttribute('track')]).toEqual(['kitsune', 'peach', '50', 'idle', true])
+  expect(byId('chat-head-status').textContent).toBe('Answered · 1 action blocked')
+  expect(head().querySelector('.chat-head-desc')?.textContent).toBe('Grills your pitch like a CFO would.')
+  const turn = doc.querySelector<HTMLElement>('#messages .msg.assistant')!
+  expect(turn.querySelector('.msg-meta strong')?.textContent).toBe('Biz grill bot')
+  expect(turn.querySelector<HTMLElement>('.avatar')!.getAttribute('style')).toContain('--tone: var(--tone-peach)')
+  expect(turn.querySelector('.avatar shiki-spirit')?.getAttribute('state')).toBe('blocked')
+  expect(turn.querySelector('.activity-line')?.textContent).toBe('Answered · 1 action blocked')
+})
+
+test('the header shows the power and Web chips', () => {
+  const chips = [...head().querySelectorAll<HTMLElement>('.chat-head-chip')]
+  expect(chips.map(chip => chip.textContent)).toEqual(['Talk only', 'Web'])
+  expect(chips.map(chip => chip.querySelector('use')?.getAttribute('href'))).toEqual(['#mk-chat', '#search-icon'])
+  expect(chips.map(chip => chip.style.getPropertyValue('--chip'))).toEqual(['var(--tone-paper)', 'var(--tone-sky)'])
+})
+
+test('a tool result starting with Blocked: renders the Blocked card with the command', () => {
+  const card = doc.querySelector<HTMLElement>('#messages .blocked-card')!
+  expect(card).not.toBeNull()
+  expect(card.querySelector('.blocked-pill')?.textContent).toBe('Blocked')
+  expect(card.querySelector('.blocked-pill use')?.getAttribute('href')).toBe('#lock-icon')
+  expect(card.querySelector('code')?.textContent).toBe('Bash · python pricing.py --quarter q3')
+  expect(card.querySelector('.blocked-why')?.textContent).toBe('Biz grill bot can’t run commands or change files. It can only talk.')
+  expect(card.querySelector('.blocked-what')?.textContent).toBe('What this bot can do')
+  expect(card.querySelector('.blocked-none')?.textContent).toBe('Nothing ran.')
+  expect(doc.querySelectorAll('#messages .tool-row')).toHaveLength(0)
+})
+
+test('What this bot can do opens the detail card', () => {
+  const link = doc.querySelector<HTMLButtonElement>('#messages .blocked-what')!
+  link.click()
+  const detail = doc.querySelector<HTMLElement>('.bot-detail')!
+  expect(detail).not.toBeNull()
+  expect(detail.querySelector('.bot-card-name')?.textContent).toBe('Biz grill bot')
+  expect(detail.querySelector('.bot-card-power strong')?.textContent).toBe('Talk only')
+  expect(detail.querySelector('.bot-card-said')?.textContent).toBe('“Act as a tough buyer.”')
+  expect(link.getAttribute('aria-expanded')).toBe('true')
+  key(detail, 'Escape')
+  expect(doc.querySelector('.bot-detail')).toBeNull()
+  expect(doc.activeElement).toBe(link)
+  expect(link.getAttribute('aria-expanded')).toBe('false')
+})
+
+test('the N chats menu lists the bot\'s chats and opens one', async () => {
+  const button = byId('chat-chats')
+  expect(button.hidden).toBe(false)
+  expect(button.textContent).toBe('2 chats')
+  button.click()
+  expect(button.getAttribute('aria-expanded')).toBe('true')
+  expect(chatRows().map(row => row.querySelector('.chats-title')?.textContent)).toEqual(['Pricing page objections', 'Grill the Q3 pitch'])
+  expect(chatRows().map(row => row.querySelector('.chats-open .check') !== null)).toEqual([true, false])
+  expect(chatRows()[1]!.querySelector('.chats-time')?.textContent).toBe('1h')
+  key(chatsMenu()!, 'Escape')
+  expect(chatsMenu()).toBeNull()
+  expect(doc.activeElement).toBe(button)
+  button.click()
+  chatRows()[1]!.querySelector<HTMLButtonElement>('.chats-open')!.click()
+  await flush(16)
+  expect(chatsMenu()).toBeNull()
+  expect(doc.body.dataset.chat).toBe('c-grill-2')
+  expect(new URL(window.location.href).searchParams.get('chat')).toBe('c-grill-2')
+})
+
+test('Rename, Export and Delete work from the chats menu', async () => {
+  const actions = (index: number): string[] => {
+    byId('chat-chats').click()
+    chatRows()[index]!.querySelector<HTMLButtonElement>('.chats-more')!.click()
+    return [...doc.querySelectorAll<HTMLElement>('.chat-chats > .row-menu .row')].map(row => row.textContent ?? '')
+  }
+  expect(actions(0)).toEqual(['Rename', 'Export as Markdown', 'Delete chat'])
+  doc.querySelector<HTMLButtonElement>('.chat-chats > .row-menu .row')!.click()
+  const input = chatsMenu()!.querySelector<HTMLInputElement>('.chats-item input')!
+  expect(input.value).toBe('Pricing page objections')
+  input.value = 'Pricing objections v2'
+  key(input, 'Enter')
+  await flush()
+  expect(requests.at(-1)).toEqual({ url: '/api/jobs/c-grill', method: 'PATCH', body: { label: 'Pricing objections v2', titleLocked: true } })
+  key(chatsMenu() ?? doc.body, 'Escape')
+
+  actions(1)
+  const exportLink = [...doc.querySelectorAll<HTMLAnchorElement>('.chat-chats > .row-menu a.row')].find(row => row.textContent === 'Export as Markdown')!
+  expect(exportLink.getAttribute('href')).toBe('/api/jobs/c-grill-2/export.md')
+  key(chatsMenu()!, 'Escape')
+
+  actions(1)
+  const remove = [...doc.querySelectorAll<HTMLButtonElement>('.chat-chats > .row-menu button.row')].find(row => row.textContent === 'Delete chat')!
+  const before = requests.length
+  remove.click()
+  expect(requests.length).toBe(before)
+  remove.click()
+  await flush()
+  expect(requests.at(-1)).toEqual({ url: '/api/jobs/c-grill-2', method: 'PATCH', body: { deleted: true } })
+})
+
+test('an old chat shows the Shikidan header', async () => {
+  await openChat('c-old')
+  expect(byId('chat-head-name').textContent).toBe('Shikidan')
+  expect(head().getAttribute('style')).toContain('--tone: var(--tone-lilac)')
+  const spirit = byId('chat-head-tile').querySelector('shiki-spirit')!
+  expect([spirit.getAttribute('kind'), spirit.getAttribute('palette')]).toEqual(['mochi', 'lilac'])
+  expect([...head().querySelectorAll('.chat-head-chip')].map(chip => chip.textContent)).toEqual(['Full access', 'Web'])
+  expect(head().querySelector('.chat-head-desc')).toBeNull()
+  expect(byId('composer').hidden).toBe(false)
+  expect(byId('chat-notice').hidden).toBe(true)
+})
+
+test('the header Sessions button opens the drawer and says whether it is open', () => {
+  const nav = head().querySelector<HTMLButtonElement>('.chat-head-nav')!
+  const before = nav.getAttribute('aria-expanded')
+  nav.click()
+  expect(nav.getAttribute('aria-expanded')).toBe(before === 'true' ? 'false' : 'true')
+  expect(byId('phone-sessions').getAttribute('aria-expanded')).toBe(nav.getAttribute('aria-expanded'))
+  nav.click()
+  expect(nav.getAttribute('aria-expanded')).toBe(before)
+})
+
+test('an unavailable bot shows the notice on load', async () => {
+  await openChat('c-churn')
+  expect(byId('composer').hidden).toBe(true)
+  const notice = byId('chat-notice')
+  expect(notice.hidden).toBe(false)
+  expect(notice.querySelector('strong')?.textContent).toBe('This bot is no longer available')
+  expect(notice.querySelector('.chat-notice-text > span')?.textContent).toBe('Its preset was removed or is no longer shared with your role. You can read this chat but not continue it.')
+  const sleeping = notice.querySelector('shiki-spirit')!
+  expect([sleeping.getAttribute('kind'), sleeping.getAttribute('palette'), sleeping.getAttribute('size'), sleeping.getAttribute('state')]).toEqual(['kumo', 'paper', '34', 'sleep'])
+  expect(byId('chat-notice-new').textContent).toBe('New chat')
+  expect(byId('chat-head-status').textContent).toBe('No longer available')
+  expect(byId('chat-head-status').dataset.tone).toBe('gone')
+  expect(head().querySelector('.chat-head-desc')?.textContent).toBe(GONE)
+  expect(head().querySelectorAll('.chat-head-chip')).toHaveLength(0)
+  expect(byId('chat-head-tile').querySelector('shiki-spirit')?.getAttribute('state')).toBe('sleep')
+  expect(doc.querySelector('#messages .avatar shiki-spirit')?.getAttribute('state')).toBe('sleep')
+  const actions = [...doc.querySelectorAll<HTMLElement>('#messages .u-actions .u-act')].map(button => button.getAttribute('aria-label'))
+  expect(actions).toEqual(['Copy'])
+  const tool = doc.querySelector<HTMLElement>('#messages .tool-row')!
+  expect(tool.dataset.kind).toBe('read')
+  expect(doc.querySelector('#messages .activity-line')?.textContent).toBe('Answered · read 1 file')
+})
+
+test('a 409 no longer available replaces the composer with the notice', async () => {
+  await openChat('c-flip')
+  expect(byId('composer').hidden).toBe(false)
+  const message = byId('message') as HTMLTextAreaElement
+  message.value = 'One more question'
+  ;(byId('composer') as HTMLFormElement).requestSubmit()
+  await flush(16)
+  expect(requests.at(-1)?.url).toBe('/api/jobs/c-flip/reply')
+  expect(byId('composer').hidden).toBe(true)
+  expect(byId('chat-notice').hidden).toBe(false)
+  expect(byId('chat-head-status').textContent).toBe('No longer available')
+  expect(doc.querySelector('#messages .chat-error')).toBeNull()
+  byId('chat-notice-new').click()
+  await flush()
+  expect(byId('composer').hidden).toBe(false)
+  expect(byId('chat-notice').hidden).toBe(true)
+  expect(head().hidden).toBe(true)
+  expect(doc.body.dataset.chat).toBeUndefined()
+  expect(message.value).toBe('One more question')
+})
+
+test('a finished turn with more than three tools folds into one summary card', async () => {
+  await openChat('c-fold')
+  const folds = doc.querySelectorAll<HTMLDetailsElement>('#messages .tool-fold')
+  expect(folds).toHaveLength(1)
+  const fold = folds[0]!
+  expect(fold.open).toBe(false)
+  expect(fold.querySelector(':scope > summary .tool-fold-text')?.textContent).toBe('Worked 18s · used 5 tools')
+  expect(fold.querySelector(':scope > summary .tool-caret use')?.getAttribute('href')).toBe('#chevron-icon')
+  expect(fold.querySelectorAll('.tool-row')).toHaveLength(5)
+  expect([...doc.querySelectorAll('#messages .tool-row')].every(row => fold.contains(row))).toBe(true)
+  expect(doc.querySelector('#messages .activity-line')?.textContent).toBe('Answered · read 5 files · 1 action blocked')
+  fold.querySelector<HTMLElement>(':scope > summary')!.click()
+  expect(fold.open).toBe(true)
+  await repaintInPlace()
+  const again = doc.querySelectorAll<HTMLDetailsElement>('#messages .tool-fold')
+  expect(again).toHaveLength(1)
+  expect(again[0]!.open).toBe(true)
+  expect(again[0]!.querySelectorAll('.tool-row')).toHaveLength(5)
+  expect(doc.querySelectorAll('#messages .tool-row')).toHaveLength(5)
+  const kept = again[0]!
+  dispatchEvent(new window.CustomEvent('quiet:bots', { detail: { ...feed, bots: feed.bots.map(entry => entry.id === 'shikidan' ? { ...entry, description: 'Rebuilt' } : entry) } }))
+  await flush()
+  const rebuilt = doc.querySelector<HTMLDetailsElement>('#messages .tool-fold')!
+  expect(rebuilt).not.toBe(kept)
+  expect(rebuilt.open).toBe(true)
+  dispatchEvent(new window.CustomEvent('quiet:bots', { detail: feed }))
+  await flush()
+
+  await openChat('c-three')
+  expect(doc.querySelector('#messages .tool-fold')).toBeNull()
+  expect(doc.querySelectorAll('#messages .tool-card > .tool-row')).toHaveLength(3)
+})
+
+test('blocked cards stay outside the fold', async () => {
+  await openChat('c-fold')
+  const fold = doc.querySelector<HTMLElement>('#messages .tool-fold')!
+  const blocked = doc.querySelectorAll<HTMLElement>('#messages .blocked-card')
+  expect(blocked).toHaveLength(1)
+  expect(fold.contains(blocked[0]!)).toBe(false)
+  expect(blocked[0]!.parentElement?.classList.contains('tool-card')).toBe(true)
+  await repaintInPlace()
+  expect(doc.querySelectorAll('#messages .blocked-card')).toHaveLength(1)
+  expect(doc.querySelector('#messages .tool-fold .blocked-card')).toBeNull()
+})
+
+test('the notice and header say why the bot is gone, and reset for the next chat', async () => {
+  const text = (): string => byId('chat-notice').querySelector('.chat-notice-text > span')?.textContent ?? ''
+  const about = (): string => head().querySelector('.chat-head-desc')?.textContent ?? ''
+  await openChat('c-mine')
+  expect(byId('chat-notice').hidden).toBe(false)
+  expect(text()).toBe('Pricing coach’s preset was removed. You can read this chat but not continue it.')
+  expect(about()).toBe(`Preset removed on ${REMOVED_DAY}.`)
+  await openChat('c-helper')
+  expect(byId('chat-head-name').textContent).toBe('Old helper')
+  expect(text()).toBe('Old helper was removed. You can read this chat but not continue it.')
+  expect(about()).toBe(`Removed on ${REMOVED_DAY}.`)
+  await openChat('c-churn')
+  expect(text()).toBe('Its preset was removed or is no longer shared with your role. You can read this chat but not continue it.')
+  expect(about()).toBe(GONE)
+})
+
+test('a history update does not discard an in-progress rename', async () => {
+  await openChat('c-grill')
+  const update = (minutesAgo: number): void => {
+    const items = historyItems.map(entry => entry.id === 'c-grill-2' ? { ...entry, updatedAt: Date.now() - minutesAgo * 60_000 } : entry)
+    dispatchEvent(new window.CustomEvent('quiet:history', { detail: items }))
+  }
+  byId('chat-chats').click()
+  chatRows()[0]!.querySelector<HTMLButtonElement>('.chats-more')!.click()
+  doc.querySelector<HTMLButtonElement>('.chat-chats > .row-menu .row')!.click()
+  const input = chatsMenu()!.querySelector<HTMLInputElement>('.chats-rename')!
+  input.value = 'Half-typed name'
+  update(30)
+  expect(input.isConnected).toBe(true)
+  expect(doc.activeElement).toBe(input)
+  expect(input.value).toBe('Half-typed name')
+  key(input, 'Enter')
+  expect(chatRows().map(row => row.querySelector('.chats-time')?.textContent)).toEqual([expect.any(String), '30m'])
+  expect(chatRows()[0]!.querySelector('.chats-title')?.textContent).toBe('Half-typed name')
+  expect(doc.activeElement).toBe(chatRows()[0]!.querySelector('.chats-open'))
+  await flush()
+  expect(requests.at(-1)).toEqual({ url: '/api/jobs/c-grill', method: 'PATCH', body: { label: 'Half-typed name', titleLocked: true } })
+
+  chatRows()[1]!.querySelector<HTMLButtonElement>('.chats-more')!.click()
+  const remove = [...doc.querySelectorAll<HTMLButtonElement>('.chat-chats > .row-menu button.row')].find(row => row.textContent === 'Delete chat')!
+  remove.click()
+  expect(remove.dataset.armed).toBe('true')
+  update(10)
+  expect(remove.isConnected).toBe(true)
+  expect(remove.dataset.armed).toBe('true')
+  key(doc.querySelector('.chat-chats > .row-menu')!, 'Escape')
+  expect(doc.querySelector('.chat-chats > .row-menu')).toBeNull()
+  expect(chatRows()[1]!.querySelector('.chats-time')?.textContent).toBe('10m')
+  expect(doc.activeElement).toBe(chatRows()[1]!.querySelector('.chats-more'))
+  key(chatsMenu()!, 'Escape')
+})
+
+test('opening an unavailable chat never shows the composer', async () => {
+  await openChat('c-grill')
+  const composer = byId('composer')
+  expect(composer.hidden).toBe(false)
+  const shown: boolean[] = []
+  const watch = new window.MutationObserver(() => { shown.push(!composer.hidden) })
+  dispatchEvent(new window.CustomEvent('quiet:open-chat', { detail: 'c-churn' }))
+  watch.observe(composer, { attributes: true, attributeFilter: ['hidden'] })
+  expect(composer.hidden).toBe(true)
+  expect(byId('chat-notice').hidden).toBe(false)
+  expect(head().hidden).toBe(false)
+  expect(byId('chat-head-name').textContent).toBe('Churn analyst')
+  await flush(16)
+  watch.disconnect()
+  expect(shown).not.toContain(true)
+  expect(composer.hidden).toBe(true)
+})
+
+test('moving from one row menu to another keeps the deferred repaint waiting', async () => {
+  await openChat('c-grill')
+  byId('chat-chats').click()
+  chatRows()[0]!.querySelector<HTMLButtonElement>('.chats-more')!.click()
+  dispatchEvent(new window.CustomEvent('quiet:history', { detail: historyItems.map(entry => entry.id === 'c-grill-2' ? { ...entry, updatedAt: Date.now() - 20 * 60_000 } : entry) }))
+  const second = chatRows()[1]!.querySelector<HTMLButtonElement>('.chats-more')!
+  second.click()
+  expect(second.isConnected).toBe(true)
+  expect(second.getAttribute('aria-expanded')).toBe('true')
+  doc.querySelector<HTMLButtonElement>('.chat-chats > .row-menu .row')!.click()
+  const input = chatsMenu()!.querySelector<HTMLInputElement>('.chats-rename')
+  expect(input?.isConnected).toBe(true)
+  key(input!, 'Escape')
+  expect(chatRows()[1]!.querySelector('.chats-time')?.textContent).toBe('20m')
+  key(chatsMenu()!, 'Escape')
+})

@@ -3,8 +3,8 @@ import { PHONE_QUERY, getJson, providerName, readArray, terminalEngineName, type
 
 export type Power = 'talk' | 'read' | 'full'
 export type BotLook = { kind: string; palette: string }
-export type PickerBot = { id: string; name: string; description: string; kind: string; presetId: string | null; look: BotLook; engine: string; model: string | null; projects: string[]; web: boolean; canAsk: string[]; instructions: string; power: Power; usable: boolean }
-export type RemovedBot = { id: string; name: string; look: BotLook }
+export type PickerBot = { id: string; name: string; description: string; kind: string; presetId: string | null; look: BotLook; engine: string; model: string | null; projects: string[]; web: boolean; canAsk: string[]; instructions: string; power: Power; usable: boolean; unavailable: string | null }
+export type RemovedBot = { id: string; name: string; look: BotLook; removedAt?: string }
 export type BotsFeed = { bots: PickerBot[]; recent: string[]; lastBotId: string | null; removed: RemovedBot[] }
 export type BotGroup = { label: string; bots: PickerBot[] }
 export type PickedBot = { id: string; engine: string }
@@ -39,11 +39,11 @@ export function readFeed(payload: unknown): BotsFeed | null {
     const look = lookOf(bot.look)
     if (typeof bot.id !== 'string' || typeof bot.name !== 'string' || look === null) return []
     const power = bot.power === 'full' || bot.power === 'read' ? bot.power : 'talk'
-    return [{ id: bot.id, name: bot.name, description: text(bot.description), kind: text(bot.kind), presetId: typeof bot.presetId === 'string' ? bot.presetId : null, look, engine: text(bot.engine), model: typeof bot.model === 'string' ? bot.model : null, projects: strings(bot.projects), web: (bot.tools as JsonRecord | undefined)?.web === true, canAsk: strings(bot.canAsk), instructions: text(bot.instructions), power, usable: bot.usable === true }]
+    return [{ id: bot.id, name: bot.name, description: text(bot.description), kind: text(bot.kind), presetId: typeof bot.presetId === 'string' ? bot.presetId : null, look, engine: text(bot.engine), model: typeof bot.model === 'string' ? bot.model : null, projects: strings(bot.projects), web: (bot.tools as JsonRecord | undefined)?.web === true, canAsk: strings(bot.canAsk), instructions: text(bot.instructions), power, usable: bot.usable === true, unavailable: typeof bot.unavailable === 'string' ? bot.unavailable : null }]
   })
   const removed = readArray(data.removed).flatMap((bot): RemovedBot[] => {
     const look = lookOf(bot.look)
-    return typeof bot.id === 'string' && typeof bot.name === 'string' && look !== null ? [{ id: bot.id, name: bot.name, look }] : []
+    return typeof bot.id === 'string' && typeof bot.name === 'string' && look !== null ? [{ id: bot.id, name: bot.name, look, ...(typeof bot.removedAt === 'string' ? { removedAt: bot.removedAt } : {}) }] : []
   })
   return { bots, recent: strings(data.recent), lastBotId: typeof data.lastBotId === 'string' ? data.lastBotId : null, removed }
 }
@@ -132,7 +132,7 @@ export function initBotPicker(): void {
   const pickedBot = (): PickerBot | undefined => listed().find(bot => bot.id === picked)
   const isOpen = (): boolean => chip.getAttribute('aria-expanded') === 'true'
   const toast = (detail: string): void => { dispatchEvent(new CustomEvent('quiet:toast', { detail })) }
-  const defaultPick = (): string | null => [feed?.lastBotId ?? null, SHIKIDAN_BOT_ID, listed()[0]?.id ?? null].find(isListed) ?? null
+  const defaultPick = (): string | null => [feed?.lastBotId ?? null, ...(feed?.recent ?? []), SHIKIDAN_BOT_ID, listed()[0]?.id ?? null].find(isListed) ?? null
 
   function chipState(): Chip {
     if (!inChat) {

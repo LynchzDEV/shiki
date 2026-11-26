@@ -1,3 +1,4 @@
+import type { BotLook, BotsFeed, Power } from './bot-picker'
 import { toolCard, type ToolCard } from './tool-cards'
 
 export type PermissionState = 'pending' | 'allow_once' | 'allow_always' | 'deny' | 'cancelled'
@@ -115,13 +116,66 @@ export function runningLabel(turn: Turn, now: number): string {
   return `${turn.text ? 'Writing' : 'Thinking'} · ${duration(now - turn.started)}`
 }
 
-export function workedLine(turn: Turn, now: number): string {
+const count = (n: number, one: string): string => `${n} ${one}${n === 1 ? '' : 's'}`
+const worked = (turn: Turn, now: number): string => duration((turn.ended ?? now) - turn.started)
+const distinctTargets = (cards: readonly ToolCard[]): number => new Set(cards.map(card => card.target)).size
+
+const WEB_VERBS = new Set(['WebSearch', 'WebFetch'])
+
+function usedLine(ran: readonly ToolCard[]): string {
+  if (ran.length === 0) return ''
+  if (ran.every(card => card.kind === 'read')) return `read ${count(distinctTargets(ran), 'file')}`
+  if (ran.every(card => WEB_VERBS.has(card.verb))) return `searched ${count(ran.length, 'page')}`
+  return `used ${count(ran.length, 'tool')}`
+}
+
+export function settledLine(cards: readonly ToolCard[]): string {
+  const blocked = cards.filter(card => card.blocked !== null).length
+  return ['Answered', usedLine(cards.filter(card => card.blocked === null)), blocked > 0 ? `${count(blocked, 'action')} blocked` : ''].filter(part => part !== '').join(' · ')
+}
+
+export function turnStatus(turn: Turn, now: number): string {
   if (turn.running) return runningLabel(turn, now)
-  const time = duration((turn.ended ?? now) - turn.started)
-  if (turn.stopped) return `Stopped after ${time}`
-  if (turn.failed) return turn.tools > 0 ? `Failed after ${time} · used ${turn.tools} tool${turn.tools === 1 ? '' : 's'}` : `Failed after ${time}`
-  if (turn.tools === 0) return 'Answered'
-  return `Worked ${time} · used ${turn.tools} tool${turn.tools === 1 ? '' : 's'}`
+  if (turn.stopped) return `Stopped after ${worked(turn, now)}`
+  if (turn.failed) return turn.tools > 0 ? `Failed after ${worked(turn, now)} · used ${count(turn.tools, 'tool')}` : `Failed after ${worked(turn, now)}`
+  return settledLine(turn.cards)
+}
+
+export const TOOLS_SHOWN_INLINE = 3
+
+export function toolFold(turn: Turn): { folded: ToolCard[]; inline: ToolCard[] } {
+  const ran = turn.cards.filter(card => card.blocked === null)
+  if (turn.running || ran.length <= TOOLS_SHOWN_INLINE) return { folded: [], inline: turn.cards }
+  return { folded: ran, inline: turn.cards.filter(card => card.blocked !== null) }
+}
+
+export function foldLine(turn: Turn, tools: number, now: number): string {
+  return `Worked ${worked(turn, now)} · used ${count(tools, 'tool')}`
+}
+
+export const SHIKIDAN_BOT_ID = 'shikidan'
+export const BOT_GONE = 'This bot is no longer available'
+export type ChatBot = { id: string; name: string; description: string; look: BotLook; power: Power | null; web: boolean; unavailable: string | null; notice: string | null; listed: boolean }
+
+const READ_ONLY = 'You can read this chat but not continue it.'
+const asleep = (look: BotLook): BotLook => ({ ...look, palette: 'paper' })
+const onDay = (at: string | undefined): string => {
+  const time = at === undefined ? Number.NaN : Date.parse(at)
+  return Number.isNaN(time) ? '' : ` on ${monthDay(time)}`
+}
+
+export function chatBot(feed: BotsFeed | null, botId: string | null | undefined, refused = false): ChatBot | null {
+  if (feed === null) return null
+  const id = botId ?? SHIKIDAN_BOT_ID
+  const bot = feed.bots.find(entry => entry.id === id)
+  if (bot?.unavailable === null && !refused) return { id, name: bot.name, description: bot.description, look: bot.look, power: bot.power, web: bot.web, unavailable: null, notice: null, listed: true }
+  const preset = bot?.presetId == null ? undefined : feed.removed.find(entry => entry.id === bot.presetId)
+  const deleted = bot === undefined ? feed.removed.find(entry => entry.id === id) : undefined
+  const gone = bot ?? deleted ?? { name: 'Removed bot', look: { kind: 'mochi', palette: 'paper' } }
+  const reason = bot?.unavailable ?? BOT_GONE
+  const description = preset ? `Preset removed${onDay(preset.removedAt)}.` : deleted ? `Removed${onDay(deleted.removedAt)}.` : reason
+  const notice = preset ? `${gone.name}’s preset was removed. ${READ_ONLY}` : deleted ? `${gone.name} was removed. ${READ_ONLY}` : null
+  return { id, name: gone.name, description, look: asleep(gone.look), power: null, web: false, unavailable: reason, notice, listed: bot !== undefined }
 }
 
 export type SignalJob = Pick<AgentJob, 'id' | 'label' | 'status' | 'chatId' | 'startedAt' | 'landedAt' | 'stoppedAt' | 'reviewOf'>
@@ -177,12 +231,19 @@ export function titleFrom(prompt: string): string {
   return line === '' ? 'New chat' : line.slice(0, TITLE_MAX)
 }
 
+const monthDay = (at: number): string => new Date(at).toLocaleDateString([], { month: 'short', day: 'numeric' })
+const localDay = (value: number): number => Math.floor((value - new Date(value).getTimezoneOffset() * 60_000) / 86_400_000)
+
+export function turnTime(at: number, now: number): string {
+  const clock = new Date(at).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })
+  return localDay(at) === localDay(now) ? clock : `${monthDay(at)}, ${clock}`
+}
+
 export function historyDay(at: number, now: number): string {
-  const day = (value: number): number => Math.floor((value - new Date(value).getTimezoneOffset() * 60_000) / 86_400_000)
-  const days = day(now) - day(at)
+  const days = localDay(now) - localDay(at)
   if (days <= 0) return 'Today'
   if (days === 1) return 'Yesterday'
-  return new Date(at).toLocaleDateString([], { month: 'short', day: 'numeric' })
+  return monthDay(at)
 }
 
 export type HistoryItem =

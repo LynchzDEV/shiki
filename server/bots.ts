@@ -72,13 +72,13 @@ export function createBotStore(base = configDir()) {
     if (id === SHIKIDAN_BOT_ID) throw new Error('The Shikidan bot is built-in and cannot be removed')
     const file = join(root, `${identifier.parse(id)}.json`)
     const bot = await get(id).catch(() => null)
-    if (bot) await atomicJson(removedFile(base), { ...await readRemovedBots(base), [bot.id]: { name: bot.name, look: bot.look } })
+    if (bot) await atomicJson(removedFile(base), { ...await readRemovedBots(base), [bot.id]: { name: bot.name, look: bot.look, removedAt: new Date().toISOString() } })
     await rm(file, { force: true })
   }
   return { get, list, save, remove }
 }
 
-const removedBotSchema = botSchema.pick({ name: true, look: true })
+const removedBotSchema = botSchema.pick({ name: true, look: true }).extend({ removedAt: z.string().optional() })
 export type RemovedBot = z.infer<typeof removedBotSchema>
 const removedFile = (base: string) => join(base, 'bots-removed.json')
 

@@ -16,7 +16,7 @@ function wireRowToggle(row: HTMLDetailsElement): void {
   wiredRows.add(row)
   row.addEventListener('toggle', () => {
     if (!row.open) return
-    const steps = row.closest<HTMLDetailsElement>('details.turn-steps')
+    const steps = row.closest<HTMLDetailsElement>('details.tool-fold')
     if (steps !== null && !steps.open) return
     applyPendingScroll(row)
   })
@@ -40,14 +40,14 @@ export function trackRowScroll(row: HTMLDetailsElement): void {
 }
 
 export function rowScrollOf(row: HTMLDetailsElement): number {
-  const steps = row.closest<HTMLDetailsElement>('details.turn-steps')
+  const steps = row.closest<HTMLDetailsElement>('details.tool-fold')
   const out = row.querySelector<HTMLElement>('.term-out')
   return row.open && (steps === null || steps.open) && out !== null ? out.scrollTop : Number(row.dataset.scroll ?? 0)
 }
 
 export function setRowScroll(row: HTMLDetailsElement, scrollTop: number): void {
   if (scrollTop === 0) return
-  const steps = row.closest<HTMLDetailsElement>('details.turn-steps')
+  const steps = row.closest<HTMLDetailsElement>('details.tool-fold')
   if (row.open && (steps === null || steps.open)) {
     const out = row.querySelector<HTMLElement>('.term-out')
     if (out !== null) out.scrollTop = scrollTop

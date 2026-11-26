@@ -1,10 +1,10 @@
 import { renderMarkdown } from './markdown'
 import { MORPH_EASE, MORPH_MS, blendColor, morph, reveal, rollText } from './morph'
-import { copyButton, enterIntent, errorText, getJson, postJson, readArray, showInBackground } from './shared'
+import { PHONE_QUERY, copyButton, enterIntent, errorText, getJson, postJson, readArray, showInBackground } from './shared'
 import { type LaunchProvider } from './shell-launch'
-import type { BotAsk } from './bot-picker'
+import { POWER, botCardParts, readFeed, type BotAsk, type BotLook, type BotsFeed } from './bot-picker'
 import { createOutcomeStrip } from './outcome-strip'
-import { chatModeChoice, chatSignal, costText, filterSlashCommands, historyAction, historyDay, historyLabel, historyOpen, mentionMarks, mentionToken, parseAgentReport, runningLabel, slashQuery, teamRows, titleFrom, turnsFrom, workedLine, type AgentJob, type ChatCommand, type HistoryItem, type PermissionView, type TeamRow, type ThreadMessage, type Turn, type TurnJob } from './chat-view'
+import { BOT_GONE, SHIKIDAN_BOT_ID, chatBot, foldLine, toolFold, turnStatus, type ChatBot, chatModeChoice, chatSignal, costText, filterSlashCommands, historyAction, historyDay, historyLabel, historyOpen, mentionMarks, mentionToken, parseAgentReport, runningLabel, slashQuery, teamRows, titleFrom, turnTime, turnsFrom, type AgentJob, type ChatCommand, type HistoryItem, type PermissionView, type TeamRow, type ThreadMessage, type Turn, type TurnJob } from './chat-view'
 import { ansiHtml, capOutput, type ToolCard, type ToolCardKind } from './tool-cards'
 import { collectRowStates, rowScrollOf, setRowScroll, trackRowScroll, type RowState } from './tool-row-scroll'
 import { createLiveFeed, steadyLiveText, type LiveFeed } from './live-text'
@@ -15,7 +15,6 @@ const RUNNING_POLL_MS = 700
 const STEP_FADE_MS = 300
 const IDLE_POLL_MS = 5000
 const TICK_MS = 1000
-const SHIKIDAN_BOT_ID = 'shikidan'
 const ENGINE_COLORS: Record<string, string> = { claude: '#d4a091', glm: '#91b0dc', codex: '#bfd38b' }
 const composer = $('composer') as HTMLFormElement
 const message = $('message') as HTMLTextAreaElement
@@ -31,6 +30,7 @@ const toast = (detail: string): void => { dispatchEvent(new CustomEvent('quiet:t
 
 let root: string | null = null
 let rootBot: string | null | undefined
+let historyBot: string | undefined
 let sendWhenBotsLoad = false
 let easterEggRun: AbortController | null = null
 let rootCwd: string | null = null
@@ -42,6 +42,122 @@ let providers: LaunchProvider[] = []
 let wasRunning = false
 let agents: AgentJob[] = []
 let shownTurns: Turn[] = []
+let shownProject: string | null = null
+let feed: BotsFeed | null = null
+let feedSignature = ''
+let botChats: Array<{ id: string; bot: string }> = []
+let refusedChat: string | null = null
+let refusedDraft: { text: string; images: string[] } | null = null
+let headSignature = ''
+let detail: { card: HTMLElement; link: HTMLButtonElement } | null = null
+const head = $('chat-head')
+const notice = $('chat-notice')
+const noticeText = notice.querySelector('.chat-notice-text > span')
+const NOTICE_DEFAULT = noticeText?.textContent ?? ''
+const phone = matchMedia(PHONE_QUERY)
+
+const shownBot = (): ChatBot | null => {
+  const bot = rootBot === undefined ? historyBot : rootBot
+  return root === null || bot === undefined ? null : chatBot(feed, bot, refusedChat === root)
+}
+const readOnly = (): boolean => (shownBot()?.unavailable ?? null) !== null
+
+function setSpirit(host: HTMLElement, look: BotLook, size: number, state: string, track = false): void {
+  const spirit = host.querySelector('shiki-spirit') ?? host.appendChild(document.createElement('shiki-spirit'))
+  for (const [name, value] of Object.entries({ kind: look.kind, palette: look.palette, size: String(size), state, 'aria-hidden': 'true' })) if (spirit.getAttribute(name) !== value) spirit.setAttribute(name, value)
+  spirit.toggleAttribute('track', track)
+}
+
+function headChip(icon: string, label: string, tone: string): HTMLElement {
+  const chip = Object.assign(document.createElement('span'), { className: 'chat-head-chip' })
+  chip.style.setProperty('--chip', `var(--tone-${tone})`)
+  chip.innerHTML = `<svg aria-hidden="true"><use href="#${icon}"/></svg>`
+  chip.append(label)
+  return chip
+}
+
+function aboutParts(bot: ChatBot): HTMLElement[] {
+  const text = bot.description
+  const chips = bot.power === null ? [] : [headChip(POWER[bot.power].icon, POWER[bot.power].label, 'paper'), ...(bot.web ? [headChip('search-icon', 'Web', 'sky')] : [])]
+  return [...(text === '' ? [] : [Object.assign(document.createElement('span'), { className: 'chat-head-desc', textContent: text })]), ...chips]
+}
+
+function paintNotice(bot: ChatBot | null): void {
+  const gone = (bot?.unavailable ?? null) !== null
+  composer.hidden = gone
+  notice.hidden = !gone
+  if (noticeText !== null) noticeText.textContent = bot?.notice ?? NOTICE_DEFAULT
+  if (bot !== null && gone) setSpirit($('chat-notice-spirit'), bot.look, 34, 'sleep')
+}
+
+function paintHead(): void {
+  const bot = shownBot()
+  const live = shownTurns.some(turn => turn.running)
+  const last = shownTurns.at(-1)
+  const status = bot?.unavailable ? 'No longer available' : live ? 'Thinking…' : last === undefined ? '' : turnStatus(last, Date.now())
+  const chats = bot === null ? 0 : botChats.filter(chat => chat.bot === bot.id).length
+  const signature = JSON.stringify([bot, status, chats, phone.matches])
+  if (signature === headSignature) return
+  headSignature = signature
+  head.hidden = bot === null
+  paintNotice(bot)
+  if (bot === null) return
+  head.style.setProperty('--tone', `var(--tone-${bot.look.palette})`)
+  setSpirit($('chat-head-tile'), bot.look, phone.matches ? 38 : 50, bot.unavailable ? 'sleep' : live ? 'thinking' : 'idle', true)
+  $('chat-head-name').textContent = bot.name
+  const line = $('chat-head-status')
+  line.textContent = status
+  line.dataset.tone = bot.unavailable ? 'gone' : live ? 'live' : 'settled'
+  $('chat-head-about').replaceChildren(...aboutParts(bot))
+  const button = $('chat-chats')
+  button.hidden = chats === 0
+  button.innerHTML = `<svg aria-hidden="true"><use href="#history-icon"/></svg>${chats} chat${chats === 1 ? '' : 's'}<svg class="caret-sm" aria-hidden="true"><use href="#chevron-icon"/></svg>`
+}
+
+function repaint(): void {
+  if (root !== null) paint(shownTurns, shownProject)
+  paintHead()
+}
+
+function takeFeed(payload: unknown): void {
+  const next = readFeed(payload)
+  const signature = JSON.stringify(next)
+  if (next === null || signature === feedSignature) return
+  feed = next
+  feedSignature = signature
+  repaint()
+}
+
+function takeHistory(items: unknown): void {
+  botChats = readArray(items).flatMap(item => item.kind === 'chat' && typeof item.id === 'string' && typeof item.bot === 'string' ? [{ id: item.id, bot: item.bot }] : [])
+  paintHead()
+}
+
+function closeDetail(refocus: boolean): void {
+  if (detail === null) return
+  const { card, link } = detail
+  detail = null
+  card.remove()
+  link.setAttribute('aria-expanded', 'false')
+  if (refocus && link.isConnected) link.focus()
+}
+
+function openDetail(link: HTMLButtonElement): void {
+  const id = shownBot()?.id
+  const bot = feed?.bots.find(entry => entry.id === id)
+  if (feed === null || bot === undefined) return
+  closeDetail(false)
+  const card = Object.assign(document.createElement('div'), { className: 'bot-detail' })
+  card.setAttribute('role', 'dialog')
+  card.setAttribute('aria-label', `What ${bot.name} can do`)
+  card.append(...botCardParts(bot, feed, engineName))
+  document.body.append(card)
+  const box = link.getBoundingClientRect()
+  card.style.left = `${Math.max(8, Math.min(box.left, window.innerWidth - card.offsetWidth - 8))}px`
+  card.style.top = `${box.bottom + 6 + card.offsetHeight > window.innerHeight - 8 ? Math.max(8, box.top - 6 - card.offsetHeight) : box.bottom + 6}px`
+  link.setAttribute('aria-expanded', 'true')
+  detail = { card, link }
+}
 
 function show(screen: 'welcome' | 'conversation' | 'history'): void {
   dispatchEvent(new CustomEvent('quiet:show', { detail: screen }))
@@ -213,7 +329,7 @@ function userActions(turn: Turn): HTMLElement {
   actions.className = 'u-actions'
   const time = document.createElement('span')
   time.className = 'u-time'
-  time.textContent = new Date(turn.started).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })
+  time.textContent = turnTime(turn.started, Date.now())
   const copy = userActionButton('copy-icon', 'Copy', () => {
     void navigator.clipboard.writeText(turn.prompt).then(() => {
       copy.classList.add('copied')
@@ -225,7 +341,7 @@ function userActions(turn: Turn): HTMLElement {
   if (pendingFrom?.turnId === turn.id && pendingFrom.mode === 'after') branch.classList.add('hot')
   const edit = userActionButton('pencil-icon', 'Edit message', () => startEdit(turn))
   if (pendingFrom?.turnId === turn.id && pendingFrom.mode === 'replace') edit.classList.add('hot')
-  actions.append(time, edit, copy, branch)
+  actions.append(time, ...(readOnly() ? [copy] : [edit, copy, branch]))
   return actions
 }
 
@@ -290,6 +406,7 @@ function userRow(turn: Turn): HTMLElement {
   row.className = 'msg user'
   const stack = document.createElement('div')
   stack.className = 'u-stack'
+  stack.tabIndex = -1
   const bubble = document.createElement('div')
   bubble.className = 'user-message'
   if (turn.images.length > 0) {
@@ -385,8 +502,7 @@ function termOut(text: string): HTMLElement {
 
 function toolSummary(card: ToolCard): HTMLElement {
   const summary = document.createElement('summary')
-  summary.insertAdjacentHTML('afterbegin', '<svg class="tool-caret"><use href="#chevron-icon"/></svg>')
-  summary.insertAdjacentHTML('beforeend', `<svg><use href="#${KIND_ICONS[card.kind]}"/></svg>`)
+  summary.insertAdjacentHTML('afterbegin', `<span class="tool-tile"><svg><use href="#${KIND_ICONS[card.kind]}"/></svg></span>`)
   const verb = document.createElement('span'); verb.className = 'tool-verb'; verb.textContent = card.verb
   const target = document.createElement('span'); target.className = 'tool-target'; target.textContent = card.target
   const status = document.createElement('span'); status.className = 'tool-status'
@@ -398,6 +514,7 @@ function toolSummary(card: ToolCard): HTMLElement {
     status.append(card.summary)
   }
   summary.append(verb, target, status)
+  summary.insertAdjacentHTML('beforeend', '<svg class="tool-caret"><use href="#chevron-icon"/></svg>')
   if (card.errorLine !== null) {
     const error = document.createElement('span'); error.className = 'tool-err'; error.textContent = card.errorLine
     summary.append(error)
@@ -517,7 +634,28 @@ function toolDetail(card: ToolCard, turn: Turn): HTMLElement | null {
   return detail.childElementCount === 0 ? null : detail
 }
 
-const rowSignature = (card: ToolCard): string => JSON.stringify([card.status, card.summary, card.errorLine, card.exitCode, card.command, card.output, card.undone])
+const rowSignature = (card: ToolCard): string => JSON.stringify([card.status, card.summary, card.errorLine, card.exitCode, card.command, card.output, card.undone, card.blocked])
+
+function blockedCard(card: ToolCard): HTMLElement {
+  const blocked = card.blocked!
+  const box = Object.assign(document.createElement('article'), { className: 'blocked-card' })
+  box.dataset.key = card.key
+  box.dataset.sig = rowSignature(card)
+  const top = Object.assign(document.createElement('div'), { className: 'blocked-head' })
+  top.innerHTML = '<span class="blocked-pill"><svg aria-hidden="true"><use href="#lock-icon"/></svg>Blocked</span>'
+  top.append(Object.assign(document.createElement('code'), { textContent: blocked.target, title: blocked.target }))
+  const foot = Object.assign(document.createElement('div'), { className: 'blocked-foot' })
+  if (shownBot()?.listed === true) {
+    const link = Object.assign(document.createElement('button'), { type: 'button', className: 'blocked-what', textContent: 'What this bot can do' })
+    link.setAttribute('aria-haspopup', 'dialog')
+    link.setAttribute('aria-expanded', 'false')
+    link.onclick = (event) => { event.stopPropagation(); if (detail?.link === link) closeDetail(true); else openDetail(link) }
+    foot.append(link)
+  }
+  foot.append(Object.assign(document.createElement('span'), { className: 'blocked-none', textContent: 'Nothing ran.' }))
+  box.append(top, Object.assign(document.createElement('p'), { className: 'blocked-why', textContent: blocked.reason }), foot)
+  return box
+}
 
 const PERMISSION_ICONS: Record<string, string> = { Bash: 'terminal-icon', Edit: 'pencil-icon', Write: 'pencil-icon', MultiEdit: 'pencil-icon', NotebookEdit: 'pencil-icon' }
 const permissionIcon = (toolName: string): string => PERMISSION_ICONS[toolName] ?? 'code-icon'
@@ -637,9 +775,11 @@ function resolvedPermissionSteps(turn: Turn): HTMLElement | null {
   return steps
 }
 
-function toolRow(card: ToolCard, turn: Turn): HTMLDetailsElement {
+function toolRow(card: ToolCard, turn: Turn): HTMLElement {
+  if (card.blocked !== null) return blockedCard(card)
   const row = document.createElement('details')
   row.className = 'tool-row'
+  row.dataset.kind = card.kind
   row.dataset.key = card.key
   row.dataset.status = card.status
   row.dataset.sig = rowSignature(card)
@@ -651,7 +791,7 @@ function toolRow(card: ToolCard, turn: Turn): HTMLDetailsElement {
 }
 
 function paintToolList(list: HTMLElement, cards: ToolCard[], turn: Turn): void {
-  const rows = new Map([...list.children].map(row => [(row as HTMLElement).dataset.key ?? '', row as HTMLDetailsElement]))
+  const rows = new Map([...list.children].map(row => [(row as HTMLElement).dataset.key ?? '', row as HTMLElement]))
   for (const card of cards) {
     const row = rows.get(card.key)
     if (row === undefined) {
@@ -661,6 +801,7 @@ function paintToolList(list: HTMLElement, cards: ToolCard[], turn: Turn): void {
     rows.delete(card.key)
     const sig = rowSignature(card)
     if (row.dataset.sig === sig) continue
+    if (card.blocked !== null || !(row instanceof HTMLDetailsElement)) { row.replaceWith(toolRow(card, turn)); continue }
     const saved = rowScrollOf(row)
     row.dataset.status = card.status
     row.dataset.sig = sig
@@ -671,6 +812,31 @@ function paintToolList(list: HTMLElement, cards: ToolCard[], turn: Turn): void {
     setRowScroll(row, saved)
   }
   for (const row of rows.values()) row.remove()
+}
+
+function foldCard(): HTMLDetailsElement {
+  const fold = document.createElement('details')
+  fold.className = 'tool-fold'
+  const summary = document.createElement('summary')
+  summary.innerHTML = '<span class="tool-tile"><svg><use href="#history-icon"/></svg></span><span class="tool-fold-text"></span><svg class="tool-caret"><use href="#chevron-icon"/></svg>'
+  const list = document.createElement('div')
+  list.className = 'tool-fold-list'
+  fold.append(summary, list)
+  return fold
+}
+
+function paintTools(body: Element, turn: Turn): void {
+  const list = body.querySelector<HTMLElement>('.tool-card')
+  if (list === null) return
+  const { folded, inline } = toolFold(turn)
+  let fold = body.querySelector<HTMLDetailsElement>('.tool-fold')
+  if (folded.length === 0) fold?.remove()
+  else {
+    fold ??= list.insertAdjacentElement('beforebegin', foldCard()) as HTMLDetailsElement
+    fold.querySelector('.tool-fold-text')!.textContent = foldLine(turn, folded.length, Date.now())
+    paintToolList(fold.querySelector<HTMLElement>('.tool-fold-list')!, folded, turn)
+  }
+  paintToolList(list, inline, turn)
 }
 
 function turnErrorNode(turn: Turn): HTMLElement {
@@ -685,7 +851,7 @@ function turnErrorNode(turn: Turn): HTMLElement {
   const retry = document.createElement('button'); retry.type = 'button'; retry.className = 'retry-button'
   retry.insertAdjacentHTML('afterbegin', '<svg><use href="#history-icon"/></svg>'); retry.append('Retry')
   retry.onclick = () => { retry.disabled = true; void sendMessage(turn.prompt).finally(() => { retry.disabled = false }) }
-  actions.append(retry)
+  if (!readOnly()) actions.append(retry)
   if (turn.errorDetail !== '') {
     const detail = document.createElement('pre'); detail.className = 'term-out'; detail.textContent = turn.errorDetail; detail.hidden = true
     const toggle = document.createElement('button'); toggle.type = 'button'; toggle.className = 'text-button'; toggle.textContent = 'Show details'
@@ -700,21 +866,31 @@ function turnErrorNode(turn: Turn): HTMLElement {
 }
 
 function activityNode(turn: Turn): HTMLElement {
-  const finishedWithSteps = !turn.running && turn.steps.length > 0
-  const line = document.createElement(finishedWithSteps ? 'summary' : 'p')
+  const line = document.createElement('p')
   line.className = 'activity-line'
   line.dataset.running = String(turn.running)
-  line.textContent = workedLine(turn, Date.now())
+  line.textContent = turnStatus(turn, Date.now())
   if (turn.failed) {
     const pill = document.createElement('span'); pill.className = 'outcome-pill'; pill.dataset.tone = 'failed'; pill.textContent = 'Failed'
     line.append(pill)
   }
-  if (!finishedWithSteps) return line
-  const details = document.createElement('details'); details.className = 'turn-steps tool-steps'
-  const card = document.createElement('div'); card.className = 'tool-card'
-  paintToolList(card, turn.cards, turn)
-  details.append(line, card)
-  return details
+  return line
+}
+
+function spiritState(turn: Turn, bot: ChatBot): string {
+  if (bot.unavailable !== null) return 'sleep'
+  if (turn.running) return 'thinking'
+  return turn.cards.some(card => card.blocked !== null) ? 'blocked' : 'idle'
+}
+
+function paintAvatar(row: HTMLElement, turn: Turn): void {
+  const bot = shownBot()
+  if (bot === null) return
+  const avatar = row.querySelector<HTMLElement>('.avatar')!
+  row.querySelector('.msg-meta strong')!.textContent = bot.name
+  avatar.replaceChildren()
+  avatar.style.setProperty('--tone', `var(--tone-${bot.look.palette})`)
+  setSpirit(avatar, bot.look, phone.matches ? 27 : 32, spiritState(turn, bot))
 }
 
 function fadeStep(tick: HTMLElement, step: string): void {
@@ -736,8 +912,7 @@ function patchReply(reply: HTMLElement, turn: Turn): boolean {
   const tick = reply.querySelector<HTMLElement>('.step-tick')
   const step = turn.steps.at(-1)
   if (tick && step) fadeStep(tick, step)
-  const card = reply.querySelector<HTMLElement>('.tool-card')
-  if (card !== null) paintToolList(card, turn.cards, turn)
+  paintTools(reply, turn)
   if (reply.dataset.live === '1') return false
   if (reply.dataset.text === String(turn.text.length)) return false
   reply.dataset.text = String(turn.text.length)
@@ -760,7 +935,8 @@ function toBottom(behavior: ScrollBehavior = 'smooth'): void {
 
 function assistantRow(turn: Turn, rows: TeamRow[], project: string | null): HTMLElement {
   const row = ($('assistant-row') as HTMLTemplateElement).content.firstElementChild!.cloneNode(true) as HTMLElement
-  row.querySelector('time')!.textContent = new Date(turn.started).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })
+  row.querySelector('time')!.textContent = turnTime(turn.started, Date.now())
+  paintAvatar(row, turn)
   const body = row.querySelector('.msg-body')!
   body.append(activityNode(turn))
   if (turn.failed) body.append(turnErrorNode(turn))
@@ -768,10 +944,11 @@ function assistantRow(turn: Turn, rows: TeamRow[], project: string | null): HTML
   if (resolvedSteps !== null) body.append(resolvedSteps)
   if (turn.running) {
     const tick = document.createElement('p'); tick.className = 'step-tick'; tick.textContent = tick.dataset.step = turn.steps.at(-1) ?? ''
-    const card = document.createElement('div'); card.className = 'tool-card'
-    paintToolList(card, turn.cards, turn)
-    body.append(tick, card)
+    body.append(tick)
   }
+  const card = document.createElement('div'); card.className = 'tool-card'
+  body.append(card)
+  paintTools(body, turn)
   const md = document.createElement('div'); md.className = 'md'; md.append(renderMarkdown(turn.text)); body.append(md)
   for (const permission of turn.permissions) {
     if (permission.state === 'pending') body.append(permissionCard(turn.id, permission))
@@ -780,8 +957,8 @@ function assistantRow(turn: Turn, rows: TeamRow[], project: string | null): HTML
   return row
 }
 
-function signature(turn: Turn, rows: TeamRow[]): string {
-  return JSON.stringify([turn.running ? 0 : turn.tools, turn.running, turn.edits.length, turn.failed, turn.stopped, turn.error, turn.permissions.map(permission => [permission.requestId, permission.state]), rows.map(row => [row.id, row.state, row.activity])])
+function signature(turn: Turn, rows: TeamRow[], botKey: string): string {
+  return JSON.stringify([botKey, turn.running ? 0 : turn.tools, turn.running, turn.edits.length, turn.failed, turn.stopped, turn.error, turn.permissions.map(permission => [permission.requestId, permission.state]), rows.map(row => [row.id, row.state, row.activity])])
 }
 
 function paint(turns: Turn[], project: string | null): void {
@@ -792,21 +969,23 @@ function paint(turns: Turn[], project: string | null): void {
   const rebuilt: { reply: HTMLElement; rowStates: Map<string, RowState> }[] = []
   let grew = false
   shownTurns = turns
+  shownProject = project
   settleAnswered(turns)
+  const botKey = JSON.stringify([shownBot(), phone.matches])
   for (const turn of turns) {
     const rows = teamRows(agents, turn.id)
     if (turn.branchFrom !== null) ordered.push(existing.get(`${turn.id}:branch`) ?? branchDivider(turn))
-    const vsig = JSON.stringify(threadVersions[turn.id] ?? null)
+    const vsig = JSON.stringify([threadVersions[turn.id] ?? null, readOnly()])
     const kept = existing.get(`${turn.id}:prompt`)
     const prompt = kept !== undefined && kept.dataset.vsig === vsig ? kept : (turn.source === 'agent' ? agentRow(turn) : userRow(turn))
     prompt.dataset.turn = turn.id
     prompt.dataset.part = 'prompt'
     prompt.dataset.vsig = vsig
     ordered.push(prompt)
-    const sig = signature(turn, rows)
+    const sig = signature(turn, rows, botKey)
     let reply = existing.get(`${turn.id}:reply`)
     if (!reply || reply.dataset.sig !== sig) {
-      const wasOpen = reply?.querySelector<HTMLDetailsElement>('.turn-steps')?.open === true
+      const foldOpen = reply?.querySelector<HTMLDetailsElement>('.tool-fold')?.open === true
       const rowStates = reply ? collectRowStates(reply) : new Map<string, RowState>()
       reply = assistantRow(turn, rows, project)
       Object.assign(reply.dataset, { turn: turn.id, part: 'reply', sig, text: String(turn.text.length) })
@@ -815,8 +994,8 @@ function paint(turns: Turn[], project: string | null): void {
         reply.dataset.live = '1'
         if (shown !== undefined) reply.querySelector('.md')!.replaceChildren(renderMarkdown(steadyLiveText(shown, turn.text)))
       }
-      const steps = reply.querySelector<HTMLDetailsElement>('.turn-steps')
-      if (steps) steps.open = wasOpen
+      const fold = reply.querySelector<HTMLDetailsElement>('.tool-fold')
+      if (fold) fold.open = foldOpen
       for (const row of reply.querySelectorAll<HTMLDetailsElement>('.tool-row')) {
         const state = rowStates.get(row.dataset.key ?? '')
         if (state) row.open = state.open
@@ -827,6 +1006,7 @@ function paint(turns: Turn[], project: string | null): void {
   }
   const reordered = ordered.some((node, index) => messages.children[index] !== node) || messages.children.length !== ordered.length
   if (reordered) messages.replaceChildren(...ordered)
+  if (detail !== null && !detail.link.isConnected) closeDetail(false)
   if (rebuilt.length > 0) {
     requestAnimationFrame(() => {
       for (const { reply, rowStates } of rebuilt) {
@@ -865,6 +1045,7 @@ async function refresh(): Promise<void> {
   threadVersions = (thread.data.versions ?? {}) as Record<string, VersionEntry>
   branchPoints = readArray(thread.data.branchPoints) as unknown as BranchPoint[]
   paint(turnsFrom(readArray(thread.data.messages) as unknown as ThreadMessage[], turnsJobs), project)
+  paintHead()
   const nowRunning = thread.data.running === true
   setRunning(nowRunning)
   if (wasRunning && !nowRunning) void loadCommands()
@@ -1086,6 +1267,12 @@ async function sendMessage(prompt: string, images: string[] = []): Promise<void>
     ...(stored(`skd.chat.leaf.${root}`) ? { parentTurnId: stored(`skd.chat.leaf.${root}`) } : {}),
     ...(pendingFrom === null ? {} : { from: pendingFrom }),
   })
+  if (!result.ok && result.status === 409 && result.data.error === BOT_GONE) {
+    refusedChat = root
+    refusedDraft = { text: prompt, images }
+    repaint()
+    return
+  }
   if (!result.ok) { chatError(errorText(result)); restoreComposer(prompt, images); return }
   pendingFrom = null
   paintComposerBanner()
@@ -1174,11 +1361,17 @@ export function openChat(id: string): void {
   clearEasterEgg()
   root = id
   rootBot = undefined
-  delete document.body.dataset.chatBot
+  historyBot = botChats.find(chat => chat.id === id)?.bot
+  refusedChat = null
+  refusedDraft = null
+  if (historyBot === undefined) delete document.body.dataset.chatBot
+  else document.body.dataset.chatBot = historyBot
   agents = []
   shownTurns = []
   closeLiveText()
+  closeDetail(false)
   messages.replaceChildren()
+  paintHead()
   setUrl(id)
   document.body.dataset.chat = id
   show('conversation')
@@ -1197,7 +1390,7 @@ $('composer-banner-cancel').onclick = () => {
 composer.onsubmit = (event) => {
   event.preventDefault()
   const prompt = message.value.trim()
-  if (!prompt || (running && !root)) return
+  if (!prompt || (running && !root) || readOnly()) return
   if (!root) {
     const ask = askBot()
     if (ask.bot === null) {
@@ -1512,9 +1705,10 @@ message.addEventListener('keydown', event => {
 })
 
 addEventListener('quiet:chat-agents', (event) => outcomes.setSource(`chat=${encodeURIComponent((event as CustomEvent<string>).detail)}`))
-addEventListener('quiet:new-chat', () => { clearEasterEgg(); outcomes.setSource(null); liveShown.clear(); liveRendered = new WeakMap(); root = null; rootBot = undefined; agents = []; shownTurns = []; threadVersions = {}; branchPoints = []; pendingFrom = null; paintComposerBanner(); closeLiveText(); messages.replaceChildren(); paintQueue([]); setRunning(false); stopPolling(); setUrl(null); delete document.body.dataset.chat; delete document.body.dataset.chatEngine; delete document.body.dataset.chatBot; dispatchEvent(new CustomEvent('quiet:activity-scope', { detail: null })) })
+addEventListener('quiet:new-chat', () => { clearEasterEgg(); outcomes.setSource(null); liveShown.clear(); liveRendered = new WeakMap(); root = null; rootBot = undefined; refusedChat = null; refusedDraft = null; closeDetail(false); paintHead(); agents = []; shownTurns = []; threadVersions = {}; branchPoints = []; pendingFrom = null; paintComposerBanner(); closeLiveText(); messages.replaceChildren(); paintQueue([]); setRunning(false); stopPolling(); setUrl(null); delete document.body.dataset.chat; delete document.body.dataset.chatEngine; delete document.body.dataset.chatBot; dispatchEvent(new CustomEvent('quiet:activity-scope', { detail: null })) })
 addEventListener('quiet:open-chat', (event) => openChat((event as CustomEvent<string>).detail))
 addEventListener('quiet:bots', (event) => {
+  takeFeed((event as CustomEvent<unknown>).detail)
   if (!sendWhenBotsLoad) return
   sendWhenBotsLoad = false
   const loaded = (event as CustomEvent<unknown>).detail !== null
@@ -1527,6 +1721,18 @@ addEventListener('quiet:bots', (event) => {
 addEventListener('quiet:show', (event) => { if ((event as CustomEvent<string>).detail === 'conversation') schedule(); else stopPolling() })
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') schedule(); else stopPolling() })
 
+addEventListener('quiet:history', (event) => takeHistory((event as CustomEvent<unknown>).detail))
+void getJson('/api/bots').then(result => { if (result.ok && feed === null) takeFeed(result.data) })
+void getJson('/api/history').then(result => { if (result.ok && botChats.length === 0) takeHistory(result.data.items) })
+phone.addEventListener('change', repaint)
+$('chat-notice-new').onclick = () => {
+  const draft = refusedDraft
+  $('new-chat').click()
+  if (draft !== null) restoreComposer(draft.text, draft.images)
+}
+document.addEventListener('keydown', (event) => { if (event.key === 'Escape' && detail !== null) { event.preventDefault(); closeDetail(true) } })
+document.addEventListener('click', (event) => { if (detail !== null && !(event.target instanceof Node && detail.card.contains(event.target))) closeDetail(false) })
+stage.addEventListener('scroll', () => closeDetail(false), { passive: true })
 void getJson('/api/providers').then(result => {
   if (result.ok) providers = (readArray(result.data.providers) as unknown as LaunchProvider[]).filter(item => typeof item.id === 'string')
 })

@@ -57,11 +57,24 @@ describe('bot store', () => {
     await store.save(bot({ id: 'helper', name: 'Helper', look: { kind: 'kumo', palette: 'mint' } }))
     await store.remove('legal')
     await store.remove('helper')
-    expect(await readRemovedBots(configDir)).toEqual({ legal: { name: 'Legal check', look: { kind: 'ofuda', palette: 'paper' } }, helper: { name: 'Helper', look: { kind: 'kumo', palette: 'mint' } } })
+    expect(await readRemovedBots(configDir)).toEqual({ legal: { name: 'Legal check', look: { kind: 'ofuda', palette: 'paper' }, removedAt: expect.any(String) }, helper: { name: 'Helper', look: { kind: 'kumo', palette: 'mint' }, removedAt: expect.any(String) } })
     expect((await stat(join(configDir, 'bots-removed.json'))).mode & 0o777).toBe(0o600)
     expect((await store.list()).map(entry => entry.id)).toEqual([SHIKIDAN_BOT_ID])
     await store.remove('never-saved')
     expect(Object.keys(await readRemovedBots(configDir))).toEqual(['legal', 'helper'])
+  })
+
+  test('a removed bot records when it was removed', async () => {
+    const store = createBotStore()
+    await store.save(bot())
+    const before = Date.now()
+    await store.remove('legal')
+    const removedAt = (await readRemovedBots(configDir)).legal?.removedAt ?? ''
+    expect(new Date(removedAt).toISOString()).toBe(removedAt)
+    expect(Date.parse(removedAt)).toBeGreaterThanOrEqual(before)
+    expect(Date.parse(removedAt)).toBeLessThanOrEqual(Date.now())
+    await writeFile(join(configDir, 'bots-removed.json'), JSON.stringify({ old: { name: 'Old', look: { kind: 'kumo', palette: 'mint' } } }))
+    expect(await readRemovedBots(configDir)).toEqual({ old: { name: 'Old', look: { kind: 'kumo', palette: 'mint' } } })
   })
 
   test('removed bots read as none when the file is missing or malformed, and a bad entry is dropped', async () => {

@@ -74,7 +74,7 @@ function openMenu(anchor: HTMLElement, rows: HTMLElement[]): void {
   menu.querySelector<HTMLElement>('.row')?.focus()
 }
 
-function chatExportUrl(id: string): string {
+export function chatExportUrl(id: string): string {
   let leaf: string | null = null
   try { leaf = localStorage.getItem(`skd.chat.leaf.${id}`) } catch {}
   return `/api/jobs/${encodeURIComponent(id)}/export.md${leaf ? `?leaf=${encodeURIComponent(leaf)}` : ''}`
@@ -121,12 +121,14 @@ export function initScreenActions(): void {
     if (button) button.hidden = !(screen === 'conversation' || isActionScreen(screen))
     closeMenu()
   })
-  button?.addEventListener('click', (event) => {
-    event.stopPropagation()
-    const open = button.getAttribute('aria-expanded') === 'true'
-    closeMenu()
-    if (!open) openScreenMenu(button, screen)
-  })
+  for (const trigger of [button, ...document.querySelectorAll<HTMLElement>('[data-screen-actions]')]) {
+    trigger?.addEventListener('click', (event) => {
+      event.stopPropagation()
+      const open = trigger.getAttribute('aria-expanded') === 'true'
+      closeMenu()
+      if (!open) openScreenMenu(trigger, screen)
+    })
+  }
   document.getElementById('live')?.addEventListener('click', (event) => {
     const anchor = (event.target as Element).closest<HTMLElement>('[data-term-menu]')
     if (!anchor) return
@@ -136,7 +138,7 @@ export function initScreenActions(): void {
     if (!open) openTerminalMenu(anchor)
   })
   document.addEventListener('click', (event) => {
-    if (!(event.target as Element).closest('.row-menu.anchored, [data-term-menu], #screen-actions')) closeMenu()
+    if (!(event.target as Element).closest('.row-menu.anchored, [data-term-menu], #screen-actions, [data-screen-actions]')) closeMenu()
   })
   document.addEventListener('keydown', (event) => { if (event.key === 'Escape') closeMenu() }, true)
 }

@@ -267,7 +267,7 @@ describe('removed bots and the pinned roster', () => {
     expect((await send(app, 'DELETE', '/api/bots/reader')).status).toBe(200)
     const body = (await (await send(app, 'GET', '/api/bots')).json()) as { bots: Entry[]; removed: unknown[] }
     expect(body.bots.map(bot => bot.id)).toEqual(['shikidan', 'kept'])
-    expect(body.removed).toEqual([{ id: 'reader', name: 'Reader', look: { kind: 'ofuda', palette: 'paper' } }])
+    expect(body.removed).toEqual([{ id: 'reader', name: 'Reader', look: { kind: 'ofuda', palette: 'paper' }, removedAt: expect.any(String) }])
   })
 
   test('PUT /api/roster validates and stores the order', async () => {

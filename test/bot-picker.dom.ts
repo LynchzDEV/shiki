@@ -147,6 +147,16 @@ test('new chat preselects the last bot and focuses the message box', () => {
   expect(doc.activeElement).toBe(message())
 })
 
+test('when the last bot is gone, new chat picks the most recent bot still available', () => {
+  sendBots({ ...feed, recent: ['review-buddy', 'super-dev'], lastBotId: null })
+  newChat()
+  expect(chipName()).toBe('Review buddy')
+  expect(doc.activeElement).toBe(message())
+  sendBots(feed)
+  newChat()
+  expect(chipName()).toBe('Dev builder')
+})
+
 test('search filters every group and Enter picks the first match', () => {
   chip().click()
   expect(menu().hidden).toBe(false)

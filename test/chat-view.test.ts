@@ -1,5 +1,15 @@
 import { describe, expect, test } from 'bun:test'
-import { chatModeChoice, chatSignal, costText, filterSlashCommands, historyAction, historyDay, historyLabel, historyOpen, mentionMarks, mentionToken, parseAgentReport, runningLabel, slashQuery, stepText, teamRows, titleFrom, turnsFrom, workedLine } from '../client/chat-view'
+import { join } from 'node:path'
+import { TOOLS_SHOWN_INLINE, chatBot, chatModeChoice, chatSignal, costText, foldLine, settledLine, toolFold, turnStatus, filterSlashCommands, historyAction, historyDay, historyLabel, historyOpen, mentionMarks, mentionToken, parseAgentReport, runningLabel, slashQuery, stepText, teamRows, titleFrom, turnTime, turnsFrom } from '../client/chat-view'
+
+// Own process: client/shell.ts and chat.ts bind to the shell markup when they load, so they need their own DOM and module cache.
+test('bot header, tool cards, Blocked card and the unavailable notice in an open chat (own process)', () => {
+  const run = Bun.spawnSync([process.execPath, 'test', './test/chat-bots.dom.ts'], { cwd: join(import.meta.dir, '..'), stdout: 'pipe', stderr: 'pipe' })
+  const output = `${run.stdout.toString()}${run.stderr.toString()}`
+  if (run.exitCode !== 0) console.error(output)
+  expect(output).toMatch(/\b0 fail\b/)
+  expect(run.exitCode).toBe(0)
+}, 120000)
 
 const thread = [
   { role: 'user', kind: 'prompt', jobId: 't1', ts: 1000, text: 'Fix login' },
@@ -67,6 +77,129 @@ describe('turn tool cards', () => {
   })
 })
 
+describe('blocked tool calls', () => {
+  const blockedThread = (title: string, input: Record<string, unknown>, result: string) => [
+    { role: 'user', kind: 'prompt', jobId: 't1', ts: 1000, text: 'Run it' },
+    { role: 'assistant', kind: 'tool', jobId: 't1', title, detail: '', input: JSON.stringify(input), result, resultIsError: true },
+  ]
+  const cardOf = (title: string, input: Record<string, unknown>, result: string) => turnsFrom(blockedThread(title, input, result) as never, jobs as never)[0]!.cards[0]!
+
+  test('a tool result starting with Blocked: renders the Blocked card with the command', () => {
+    const card = cardOf('Bash', { command: 'python pricing.py --quarter q3' }, 'Blocked: Biz grill bot can’t run commands or change files. It can only talk.')
+    expect(card.blocked).toEqual({ target: 'Bash · python pricing.py --quarter q3', reason: 'Biz grill bot can’t run commands or change files. It can only talk.' })
+  })
+
+  test('the target falls back to the path, pattern or url, then to the tool name alone', () => {
+    expect(cardOf('Read', { file_path: '/work/eiz/a.csv' }, 'Blocked: no').blocked?.target).toBe('Read · /work/eiz/a.csv')
+    expect(cardOf('Glob', { pattern: '**/*.ts' }, 'Blocked: no').blocked?.target).toBe('Glob · **/*.ts')
+    expect(cardOf('WebFetch', { url: 'https://x.co' }, 'Blocked: no').blocked?.target).toBe('WebFetch · https://x.co')
+    expect(cardOf('mcp__slack__post', {}, 'Blocked: no').blocked?.target).toBe('mcp__slack__post')
+  })
+
+  test('any other result, even an error, is a normal tool card', () => {
+    expect(cardOf('Bash', { command: 'ls' }, 'Permission denied').blocked).toBeNull()
+    expect(cardOf('Bash', { command: 'ls' }, 'Not Blocked: here').blocked).toBeNull()
+  })
+})
+
+describe('turn status, as the mockup words it', () => {
+  const tool = (title: string, detail: string, result = 'ok') => ({ role: 'assistant', kind: 'tool', jobId: 't1', title, detail, input: '{}', result, resultIsError: result.startsWith('Blocked: ') })
+  const cardsOf = (...tools: ReturnType<typeof tool>[]) => turnsFrom([{ role: 'user', kind: 'prompt', jobId: 't1', ts: 1000, text: 'Go' }, ...tools] as never, jobs as never)[0]!.cards
+
+  test('a settled turn reads Answered, then what it did', () => {
+    expect(settledLine([])).toBe('Answered')
+    expect(settledLine(cardsOf(tool('Read', 'eiz/reports/churn-q1.csv')))).toBe('Answered · read 1 file')
+    expect(settledLine(cardsOf(tool('Read', 'a.ts'), tool('Read', 'b.ts'), tool('Read', 'a.ts')))).toBe('Answered · read 2 files')
+    expect(settledLine(cardsOf(tool('WebSearch', 'q3 pricing'), tool('WebFetch', 'https://a.com'), tool('WebSearch', 'churn')))).toBe('Answered · searched 3 pages')
+    expect(settledLine(cardsOf(tool('WebFetch', 'https://a.com')))).toBe('Answered · searched 1 page')
+    expect(settledLine(cardsOf(tool('Edit', 'a.ts'), tool('Write', 'b.ts')))).toBe('Answered · used 2 tools')
+    expect(settledLine(cardsOf(tool('Grep', 'login'), tool('Glob', '*.ts')))).toBe('Answered · used 2 tools')
+    expect(settledLine(cardsOf(tool('Bash', 'bun test')))).toBe('Answered · used 1 tool')
+    expect(settledLine(cardsOf(tool('Read', 'a.ts'), tool('Bash', 'ls'), tool('WebSearch', 'q')))).toBe('Answered · used 3 tools')
+  })
+
+  test('blocked calls are counted apart from the tools that ran', () => {
+    expect(settledLine(cardsOf(tool('Bash', 'python pricing.py', 'Blocked: no')))).toBe('Answered · 1 action blocked')
+    expect(settledLine(cardsOf(tool('Read', 'a.ts'), tool('Bash', 'ls', 'Blocked: no'), tool('Bash', 'rm', 'Blocked: no')))).toBe('Answered · read 1 file · 2 actions blocked')
+    expect(settledLine(cardsOf(tool('WebSearch', 'q'), tool('Bash', 'ls', 'Blocked: no')))).toBe('Answered · searched 1 page · 1 action blocked')
+  })
+
+  test('turnStatus keeps the running, failed and stopped lines and settles the rest', () => {
+    const [done, running] = turnsFrom(thread as never, jobs as never)
+    expect(turnStatus(done!, 20000)).toBe('Answered · read 1 file')
+    expect(turnStatus(running!, 17000)).toBe('Writing · 12s')
+    expect(turnStatus({ ...done!, failed: true, tools: 0 }, 20000)).toBe('Failed after 18s')
+    expect(turnStatus({ ...done!, stopped: true }, 20000)).toBe('Stopped after 18s')
+  })
+})
+
+describe('folding a finished turn\'s tool cards', () => {
+  const tool = (title: string, result = 'ok') => ({ role: 'assistant', kind: 'tool', jobId: 't1', title, detail: title, input: '{}', result, resultIsError: result.startsWith('Blocked: ') })
+  const turnOf = (...tools: ReturnType<typeof tool>[]) => turnsFrom([{ role: 'user', kind: 'prompt', jobId: 't1', ts: 1000, text: 'Go' }, ...tools] as never, jobs as never)[0]!
+  const many = Array.from({ length: TOOLS_SHOWN_INLINE + 1 }, (_, index) => tool(index % 2 ? 'Read' : 'Bash'))
+
+  test('up to three tool calls stay inline; more fold into one summary', () => {
+    const three = turnOf(...many.slice(0, TOOLS_SHOWN_INLINE))
+    expect(toolFold(three)).toEqual({ folded: [], inline: three.cards })
+    const four = turnOf(...many)
+    expect(toolFold(four)).toEqual({ folded: four.cards, inline: [] })
+    expect(foldLine(four, toolFold(four).folded.length, 20_000)).toBe('Worked 18s · used 4 tools')
+  })
+
+  test('blocked calls never fold and do not count toward the threshold', () => {
+    const blocked = tool('Bash', 'Blocked: no')
+    const four = turnOf(...many, blocked)
+    expect(toolFold(four).folded.map(card => card.blocked)).toEqual([null, null, null, null])
+    expect(toolFold(four).inline.map(card => card.blocked?.reason)).toEqual(['no'])
+    const three = turnOf(...many.slice(0, TOOLS_SHOWN_INLINE), blocked)
+    expect(toolFold(three)).toEqual({ folded: [], inline: three.cards })
+  })
+
+  test('a running turn keeps every card inline', () => {
+    const running = { ...turnOf(...many), running: true }
+    expect(toolFold(running)).toEqual({ folded: [], inline: running.cards })
+  })
+})
+
+describe('which bot a chat shows', () => {
+  const listed = (id: string, extra: Record<string, unknown> = {}) => ({ id, name: `${id} name`, description: `${id} helps`, kind: 'preset', presetId: null, look: { kind: 'kitsune', palette: 'peach' }, engine: 'claude', model: null, projects: [], web: false, canAsk: [], instructions: '', power: 'talk', usable: true, unavailable: null, ...extra })
+  const feed = { bots: [listed('shikidan', { name: 'Shikidan', look: { kind: 'mochi', palette: 'lilac' }, power: 'full', description: '' }), listed('grill', { web: true }), listed('churn', { unavailable: 'This bot is no longer available', usable: false })], recent: [], lastBotId: null, removed: [{ id: 'old', name: 'Old helper', look: { kind: 'kumo', palette: 'mint' } }] }
+
+  test('a listed bot shows as itself', () => {
+    expect(chatBot(feed as never, 'grill')).toEqual({ id: 'grill', name: 'grill name', description: 'grill helps', look: { kind: 'kitsune', palette: 'peach' }, power: 'talk', web: true, unavailable: null, notice: null, listed: true })
+  })
+
+  test('an old chat with no bot shows the built-in Shikidan', () => {
+    expect(chatBot(feed as never, null)).toMatchObject({ id: 'shikidan', name: 'Shikidan', look: { kind: 'mochi', palette: 'lilac' }, power: 'full', unavailable: null })
+  })
+
+  test('an unavailable, deleted or unknown bot is asleep in paper with the reason', () => {
+    expect(chatBot(feed as never, 'churn')).toMatchObject({ name: 'churn name', look: { kind: 'kitsune', palette: 'paper' }, power: null, web: false, unavailable: 'This bot is no longer available', listed: true })
+    expect(chatBot(feed as never, 'old')).toEqual({ id: 'old', name: 'Old helper', description: 'Removed.', look: { kind: 'kumo', palette: 'paper' }, power: null, web: false, unavailable: 'This bot is no longer available', notice: 'Old helper was removed. You can read this chat but not continue it.', listed: false })
+    expect(chatBot(feed as never, 'never-saved')).toMatchObject({ name: 'Removed bot', look: { kind: 'mochi', palette: 'paper' }, unavailable: 'This bot is no longer available', listed: false })
+  })
+
+  test('the header and notice say why the bot is gone, with the day when it is known', () => {
+    const removedAt = '2026-11-20T09:00:00.000Z'
+    const day = new Date(removedAt).toLocaleDateString([], { month: 'short', day: 'numeric' })
+    const withRemoved = { ...feed, bots: [...feed.bots, listed('mine', { name: 'Churn analyst', kind: 'personal', presetId: 'p-gone', usable: false, unavailable: 'This bot is no longer available' })], removed: [...feed.removed, { id: 'p-gone', name: 'Churn preset', look: { kind: 'kumo', palette: 'sky' }, removedAt }, { id: 'helper', name: 'Helper', look: { kind: 'kumo', palette: 'mint' }, removedAt }] }
+    expect(chatBot(withRemoved as never, 'mine')).toMatchObject({ name: 'Churn analyst', description: `Preset removed on ${day}.`, notice: 'Churn analyst’s preset was removed. You can read this chat but not continue it.' })
+    expect(chatBot(withRemoved as never, 'helper')).toMatchObject({ name: 'Helper', description: `Removed on ${day}.`, notice: 'Helper was removed. You can read this chat but not continue it.' })
+    expect(chatBot(withRemoved as never, 'old')).toMatchObject({ description: 'Removed.' })
+    expect(chatBot({ ...withRemoved, removed: [{ id: 'p-gone', name: 'Churn preset', look: { kind: 'kumo', palette: 'sky' } }] } as never, 'mine')).toMatchObject({ description: 'Preset removed.' })
+    expect(chatBot(withRemoved as never, 'churn')).toMatchObject({ description: 'This bot is no longer available', notice: null })
+    expect(chatBot(withRemoved as never, 'never-saved')).toMatchObject({ description: 'This bot is no longer available', notice: null })
+  })
+
+  test('a chat whose reply was refused stays unavailable even while the list still has its bot', () => {
+    expect(chatBot(feed as never, 'grill', true)).toMatchObject({ name: 'grill name', look: { palette: 'paper' }, power: null, unavailable: 'This bot is no longer available', listed: true })
+  })
+
+  test('before the bot list loads nothing is decided', () => {
+    expect(chatBot(null, 'grill')).toBeNull()
+  })
+})
+
 describe('turn failure and stop states', () => {
   test('an error result fails the turn with its first line as the reason', () => {
     const turn = turnsFrom([
@@ -74,7 +207,7 @@ describe('turn failure and stop states', () => {
       { role: 'result', kind: 'result', jobId: 't1', text: 'API Error: overloaded\nmore', isError: true },
     ] as never, [{ id: 't1', status: 'done', startedAt: 1000, endedAt: 9000 }] as never)[0]!
     expect(turn).toMatchObject({ failed: true, stopped: false, error: 'API Error: overloaded', errorDetail: 'API Error: overloaded\nmore' })
-    expect(workedLine(turn, 10_000).startsWith('Failed after')).toBe(true)
+    expect(turnStatus(turn, 10_000).startsWith('Failed after')).toBe(true)
   })
 
   test('a stopped job reads stopped, never failed, even when its status says failed', () => {
@@ -82,7 +215,7 @@ describe('turn failure and stop states', () => {
       { role: 'user', kind: 'prompt', jobId: 't1', ts: 1000, text: 'Go' },
     ] as never, [{ id: 't1', status: 'failed', startedAt: 1000, endedAt: 6000, stoppedAt: 5000 }] as never)[0]!
     expect(turn).toMatchObject({ failed: false, stopped: true })
-    expect(workedLine(turn, 10_000).startsWith('Stopped after')).toBe(true)
+    expect(turnStatus(turn, 10_000).startsWith('Stopped after')).toBe(true)
   })
 
   test('a failed job status without an error result keeps the last result text as the reason', () => {
@@ -101,13 +234,11 @@ describe('turn failure and stop states', () => {
   })
 })
 
-describe('workedLine', () => {
-  test('working while running, worked with tool count after', () => {
-    const [first, second] = turnsFrom(thread as never, jobs as never)
-    expect(workedLine(first!, 20000)).toBe('Worked 18s · used 1 tool')
-    expect(workedLine(second!, 17000)).toBe('Writing · 12s')
-    expect(workedLine({ ...first!, tools: 0 }, 20000)).toBe('Answered')
-    expect(workedLine({ ...first!, tools: 3, ended: 1000 + 125_000 }, 200000)).toBe('Worked 2m 5s · used 3 tools')
+describe('foldLine', () => {
+  test('reads the time worked and the tools folded, in minutes past a minute', () => {
+    const [first] = turnsFrom(thread as never, jobs as never)
+    expect(foldLine(first!, 1, 20000)).toBe('Worked 18s · used 1 tool')
+    expect(foldLine({ ...first!, ended: 1000 + 125_000 }, 3, 200000)).toBe('Worked 2m 5s · used 3 tools')
   })
 })
 
@@ -153,6 +284,19 @@ describe('historyDay', () => {
     expect(historyDay(new Date(2026, 8, 24, 1).getTime(), now)).toBe('Today')
     expect(historyDay(new Date(2026, 8, 23, 23).getTime(), now)).toBe('Yesterday')
     expect(historyDay(new Date(2026, 8, 20, 9).getTime(), now)).toBe(new Date(2026, 8, 20).toLocaleDateString([], { month: 'short', day: 'numeric' }))
+  })
+})
+
+describe('turnTime', () => {
+  test('today shows the time; an older turn shows the day and the time', () => {
+    const now = new Date(2026, 10, 27, 15).getTime()
+    const clock = (at: number): string => new Date(at).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })
+    const today = new Date(2026, 10, 27, 0, 5).getTime()
+    expect(turnTime(today, now)).toBe(clock(today))
+    const older = new Date(2026, 3, 3, 16, 15).getTime()
+    expect(turnTime(older, now)).toBe(`${new Date(older).toLocaleDateString([], { month: 'short', day: 'numeric' })}, ${clock(older)}`)
+    const lastNight = new Date(2026, 10, 26, 23, 59).getTime()
+    expect(turnTime(lastNight, now)).toContain(', ')
   })
 })
 

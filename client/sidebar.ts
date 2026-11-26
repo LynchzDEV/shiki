@@ -539,6 +539,7 @@ async function poll(): Promise<void> {
     const [feed, botFeed, rosterFeed] = await Promise.all([getJson('/api/history'), getJson('/api/bots'), getJson('/api/roster')])
     knownBots = (botFeed.ok ? readBots(botFeed.data) : null) ?? knownBots
     dispatchEvent(new CustomEvent('quiet:bots', { detail: botFeed.ok ? botFeed.data : null }))
+    if (feed.ok) dispatchEvent(new CustomEvent('quiet:history', { detail: feed.data.items }))
     if (rosterFeed.ok && Array.isArray(rosterFeed.data.pinned) && seen === pinVersion && pinSaves === 0) pinned = rosterFeed.data.pinned.filter((id): id is string => typeof id === 'string')
     reconnecting = !feed.ok || !botFeed.ok
     historyLoaded ||= feed.ok
