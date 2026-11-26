@@ -1,4 +1,5 @@
 import { oneLine, parseThread, reportedJobOutcome } from './activity'
+import { SHIKIDAN_BOT_ID } from './bots'
 import type { ChatQueue, ChatQueueItem } from './chat-queue'
 import type { JobManager, JobRecord } from './jobs'
 import type { EngineResolver } from './jobs-engine-iface'
@@ -109,10 +110,10 @@ function agentRoundsSinceUser(chain: readonly JobRecord[]): number {
 
 const newestFirst = (left: JobRecord, right: JobRecord): number => right.startedAt - left.startedAt
 
-export async function projectMemory(jobs: readonly JobRecord[], project: string, exceptRoot: string, readLog: (id: string) => Promise<string>): Promise<string> {
+export async function projectMemory(jobs: readonly JobRecord[], project: string, exceptRoot: string, readLog: (id: string) => Promise<string>, bot: string): Promise<string> {
   const now = Date.now()
   const roots = jobs
-    .filter((job) => job.purpose === 'chat' && threadRootOf(job) === job.id && job.project === project && job.id !== exceptRoot)
+    .filter((job) => job.purpose === 'chat' && threadRootOf(job) === job.id && job.project === project && job.id !== exceptRoot && job.ephemeral !== true && (job.bot ?? SHIKIDAN_BOT_ID) === bot)
     .sort(newestFirst)
     .slice(0, MEMORY_ITEMS)
   const lines: string[] = []
@@ -250,7 +251,7 @@ export function createChatFlusher(manager: JobManager, resolver: EngineResolver,
       attempts.delete(chatId)
       return
     }
-    const memory = root.project ? await projectMemory(manager.listJobs(), root.project, chatId, readLog) : ''
+    const memory = root.project ? await projectMemory(manager.listJobs(), root.project, chatId, readLog, root.bot ?? SHIKIDAN_BOT_ID) : ''
     const chain = threadChain(manager.listJobs(), chatId)
     if (threadIsRunning(chain)) return wait(root, agents, hasUserMessages)
     const tree = buildTurnTree(chatId, manager.listJobs())

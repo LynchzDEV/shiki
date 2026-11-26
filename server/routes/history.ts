@@ -25,6 +25,6 @@ export function historyRoutes(deps: HistoryDeps) {
     .onBeforeHandle(requireLocal)
     .get('/api/history', async () => {
       const sessions = await scan.get().catch(() => [])
-      return { items: buildHistory({ jobs: deps.manager.listJobs(), terminals: deps.registry.list(), ended: deps.registry.ended(), sessions }) }
+      return { items: buildHistory({ jobs: deps.manager.listJobs().filter((job) => job.ephemeral !== true), terminals: deps.registry.list(), ended: deps.registry.ended(), sessions }) }
     })
 }

@@ -208,6 +208,12 @@ describe('GET /api/meta', () => {
     })
   })
 
+  test('ephemeral jobs do not count as pending reviews', async () => {
+    const app = new Elysia().use(metaRoutes(stubManager([reviewableJob('a', null), { ...reviewableJob('b', null), ephemeral: true }]), { quota: quotaWith(null), sampler: createTokenSampler(), now: () => NOW }))
+    const body = (await (await app.handle(new Request('http://localhost/api/meta'))).json()) as { reviewCount: number }
+    expect(body.reviewCount).toBe(1)
+  })
+
   test('serves a null block clock and slope when the quota has neither', async () => {
     const app = new Elysia().use(
       metaRoutes(stubManager([]), {

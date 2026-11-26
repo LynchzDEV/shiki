@@ -95,7 +95,7 @@ describe('projectMemory', () => {
       { ...base, id: 'c3', purpose: 'chat', project: '/other', label: 'Other', threadRoot: 'c3', chatId: undefined, startedAt: 30 },
       { ...base, id: 'a1', label: 'Build it', status: 'done', startedAt: 15, cwd: '/p', chatId: 'c1' },
     ]
-    const memory = await projectMemory(chats, '/p', 'c2', async () => `${textEvent('Fixed the redirect loop.')}\n`)
+    const memory = await projectMemory(chats, '/p', 'c2', async () => `${textEvent('Fixed the redirect loop.')}\n`, 'shikidan')
     expect(memory).toContain('Login fix')
     expect(memory).toContain('Fixed the redirect loop.')
     expect(memory).toContain('agent Build it (done)')
@@ -108,7 +108,7 @@ describe('projectMemory', () => {
       ...Array.from({ length: 10 }, (_, index) => ({ ...base, id: `a${index}`, label: `Agent ${index}`, cwd: '/p', chatId: 'c0', startedAt: 200 + index })),
       { ...base, id: 'own', label: 'Own agent', cwd: '/p', chatId: 'here', startedAt: 999 },
     ]
-    const lines = (await projectMemory(jobs, '/p', 'here', async () => '')).split('\n')
+    const lines = (await projectMemory(jobs, '/p', 'here', async () => '', 'shikidan')).split('\n')
     expect(lines.filter((line) => line.startsWith('- Chat '))).toHaveLength(8)
     expect(lines.filter((line) => line.startsWith('- agent '))).toHaveLength(8)
     expect(lines.join('\n')).toContain('Chat 9')
@@ -116,8 +116,21 @@ describe('projectMemory', () => {
     expect(lines.join('\n')).not.toContain('Own agent')
   })
 
+  test('project memory only uses chats with the same bot', async () => {
+    const chat = (id: string, extra: Partial<JobRecord>): JobRecord => ({ ...base, id, purpose: 'chat', project: '/p', label: `Chat ${id}`, threadRoot: id, chatId: undefined, startedAt: 10, ...extra })
+    const jobs = [chat('old', {}), chat('legal', { bot: 'legal' }), chat('secret', { bot: 'legal', ephemeral: true }), chat('plain', { bot: 'shikidan' })]
+    const legal = await projectMemory(jobs, '/p', 'x', async () => '', 'legal')
+    expect(legal).toContain('Chat legal')
+    expect(legal).not.toContain('Chat old')
+    expect(legal).not.toContain('Chat secret')
+    const shikidan = await projectMemory(jobs, '/p', 'x', async () => '', 'shikidan')
+    expect(shikidan).toContain('Chat old')
+    expect(shikidan).toContain('Chat plain')
+    expect(shikidan).not.toContain('Chat legal')
+  })
+
   test('an empty project has no memory', async () => {
-    expect(await projectMemory([], '/p', 'c1', async () => '')).toBe('')
+    expect(await projectMemory([], '/p', 'c1', async () => '', 'shikidan')).toBe('')
   })
 })
 

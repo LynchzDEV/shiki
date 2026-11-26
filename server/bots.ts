@@ -83,3 +83,42 @@ export async function resolveBot(store: ReturnType<typeof createBotStore>, id: s
   if (!preset || preset.kind !== 'preset') return { unavailable: MISSING_BOT }
   return { ...bot, tools: preset.tools, projects: preset.projects, preset }
 }
+
+export const PHASE1_ROLE: Role = 'admin'
+
+export function botUsableBy(bot: ResolvedBot, role: Role): boolean {
+  if (role === 'admin') return true
+  if (bot.kind === 'personal') return bot.preset !== null && bot.preset.roles.includes(role)
+  return bot.roles.includes(role)
+}
+
+const RECENT_BOTS_MAX = 4
+type Recents = { lastBotId: string | null; recent: string[] }
+const recentsFile = (base: string) => join(base, 'bot-recents.json')
+
+function isRecents(entry: unknown): entry is Recents {
+  if (typeof entry !== 'object' || entry === null) return false
+  const { lastBotId, recent } = entry as Record<string, unknown>
+  return (lastBotId === null || typeof lastBotId === 'string') && Array.isArray(recent) && recent.every(id => typeof id === 'string')
+}
+
+async function readRecentsFile(base: string): Promise<Record<string, Recents>> {
+  try {
+    const parsed: unknown = JSON.parse(await readFile(recentsFile(base), 'utf8'))
+    if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) return {}
+    return Object.fromEntries(Object.entries(parsed).filter(([, entry]) => isRecents(entry))) as Record<string, Recents>
+  } catch {
+    return {}
+  }
+}
+
+export async function readBotRecents(role: Role, base = configDir()): Promise<Recents> {
+  return (await readRecentsFile(base))[role] ?? { lastBotId: null, recent: [] }
+}
+
+export async function recordRecentBot(role: Role, botId: string, base = configDir()): Promise<void> {
+  const all = await readRecentsFile(base)
+  const recent = [botId, ...(all[role]?.recent ?? []).filter(id => id !== botId)].slice(0, RECENT_BOTS_MAX)
+  await mkdir(base, { recursive: true, mode: 0o700 })
+  await atomicJson(recentsFile(base), { ...all, [role]: { lastBotId: botId, recent } })
+}

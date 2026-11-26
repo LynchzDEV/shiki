@@ -17,6 +17,7 @@ import { createChatQueue } from '../server/chat-queue'
 import { attentionKey, createAttentionStore } from '../server/attention'
 import { attentionEvents } from '../server/attention-events'
 import { readApiToken } from '../server/secrets'
+import { botUsableBy, createBotStore, readBotRecents, resolveBot, SHIKIDAN_BOT, type Bot } from '../server/bots'
 import { initScratchGitRepo, runGit } from './support/scratch-git-repo'
 import { executionPlan } from './support/execution-plan'
 
@@ -1742,5 +1743,241 @@ describe('versions and branches', () => {
     expect(fromRunning.status).toBe(409)
     expect(await fromRunning.json()).toEqual({ error: 'Wait for the reply to finish' })
     await manager.killJob(liveId)
+  })
+})
+
+describe('chats run with a bot', () => {
+  const readsBot = (overrides: Partial<Bot> = {}): Bot => ({
+    id: 'reader', name: 'Reader', description: 'Reads files', kind: 'general', ownerId: 'o', presetId: null,
+    look: { kind: 'ofuda', palette: 'paper' }, engine: 'claude', model: 'sonnet', allowedModels: [], instructions: 'Be brief.',
+    starters: [], tools: { read: true, edit: false, web: false }, projects: [repo], roles: ['admin'], canAsk: [],
+    limits: { maxRunMinutes: 5, answersPerDay: 0, generalAsks: 3 }, ...overrides,
+  })
+  const sessionLine = JSON.stringify({ type: 'system', subtype: 'init', session_id: 'sess-bot', resumeSupported: true })
+  const capture = (calls: EngineResolverParams[]): EngineResolver => (params) => {
+    calls.push(params)
+    return { cmd: '/bin/sh', args: ['-c', `echo '${sessionLine}'; echo "URL=[$SKD_URL|$MC_URL] TOKEN=[$SKD_TOKEN|$MC_TOKEN] DIR=[$SKD_CONFIG_DIR|$MISSION_CONTROL_CONFIG_DIR] CHAT=[$SKD_CHAT_ID]"`], env: { ...process.env, SKD_TOKEN: 'resolver-skd-token', MC_TOKEN: 'resolver-mc-token', SKD_URL: 'http://resolver.skd', MC_URL: 'http://resolver.mc', SKD_CONFIG_DIR: '/resolver/config', MISSION_CONTROL_CONFIG_DIR: '/resolver/mc-config' } as Record<string, string> }
+  }
+  const AMBIENT = ['SKD_TOKEN', 'MC_TOKEN', 'SKD_URL', 'MC_URL', 'MISSION_CONTROL_CONFIG_DIR'] as const
+  const saved: Record<string, string | undefined> = {}
+  beforeEach(() => {
+    for (const name of AMBIENT) saved[name] = process.env[name]
+    Object.assign(process.env, { SKD_TOKEN: 'ambient-skd-token', MC_TOKEN: 'ambient-mc-token', SKD_URL: 'http://ambient.skd', MC_URL: 'http://ambient.mc', MISSION_CONTROL_CONFIG_DIR: '/ambient/mc-config' })
+  })
+  afterEach(() => {
+    for (const name of AMBIENT) {
+      if (saved[name] === undefined) delete process.env[name]
+      else process.env[name] = saved[name]
+    }
+  })
+  const startChat = async (app: Elysia, body: Record<string, unknown>) => app.handle(post('/api/jobs', { cwd: repo, prompt: 'hi', purpose: 'chat', ...body }))
+
+  test('a chat started with a bot records it and uses the bot\'s engine and model', async () => {
+    await createBotStore().save(readsBot({ engine: 'claude', model: 'sonnet' }))
+    const calls: EngineResolverParams[] = []
+    const app = buildApp(createJobManager(), capture(calls))
+    const response = await startChat(app, { bot: 'reader' })
+    const job = (await response.json()) as { bot?: string; model: string | null; engine: string; edit?: boolean; project?: string | null }
+    expect(job).toMatchObject({ bot: 'reader', engine: 'claude', model: 'sonnet', edit: false, project: await realpath(repo) })
+    expect(calls[0]).toMatchObject({ engine: 'claude', model: 'sonnet', edit: false })
+  })
+
+  test('body engine, edit and permissionMode are ignored for a bot chat', async () => {
+    await createBotStore().save(readsBot())
+    const calls: EngineResolverParams[] = []
+    const app = buildApp(createJobManager(), capture(calls))
+    await startChat(app, { bot: 'reader', engine: 'codex', edit: true, permissionMode: 'bypass', model: 'opus' })
+    expect(calls[0]!.engine).toBe('claude')
+    expect(calls[0]!.model).toBe('sonnet')
+    expect(calls[0]!.edit).toBe(false)
+    expect(calls[0]!.permissionMode).toBe('ask')
+    expect(calls[0]!.toolGuard).toMatchObject({ botName: 'Reader', projects: [repo], cwd: await realpath(repo) })
+    expect(calls[0]!.coreRules).toContain('## This bot\nBe brief.')
+  })
+
+  test('a bot chat does not need an engine in the body but a non-string bot is refused', async () => {
+    const app = buildApp(createJobManager(), capture([]))
+    const response = await startChat(app, { bot: 7 })
+    expect(response.status).toBe(400)
+    expect(await response.json()).toEqual({ error: 'bot must be a bot id' })
+  })
+
+  test('starting a chat with a missing bot is refused', async () => {
+    const app = buildApp(createJobManager(), capture([]))
+    const response = await startChat(app, { bot: 'ghost' })
+    expect(response.status).toBe(409)
+    expect(await response.json()).toEqual({ error: 'This bot is no longer available' })
+  })
+
+  test('allowRules are not passed for a guarded bot', async () => {
+    await createBotStore().save(readsBot())
+    const calls: EngineResolverParams[] = []
+    const manager = createJobManager()
+    const app = buildApp(manager, capture(calls))
+    const { id } = (await (await startChat(app, { bot: 'reader' })).json()) as { id: string }
+    await pollUntilDone(app, id)
+    await manager.updateJob(id, { allowRules: ['Bash'] })
+    const reply = await app.handle(post(`/api/jobs/${id}/reply`, { message: 'again' }))
+    expect(reply.status).toBe(200)
+    expect(calls[1]!.allowedTools).toBeUndefined()
+    expect(calls[1]!.permissionMode).toBe('ask')
+  })
+
+  test('a guarded bot gets no token in its environment', async () => {
+    await createBotStore().save(readsBot())
+    const manager = createJobManager()
+    const app = buildApp(manager, capture([]))
+    const { id } = (await (await startChat(app, { bot: 'reader' })).json()) as { id: string }
+    await pollUntilDone(app, id)
+    const log = await readFile(manager.logPath(id), 'utf8')
+    expect(log).toContain('URL=[|] TOKEN=[|] DIR=[|]')
+    expect(log).not.toContain('CHAT=[]')
+  })
+
+  test('a chat with no bot runs as today', async () => {
+    const calls: EngineResolverParams[] = []
+    const manager = createJobManager()
+    const app = buildApp(manager, capture(calls))
+    const { id, bot } = (await (await startChat(app, { engine: 'codex', edit: true })).json()) as { id: string; bot?: string }
+    await pollUntilDone(app, id)
+    expect(calls[0]!.engine).toBe('codex')
+    expect(calls[0]!.edit).toBe(true)
+    expect(calls[0]!.toolGuard ?? null).toBeNull()
+    expect(calls[0]!.coreRules).not.toContain('## This bot')
+    expect(bot).toBe('shikidan')
+    expect(await readFile(manager.logPath(id), 'utf8')).toMatch(/URL=\[http:\/\/127\.0\.0\.1:\d+\|http:\/\/127\.0\.0\.1:\d+\] TOKEN=\[[^|\]]+\|[^\]]+\]/)
+  })
+
+  test('a chat with an explicit shikidan bot behaves like a chat with no bot', async () => {
+    const plain: EngineResolverParams[] = []
+    const explicit: EngineResolverParams[] = []
+    const body = { engine: 'codex', edit: true, model: 'opus', project: repo }
+    const plainJob = (await (await startChat(buildApp(createJobManager(), capture(plain)), body)).json()) as Record<string, unknown>
+    const explicitJob = (await (await startChat(buildApp(createJobManager(), capture(explicit)), { ...body, bot: 'shikidan' })).json()) as Record<string, unknown>
+    const strip = ({ id: _id, pid: _pid, startedAt: _at, threadRoot: _root, ...rest }: Record<string, unknown>) => rest
+    expect(explicit[0]).toEqual({ ...plain[0], coreRules: expect.any(String) })
+    expect(explicit[0]!.engine).toBe('codex')
+    expect(strip(explicitJob)).toEqual(strip(plainJob))
+    expect(explicitJob.bot).toBe('shikidan')
+  })
+
+  test('reply to a chat whose bot was deleted is refused', async () => {
+    const store = createBotStore()
+    await store.save(readsBot())
+    const app = buildApp(createJobManager(), capture([]))
+    const { id } = (await (await startChat(app, { bot: 'reader' })).json()) as { id: string }
+    await pollUntilDone(app, id)
+    await store.remove('reader')
+    const reply = await app.handle(post(`/api/jobs/${id}/reply`, { message: 'again' }))
+    expect(reply.status).toBe(409)
+    expect(await reply.json()).toEqual({ error: 'This bot is no longer available' })
+  })
+
+  test('a queued reply drained after the bot was deleted is refused', async () => {
+    const store = createBotStore()
+    await store.save(readsBot())
+    const manager = createJobManager()
+    const app = buildApp(manager, capture([]))
+    const { id } = (await (await startChat(app, { bot: 'reader' })).json()) as { id: string }
+    await pollUntilDone(app, id)
+    await store.remove('reader')
+    const result = await manager.createJob({ engine: 'claude', cwd: repo, prompt: 'x', label: 'x', purpose: 'chat', threadRoot: id, resumeSessionId: 'sess-bot' }, capture([]))
+    expect(result).toMatchObject({ ok: false, status: 409 })
+  })
+
+  test('a reply whose root record is missing is refused', async () => {
+    const result = await createJobManager().createJob({ engine: 'claude', cwd: repo, prompt: 'x', label: 'x', purpose: 'chat', threadRoot: 'no-such-root', resumeSessionId: 's' }, capture([]))
+    expect(result).toEqual({ ok: false, status: 409, error: 'This bot is no longer available' })
+  })
+
+  test('a corrupt bot-recents file does not stop a new chat', async () => {
+    await writeFile(join(configDir, 'bot-recents.json'), '{not json')
+    const response = await startChat(buildApp(createJobManager(), capture([])), { engine: 'claude' })
+    expect(response.status).toBe(200)
+    expect(await readBotRecents('admin')).toEqual({ lastBotId: 'shikidan', recent: ['shikidan'] })
+  })
+
+  test('a bot chat ignores worktree and runs in the project folder', async () => {
+    await createBotStore().save(readsBot())
+    const job = (await (await startChat(buildApp(createJobManager(), capture([])), { bot: 'reader', worktree: true })).json()) as { worktree: string | null; cwd: string }
+    expect(job.worktree).toBeNull()
+    expect(job.cwd).toBe(await realpath(repo))
+  })
+
+  test('agents started from an ephemeral chat are recorded ephemeral and a reply copies it from its root', async () => {
+    const manager = createJobManager()
+    const root = await manager.createJob({ engine: 'claude', cwd: repo, prompt: 'h', label: 'h', purpose: 'chat', ephemeral: true }, capture([]))
+    if (!root.ok) throw new Error('create failed')
+    const agent = await manager.createJob({ engine: 'claude', cwd: repo, prompt: 'a', label: 'a', chatId: root.job.id }, capture([]))
+    const reply = await manager.createJob({ engine: 'claude', cwd: repo, prompt: 'r', label: 'h', purpose: 'chat', threadRoot: root.job.id, resumeSessionId: 's' }, capture([]))
+    if (!agent.ok || !reply.ok) throw new Error('create failed')
+    expect(agent.job.ephemeral).toBe(true)
+    expect(reply.job.ephemeral).toBe(true)
+  })
+
+  test('an agent started from an ephemeral chat is listed under that chat only', async () => {
+    const manager = createJobManager()
+    const app = buildApp(manager, capture([]))
+    const root = await manager.createJob({ engine: 'claude', cwd: repo, prompt: 'h', label: 'h', purpose: 'chat', ephemeral: true }, capture([]))
+    if (!root.ok) throw new Error('create failed')
+    const agent = await manager.createJob({ engine: 'claude', cwd: repo, prompt: 'a', label: 'a', chatId: root.job.id }, capture([]))
+    if (!agent.ok) throw new Error('create failed')
+    const ids = async (path: string) => ((await (await app.handle(get(path))).json()) as { jobs: { id: string }[] }).jobs.map(job => job.id)
+    expect(await ids(`/api/jobs?chat=${root.job.id}`)).toContain(agent.job.id)
+    expect(await ids('/api/jobs')).not.toContain(agent.job.id)
+  })
+
+  test('history drops ephemeral chats', async () => {
+    const manager = createJobManager()
+    const app = new Elysia().use(jobsRoutes(manager, capture([]))).use(historyRoutes({ manager, registry: { list: () => [], ended: () => [] } }))
+    const hidden = await manager.createJob({ engine: 'claude', cwd: repo, prompt: 'h', label: 'hidden', purpose: 'chat', ephemeral: true }, capture([]))
+    const shown = await manager.createJob({ engine: 'claude', cwd: repo, prompt: 's', label: 'shown', purpose: 'chat' }, capture([]))
+    if (!hidden.ok || !shown.ok) throw new Error('create failed')
+    await pollUntilDone(app, shown.job.id)
+    const ids = ((await (await app.handle(get('/api/history'))).json()) as { items: { id: string }[] }).items.map(item => item.id)
+    expect(ids).toContain(shown.job.id)
+    expect(ids).not.toContain(hidden.job.id)
+  })
+
+  test('ephemeral chats are not listed', async () => {
+    const manager = createJobManager()
+    const app = buildApp(manager, capture([]))
+    const hidden = await manager.createJob({ engine: 'claude', cwd: repo, prompt: 'h', label: 'h', purpose: 'chat', ephemeral: true }, capture([]))
+    const shown = await manager.createJob({ engine: 'claude', cwd: repo, prompt: 's', label: 's', purpose: 'chat' }, capture([]))
+    if (!hidden.ok || !shown.ok) throw new Error('create failed')
+    const ids = ((await (await app.handle(get('/api/jobs'))).json()) as { jobs: { id: string }[] }).jobs.map(job => job.id)
+    expect(ids).toContain(shown.job.id)
+    expect(ids).not.toContain(hidden.job.id)
+    const own = ((await (await app.handle(get(`/api/jobs?chat=${hidden.job.id}`))).json()) as { jobs: { id: string }[] }).jobs.map(job => job.id)
+    expect(own).toContain(hidden.job.id)
+  })
+
+  test('starting a chat updates the recent bots, newest first, max 4', async () => {
+    const store = createBotStore()
+    for (const id of ['a', 'b', 'c', 'd', 'e']) await store.save(readsBot({ id }))
+    const app = buildApp(createJobManager(), capture([]))
+    for (const id of ['a', 'b', 'c', 'd', 'e', 'c']) await startChat(app, { bot: id })
+    expect(await readBotRecents('admin')).toEqual({ lastBotId: 'c', recent: ['c', 'e', 'd', 'b'] })
+  })
+
+  test('recent bots skip ephemeral chats', async () => {
+    const manager = createJobManager()
+    await manager.createJob({ engine: 'claude', cwd: repo, prompt: 'h', label: 'h', purpose: 'chat', ephemeral: true }, capture([]))
+    expect(await readBotRecents('admin')).toEqual({ lastBotId: null, recent: [] })
+  })
+
+  test('botUsableBy follows the role, personal bots follow their preset', async () => {
+    const store = createBotStore()
+    await store.save(readsBot({ id: 'p', kind: 'preset', roles: ['dev'] }))
+    await store.save(readsBot({ id: 'mine', kind: 'personal', presetId: 'p', roles: [] }))
+    const preset = await resolveBot(store, 'p')
+    const personal = await resolveBot(store, 'mine')
+    if ('unavailable' in preset || 'unavailable' in personal) throw new Error('unresolved')
+    expect(botUsableBy(preset, 'admin')).toBe(true)
+    expect(botUsableBy(preset, 'dev')).toBe(true)
+    expect(botUsableBy(preset, 'biz')).toBe(false)
+    expect(botUsableBy(personal, 'dev')).toBe(true)
+    expect(botUsableBy(personal, 'biz')).toBe(false)
+    expect(SHIKIDAN_BOT.id).toBe('shikidan')
   })
 })

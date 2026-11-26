@@ -18,7 +18,9 @@ import { workspaceDiffStat, workspaceRepos } from './repo-workspace'
 import { validateWorkspaceCwd } from './workspace'
 import { git, prepareWorktree, worktreeBranch } from './job-worktrees'
 import type { EngineResolver, EngineResolverParams, EngineSpawn } from './jobs-engine-iface'
-import { exportEnv } from './env'
+import { envNames, exportEnv } from './env'
+import { PHASE1_ROLE, SHIKIDAN_BOT_ID, recordRecentBot } from './bots'
+import { BOT_UNAVAILABLE, botRules, resolveBotTurn, type BotTurn } from './bot-turn'
 import { isLogEvent, mentionsLogEvent } from './log-events'
 
 export const JOBS_FILE = 'jobs.jsonl'
@@ -84,6 +86,8 @@ export type JobRecord = {
   prevTurnId?: string | null
   versionOf?: string
   branchFrom?: string
+  bot?: string
+  ephemeral?: true
 }
 
 export type JobPurpose = 'workflow-design' | 'chat'
@@ -126,6 +130,8 @@ export type CreateJobParams = {
   prevTurnId?: string | null
   versionOf?: string
   branchFrom?: string
+  bot?: string
+  ephemeral?: true
 }
 
 export const CHAT_STEP_ATTEMPTS = 3
@@ -316,6 +322,12 @@ export type JobManagerOptions = {
   onJobProgress?: (record: JobRecord) => void
   onPermissionRequest?: (record: JobRecord, request: { requestId: string; title: string; body: string }) => void
   processInfo?: ProcessInfoReader
+}
+
+const SERVER_CREDENTIAL_ENV = [...envNames('TOKEN'), ...envNames('URL'), ...envNames('CONFIG_DIR')]
+
+function withoutServerCredentials(env: Record<string, string | undefined>): Record<string, string | undefined> {
+  return Object.fromEntries(Object.entries(env).filter(([name]) => !SERVER_CREDENTIAL_ENV.includes(name)))
 }
 
 export function createJobManager(options: JobManagerOptions = {}): JobManager {
@@ -700,7 +712,7 @@ export function createJobManager(options: JobManagerOptions = {}): JobManager {
     return [...jobs.values()].filter(job => job.chatId === chatId && job.label === label && !job.reviewOf && !job.workflowRunId && job.threadRoot === job.id).length
   }
 
-  function chatSpawnContext(params: CreateJobParams, id: string, chatHomePath: string): Partial<EngineResolverParams> {
+  function chatSpawnContext(params: CreateJobParams, id: string, chatHomePath: string, turn: BotTurn | null): Partial<EngineResolverParams> {
     if (params.purpose !== 'chat') return {}
     const root = params.threadRoot === undefined ? undefined : jobs.get(params.threadRoot)
     const edit = params.edit ?? root?.edit ?? false
@@ -708,16 +720,18 @@ export function createJobManager(options: JobManagerOptions = {}): JobManager {
     return {
       purpose: 'chat',
       edit,
-      coreRules: chatRules({ chatId: params.threadRoot ?? id, home: chatHomePath, project, edit, memory: params.memory ?? '', engine: params.engine, model: typeof params.model === 'string' && params.model !== '' ? params.model : null }),
+      coreRules: botRules(chatRules({ chatId: params.threadRoot ?? id, home: chatHomePath, project, edit, memory: params.memory ?? '', engine: params.engine, model: typeof params.model === 'string' && params.model !== '' ? params.model : null }), turn),
+      ...(turn?.guard ? { toolGuard: turn.guard } : {}),
       ...(params.permissionMode === undefined ? {} : { permissionMode: params.permissionMode }),
       ...(params.forkSession === undefined ? {} : { forkSession: params.forkSession }),
       ...(params.resumeSessionAt === undefined ? {} : { resumeSessionAt: params.resumeSessionAt }),
-      ...(root?.allowRules && root.allowRules.length > 0 ? { allowedTools: root.allowRules } : {}),
+      ...(!turn?.guard && root?.allowRules && root.allowRules.length > 0 ? { allowedTools: root.allowRules } : {}),
     }
   }
 
-  async function chatSpawnEnv(params: CreateJobParams, id: string): Promise<Record<string, string>> {
+  async function chatSpawnEnv(params: CreateJobParams, id: string, turn: BotTurn | null): Promise<Record<string, string>> {
     if (params.purpose !== 'chat') return {}
+    if (turn?.guard) return exportEnv({ CHAT_ID: params.threadRoot ?? id })
     return exportEnv({
       URL: `http://127.0.0.1:${listenTarget().port}`,
       TOKEN: await readApiToken(),
@@ -734,13 +748,26 @@ export function createJobManager(options: JobManagerOptions = {}): JobManager {
       ...(params.chatTurn ? { chatTurn: params.chatTurn } : {}),
       ...(params.reason ? { reason: params.reason } : {}),
       ...(isChat ? { edit: edit ?? false, source: params.source ?? 'user' } : {}),
-      ...(isChat && params.threadRoot === undefined ? { project: params.project ?? null, titleLocked: false } : {}),
+      ...(isChat && params.threadRoot === undefined ? { project: params.project ?? null, titleLocked: false, bot: params.bot ?? SHIKIDAN_BOT_ID } : {}),
+      ...(params.ephemeral || jobs.get(params.threadRoot ?? params.chatId ?? '')?.ephemeral ? { ephemeral: true as const } : {}),
     }
   }
 
-  async function createJob(params: CreateJobParams, resolver: EngineResolver): Promise<CreateJobResult> {
-    const cwdCheck = await validateWorkspaceCwd(params.cwd, home, { requireGit: params.purpose !== 'chat' })
+  async function createJob(input: CreateJobParams, resolver: EngineResolver): Promise<CreateJobResult> {
+    const cwdCheck = await validateWorkspaceCwd(input.cwd, home, { requireGit: input.purpose !== 'chat' })
     if (!cwdCheck.ok) return { ok: false, status: 400, error: cwdCheck.error }
+    let params = input
+    let turn: BotTurn | null = null
+    if (input.purpose === 'chat') {
+      const root = input.threadRoot === undefined ? undefined : jobs.get(input.threadRoot)
+      if (input.threadRoot !== undefined && root === undefined) return { ok: false, status: 409, error: BOT_UNAVAILABLE }
+      turn = await resolveBotTurn(dir, root === undefined ? input.bot ?? SHIKIDAN_BOT_ID : root.bot ?? SHIKIDAN_BOT_ID, cwdCheck.path)
+      if (turn === null) return { ok: false, status: 409, error: BOT_UNAVAILABLE }
+      if (!turn.builtIn) {
+        const { permissionMode: _mode, model: _model, ...rest } = input
+        params = { ...rest, ...turn.overrides, ...(turn.guard ? { permissionMode: 'ask' as const } : {}) }
+      }
+    }
     if (params.chatId && !params.reviewOf && !params.workflowRunId && params.threadRoot === undefined && stepAttempts(params.chatId, params.label) >= CHAT_STEP_ATTEMPTS) {
       return { ok: false, status: 409, error: 'retry cap reached for this step' }
     }
@@ -749,7 +776,7 @@ export function createJobManager(options: JobManagerOptions = {}): JobManager {
 
     ensureDirsSync(dir, logsDir)
     const id = crypto.randomUUID()
-    const chatContext = chatSpawnContext(params, id, cwdCheck.path)
+    const chatContext = chatSpawnContext(params, id, cwdCheck.path, turn)
     let spawnSpec: EngineSpawn
     try {
       spawnSpec = await resolver({
@@ -782,7 +809,7 @@ export function createJobManager(options: JobManagerOptions = {}): JobManager {
     const activeOwner = params.purpose === 'chat' ? undefined : workspaceOwners.get(cwdCheck.path) ?? workspaceOwners.get(cwd)
     if (activeOwner && activeOwner !== params.workflowRunId) return { ok: false, status: 409, error: 'Workspace is reserved by a running workflow' }
     const path = logPath(id)
-    const chatEnv = await chatSpawnEnv(params, id)
+    const chatEnv = await chatSpawnEnv(params, id, turn)
 
     let proc: Bun.Subprocess
     try {
@@ -790,7 +817,7 @@ export function createJobManager(options: JobManagerOptions = {}): JobManager {
       try {
         proc = Bun.spawn([spawnSpec.cmd, ...spawnSpec.args], {
           cwd,
-          env: { ...process.env, ...spawnSpec.env, ...exportEnv({ JOB_ID: id }), ...chatEnv },
+          env: { ...(turn?.guard ? withoutServerCredentials({ ...process.env, ...spawnSpec.env }) : { ...process.env, ...spawnSpec.env }), ...exportEnv({ JOB_ID: id }), ...chatEnv },
           stdin: spawnSpec.control === true || spawnSpec.stdin !== undefined ? 'pipe' : 'ignore',
           stdout: logFd,
           stderr: logFd,
@@ -856,6 +883,9 @@ export function createJobManager(options: JobManagerOptions = {}): JobManager {
 
     void finalizeJob(id, proc, record).catch(() => settleFailed(id, record).catch(() => {}))
 
+    if (turn !== null && params.threadRoot === undefined && !params.ephemeral) {
+      await recordRecentBot(PHASE1_ROLE, turn.id, dir).catch((error: unknown) => console.error(`recent bots not saved: ${error instanceof Error ? error.message : String(error)}`))
+    }
     return { ok: true, job: record }
   }
 

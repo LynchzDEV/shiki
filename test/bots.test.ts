@@ -1,8 +1,8 @@
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test'
-import { mkdtemp, rm } from 'node:fs/promises'
+import { mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { SHIKIDAN_BOT, SHIKIDAN_BOT_ID, createBotStore, resolveBot, type Bot } from '../server/bots'
+import { SHIKIDAN_BOT, SHIKIDAN_BOT_ID, createBotStore, readBotRecents, resolveBot, type Bot } from '../server/bots'
 
 let configDir: string
 beforeEach(async () => {
@@ -93,5 +93,13 @@ describe('resolveBot', () => {
 
   test('an unknown id is unavailable', async () => {
     expect(await resolveBot(createBotStore(), 'nope')).toEqual(UNAVAILABLE)
+  })
+})
+
+describe('bot recents file', () => {
+  test('a malformed role entry reads as empty while a valid one is kept', async () => {
+    await writeFile(join(configDir, 'bot-recents.json'), JSON.stringify({ admin: { lastBotId: null, recent: 'x' }, dev: { lastBotId: 'a', recent: ['a'] } }))
+    expect(await readBotRecents('admin')).toEqual({ lastBotId: null, recent: [] })
+    expect(await readBotRecents('dev')).toEqual({ lastBotId: 'a', recent: ['a'] })
   })
 })

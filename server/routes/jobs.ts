@@ -25,6 +25,9 @@ import { MAX_MODEL_LENGTH } from '../engines'
 import { lintSpec } from '../spec-lint'
 import { findEditCall, serializeTurnUndo, UNDO_ALREADY, UNDO_CHANGED, UNDO_UNSUPPORTED, undoEditContent } from '../chat-undo'
 import { readRoles } from './roles'
+import { PHASE1_ROLE, SHIKIDAN_BOT_ID, botUsableBy, createBotStore, resolveBot } from '../bots'
+import { BOT_UNAVAILABLE } from '../bot-turn'
+import { effectiveProjects, readPolicy } from '../tool-policy'
 import { assembleThread, replySessionId, threadChain, threadIsRunning, threadRootOf } from '../threads'
 import { buildTurnTree, forkPointUuid, nearestSessionId, newestLeaf, type TurnTree } from '../thread-tree'
 import { isLogEvent, mentionsLogEvent } from '../log-events'
@@ -200,10 +203,10 @@ function isChatRoot(job: JobRecord | undefined): job is JobRecord {
   return job !== undefined && job.purpose === 'chat' && threadRootOf(job) === job.id
 }
 
-async function chatMemory(manager: JobManager, project: string | null | undefined, rootId: string): Promise<Pick<CreateJobParams, 'memory'>> {
+async function chatMemory(manager: JobManager, project: string | null | undefined, rootId: string, bot: string): Promise<Pick<CreateJobParams, 'memory'>> {
   if (!project) return {}
   const read = await redactedTailReader()
-  return { memory: await projectMemory(manager.listJobs(), project, rootId, (id) => read(manager.logPath(id))) }
+  return { memory: await projectMemory(manager.listJobs(), project, rootId, (id) => read(manager.logPath(id)), bot) }
 }
 
 function chatTitle(prompt: string): string {
@@ -232,6 +235,18 @@ function chatSpawnFields(payload: Record<string, unknown>, manager: JobManager):
     ...(typeof reason === 'string' && reason !== '' ? { reason } : {}),
     ...(typeof reviewOf === 'string' ? { reviewOf } : {}),
   }
+}
+
+async function botChatFields(payload: Record<string, unknown>): Promise<Pick<CreateJobParams, 'engine' | 'cwd'> & { project?: string } | Failure> {
+  if (typeof payload.bot !== 'string') return { status: 400, error: 'bot must be a bot id' }
+  const resolved = await resolveBot(createBotStore(), payload.bot)
+  if ('unavailable' in resolved || !botUsableBy(resolved, PHASE1_ROLE)) return { status: 409, error: BOT_UNAVAILABLE }
+  const first = effectiveProjects(resolved, PHASE1_ROLE, await readPolicy())[0]
+  const fields = { engine: resolved.engine, cwd: typeof payload.cwd === 'string' ? payload.cwd : '' }
+  if (first === undefined) return { ...fields, project: undefined }
+  const check = await validateWorkspaceCwd(first, await realHome(), { requireGit: false })
+  if (!check.ok) return { status: 400, error: check.error }
+  return { ...fields, cwd: check.path, project: check.path }
 }
 
 async function chatRootFields(payload: Record<string, unknown>): Promise<Pick<CreateJobParams, 'purpose' | 'edit' | 'project'> | Failure> {
@@ -407,6 +422,14 @@ export function jobsRoutes(manager: JobManager, resolver: EngineResolver, option
     .post('/api/jobs', async ({ body, set }) => {
       const payload = body as (Partial<CreateJobParams> & Record<string, unknown>) | null
       const isChat = payload?.purpose === 'chat'
+      if (isChat && payload.bot !== undefined && payload.bot !== SHIKIDAN_BOT_ID) {
+        const botFields = await botChatFields(payload)
+        if (isFailure(botFields)) {
+          set.status = botFields.status
+          return { error: botFields.error }
+        }
+        Object.assign(payload, botFields)
+      }
       if (
         typeof payload?.engine !== 'string' ||
         typeof payload.cwd !== 'string' ||
@@ -467,7 +490,8 @@ export function jobsRoutes(manager: JobManager, resolver: EngineResolver, option
           ...(images.length > 0 ? { images } : {}),
           ...chatRoot,
           ...chatSpawn,
-          ...(chatRoot.purpose === 'chat' ? await chatMemory(manager, chatRoot.project, '') : {}),
+          ...(isChat && typeof payload.bot === 'string' ? { bot: payload.bot } : {}),
+          ...(chatRoot.purpose === 'chat' ? await chatMemory(manager, chatRoot.project, '', payload.bot ?? SHIKIDAN_BOT_ID) : {}),
         },
         resolver,
       )
@@ -479,7 +503,8 @@ export function jobsRoutes(manager: JobManager, resolver: EngineResolver, option
     })
     .get('/api/jobs', async ({ query }) => {
       const chat = typeof query.chat === 'string' && query.chat !== '' ? query.chat : null
-      const jobs = chat === null ? manager.listJobs() : manager.listJobs().filter((job) => job.chatId === chat || job.threadRoot === chat)
+      const visible = manager.listJobs().filter((job) => job.ephemeral !== true || job.threadRoot === chat || job.chatId === chat)
+      const jobs = chat === null ? visible : visible.filter((job) => job.chatId === chat || job.threadRoot === chat)
       const redact = await activityRedactor()
       const sessions = terminalSessionIds(options.terminals)
       return { jobs: jobs.map((job) => { const terminalSessionId = job.terminalId ? sessions.get(job.terminalId) : undefined; return { ...job, prompt: job.prompt.split('\n', 1)[0], currentActivity: redact(manager.currentActivity(job.id)), ...(terminalSessionId ? { terminalSessionId } : {}) } }) }
@@ -654,7 +679,7 @@ export function jobsRoutes(manager: JobManager, resolver: EngineResolver, option
       }
       const model = payloadModel !== '' ? payloadModel : newest?.model ?? parent.model
       const permissionMode = isChat ? ((payloadMode as ChatPermissionMode | undefined) ?? newest?.permissionMode ?? 'settings') : (payloadMode as ChatPermissionMode | undefined)
-      const memory = isChat ? await chatMemory(manager, chatRoot?.project, rootId) : {}
+      const memory = isChat ? await chatMemory(manager, chatRoot?.project, rootId, chatRoot?.bot ?? SHIKIDAN_BOT_ID) : {}
       const earlier = isChat ? await queue.take(rootId) : []
       const created = manager.createJob(
         {

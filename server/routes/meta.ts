@@ -32,7 +32,7 @@ export function metaSnapshot(manager: JobManager, deps: MetaDeps): Promise<MetaR
     source: 'live' as const,
     blockClock: blockClock(composite.claude.available ? composite.claude.resetsAt : null, deps.now()),
     tokPerMin: deps.sampler.tokensPerMin(),
-    reviewCount: countPendingReviews(manager.listJobs()),
+    reviewCount: countPendingReviews(manager.listJobs().filter((job) => job.ephemeral !== true)),
   }))
 }
 
