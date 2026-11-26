@@ -1,0 +1,232 @@
+import { afterAll, beforeAll, describe, expect, test } from 'bun:test'
+import { mkdir, mkdtemp, realpath, rm, symlink, writeFile } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { SHIKIDAN_BOT, type ResolvedBot } from '../server/bots'
+import { DEFAULT_POLICY } from '../server/tool-policy'
+import { decideTool, toolGuardFor, type ToolGuard } from '../server/tool-guard'
+
+let sandbox: string
+let project: string
+let secret: string
+
+beforeAll(async () => {
+  sandbox = await realpath(await mkdtemp(join(tmpdir(), 'skd-guard-')))
+  project = join(sandbox, 'project')
+  secret = join(sandbox, 'secret')
+  await mkdir(project)
+  await mkdir(secret)
+  await writeFile(join(project, 'notes.md'), 'hi')
+  await writeFile(join(secret, 'keys.txt'), 'shh')
+  await symlink(secret, join(project, 'escape'))
+  await mkdir(join(secret, 'config', 'plugins'), { recursive: true })
+  await writeFile(join(secret, 'config', 'secrets.json'), 'shh')
+  await symlink(join(secret, 'config', 'plugins'), join(project, 'cfg'))
+})
+afterAll(() => rm(sandbox, { recursive: true, force: true }))
+
+const guard = (tools: Partial<ToolGuard['tools']> = {}, overrides: Partial<ToolGuard> = {}): ToolGuard => ({
+  botName: 'Grill', tools: { read: 'allowed', edit: 'off', web: 'off', ...tools }, projects: [project], cwd: project, ...overrides,
+})
+const denied = (reason: string) => ({ decision: 'deny', reason })
+
+describe('capability mapping', () => {
+  test('Bash is denied without edit with the full copy', async () => {
+    expect(await decideTool(guard(), 'Bash', { command: 'ls' })).toEqual(
+      denied('Blocked: Grill can’t run commands or change files. Its only tool is project files.'))
+  })
+
+  test.each(['Edit', 'Write', 'MultiEdit', 'NotebookEdit', 'BashOutput', 'KillShell', 'KillBash', 'Skill', 'SlashCommand', 'ListMcpResourcesTool', 'ReadMcpResourceTool'])('%s needs edit', async tool => {
+    expect((await decideTool(guard(), tool, {})).decision).toBe('deny')
+    expect(await decideTool(guard({ edit: 'allowed' }), tool, {})).toEqual({ decision: 'allow' })
+  })
+
+  test('Task and mcp tools are denied without edit and allowed with it', async () => {
+    for (const tool of ['Task', 'Agent', 'mcp__x__y']) {
+      expect((await decideTool(guard(), tool, {})).decision).toBe('deny')
+      expect(await decideTool(guard({ edit: 'allowed' }), tool, {})).toEqual({ decision: 'allow' })
+    }
+  })
+
+  test('edit ask asks', async () => {
+    expect(await decideTool(guard({ edit: 'ask' }), 'Bash', {})).toEqual({ decision: 'ask' })
+  })
+
+  test('WebFetch and WebSearch follow web', async () => {
+    expect(await decideTool(guard({ web: 'allowed' }), 'WebFetch', {})).toEqual({ decision: 'allow' })
+    expect(await decideTool(guard({ web: 'ask' }), 'WebSearch', {})).toEqual({ decision: 'ask' })
+    expect(await decideTool(guard({ web: 'off' }), 'WebFetch', {})).toEqual(
+      denied('Blocked: Grill can’t search the web. Its only tool is project files.'))
+  })
+
+  test('TodoWrite and ExitPlanMode are always allowed', async () => {
+    const talkOnly = guard({ read: 'off' })
+    expect(await decideTool(talkOnly, 'TodoWrite', {})).toEqual({ decision: 'allow' })
+    expect(await decideTool(talkOnly, 'ExitPlanMode', {})).toEqual({ decision: 'allow' })
+  })
+
+  test('an unknown tool is denied', async () => {
+    expect(await decideTool(guard(), 'Frobnicate', {})).toEqual(denied('Blocked: Grill can’t use Frobnicate.'))
+  })
+
+  test('read off on a talk-only bot is denied with the talk copy', async () => {
+    expect(await decideTool(guard({ read: 'off' }, { botName: 'Chatty' }), 'Read', { file_path: join(project, 'notes.md') })).toEqual(
+      denied('Blocked: Chatty can’t open project files. It can only talk.'))
+  })
+
+  test('tools sentence lists read and web when edit is denied', async () => {
+    expect(await decideTool(guard({ web: 'allowed' }), 'Bash', {})).toEqual(
+      denied('Blocked: Grill can’t run commands or change files. Its tools are project files and web search.'))
+  })
+
+  test('tools sentence lists read and edit when web is denied', async () => {
+    expect(await decideTool(guard({ edit: 'ask' }), 'WebFetch', {})).toEqual(
+      denied('Blocked: Grill can’t search the web. Its tools are project files and commands and file changes.'))
+  })
+
+  test('built-in object keys are unknown tools', async () => {
+    for (const tool of ['toString', 'constructor', 'hasOwnProperty', 'valueOf'])
+      expect(await decideTool(guard(), tool, { file_path: join(secret, 'keys.txt') })).toEqual(denied(`Blocked: Grill can’t use ${tool}.`))
+  })
+
+  test('planning and task-list tools are always allowed', async () => {
+    for (const tool of ['EnterPlanMode', 'TaskCreate', 'TaskUpdate', 'TaskList', 'TaskGet'])
+      expect(await decideTool(guard({ read: 'off' }), tool, {})).toEqual({ decision: 'allow' })
+  })
+})
+
+describe('path confinement', () => {
+  const outside = 'Blocked: Grill can only open files in its projects.'
+
+  test('Read inside a project is allowed', async () => {
+    expect(await decideTool(guard(), 'Read', { file_path: join(project, 'notes.md') })).toEqual({ decision: 'allow' })
+  })
+
+  test('Read outside every project is denied', async () => {
+    expect(await decideTool(guard(), 'Read', { file_path: join(secret, 'keys.txt') })).toEqual(denied(outside))
+  })
+
+  test('a symlink escaping a project is denied', async () => {
+    expect(await decideTool(guard(), 'Read', { file_path: join(project, 'escape', 'keys.txt') })).toEqual(denied(outside))
+  })
+
+  test('dotdot escaping is denied', async () => {
+    expect(await decideTool(guard(), 'Read', { file_path: `${project}/../secret/keys.txt` })).toEqual(denied(outside))
+  })
+
+  test('Read with read ask asks', async () => {
+    expect(await decideTool(guard({ read: 'ask' }), 'Read', { file_path: join(project, 'notes.md') })).toEqual({ decision: 'ask' })
+  })
+
+  test('read ask still denies outside the projects', async () => {
+    expect(await decideTool(guard({ read: 'ask' }), 'Read', { file_path: join(secret, 'keys.txt') })).toEqual(denied(outside))
+  })
+
+  test('a relative file_path resolves against cwd', async () => {
+    expect(await decideTool(guard(), 'Read', { file_path: 'notes.md' })).toEqual({ decision: 'allow' })
+    expect(await decideTool(guard(), 'Read', { file_path: '../secret/keys.txt' })).toEqual(denied(outside))
+  })
+
+  test('a ~/ path expands to the home folder before the check', async () => {
+    const home = join(sandbox, 'home')
+    await mkdir(join(home, 'mine'), { recursive: true })
+    await mkdir(join(home, 'outside'), { recursive: true })
+    await writeFile(join(home, 'mine', 'a.md'), 'x')
+    await writeFile(join(home, 'outside', 'a.md'), 'x')
+    const saved = process.env.HOME
+    process.env.HOME = home
+    try {
+      const g = guard({}, { projects: [join(home, 'mine')] })
+      expect(await decideTool(g, 'Read', { file_path: '~/mine/a.md' })).toEqual({ decision: 'allow' })
+      expect(await decideTool(g, 'Read', { file_path: '~/outside/a.md' })).toEqual(denied(outside))
+    } finally {
+      if (saved === undefined) delete process.env.HOME
+      else process.env.HOME = saved
+    }
+  })
+
+  test('a symlink followed by .. is denied for every path field', async () => {
+    await writeFile(join(project, 'secrets.json'), 'decoy')
+    const viaLink = `${project}/cfg/..`
+    expect(await decideTool(guard(), 'Read', { file_path: `${viaLink}/secrets.json` })).toEqual(denied(outside))
+    expect(await decideTool(guard(), 'Read', { file_path: 'cfg/../secrets.json' })).toEqual(denied(outside))
+    expect(await decideTool(guard(), 'Read', { file_path: 'cfg/../missing.json' })).toEqual(denied(outside))
+    expect(await decideTool(guard(), 'NotebookRead', { notebook_path: 'cfg/../n.ipynb' })).toEqual(denied(outside))
+    for (const tool of ['Grep', 'Glob', 'LS'])
+      expect(await decideTool(guard(), tool, { pattern: '*', path: viaLink })).toEqual(denied(outside))
+  })
+
+  test('.. anywhere in a Glob pattern or Grep glob is denied', async () => {
+    expect(await decideTool(guard(), 'Glob', { pattern: '{..,x}/config/*', path: project })).toEqual(denied(outside))
+    expect(await decideTool(guard(), 'Grep', { pattern: 'x', glob: '{..,x}/*' })).toEqual(denied(outside))
+  })
+
+  test('a missing file inside a project is allowed, a missing parent is denied', async () => {
+    expect(await decideTool(guard(), 'Read', { file_path: join(project, 'new.md') })).toEqual({ decision: 'allow' })
+    expect(await decideTool(guard(), 'Read', { file_path: join(project, 'nope', 'new.md') })).toEqual(denied(outside))
+  })
+
+  test('a sibling folder sharing the project name prefix is denied', async () => {
+    const sibling = `${project}-evil`
+    await mkdir(sibling, { recursive: true })
+    await writeFile(join(sibling, 'a.txt'), 'x')
+    expect(await decideTool(guard(), 'Read', { file_path: join(sibling, 'a.txt') })).toEqual(denied(outside))
+  })
+
+  test('a project that does not exist is skipped', async () => {
+    const g = guard({}, { projects: [join(sandbox, 'ghost'), project] })
+    expect(await decideTool(g, 'Read', { file_path: join(project, 'notes.md') })).toEqual({ decision: 'allow' })
+  })
+
+  test('NotebookRead and LS check their path arguments', async () => {
+    expect(await decideTool(guard(), 'NotebookRead', { notebook_path: join(secret, 'n.ipynb') })).toEqual(denied(outside))
+    expect(await decideTool(guard(), 'LS', { path: project })).toEqual({ decision: 'allow' })
+    expect(await decideTool(guard(), 'LS', { path: secret })).toEqual(denied(outside))
+  })
+
+  test('Glob and Grep default to cwd and check it', async () => {
+    expect(await decideTool(guard(), 'Glob', { pattern: '*.md' })).toEqual({ decision: 'allow' })
+    expect(await decideTool(guard(), 'Grep', { pattern: 'hi' })).toEqual({ decision: 'allow' })
+    expect(await decideTool(guard({}, { cwd: secret }), 'Glob', { pattern: '*.txt' })).toEqual(denied(outside))
+    expect(await decideTool(guard({}, { cwd: secret }), 'Grep', { pattern: 'x' })).toEqual(denied(outside))
+  })
+
+  test('Glob and Grep with an outside path are denied', async () => {
+    expect(await decideTool(guard(), 'Glob', { pattern: '*.txt', path: secret })).toEqual(denied(outside))
+    expect(await decideTool(guard(), 'Grep', { pattern: 'x', path: secret })).toEqual(denied(outside))
+  })
+
+  test('Glob patterns that are absolute, home-based or climb with .. are denied', async () => {
+    for (const pattern of [`${secret}/*`, '~/*', '../secret/*', 'a/../../secret/*'])
+      expect(await decideTool(guard(), 'Glob', { pattern, path: project })).toEqual(denied(outside))
+  })
+
+  test('a Grep glob with .. is denied', async () => {
+    expect(await decideTool(guard(), 'Grep', { pattern: 'x', glob: '../secret/*' })).toEqual(denied(outside))
+    expect(await decideTool(guard(), 'Grep', { pattern: 'x', glob: '*.md' })).toEqual({ decision: 'allow' })
+  })
+
+  test('a malformed input is denied instead of throwing', async () => {
+    expect(await decideTool(guard(), 'Read', null)).toEqual(denied(outside))
+    expect(await decideTool(guard(), 'Read', { file_path: 42 })).toEqual(denied(outside))
+  })
+})
+
+describe('toolGuardFor', () => {
+  const bot = (tools: ResolvedBot['tools']): ResolvedBot => ({ ...SHIKIDAN_BOT, name: 'Grill', tools, projects: [project], roles: ['biz'], preset: null })
+
+  test('returns null for an admin on a Full access bot', () => {
+    expect(toolGuardFor(bot({ read: true, edit: true, web: true }), 'admin', DEFAULT_POLICY, project)).toBeNull()
+  })
+
+  test('returns a guard for a Reads-files bot', () => {
+    expect(toolGuardFor(bot({ read: true, edit: false, web: false }), 'admin', DEFAULT_POLICY, project)).toEqual({
+      botName: 'Grill', tools: { read: 'allowed', edit: 'off', web: 'off' }, projects: [project], cwd: project,
+    })
+  })
+
+  test('guards a non-admin even when the bot has every switch on', () => {
+    const result = toolGuardFor(bot({ read: true, edit: true, web: true }), 'biz', DEFAULT_POLICY, project)
+    expect(result?.tools.edit).toBe('off')
+  })
+})

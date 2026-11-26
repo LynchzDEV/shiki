@@ -1,0 +1,89 @@
+import { realpath } from 'node:fs/promises'
+import { homedir } from 'node:os'
+import { basename, dirname, isAbsolute, join, resolve, sep } from 'node:path'
+import type { ResolvedBot, Role } from './bots'
+import { effectiveProjects, effectiveTools, powerTag, type Access, type EffectiveTools, type Policy } from './tool-policy'
+
+export type ToolGuard = { botName: string; tools: EffectiveTools; projects: string[]; cwd: string }
+export type GuardDecision = { decision: 'allow' } | { decision: 'ask' } | { decision: 'deny'; reason: string }
+
+type Capability = keyof EffectiveTools
+
+const EDIT_TOOLS = new Set(['Edit', 'Write', 'MultiEdit', 'NotebookEdit', 'Bash', 'BashOutput', 'KillShell', 'KillBash', 'Task', 'Agent', 'Skill', 'SlashCommand', 'ListMcpResourcesTool', 'ReadMcpResourceTool'])
+const WEB_TOOLS = new Set(['WebSearch', 'WebFetch'])
+const FREE_TOOLS = new Set(['TodoWrite', 'ExitPlanMode', 'EnterPlanMode', 'TaskCreate', 'TaskUpdate', 'TaskList', 'TaskGet'])
+const PATH_FIELDS: Record<string, string> = { Read: 'file_path', NotebookRead: 'notebook_path', LS: 'path', Glob: 'path', Grep: 'path' }
+const TOOL_LABELS: [Capability, string][] = [['read', 'project files'], ['edit', 'commands and file changes'], ['web', 'web search']]
+
+export function toolGuardFor(bot: ResolvedBot, role: Role, policy: Policy, cwd: string): ToolGuard | null {
+  const tools = effectiveTools(bot, role, policy)
+  if (role === 'admin' && powerTag(tools) === 'full') return null
+  return { botName: bot.name, tools, projects: effectiveProjects(bot, role, policy), cwd }
+}
+
+export async function decideTool(guard: ToolGuard, toolName: string, input: unknown): Promise<GuardDecision> {
+  if (FREE_TOOLS.has(toolName)) return { decision: 'allow' }
+  const capability = capabilityFor(toolName)
+  if (!capability) return deny(`Blocked: ${guard.botName} can’t use ${toolName}.`)
+  const access = guard.tools[capability]
+  if (access === 'off') return deny(`${offReason(guard.botName, capability)} ${toolsSentence(guard.tools)}`)
+  if (capability === 'read' && !(await readsStayInProjects(guard, toolName, input)))
+    return deny(`Blocked: ${guard.botName} can only open files in its projects.`)
+  return verdict(access)
+}
+
+function capabilityFor(toolName: string): Capability | null {
+  if (Object.hasOwn(PATH_FIELDS, toolName)) return 'read'
+  if (EDIT_TOOLS.has(toolName) || toolName.startsWith('mcp__')) return 'edit'
+  return WEB_TOOLS.has(toolName) ? 'web' : null
+}
+
+const deny = (reason: string): GuardDecision => ({ decision: 'deny', reason })
+const verdict = (access: Access): GuardDecision => ({ decision: access === 'ask' ? 'ask' : 'allow' })
+
+function offReason(botName: string, capability: Capability): string {
+  if (capability === 'edit') return `Blocked: ${botName} can’t run commands or change files.`
+  if (capability === 'read') return `Blocked: ${botName} can’t open project files.`
+  return `Blocked: ${botName} can’t search the web.`
+}
+
+function toolsSentence(tools: EffectiveTools): string {
+  const labels = TOOL_LABELS.filter(([capability]) => tools[capability] !== 'off').map(([, label]) => label)
+  if (labels.length === 0) return 'It can only talk.'
+  if (labels.length === 1) return `Its only tool is ${labels[0]}.`
+  return `Its tools are ${labels.slice(0, -1).join(', ')} and ${labels[labels.length - 1]}.`
+}
+
+const hasDotDot = (value: string) => value.split(/[\\/]/).includes('..')
+
+async function readsStayInProjects(guard: ToolGuard, toolName: string, input: unknown): Promise<boolean> {
+  try {
+    const args = (input && typeof input === 'object' ? input : null) as Record<string, unknown> | null
+    if (!args) return false
+    if (toolName === 'Glob' && typeof args.pattern === 'string' && (isAbsolute(args.pattern) || args.pattern.startsWith('~') || args.pattern.includes('..'))) return false
+    if (toolName === 'Grep' && typeof args.glob === 'string' && args.glob.includes('..')) return false
+    const given = args[PATH_FIELDS[toolName]]
+    if (given !== undefined && typeof given !== 'string') return false
+    if (typeof given === 'string' && hasDotDot(given)) return false
+    return await insideProjects(guard, given ?? guard.cwd)
+  } catch { return false }
+}
+
+async function insideProjects(guard: ToolGuard, path: string): Promise<boolean> {
+  const expanded = path === '~' || path.startsWith('~/') ? join(process.env.HOME || homedir(), path.slice(1)) : path
+  const canonical = await canonicalPath(resolve(guard.cwd, expanded))
+  if (!canonical) return false
+  for (const project of guard.projects) {
+    const root = await realpath(project).catch(() => null)
+    if (root && (canonical === root || canonical.startsWith(root + sep))) return true
+  }
+  return false
+}
+
+async function canonicalPath(absolute: string): Promise<string | null> {
+  try { return await realpath(absolute) } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== 'ENOENT') return null
+  }
+  const parent = await realpath(dirname(absolute)).catch(() => null)
+  return parent && join(parent, basename(absolute))
+}
