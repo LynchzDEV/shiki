@@ -604,6 +604,10 @@ is mochi, kitsune, kumo, ofuda, hoshi or tama;
 is sakura, lilac, sky, mint, peach or paper.
 A name already taken is refused: among your own bots for a personal bot, among presets and general bots for the rest.
 Names can be up to 40 characters.
+.B "\-\-model default"
+gives the bot no model of its own: the AI's default model, or the preset's model for a personal bot.
+.BR \-\-project ,
+.BR \-\-role ,
 .B \-\-starter
 (up to 4),
 .B \-\-allowed\-model
@@ -617,8 +621,10 @@ is 1 to 30,
 .B \-\-general\-asks
 0 to 10.
 .TP
-.BI "shiki bots edit " id " \fR[\fB\-\-kind\fR preset|general] [same options as add]"
+.BI "shiki bots edit " id " \fR[\fB\-\-name\fR \fIname\fR] [\fB\-\-kind\fR preset|general] [same options as add]"
 Change only the options you give.
+.B \-\-name
+renames the bot.
 .B \-\-kind
 moves a preset or general bot to the other kind; a preset stays a preset while bots are made from it, and a personal bot keeps its kind.
 On a personal bot,

@@ -250,6 +250,15 @@ describe('shiki bots', () => {
     expect(h.calls[1]!.body).toMatchObject({ starters: ['Hi', 'Price?'], allowedModels: ['sonnet', 'opus'], canAsk: ['super-dev'], limits: { maxRunMinutes: 10, answersPerDay: 50, generalAsks: 3 }, kind: 'general' })
   })
 
+  test('bots edit renames with --name, clears projects and roles with an empty value, and --model default sends no model', async () => {
+    const h = harness(() => Response.json({ bot: { ...BOT, projects: ['/work/eiz'], roles: ['biz', 'po'] } }))
+    expect(await main(['bots', 'edit', 'bot-1', '--name', 'Grill master', '--project', '', '--role', '', '--model', 'default'], h.deps)).toBe(0)
+    expect(h.calls[1]!.body).toMatchObject({ name: 'Grill master', projects: [], roles: [], model: null })
+    const kept = harness(() => Response.json({ bot: { ...BOT, projects: ['/work/eiz'], roles: ['biz', 'po'] } }))
+    expect(await main(['bots', 'edit', 'bot-1', '--project', '/work/kchat', '--role', 'dev'], kept.deps)).toBe(0)
+    expect(kept.calls[1]!.body).toMatchObject({ name: 'Grill', projects: ['/work/kchat'], roles: ['dev'], model: 'sonnet' })
+  })
+
   test('bots edit clears a list with an empty value and refuses limits out of range', async () => {
     const h = harness(() => Response.json({ bot: { ...BOT, starters: ['Old'] } }))
     expect(await main(['bots', 'edit', 'bot-1', '--starter', '', '--general-asks', '0'], h.deps)).toBe(0)

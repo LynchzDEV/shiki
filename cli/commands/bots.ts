@@ -32,10 +32,10 @@ const strings = (value: unknown): string[] => (Array.isArray(value) ? value.map(
 
 const BOT_OPTIONS: Record<string, OptionSpec> = {
   engine: { type: 'string', description: 'AI the bot runs on (default: claude)', placeholder: 'ID' },
-  model: { type: 'string', description: 'model for that AI', placeholder: 'MODEL' },
+  model: { type: 'string', description: 'model for that AI; default for no model of its own', placeholder: 'MODEL' },
   tools: { type: 'string', description: 'tools the bot may use: read,edit,web (default: none; a personal bot gets every tool its preset allows)', placeholder: 'LIST' },
-  project: { type: 'string', multiple: true, description: 'project folder the bot works in', placeholder: 'PATH' },
-  role: { type: 'string', multiple: true, description: 'role that may use the bot', placeholder: 'ROLE' },
+  project: { type: 'string', multiple: true, description: 'project folder the bot works in; an empty value clears them', placeholder: 'PATH' },
+  role: { type: 'string', multiple: true, description: 'role that may use the bot; an empty value clears them', placeholder: 'ROLE' },
   instructions: { type: 'string', description: 'the bot instructions', placeholder: 'TEXT' },
   'instructions-file': { type: 'string', description: 'file with the bot instructions', placeholder: 'FILE' },
   character: { type: 'string', description: 'mochi, kitsune, kumo, ofuda, hoshi or tama', placeholder: 'KIND' },
@@ -91,16 +91,15 @@ function limitsOpt(ctx: Context, saved: unknown): Json | undefined {
 }
 
 async function optionFields(ctx: Context, saved: Json = {}): Promise<Json> {
-  const tools = toolsOpt(ctx)
-  const projects = listOpt(ctx, 'project')
-  const roles = listOpt(ctx, 'role')
+  const model = stringOpt(ctx, 'model')
   const fields: Json = {
+    name: stringOpt(ctx, 'name'),
     engine: stringOpt(ctx, 'engine'),
-    model: stringOpt(ctx, 'model'),
+    model: model === 'default' ? null : model,
     description: stringOpt(ctx, 'description'),
-    tools,
-    projects: projects.length === 0 ? undefined : projects.map(expandHome),
-    roles: roles.length === 0 ? undefined : roles.map((role) => oneOf(role, ROLES, 'a role')),
+    tools: toolsOpt(ctx),
+    projects: clearableList(ctx, 'project')?.map(expandHome),
+    roles: clearableList(ctx, 'role')?.map((role) => oneOf(role, ROLES, 'a role')),
     instructions: await instructionsOpt(ctx),
     look: lookOpt(ctx, saved.look),
     starters: clearableList(ctx, 'starter'),
@@ -288,7 +287,7 @@ export const botCommands: Command[] = [
     options: { kind: { type: 'string', description: 'preset, general or personal', placeholder: 'KIND' }, from: { type: 'string', description: 'preset a personal bot starts from', placeholder: 'PRESET' }, ...BOT_OPTIONS },
     run: addBot,
   },
-  { path: ['bots', 'edit'], args: ['id'], summary: 'Change a bot; only the options you give change', options: { kind: { type: 'string', description: 'preset or general; a personal bot keeps its kind', placeholder: 'KIND' }, ...BOT_OPTIONS }, run: editBot },
+  { path: ['bots', 'edit'], args: ['id'], summary: 'Change a bot; only the options you give change', options: { name: { type: 'string', description: 'new name', placeholder: 'NAME' }, kind: { type: 'string', description: 'preset or general; a personal bot keeps its kind', placeholder: 'KIND' }, ...BOT_OPTIONS }, run: editBot },
   { path: ['bots', 'remove'], args: ['id'], summary: 'Delete a bot (needs --yes)', options: YES_OPTION, run: removeBot },
   {
     path: ['bots', 'chat'], args: ['id', 'prompt'], summary: 'Start a chat with a bot (- reads stdin)',
