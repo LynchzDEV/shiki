@@ -867,3 +867,18 @@ test('a personal bot offers only the preset models the AI still has, as the New 
   await open({ id: 'grill' })
   expect([...byId<HTMLSelectElement>('cfg-model').options].map(option => option.value)).toEqual(['sonnet', 'opus'])
 })
+
+test('a save the server refuses shows its reason in the banner, and other failures keep the usual copy', async () => {
+  await open({ id: 'super-dev' })
+  saveReply = () => Response.json({ error: 'GLM isn’t signed in on this server.' }, { status: 400 })
+  type(byId<HTMLTextAreaElement>('cfg-instructions'), 'Answer briefly.')
+  save().click()
+  await flush()
+  expect(byId('cfg-banner').hidden).toBe(false)
+  expect(byId('cfg-banner').querySelector('span')?.textContent).toBe('GLM isn’t signed in on this server.')
+  saveReply = () => Response.json({ error: 'boom' }, { status: 500 })
+  byId('cfg-banner').querySelector<HTMLButtonElement>('button')!.click()
+  await flush()
+  expect(byId('cfg-banner').hidden).toBe(false)
+  expect(byId('cfg-banner').querySelector('span')?.textContent).toBe('Couldn’t save. Your changes are kept.')
+})

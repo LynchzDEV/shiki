@@ -7,6 +7,7 @@ import { createTestChat } from './test-chat'
 
 const SHIKIDAN_BOT_ID = 'shikidan'
 const UNDO_MS = 8000
+const SAVE_FAILED = 'Couldn’t save. Your changes are kept.'
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string): T => document.getElementById(id) as T
 
@@ -743,6 +744,7 @@ async function save(): Promise<void> {
     inputs.name.focus()
     return
   }
+  $('cfg-banner').querySelector('span')!.textContent = result.status === 400 && typeof result.data.error === 'string' ? result.data.error : SAVE_FAILED
   $('cfg-banner').hidden = false
   paint()
 }

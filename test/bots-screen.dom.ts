@@ -451,6 +451,23 @@ test('a duplicate name shows inline and keeps the dialog open', async () => {
   expect(shown()['My bots']).toEqual(['Docs gardener 2', 'Release captain', 'Docs gardener', 'PO notes'])
 })
 
+test('a new bot the server refuses shows its reason in the banner, and other failures keep the usual copy', async () => {
+  postReply = () => Response.json({ error: 'Codex isn’t signed in on this server.' }, { status: 400 })
+  rowOf('Biz preset').querySelector<HTMLButtonElement>('.bots-alt')!.click()
+  await flush()
+  type(nameField(), 'Refused bot')
+  create().click()
+  await flush()
+  const banner = byId('bot-new-banner')
+  expect(banner.hidden).toBe(false)
+  expect(banner.querySelector('span')?.textContent).toBe('Codex isn’t signed in on this server.')
+  postReply = () => Response.json({ error: 'boom' }, { status: 500 })
+  banner.querySelector<HTMLButtonElement>('button')!.click()
+  await flush()
+  expect(banner.querySelector('span')?.textContent).toBe('Couldn’t save. Your changes are kept.')
+  byId('bot-new-cancel').click()
+})
+
 test('New bot starts from a preset, or blank', async () => {
   byId('bots-new').click()
   await flush()

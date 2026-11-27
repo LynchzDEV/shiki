@@ -25,6 +25,7 @@ const MENU_GAP = 7
 const MENU_PAST_TRIGGER = 44
 const VIEWPORT_MARGIN = 8
 const UNDOABLE = 'This can’t be undone.'
+const SAVE_FAILED = 'Couldn’t save. Your changes are kept.'
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string): T => document.getElementById(id) as T
 const plural = (count: number, word: string): string => `${count} ${word}${count === 1 ? '' : 's'}`
@@ -213,6 +214,7 @@ function newBotDialog(onCreated: (id: string) => void) {
       name.focus()
       return
     }
+    banner.querySelector('span')!.textContent = response?.status === 400 && typeof payload.error === 'string' ? payload.error : SAVE_FAILED
     banner.hidden = false
   }
 
