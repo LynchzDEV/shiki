@@ -239,6 +239,12 @@ describe('toolGuardFor', () => {
       expect(await decideTool(result!, tool, input)).toEqual({ decision: 'pass' })
   })
 
+  test('the web-only guard passes ToolSearch and still denies the web tool it loads', async () => {
+    const result = toolGuardFor(bot({ read: true, edit: true, web: false }), 'admin', DEFAULT_POLICY, project)
+    expect(await decideTool(result!, 'ToolSearch', { query: 'select:WebSearch' })).toEqual({ decision: 'pass' })
+    expect((await decideTool(result!, 'WebSearch', { query: 'q' })).decision).toBe('deny')
+  })
+
   test('returns a guard for a Reads-files bot', () => {
     expect(toolGuardFor(bot({ read: true, edit: false, web: false }), 'admin', DEFAULT_POLICY, project)).toEqual({
       botName: 'Grill', tools: { read: 'allowed', edit: 'off', web: 'off' }, projects: [project], cwd: project,
