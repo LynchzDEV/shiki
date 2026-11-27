@@ -178,7 +178,7 @@ export async function readTranscriptTail(path: string, limit: number = TRANSCRIP
 }
 
 export function claudeTranscriptPath(configDir: string | undefined, cwd: string, sessionId: string): string {
-  const projects = configDir ? join(configDir, 'projects') : join(homedir(), '.claude', 'projects')
+  const projects = configDir ? join(configDir, 'projects') : join(process.env.HOME || homedir(), '.claude', 'projects')
   return join(projects, cwd.replace(/[^A-Za-z0-9-]/g, '-'), `${sessionId}.jsonl`)
 }
 

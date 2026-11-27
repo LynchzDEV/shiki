@@ -43,8 +43,8 @@ export function agentMarkdownToToml(markdown: string, fallbackName: string): str
 
 export async function syncEngineAssets(opts: AssetSyncOptions = {}): Promise<AssetSyncResult> {
   const result: AssetSyncResult = { linked: [], written: [], translated: [], movedAside: [], skipped: [] }
-  const claudeDir = resolve(opts.claudeDir ?? join(homedir(), '.claude'))
-  const codexDir = resolve(opts.codexDir ?? join(homedir(), '.codex'))
+  const claudeDir = resolve(opts.claudeDir ?? join(process.env.HOME || homedir(), '.claude'))
+  const codexDir = resolve(opts.codexDir ?? join(process.env.HOME || homedir(), '.codex'))
   const now = opts.now ?? Date.now
   const skipped = (path: string, error: unknown) => {
     result.skipped.push(`${path} — ${error instanceof Error ? error.message : String(error)}`)

@@ -23,7 +23,7 @@ export function projectSlug(cwd: string): string {
 }
 
 export function defaultProjectsDir(): string {
-  return join(homedir(), '.claude', 'projects')
+  return join(process.env.CLAUDE_CONFIG_DIR || join(process.env.HOME || homedir(), '.claude'), 'projects')
 }
 
 function messageText(entry: JsonRecord): string | null {

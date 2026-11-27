@@ -45,8 +45,15 @@ describe('projectSlug', () => {
 })
 
 describe('defaultProjectsDir', () => {
-  test('points at ~/.claude/projects', () => {
-    expect(defaultProjectsDir()).toBe(join(homedir(), '.claude', 'projects'))
+  test('points at $HOME/.claude/projects, or at projects under CLAUDE_CONFIG_DIR', () => {
+    expect(defaultProjectsDir()).toBe(join(process.env.HOME!, '.claude', 'projects'))
+    expect(defaultProjectsDir()).not.toBe(join(homedir(), '.claude', 'projects'))
+    process.env.CLAUDE_CONFIG_DIR = '/custom/claude'
+    try {
+      expect(defaultProjectsDir()).toBe('/custom/claude/projects')
+    } finally {
+      delete process.env.CLAUDE_CONFIG_DIR
+    }
   })
 })
 

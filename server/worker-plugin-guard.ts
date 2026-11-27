@@ -5,7 +5,7 @@ import { join } from 'node:path'
 // shortcut: only pstack is unloaded; add other orchestrator plugins here when needed
 const ORCHESTRATOR_PLUGINS = ['pstack']
 
-export function workerPluginSettings(claudeDir = process.env.CLAUDE_CONFIG_DIR || join(homedir(), '.claude')): string | null {
+export function workerPluginSettings(claudeDir = process.env.CLAUDE_CONFIG_DIR || join(process.env.HOME || homedir(), '.claude')): string | null {
   let enabled: unknown
   try { enabled = JSON.parse(readFileSync(join(claudeDir, 'settings.json'), 'utf8'))?.enabledPlugins } catch { return null }
   if (!enabled || typeof enabled !== 'object') return null

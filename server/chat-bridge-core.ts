@@ -92,7 +92,7 @@ export function chatModeOptions(mode: ChatPermissionMode): Pick<Options, 'permis
   if (mode === 'acceptEdits') return { permissionMode: 'acceptEdits' }
   if (mode === 'plan') return { permissionMode: 'plan' }
   if (mode === 'bypass') return { permissionMode: 'bypassPermissions', allowDangerouslySkipPermissions: true }
-  const fromSettings = settingsPermissionMode(process.env.CLAUDE_CONFIG_DIR ?? join(homedir(), '.claude'))
+  const fromSettings = settingsPermissionMode(process.env.CLAUDE_CONFIG_DIR ?? join(process.env.HOME || homedir(), '.claude'))
   return fromSettings === 'bypassPermissions'
     ? { permissionMode: fromSettings, allowDangerouslySkipPermissions: true }
     : { permissionMode: fromSettings }
