@@ -909,6 +909,26 @@ describe('slow jobs', () => {
     expect(normalizeJobRecord({ slowAt: 0 }).slowAt).toBe(0)
   })
 
+  test('a slow test chat raises no alert', async () => {
+    const repo = join(home, 'slow-test-chat')
+    await initGitRepo(repo)
+    const startedAt = 1_700_000_000_000
+    let now = startedAt
+    const notifications: JobRecord[] = []
+    const manager = createJobManager({ home, now: () => now, onJobSlow: (record) => { notifications.push(record) } })
+    const created = await manager.createJob({ engine: 'claude', cwd: repo, prompt: '', label: 'Test chat', ephemeral: true }, sleepResolver)
+    if (!created.ok) throw new Error(created.error)
+    try {
+      now = startedAt + 16 * 60_000
+      await appendFile(manager.logPath(created.job.id), '{"type":"assistant","message":{"content":[{"type":"text","text":"checking"}]}}\n')
+      await Bun.sleep(350)
+      expect(manager.getJob(created.job.id)?.slowAt).toBe(now)
+      expect(notifications).toHaveLength(0)
+    } finally {
+      await manager.killJob(created.job.id)
+    }
+  })
+
   for (const trigger of ['turns', 'elapsed']) {
     test(`notifies once when ${trigger} crosses its threshold and persists slowAt`, async () => {
       const repo = join(home, 'slow')

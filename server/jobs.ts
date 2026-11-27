@@ -358,7 +358,7 @@ export function createJobManager(options: JobManagerOptions = {}): JobManager {
 
   function notifyPendingPermissions(id: string, chunk: string): void {
     const record = jobs.get(id)
-    if (record === undefined || options.onPermissionRequest === undefined) return
+    if (record === undefined || record.ephemeral === true || options.onPermissionRequest === undefined) return
     for (const line of chunk.split('\n')) {
       if (!mentionsLogEvent(line, 'permission_request')) continue
       let parsed: Record<string, unknown>
@@ -487,7 +487,7 @@ export function createJobManager(options: JobManagerOptions = {}): JobManager {
     if (record.turns <= 80 && now - record.startedAt <= 15 * 60_000) return
     const slow = { ...record, slowAt: now }
     await persist(slow)
-    options.onJobSlow?.(slow)
+    if (slow.ephemeral !== true) options.onJobSlow?.(slow)
   }
 
   async function settleFailed(id: string, record: JobRecord): Promise<void> {

@@ -1177,6 +1177,26 @@ describe('POST /api/jobs/:id/permission', () => {
     await manager.killJob(id)
   })
 
+  test('a test chat asking permission raises no Waiting-on-you item and no webhook', async () => {
+    const attention = createAttentionStore(join(mkdtempSync(join(tmpdir(), 'mc-attention-')), 'attention.json'))
+    const events = attentionEvents(attention)
+    const told: string[] = []
+    const manager = createJobManager({ onPermissionRequest: (record, request) => { told.push(request.requestId); void events.permission(record, request) } })
+    const created = await manager.createJob({ engine: 'claude', cwd: repo, prompt: 'hi', label: 'Test chat', purpose: 'chat', ephemeral: true }, askResolver)
+    if (!created.ok) throw new Error(created.error)
+    const id = created.job.id
+    for (let attempt = 0; attempt < 50; attempt++) {
+      const log = await readFile(manager.logPath(id), 'utf8').catch(() => '')
+      if (log.includes('skd_permission_request')) break
+      await new Promise((resolve) => setTimeout(resolve, 40))
+    }
+    await new Promise((resolve) => setTimeout(resolve, 200))
+    expect((await readFile(manager.logPath(id), 'utf8')).includes('skd_permission_request')).toBe(true)
+    expect(told).toEqual([])
+    expect(attention.list()).toEqual([])
+    await manager.killJob(id)
+  })
+
   test('answering a request clears its Waiting-on-you item', async () => {
     const attention = createAttentionStore(join(mkdtempSync(join(tmpdir(), 'mc-attention-')), 'attention.json'))
     const manager = createJobManager()
