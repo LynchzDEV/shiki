@@ -1823,6 +1823,19 @@ describe('chats run with a bot', () => {
     expect(calls[1]!.permissionMode).toBe('ask')
   })
 
+  test('allowRules carry to the next turn of a Full access bot with web off, the web-only guard', async () => {
+    await createBotStore().save(readsBot({ tools: { read: true, edit: true, web: false }, projects: [] }))
+    const calls: EngineResolverParams[] = []
+    const manager = createJobManager()
+    const app = buildApp(manager, capture(calls))
+    const { id } = (await (await startChat(app, { bot: 'reader' })).json()) as { id: string }
+    await pollUntilDone(app, id)
+    expect(calls[0]!.toolGuard).toMatchObject({ webOnly: true })
+    await manager.updateJob(id, { allowRules: ['Bash(bun test:*)'] })
+    expect((await app.handle(post(`/api/jobs/${id}/reply`, { message: 'again' }))).status).toBe(200)
+    expect(calls[1]!.allowedTools).toEqual(['Bash(bun test:*)'])
+  })
+
   test('a guarded bot gets no token in its environment', async () => {
     await createBotStore().save(readsBot())
     const manager = createJobManager()

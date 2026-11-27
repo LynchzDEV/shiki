@@ -172,11 +172,12 @@ function createControlHub(controls: AsyncIterable<BridgeControl>, signal: AbortS
   }
 }
 
-export function createPermissionHandler(write: (line: object) => void, hub: ControlHub, waitMs: (ms: number) => Promise<void>): CanUseTool {
+export function createPermissionHandler(write: (line: object) => void, hub: ControlHub, waitMs: (ms: number) => Promise<void>, neverAlways = false): CanUseTool {
   const resolved = (requestId: string, decision: string, reason?: string, rules?: string[]): void => {
     write({ type: logEvent('permission_resolved'), skd: true, requestId, decision, ...(rules === undefined ? {} : { rules }), ...(reason === undefined ? {} : { reason }) })
   }
   return (toolName, input, options) => {
+    const suppressAlways = neverAlways || options.suppressAlwaysAllowRule === true
     write({
       type: logEvent('permission_request'),
       skd: true,
@@ -186,7 +187,7 @@ export function createPermissionHandler(write: (line: object) => void, hub: Cont
       title: options.title ?? `Claude wants to use ${toolName}`,
       description: options.description ?? '',
       decisionReason: options.decisionReason ?? '',
-      suppressAlways: options.suppressAlwaysAllowRule === true,
+      suppressAlways,
       input,
     })
     return Promise.race([hub.wait(options.requestId), waitMs(PERMISSION_WAIT_MS).then((): ControlOutcome => 'timeout')]).then((outcome) => {
@@ -206,7 +207,7 @@ export function createPermissionHandler(write: (line: object) => void, hub: Cont
         resolved(options.requestId, 'deny')
         return { behavior: 'deny', message: DENY_MESSAGES.declined }
       }
-      if (outcome.decision === 'allow_once' || options.suppressAlwaysAllowRule === true) {
+      if (outcome.decision === 'allow_once' || suppressAlways) {
         resolved(options.requestId, 'allow_once')
         return { behavior: 'allow', updatedInput: input }
       }
@@ -290,7 +291,7 @@ export async function runBridge(launch: BridgeLaunch, deps: BridgeDeps): Promise
   let child = null as SpawnedProcess | null
   const spawner = makeSpawner(write, onStderr)
   const hub = createControlHub(deps.controls, deps.signal)
-  const canUseTool = createPermissionHandler(write, hub, waitMs)
+  const canUseTool = createPermissionHandler(write, hub, waitMs, launch.toolGuard !== null && !launch.toolGuard.webOnly)
   let exitCode = 1
 
   const consume = async (): Promise<void> => {

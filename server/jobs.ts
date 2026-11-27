@@ -727,7 +727,7 @@ export function createJobManager(options: JobManagerOptions = {}): JobManager {
       ...(params.permissionMode === undefined ? {} : { permissionMode: params.permissionMode }),
       ...(params.forkSession === undefined ? {} : { forkSession: params.forkSession }),
       ...(params.resumeSessionAt === undefined ? {} : { resumeSessionAt: params.resumeSessionAt }),
-      ...(!turn?.guard && root?.allowRules && root.allowRules.length > 0 ? { allowedTools: root.allowRules } : {}),
+      ...((!turn?.guard || turn.guard.webOnly) && root?.allowRules && root.allowRules.length > 0 ? { allowedTools: root.allowRules } : {}),
     }
   }
 

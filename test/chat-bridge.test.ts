@@ -339,6 +339,21 @@ describe('permission round trip through the fake engine', () => {
     expect(decisions[0]).not.toHaveProperty('updatedPermissions')
   })
 
+  test('a guarded bot never offers or keeps always-allow, and a web-only guard still does', async () => {
+    const decisions: PermissionResult[] = []
+    const guarded = harness()
+    guarded.controls.push(allow('allow_always'))
+    await bridgeRun(baseLaunch({ toolGuard: guardOf({ edit: 'ask' }) }), guarded, permissionQuery('Bash', { command: 'ls' }, {}, decisions))
+    expect(byType(guarded, 'skd_permission_request')[0]).toMatchObject({ suppressAlways: true })
+    expect(byType(guarded, 'skd_permission_resolved')[0]).toMatchObject({ decision: 'allow_once' })
+    expect(decisions[0]).not.toHaveProperty('updatedPermissions')
+    const webOnly = harness()
+    webOnly.controls.push(allow('allow_always'))
+    await bridgeRun(baseLaunch({ toolGuard: { ...guardOf({ read: 'allowed', edit: 'allowed' }), webOnly: true } }), webOnly, permissionQuery('Bash', { command: 'ls -la' }, {}, []))
+    expect(byType(webOnly, 'skd_permission_request')[0]).toMatchObject({ suppressAlways: false })
+    expect(byType(webOnly, 'skd_permission_resolved')[0]).toMatchObject({ decision: 'allow_always', rules: ['Bash(ls -la)'] })
+  })
+
   test('controls ending while pending reads as a restart', async () => {
     const h = harness()
     h.controls.end()
