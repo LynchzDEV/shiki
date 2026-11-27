@@ -9,7 +9,7 @@ import { botMiniElement, botOf, botRowElement, droppedPinned, keepRowlessPins, p
 import type { TerminalDrag } from './terminals'
 
 type PinField = 'pinned' | 'terminals'
-type PinRow = { key: string; pin: string; name: string; pinned: boolean; liveId?: string }
+type PinRow = { key: string; pin: string; name: string; pinned: boolean; liveId?: string; unknown?: true }
 
 const POLL_MS = 5000
 const RECENT_DAYS = new Set(['Today', 'Yesterday'])
@@ -304,7 +304,7 @@ function opensRow<T extends HTMLAnchorElement>(element: T, row: BotRow): T {
 
 function botItem(row: BotRow, now: number): HTMLElement {
   const wrap = Object.assign(document.createElement('div'), { className: 'sb-item' })
-  wrap.append(opensRow(botRowElement(row, now), row), moreButton(row.key, row.name))
+  wrap.append(opensRow(botRowElement(row, now), row), ...(row.known ? [moreButton(row.key, row.name)] : []))
   return wrap
 }
 
@@ -329,7 +329,7 @@ function openMenu(key: string): void {
   const field = pinFieldOf(key)
   const row = field && shownPins[field].find(entry => entry.key === key)
   const wrap = sessionRow(key)?.closest<HTMLElement>('.sb-item')
-  if (!field || !row || !wrap) return
+  if (!field || !row || !wrap || row.unknown) return
   menuKey = key
   wrap.classList.add('menu-open')
   wrap.querySelector('.sb-menu')?.setAttribute('aria-expanded', 'true')
@@ -558,7 +558,7 @@ function paint(items: HistoryItem[]): void {
   const slots: Array<[string, () => void]> = [...(collapsed ? minis : bots).map((row): [string, () => void] => [row.key, () => openRow(row)]), ...terminals.filter(item => openable.has(keyOf(item))).map((item): [string, () => void] => [keyOf(item), () => open(item)])].slice(0, SHORTCUT_SLOTS)
   const keys = slots.map(([key]) => key)
   numbered = slots.map(([, run]) => run)
-  shownPins.pinned = bots.map(row => ({ key: row.key, pin: row.id, name: row.name, pinned: row.pinned }))
+  shownPins.pinned = bots.map(row => ({ key: row.key, pin: row.id, name: row.name, pinned: row.pinned, ...(row.known ? {} : { unknown: true as const }) }))
   shownPins.terminals = terminals.map(item => ({ key: keyOf(item), pin: terminalPinKey(item), name: item.title, pinned: order.pinned.includes(item), ...(isLiveTerminal(item) ? { liveId: item.id } : {}) }))
   const next = JSON.stringify([pluginRows.map(plugin => [plugin.id, plugin.name, plugin.icon ?? null, plugin.queueSource === true]), currentQueueItems().map(item => [item.source, item.id, item.title, item.state]), bots.map(row => [row.key, row.name, row.look, row.general, row.unavailable, row.needs, row.state, row.latest?.id ?? null, row.latest?.title ?? row.description, row.pinned]), terminals.map(item => [item.kind, item.id, item.title, isLiveTerminal(item), order.pinned.includes(item)]), clearable.length, keys, presets.map(bot => [bot.id, bot.name, bot.look, bot.description]), reconnecting])
   const list = document.getElementById('sidebar-list')!

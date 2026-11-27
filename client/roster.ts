@@ -8,7 +8,7 @@ export type PinnableTerminal = { kind: TerminalItem['kind']; id: string; session
 export type BotLook = { kind: string; palette: string }
 export type RosterBot = { id: string; name: string; description: string; kind: string; look: BotLook; unavailable: boolean; usable: boolean }
 export type SpiritState = 'thinking' | 'sleep' | 'idle'
-export type BotRow = { key: string; id: string; name: string; description: string; look: BotLook; general: boolean; unavailable: boolean; needs: boolean; state: SpiritState; latest: ChatItem | null; pinned: boolean }
+export type BotRow = { key: string; id: string; name: string; description: string; look: BotLook; general: boolean; unavailable: boolean; needs: boolean; state: SpiritState; latest: ChatItem | null; pinned: boolean; known: boolean }
 
 const SHIKIDAN_BOT_ID = 'shikidan'
 const MAX_MINIS = 5
@@ -34,11 +34,12 @@ export function rosterRows(items: readonly HistoryItem[], bots: readonly RosterB
   for (const chat of chats) if (!newest.has(botOf(chat))) newest.set(botOf(chat), chat)
   const shownPins = pinned.filter(id => newest.has(id) || bots.some(entry => entry.id === id))
   return [...shownPins, ...[...newest.keys()].filter(id => !shownPins.includes(id))].map(id => {
-    const bot = bots.find(entry => entry.id === id) ?? REMOVED_BOT
+    const found = bots.find(entry => entry.id === id)
+    const bot = found ?? REMOVED_BOT
     const latest = newest.get(id) ?? null
     return {
       key: `bot:${id}`, id, name: bot.name, description: bot.description, look: bot.unavailable ? { ...bot.look, palette: 'paper' } : bot.look, general: bot.kind === 'general', unavailable: bot.unavailable,
-      needs: latest !== null && chatSignal(latest.running, latest.agents).state === 'needs-you', state: bot.unavailable ? 'sleep' : latest?.running ? 'thinking' : 'idle', latest, pinned: shownPins.includes(id),
+      needs: latest !== null && chatSignal(latest.running, latest.agents).state === 'needs-you', state: bot.unavailable ? 'sleep' : latest?.running ? 'thinking' : 'idle', latest, pinned: shownPins.includes(id), known: found !== undefined,
     }
   })
 }

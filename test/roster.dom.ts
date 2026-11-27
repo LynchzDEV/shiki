@@ -432,6 +432,21 @@ test('a chat of a deleted bot shows its real name as no longer available', async
   expect(spirit('bot:deleted-bot').getAttribute('state')).toBe('sleep')
 })
 
+test('a row whose bot is unknown offers no pin or move items', async () => {
+  await resetRoster()
+  expect(row('bot:deleted-bot').querySelector('.sb-t')?.textContent).toBe('Removed bot')
+  expect(row('bot:deleted-bot').closest('.sb-item')!.querySelector('.sb-menu')).toBeNull()
+  row('bot:deleted-bot').dispatchEvent(new window.MouseEvent('contextmenu', { bubbles: true, cancelable: true }))
+  expect(list().querySelector('.row-menu')).toBeNull()
+  row('bot:deleted-bot').dispatchEvent(new window.KeyboardEvent('keydown', { key: 'F10', shiftKey: true, bubbles: true, cancelable: true }))
+  expect(list().querySelector('.row-menu')).toBeNull()
+  botsReply = () => Response.json({ bots, removed: [{ id: 'deleted-bot', name: 'Market research', look: { kind: 'kumo', palette: 'sky' } }], recent: [], lastBotId: null })
+  await refresh()
+  menuButton('bot:deleted-bot').click()
+  expect(menuItems()).toEqual(['Pin to top'])
+  doc.activeElement!.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }))
+})
+
 test('pinned bots come first in pinned order', async () => {
   await resetRoster()
   rosterReply = () => Response.json({ pinned: ['super-dev', 'churn', 'never-heard-of'] })
