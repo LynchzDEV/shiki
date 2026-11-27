@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test'
-import { mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises'
+import { mkdtemp, readFile, readdir, rm, stat, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { resolveBotTurn } from '../server/bot-turn'
@@ -82,6 +82,42 @@ describe('bot store', () => {
     expect((await store.list()).map(entry => entry.id)).toEqual([SHIKIDAN_BOT_ID])
     await store.remove('never-saved')
     expect(Object.keys(await readRemovedBots(configDir))).toEqual(['legal', 'helper'])
+  })
+
+  test('bots removed at the same time all keep their name and look', async () => {
+    const store = createBotStore()
+    const ids = ['one', 'two', 'three', 'four']
+    for (const id of ids) await store.save(bot({ id, name: id }))
+    await Promise.all(ids.map(id => store.remove(id)))
+    expect(Object.keys(await readRemovedBots(configDir)).sort()).toEqual([...ids].sort())
+  })
+
+  test('removing a bot moves a corrupt bots-removed.json aside instead of overwriting it', async () => {
+    const store = createBotStore()
+    await store.save(bot())
+    await writeFile(join(configDir, 'bots-removed.json'), '{ "old": { "name": "Old"')
+    const logged: unknown[][] = []
+    const original = console.error
+    console.error = (...args: unknown[]) => { logged.push(args) }
+    try {
+      await store.remove('legal')
+    } finally {
+      console.error = original
+    }
+    expect(Object.keys(await readRemovedBots(configDir))).toEqual(['legal'])
+    const aside = (await readdir(configDir)).filter(name => /^bots-removed\.json\.bad-\d+$/.test(name))
+    expect(aside).toHaveLength(1)
+    expect(await readFile(join(configDir, aside[0]!), 'utf8')).toBe('{ "old": { "name": "Old"')
+    expect(logged).toHaveLength(1)
+    expect(String(logged[0]![0])).toContain(aside[0]!)
+  })
+
+  test('removing a bot keeps entries it cannot read in bots-removed.json', async () => {
+    const store = createBotStore()
+    await store.save(bot())
+    await writeFile(join(configDir, 'bots-removed.json'), JSON.stringify({ later: { name: 3, look: 'from a newer version' } }))
+    await store.remove('legal')
+    expect(Object.keys(JSON.parse(await readFile(join(configDir, 'bots-removed.json'), 'utf8')) as object)).toEqual(['later', 'legal'])
   })
 
   test('a removed bot records when it was removed', async () => {

@@ -1,4 +1,4 @@
-import { access, mkdir, readFile, readdir, rm } from 'node:fs/promises'
+import { access, mkdir, readFile, readdir, rename, rm } from 'node:fs/promises'
 import { join } from 'node:path'
 import { z, ZodError } from 'zod'
 import { atomicJson, identifier } from './workflows'
@@ -98,7 +98,7 @@ export function createBotStore(base = configDir()) {
     if (id === SHIKIDAN_BOT_ID) throw new Error('The Shikidan bot is built-in and cannot be removed')
     const file = join(root, `${identifier.parse(id)}.json`)
     const bot = await get(id).catch(() => null)
-    if (bot) await atomicJson(removedFile(base), { ...await readRemovedBots(base), [bot.id]: { name: bot.name, look: bot.look, removedAt: new Date().toISOString() } })
+    if (bot) await recordRemovedBot(base, bot.id, { name: bot.name, look: bot.look, removedAt: new Date().toISOString() })
     await rm(file, { force: true })
   }
   return { get, stored, list, save, remove }
@@ -115,6 +115,31 @@ export async function readRemovedBots(base = configDir()): Promise<Record<string
     const removed = removedBotSchema.safeParse(entry)
     return removed.success ? [[id, removed.data]] : []
   }))
+}
+
+let removedWrites: Promise<unknown> = Promise.resolve()
+
+function recordRemovedBot(base: string, id: string, entry: RemovedBot): Promise<void> {
+  const write = removedWrites.then(async () => {
+    const file = removedFile(base)
+    const raw = await readFile(file, 'utf8').catch((error: NodeJS.ErrnoException) => { if (error.code === 'ENOENT') return null; throw error })
+    const stored = raw === null ? {} : parsedObject(raw)
+    if (stored === null) {
+      const aside = `${file}.bad-${Date.now()}`
+      await rename(file, aside)
+      console.error(`${file} could not be read, so it was moved to ${aside}`)
+    }
+    await atomicJson(file, { ...stored, [id]: entry })
+  })
+  removedWrites = write.catch(() => undefined)
+  return write
+}
+
+function parsedObject(raw: string): Record<string, unknown> | null {
+  try {
+    const parsed: unknown = JSON.parse(raw)
+    return typeof parsed === 'object' && parsed !== null && !Array.isArray(parsed) ? parsed as Record<string, unknown> : null
+  } catch { return null }
 }
 
 export type Roster = { pinned: string[]; terminals: string[] }
