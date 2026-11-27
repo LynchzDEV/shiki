@@ -59,3 +59,14 @@ test('the default config dir is ~/.config/shikidan', () => {
     for (const [key, value] of saved) if (value !== undefined) process.env[key] = value
   }
 })
+
+test('the default config dir follows HOME set at runtime, so tests never reach the real one', () => {
+  const saved = [...envNames('CONFIG_DIR'), 'HOME'].map(key => [key, process.env[key]] as const)
+  for (const [key] of saved) delete process.env[key]
+  process.env.HOME = '/runtime/home'
+  try {
+    expect(configDir()).toBe(join('/runtime/home', '.config', 'shikidan'))
+  } finally {
+    for (const [key, value] of saved) if (value === undefined) delete process.env[key]; else process.env[key] = value
+  }
+})

@@ -88,7 +88,7 @@ export function mcUrl(): string {
 export function configDir(): string {
   const override = readEnv('CONFIG_DIR')
   if (override !== undefined) return override
-  return join(homedir(), '.config', CONFIG_DIR_NAME)
+  return join(process.env.HOME || homedir(), '.config', CONFIG_DIR_NAME)
 }
 
 export const CONFIG_DIR_NAME = 'shikidan'
