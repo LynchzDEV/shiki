@@ -1,4 +1,5 @@
 import { POWER, basename, icon, readFeed, readableProjects, spirit, tag, type BotLook, type BotsFeed, type PickerBot } from './bot-picker'
+import { personalModels } from './bot-fields'
 import { PHONE_QUERY, getJson, providerName, readArray } from './shared'
 import { startChat } from './sidebar'
 
@@ -145,9 +146,10 @@ function newBotDialog(onCreated: (id: string) => void) {
     dialog.querySelector('.bot-new-from')!.textContent = `from ${preset.name}`
     name.value = ''
     instructions.value = copy?.instructions ?? preset.instructions
-    const offered = preset.allowedModels.length > 0 ? preset.allowedModels : [...new Set([preset.model ?? '', ...(providers.get(preset.engine)?.models ?? [])])].filter(Boolean)
+    const offered = personalModels(preset, providers.get(preset.engine)?.models ?? [])
     const models = offered.length > 0 ? offered : ['']
-    model.replaceChildren(...models.map(entry => Object.assign(tag('option', '', entry === '' ? engineName(preset.engine) : `${engineName(preset.engine)} · ${entry}`), { value: entry })))
+    const label = (entry: string | null): string => entry ? `${engineName(preset.engine)} · ${entry}` : engineName(preset.engine)
+    model.replaceChildren(...models.map(entry => Object.assign(tag('option', '', label(entry || preset.model)), { value: entry })))
     const wanted = copy?.model ?? preset.model ?? ''
     model.value = models.includes(wanted) ? wanted : models[0]!
     const locked = models.length === 1

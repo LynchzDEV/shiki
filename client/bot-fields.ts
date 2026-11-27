@@ -71,3 +71,6 @@ const bare = (model: string): string => model.replace(/\[[^\]]*\]$/, '')
 
 export const offers = (models: readonly string[], model: string): boolean =>
   models.some(entry => bare(entry) === bare(model) || (/^[a-z]+$/.test(entry) && bare(model).startsWith('claude-') && bare(model).split('-').includes(entry)))
+
+export const personalModels = (preset: { allowedModels: readonly string[] }, known: readonly string[]): string[] =>
+  preset.allowedModels.filter(model => known.length === 0 || offers(known, model))

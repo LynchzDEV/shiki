@@ -360,6 +360,21 @@ test('a preset with one allowed model shows the model read-only', async () => {
   expect(posts.at(-1)).toMatchObject({ name: 'Opus grill', model: 'opus' })
 })
 
+test('a preset that allows no list of models gives the new bot its own model, read-only, and saves none', async () => {
+  rowOf('PO preset').querySelector<HTMLButtonElement>('.bots-alt')!.click()
+  await flush()
+  expect(byId('bot-new-model').hidden).toBe(true)
+  const fixed = byId('bot-new-model-fixed')
+  expect(fixed.hidden).toBe(false)
+  expect(fixed.textContent).toBe('Claude · sonnet')
+  expect(fixed.closest('.bot-new-model')?.hasAttribute('data-locked')).toBe(true)
+  expect(byId('bot-new-locked').textContent).toContain('Set by the PO preset')
+  type(nameField(), 'PO helper')
+  create().click()
+  await flush()
+  expect(posts.at(-1)).toMatchObject({ name: 'PO helper', presetId: 'po-preset', model: null })
+})
+
 test('Use preset creates a personal bot at the top of My bots', async () => {
   rowOf('Biz preset').querySelector<HTMLButtonElement>('.bots-alt')!.click()
   await flush()
@@ -397,7 +412,8 @@ test('duplicating a personal bot starts with an empty name and Create disabled',
   expect(doc.activeElement).toBe(nameField())
   expect(create().disabled).toBe(true)
   expect(byId<HTMLTextAreaElement>('bot-new-instructions').value).toBe('Tidy the docs.')
-  expect(byId<HTMLSelectElement>('bot-new-model').value).toBe('opus')
+  expect(byId<HTMLSelectElement>('bot-new-model').value).toBe('')
+  expect(byId('bot-new-model-fixed').textContent).toBe('Claude · sonnet')
   expect(pressed('.bot-new-kind')).toBe('mochi')
   expect(pressed('.bot-new-swatch')).toBe('mint')
   type(nameField(), 'Docs keeper')

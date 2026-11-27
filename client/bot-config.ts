@@ -1,4 +1,4 @@
-import { CHARACTERS, COLOURS, DEFAULT_LIMITS, DESCRIPTION_MAX, INSTRUCTIONS_MAX, LIMIT_ROWS, MEMBER_ROLES, NAME_MAX, PERSONAL_FIELDS, REACHING, ROLE_NAMES, SECTIONS, STARTERS_MAX, STARTER_MAX, alwaysFull, offers, changedKeys, clone, fieldsOf, listed, plural, roleNames, same, sectionLabel, sectionsOf, strings, text, withSlash, type Fields, type Limits, type Provider, type RolePolicy, type Section, type Tool } from './bot-fields'
+import { CHARACTERS, COLOURS, DEFAULT_LIMITS, DESCRIPTION_MAX, INSTRUCTIONS_MAX, LIMIT_ROWS, MEMBER_ROLES, NAME_MAX, PERSONAL_FIELDS, REACHING, ROLE_NAMES, SECTIONS, STARTERS_MAX, STARTER_MAX, alwaysFull, offers, personalModels, changedKeys, clone, fieldsOf, listed, plural, roleNames, same, sectionLabel, sectionsOf, strings, text, withSlash, type Fields, type Limits, type Provider, type RolePolicy, type Section, type Tool } from './bot-fields'
 import { relativeTimeLong } from './outcome-strip'
 import { POWER, basename, icon, readFeed, spirit, tag, type PickerBot } from './bot-picker'
 import { confirmRemoveBot, type BotConfigRequest, type BotConfigTarget } from './bots-screen'
@@ -338,8 +338,7 @@ function paintAi(): void {
   const from = preset()
   const known = provider(form.engine).models
   const retired = retiredModel()
-  const allowed = personal ? (from && from.allowedModels.length > 0 ? from.allowedModels : []) : known
-  const offered = allowed.filter(model => model !== retired && (known.length === 0 || offers(known, model)))
+  const offered = (personal ? (from ? personalModels(from, known) : []) : known).filter(model => model !== retired)
   const unlisted = form.model === null ? [''] : retired === null && !offered.includes(form.model) ? [form.model] : []
   const models = unlisted.length + offered.length > 0 ? [...unlisted, ...offered] : ['']
   inputs.model.replaceChildren(...models.map(model => Object.assign(tag('option', '', model || 'Default'), { value: model })))

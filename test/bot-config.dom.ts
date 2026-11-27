@@ -847,3 +847,23 @@ test('a bot that fails to load shows a failed state, keeps the form off and neve
   expect(tabs()).toContain('Who can use it')
   expect(sent.filter(entry => entry.method === 'PUT' || entry.method === 'POST')).toEqual([])
 })
+
+test('a personal bot of a preset that allows no list of models shows the preset model read-only and never sends it', async () => {
+  bots = [...BOTS, bot('po-mine', 'PO helper', 'personal', ['kumo', 'sky'], { presetId: 'po-preset', roles: [], model: 'sonnet', tools: { read: true, edit: false, web: false }, projects: ['/work/kchat'], power: 'read' })]
+  await open({ id: 'po-mine' })
+  const select = byId<HTMLSelectElement>('cfg-model')
+  expect([...select.options].map(option => option.value)).toEqual(['sonnet'])
+  expect(select.disabled).toBe(true)
+  expect(card('ai').querySelector('.cfg-ai-note')?.textContent).toBe('Set by the PO preset.')
+  type(byId<HTMLInputElement>('cfg-name-input'), 'PO helper two')
+  save().click()
+  await flush()
+  expect(of('PUT', '/api/bots/po-mine')).toHaveLength(1)
+  expect(of('PUT', '/api/bots/po-mine')[0]!.body).not.toHaveProperty('model')
+})
+
+test('a personal bot offers only the preset models the AI still has, as the New bot dialog does', async () => {
+  bots = BOTS.map(entry => entry.id === 'biz-preset' ? { ...entry, allowedModels: ['sonnet', 'opus', 'retired-model'] } : entry)
+  await open({ id: 'grill' })
+  expect([...byId<HTMLSelectElement>('cfg-model').options].map(option => option.value)).toEqual(['sonnet', 'opus'])
+})
