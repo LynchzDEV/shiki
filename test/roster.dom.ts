@@ -55,6 +55,7 @@ const section = (label: string): HTMLElement => [...list().querySelectorAll<HTML
 const spirit = (key: string): Element => row(key).querySelector('shiki-spirit')!
 
 beforeAll(async () => {
+  window.HTMLElement.prototype.scrollIntoView = () => {}
   Object.assign(globalThis, {
     window, document: doc, customElements: window.customElements, Element: window.Element, HTMLElement: window.HTMLElement, Node: window.Node, Event: window.Event, CustomEvent: window.CustomEvent,
     localStorage: window.localStorage, location: window.location, history: window.history, getComputedStyle: window.getComputedStyle,

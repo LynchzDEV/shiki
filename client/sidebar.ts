@@ -347,6 +347,7 @@ function openMenu(key: string): void {
   )
   wrap.append(menu)
   menu.querySelector<HTMLButtonElement>('.row')?.focus()
+  menu.scrollIntoView({ block: 'nearest' })
 }
 
 function closeMenu(refocus: boolean): void {
