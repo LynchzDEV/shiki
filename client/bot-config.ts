@@ -64,6 +64,7 @@ let savedAt: string | null = null
 let form: Fields = fieldsOf({})
 let personal = false
 let readOnly = false
+let loadFailed = false
 let isNew = false
 let saving = false
 let nameError = ''
@@ -77,6 +78,8 @@ const test = createTestChat($('test-chat'))
 const phone = matchMedia(PHONE_QUERY)
 const scroller = $('cfg-scroll')
 const host = $<HTMLFieldSetElement>('cfg-form')
+const failure = Object.assign(el('div', 'ta-card ta-failed cfg-failed'), { hidden: true })
+scroller.prepend(failure)
 const bots = (): PickerBot[] => feed.filter(bot => bot.usable)
 const preset = (): PickerBot | undefined => feed.find(bot => bot.id === presetId)
 const madeFrom = (): PickerBot[] => id === null ? [] : feed.filter(bot => bot.kind === 'personal' && bot.presetId === id)
@@ -525,6 +528,7 @@ function paintLimits(): void {
 }
 
 function paintHeader(): void {
+  if (loadFailed) return
   $('bot-config').style.setProperty('--bot-tone', `var(--tone-${form.look.palette})`)
   paintOnce($('cfg-face'), [form.look, phone.matches], () => $('cfg-face').replaceChildren(spirit(form.look, phone.matches ? 34 : 44, { state: phone.matches ? 'idle' : 'listening', track: '1' })))
   $('cfg-title').textContent = form.name.trim() || saved.name || (form.kind === 'general' ? 'New general bot' : 'New preset')
@@ -600,6 +604,7 @@ function refresh(): void {
 }
 
 function paint(): void {
+  if (loadFailed) return
   paintLook()
   paintStarters()
   paintAi()
@@ -652,6 +657,9 @@ async function load(request: BotConfigRequest): Promise<void> {
   const raw = fromId === null ? null : await getJson(`/api/bots/${encodeURIComponent(fromId)}`)
   if (mine !== loading) return
   const bot = raw?.ok ? readRecord(raw.data.bot) : null
+  if (fromId !== null && bot?.id !== fromId) { showLoadFailure(request, fromId); return }
+  loadFailed = false
+  failure.hidden = true
   isNew = !('id' in target)
   id = 'id' in target ? target.id : null
   presetId = bot && typeof bot.presetId === 'string' ? bot.presetId : null
@@ -680,7 +688,36 @@ async function load(request: BotConfigRequest): Promise<void> {
   if (request.section === 'roles') requestAnimationFrame(() => jumpTo('roles'))
 }
 
+function showLoadFailure(request: BotConfigRequest, botId: string): void {
+  const name = feed.find(entry => entry.id === botId)?.name
+  loadFailed = true
+  id = null
+  saved = fieldsOf({})
+  form = clone(saved)
+  host.disabled = true
+  host.replaceChildren()
+  $('cfg-tabs').replaceChildren()
+  $('cfg-banner').hidden = true
+  $('cfg-toast').hidden = true
+  $('cfg-unsaved').hidden = true
+  painted.delete($('cfg-face'))
+  for (const part of ['cfg-face', 'cfg-chips']) $(part).replaceChildren()
+  for (const part of ['cfg-used', 'cfg-phone-sub']) $(part).textContent = ''
+  $('cfg-title').textContent = name ?? ''
+  $<HTMLButtonElement>('cfg-discard').disabled = true
+  $<HTMLButtonElement>('cfg-save').disabled = true
+  showPane('settings')
+  const retry = button('bot-note-action', svg('mk-refresh'), () => void load(request))
+  retry.append('Try again')
+  const note = el('div', 'bot-note', el('span', 'bot-note-icon', svg('mk-refresh')), el('span', '', el('span', 'bot-note-head', `Couldn’t load ${name ?? 'this bot'}.`)), retry)
+  note.dataset.tone = 'error'
+  failure.replaceChildren(note)
+  failure.setAttribute('role', 'alert')
+  failure.hidden = false
+}
+
 async function save(): Promise<void> {
+  if (loadFailed) return
   saving = true
   $('cfg-banner').hidden = true
   $<HTMLDialogElement>('cfg-save-confirm').close()

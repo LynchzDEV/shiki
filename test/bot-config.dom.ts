@@ -44,6 +44,7 @@ let bots: Json[] = BOTS
 let saveReply: (sent: Json) => Response = (sent) => Response.json({ bot: { ...sent, id: 'saved', power: 'talk', usable: true, unavailable: null } })
 let testRunning = true
 let hold: Promise<void> | null = null
+let botReply: (() => Response) | null = null
 const sent: Sent[] = []
 const toasts: unknown[] = []
 const views: unknown[] = []
@@ -110,6 +111,7 @@ beforeAll(async () => {
     if (url === '/api/jobs/test-1/thread') return Response.json({ running: testRunning, messages: [{ role: 'user', kind: 'prompt', jobId: 'test-1', ts: 1, text: 'hello' }, ...(testRunning ? [] : [{ role: 'assistant', kind: 'text', jobId: 'test-1', text: 'Hi there.' }])] })
     if (url === '/api/jobs?chat=test-1') return Response.json({ jobs: [{ id: 'test-1', threadRoot: 'test-1', status: testRunning ? 'running' : 'done', startedAt: 1, endedAt: testRunning ? null : 2 }] })
     if (url === '/api/bots') return Response.json({ bots, recent: [], lastBotId: null, removed: [] })
+    if (url.startsWith('/api/bots/') && botReply) return botReply()
     if (url.startsWith('/api/bots/')) return Response.json({ bot: bots.find(entry => entry.id === decodeURIComponent(url.slice('/api/bots/'.length))) })
     if (url === '/api/providers') return Response.json({ providers })
     if (url === '/api/policy') return Response.json({ policy: POLICY })
@@ -132,6 +134,7 @@ beforeEach(async () => {
   bots = BOTS
   testRunning = true
   hold = null
+  botReply = null
   saveReply = (payload) => Response.json({ bot: { ...payload, id: 'saved', power: 'talk', usable: true, unavailable: null } })
   for (const id of ['cfg-save-confirm', 'cfg-leave', 'bot-remove']) if (byId<HTMLDialogElement>(id).open) byId<HTMLDialogElement>(id).close()
   if (!byId('bot-config').hidden && !byId('cfg-discard').hidden) byId('cfg-discard').click()
@@ -803,4 +806,44 @@ test('the built-in bot opens read-only with Save hidden', async () => {
   expect(byId<HTMLFieldSetElement>('cfg-form').disabled).toBe(true)
   expect(dotted()).toEqual([])
   expect(byId('cfg-toast').hidden).toBe(true)
+})
+
+test('a bot that fails to load shows a failed state, keeps the form off and never saves', async () => {
+  await open({ id: 'grill' })
+  botReply = () => Response.json({ error: 'boom' }, { status: 500 })
+  await open({ id: 'biz-preset' })
+  const failed = byId('bot-config').querySelector<HTMLElement>('.cfg-failed')!
+  expect(failed.hidden).toBe(false)
+  expect(failed.querySelector('.bot-note-head')?.textContent).toBe('Couldn’t load Biz research.')
+  expect(failed.getAttribute('role')).toBe('alert')
+  expect(byId<HTMLFieldSetElement>('cfg-form').disabled).toBe(true)
+  expect(byId('cfg-form').children).toHaveLength(0)
+  expect(byId('cfg-title').textContent).toBe('Biz research')
+  expect(save().disabled).toBe(true)
+  dispatchEvent(new window.CustomEvent('quiet:bots', { detail: { bots: BOTS.filter(entry => entry.id !== 'market'), recent: [], lastBotId: null, removed: [] } }))
+  dispatchEvent(new window.CustomEvent('quiet:history', { detail: [] }))
+  await flush()
+  expect(save().disabled).toBe(true)
+  expect(byId('cfg-title').textContent).toBe('Biz research')
+  save().click()
+  byId('cfg-banner').querySelector<HTMLButtonElement>('button')!.click()
+  await flush()
+  expect(sent.filter(entry => entry.method === 'PUT' || entry.method === 'POST')).toEqual([])
+  botReply = () => Response.json({ error: 'bot not found' }, { status: 404 })
+  await open({ id: 'gone-elsewhere' })
+  expect(failed.querySelector('.bot-note-head')?.textContent).toBe('Couldn’t load this bot.')
+  expect(byId('cfg-title').textContent).not.toBe('New preset')
+  expect(byId<HTMLFieldSetElement>('cfg-form').disabled).toBe(true)
+  botReply = null
+  await open({ id: 'biz-preset' })
+  botReply = () => Response.json({ error: 'boom' }, { status: 500 })
+  await open({ id: 'biz-preset' })
+  botReply = null
+  failed.querySelector<HTMLButtonElement>('.bot-note-action')!.click()
+  await flush()
+  expect(failed.hidden).toBe(true)
+  expect(byId<HTMLFieldSetElement>('cfg-form').disabled).toBe(false)
+  expect(byId('cfg-title').textContent).toBe('Biz research')
+  expect(tabs()).toContain('Who can use it')
+  expect(sent.filter(entry => entry.method === 'PUT' || entry.method === 'POST')).toEqual([])
 })
