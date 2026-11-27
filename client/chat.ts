@@ -1035,10 +1035,7 @@ async function refresh(): Promise<void> {
   const turnsJobs = all.filter(job => job.threadRoot === root)
   agents = all.filter(job => job.purpose !== 'chat')
   const rootJob = all.find(job => job.id === root)
-  if (typeof rootJob?.engine === 'string' && rootJob.engine !== '' && document.body.dataset.chatEngine !== rootJob.engine) {
-    document.body.dataset.chatEngine = rootJob.engine
-    dispatchEvent(new Event('quiet:chat-engine'))
-  }
+  if (typeof rootJob?.engine === 'string' && rootJob.engine !== '') document.body.dataset.chatEngine = rootJob.engine
   if (rootJob !== undefined) showChatBot(typeof rootJob.bot === 'string' ? rootJob.bot : null)
   rootCwd = rootJob?.cwd ?? null
   const project = rootJob?.project ?? null
