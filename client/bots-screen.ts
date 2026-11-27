@@ -1,4 +1,4 @@
-import { POWER, basename, icon, readFeed, spirit, tag, type BotLook, type BotsFeed, type PickerBot } from './bot-picker'
+import { POWER, basename, icon, readFeed, readableProjects, spirit, tag, type BotLook, type BotsFeed, type PickerBot } from './bot-picker'
 import { PHONE_QUERY, getJson, providerName, readArray } from './shared'
 import { startChat } from './sidebar'
 
@@ -286,7 +286,7 @@ export function initBotsScreen(): void {
   const roleName = (id: string): string => ROLES.find(([key]) => key === id)?.[1] ?? id
 
   function meta(bot: PickerBot): string {
-    const projects = bot.projects.map(basename).join(', ')
+    const projects = readableProjects(bot).map(basename).join(', ')
     if (bot.kind === 'personal') return [projects, chatsOf(bot.id) > 0 ? plural(chatsOf(bot.id), 'chat') : ''].filter(Boolean).join(' · ')
     if (bot.kind !== 'preset') return ''
     const made = madeFrom(bot.id).length

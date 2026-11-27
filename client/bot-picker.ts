@@ -66,10 +66,13 @@ export function pickerGroups(feed: BotsFeed, query: string): BotGroup[] {
 
 const presetOf = (bot: PickerBot, feed: BotsFeed): PickerBot | undefined => bot.kind === 'personal' ? feed.bots.find(entry => entry.id === bot.presetId) : undefined
 
+export const readableProjects = (bot: PickerBot): string[] => bot.power === 'talk' ? [] : bot.projects
+
 export function botLine(bot: PickerBot, feed: BotsFeed, provider: (engine: string) => string): string {
   const ai = [provider(bot.engine), bot.model].filter(Boolean).join(' ')
   const preset = presetOf(bot, feed)
-  const where = bot.projects.length > 0 ? bot.projects.map(basename).join(', ') : preset ? `from ${preset.name}` : ''
+  const projects = readableProjects(bot)
+  const where = projects.length > 0 ? projects.map(basename).join(', ') : preset ? `from ${preset.name}` : ''
   return [ai, where, bot.web ? 'web' : ''].filter(part => part !== '').join(' · ')
 }
 
@@ -100,7 +103,7 @@ export function botCardParts(bot: PickerBot, feed: BotsFeed, provider: (engine: 
   power.append(tag('strong', '', POWER[bot.power].label), tag('span', '', POWER[bot.power].rule))
   const facts = tag('dl', 'bot-card-facts')
   const asks = bot.canAsk.flatMap(id => feed.bots.filter(entry => entry.id === id).map(entry => entry.name))
-  const rows: Array<[string, string]> = [['AI', [provider(bot.engine), bot.model].filter(Boolean).join(' · ')], ['Projects', bot.projects.map(basename).join(', ') || 'None'], ['Can ask', asks.join(', ') || 'None']]
+  const rows: Array<[string, string]> = [['AI', [provider(bot.engine), bot.model].filter(Boolean).join(' · ')], ['Projects', readableProjects(bot).map(basename).join(', ') || 'None'], ['Can ask', asks.join(', ') || 'None']]
   for (const [label, value] of rows) if (label !== 'Projects' || bot.id !== SHIKIDAN_BOT_ID) facts.append(tag('dt', '', label), tag('dd', '', value))
   const said = bot.instructions.trim()
   return [head, power, facts, ...(said === '' ? [] : [tag('p', 'bot-card-said', `“${said}”`)])]

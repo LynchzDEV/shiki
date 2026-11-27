@@ -187,6 +187,13 @@ test('the Bots footer row shows as current while Bots or bot settings is open', 
   expect(byId('open-bots').getAttribute('aria-current')).toBeNull()
 })
 
+test('a Talk-only personal bot lists no projects in its row', async () => {
+  bots = [...BOTS, bot('po-talk', 'PO chatter', 'personal', ['kumo', 'mint'], { presetId: 'po-preset', roles: [], projects: ['/work/kchat'], tools: { read: false, edit: false, web: true } })]
+  await openBots()
+  expect(rowOf('PO chatter').querySelector('.bots-meta')?.textContent).toBe('')
+  expect(rowOf('PO notes').querySelector('.bots-meta')?.textContent).toBe('kchat')
+})
+
 test('an empty section stays hidden while searching', async () => {
   bots = BOTS.filter(entry => entry.kind !== 'general')
   await openBots()

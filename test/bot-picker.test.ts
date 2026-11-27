@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'bun:test'
 import { join } from 'node:path'
 
-import { botLine, pickerGroups, readFeed } from '../client/bot-picker'
+import { botLine, pickerGroups, readFeed, readableProjects } from '../client/bot-picker'
 
 // Own process: client/shell.ts, shell-composer.ts and chat.ts bind to the shell markup when they load, so they need their own DOM and module cache.
 test('bot picker in the composer (own process)', () => {
@@ -73,7 +73,7 @@ describe('pickerGroups', () => {
 describe('botLine', () => {
   const preset = entry('biz-preset', 'preset', { name: 'Biz preset' })
   test('the AI and model, then the projects by folder name', () => {
-    const bot = entry('b', 'preset', { engine: 'codex', model: 'gpt-5.6-sol', projects: ['/work/army/', '/work/kchat'] })
+    const bot = entry('b', 'preset', { engine: 'codex', model: 'gpt-5.6-sol', power: 'full', projects: ['/work/army/', '/work/kchat'] })
     expect(botLine(readFeed({ bots: [bot] })!.bots[0]!, readFeed({ bots: [bot] })!, provider)).toBe('Codex gpt-5.6-sol · army, kchat')
   })
   test('a personal bot with no projects names its preset; a bot with no model shows the AI alone', () => {
@@ -82,8 +82,15 @@ describe('botLine', () => {
     expect(botLine(feed.bots[2]!, feed, provider)).toBe('Claude')
   })
   test('a bot with web adds “· web”, as row 1B draws it', () => {
-    const feed = readFeed({ bots: [entry('m', 'general', { engine: 'codex', model: 'gpt-5.6-sol', tools: { read: false, edit: false, web: true } }), entry('p', 'general', { engine: 'codex', model: null, projects: ['/work/army'], tools: { read: true, edit: false, web: true } })] })!
+    const feed = readFeed({ bots: [entry('m', 'general', { engine: 'codex', model: 'gpt-5.6-sol', tools: { read: false, edit: false, web: true } }), entry('p', 'general', { engine: 'codex', model: null, power: 'read', projects: ['/work/army'], tools: { read: true, edit: false, web: true } })] })!
     expect(botLine(feed.bots[0]!, feed, provider)).toBe('Codex gpt-5.6-sol · web')
     expect(botLine(feed.bots[1]!, feed, provider)).toBe('Codex · army · web')
+  })
+  test('a Talk-only bot lists no projects, even when its preset gives it some', () => {
+    const reads = entry('biz-research', 'preset', { name: 'Biz research', power: 'read', projects: ['/work/eiz'], tools: { read: true, edit: false, web: true } })
+    const feed = readFeed({ bots: [reads, entry('grill', 'personal', { model: 'opus', presetId: 'biz-research', projects: ['/work/eiz'], tools: { read: false, edit: false, web: true } })] })!
+    expect(botLine(feed.bots[1]!, feed, provider)).toBe('Claude opus · from Biz research · web')
+    expect(readableProjects(feed.bots[1]!)).toEqual([])
+    expect(readableProjects(feed.bots[0]!)).toEqual(['/work/eiz'])
   })
 })
