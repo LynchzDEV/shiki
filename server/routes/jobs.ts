@@ -27,8 +27,8 @@ import { findEditCall, serializeTurnUndo, UNDO_ALREADY, UNDO_CHANGED, UNDO_UNSUP
 import { readRoles } from './roles'
 import { PHASE1_ROLE, SHIKIDAN_BOT_ID, botUsableBy, createBotStore, resolveBot } from '../bots'
 import { BOT_UNAVAILABLE } from '../bot-turn'
-import { isFailure as botInputFailed, validateBotInput } from '../bot-validation'
-import { effectiveProjects, readPolicy } from '../tool-policy'
+import { NOT_SHARED_ROLE, isFailure as botInputFailed, testRoleOf, validateBotInput } from '../bot-validation'
+import { firstProject, readPolicy } from '../tool-policy'
 import { assembleThread, replySessionId, threadChain, threadIsRunning, threadRootOf } from '../threads'
 import { buildTurnTree, forkPointUuid, nearestSessionId, newestLeaf, type TurnTree } from '../thread-tree'
 import { isLogEvent, mentionsLogEvent } from '../log-events'
@@ -242,7 +242,7 @@ async function botChatFields(payload: Record<string, unknown>): Promise<Pick<Cre
   if (typeof payload.bot !== 'string') return { status: 400, error: 'bot must be a bot id' }
   const resolved = await resolveBot(createBotStore(), payload.bot)
   if ('unavailable' in resolved || !botUsableBy(resolved, PHASE1_ROLE)) return { status: 409, error: BOT_UNAVAILABLE }
-  const first = effectiveProjects(resolved, PHASE1_ROLE, await readPolicy())[0]
+  const first = await firstProject(resolved, PHASE1_ROLE, await readPolicy())
   const fields = { engine: resolved.engine, cwd: typeof payload.cwd === 'string' ? payload.cwd : '' }
   if (first === undefined) return { ...fields, project: undefined }
   const check = await validateWorkspaceCwd(first, await realHome(), { requireGit: false })
@@ -687,10 +687,16 @@ export function jobsRoutes(manager: JobManager, resolver: EngineResolver, option
         set.status = draftBot.status
         return { error: draftBot.error }
       }
+      const testRole = draftBot === undefined ? undefined : testRoleOf((body as { role?: unknown } | null)?.role, draftBot)
+      if (testRole === null) {
+        set.status = 400
+        return { error: NOT_SHARED_ROLE }
+      }
       const earlier = isChat ? await queue.take(rootId) : []
       const created = manager.createJob(
         {
           ...(draftBot === undefined ? {} : { draftBot }),
+          ...(testRole === undefined ? {} : { testRole }),
           ...(isChat ? {
             purpose: 'chat' as const,
             edit: chatRoot?.edit ?? parent.edit ?? false,

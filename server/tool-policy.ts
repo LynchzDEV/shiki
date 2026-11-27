@@ -3,15 +3,13 @@ import { join, resolve } from 'node:path'
 import { z } from 'zod'
 import { atomicJson } from './workflows'
 import { configDir } from './secrets'
-import { ROLES, type ResolvedBot, type Role } from './bots'
+import { BOT_TOOLS, ROLES, missingProjects, type BotTool, type ResolvedBot, type Role } from './bots'
 
-export { ROLES }
+export { BOT_TOOLS, ROLES }
 export type Access = 'allowed' | 'ask' | 'off'
-export const BOT_TOOLS = ['read', 'edit', 'web'] as const
 export const LATER_TOOLS = ['slack', 'drive', 'clickup', 'github', 'mcp'] as const
 
 type MemberRole = 'biz' | 'po' | 'dev'
-type BotTool = typeof BOT_TOOLS[number]
 export type Policy = Record<MemberRole, { read: Access; edit: Access; web: Access; readProjects: string[] }> & { dev: { terminal: Access } }
 export type EffectiveTools = Record<BotTool, Access>
 
@@ -84,7 +82,7 @@ async function save(policy: Policy, base: string): Promise<Policy> {
 
 export function effectiveTools(bot: ResolvedBot, role: Role, policy: Policy): EffectiveTools {
   const pick = (tool: BotTool): Access => {
-    if (!bot.tools[tool]) return 'off'
+    if (!bot.tools[tool] && !(tool === 'read' && bot.tools.edit)) return 'off'
     if (tool === 'edit' && role !== 'admin') return 'off'
     return role === 'admin' ? 'allowed' : policy[role][tool]
   }
@@ -97,6 +95,12 @@ export function effectiveProjects(bot: ResolvedBot, role: Role, policy: Policy):
   if (role === 'admin') return bot.projects
   const roots = policy[role].readProjects.map(withSlash)
   return bot.projects.filter(project => roots.some(root => withSlash(project).startsWith(root)))
+}
+
+export async function firstProject(bot: ResolvedBot, role: Role, policy: Policy): Promise<string | undefined> {
+  const projects = effectiveProjects(bot, role, policy)
+  const gone = await missingProjects(projects)
+  return projects.find(project => !gone.includes(project))
 }
 
 export function powerTag(tools: EffectiveTools): 'talk' | 'read' | 'full' {

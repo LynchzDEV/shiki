@@ -22,6 +22,7 @@ const CODEX_FALLBACK = [
   'gpt-5.3-codex-spark',
 ]
 const GLM_FALLBACK = [GLM_MODEL, 'glm-5.3-flash']
+export const MODEL_FALLBACKS: Record<string, readonly string[]> = { codex: CODEX_FALLBACK, glm: GLM_FALLBACK }
 const GLM_TIMEOUT_MS = 5_000
 
 export type ModelDeps = { codexCachePath?: string; fetchImpl?: FetchLike; secrets?: () => Promise<Secrets>; discovery?: ModelDiscovery }

@@ -43,7 +43,7 @@ const GLOBAL_OPTIONS: Record<string, OptionSpec> = {
   version: { type: 'boolean', short: 'v', description: 'print the shiki version' },
 }
 
-const OUT_OF_SCOPE = 'Not covered here (use the browser): secrets reveal/rotate/write, connection create/delete, drafts, preview, studio default, workflow and policy editing, bot settings appearance (characters, colours, starters, limits), chat home and file pickers, job images, terminal drops, live event streams, attaching to a terminal.'
+const OUT_OF_SCOPE = 'Not covered here (use the browser): secrets reveal/rotate/write, connection create/delete, drafts, preview, studio default, workflow and policy editing, chat home and file pickers, job images, terminal drops, live event streams, attaching to a terminal.'
 
 const EXIT_CODES = 'Exit codes: 0 ok, 1 API error, 2 usage error, 3 Shikidan unreachable.'
 

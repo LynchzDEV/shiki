@@ -1,11 +1,16 @@
-import { mkdir, readFile, readdir, rm } from 'node:fs/promises'
+import { access, mkdir, readFile, readdir, rm } from 'node:fs/promises'
 import { join } from 'node:path'
 import { z } from 'zod'
 import { atomicJson, identifier } from './workflows'
 import { configDir } from './secrets'
+import { BRIDGE_ENGINES } from './jobs-engine-iface'
+import type { EngineName } from './engines'
 
 export const ROLES = ['admin', 'biz', 'po', 'dev'] as const
 export type Role = typeof ROLES[number]
+export const BOT_TOOLS = ['read', 'edit', 'web'] as const
+export type BotTool = typeof BOT_TOOLS[number]
+type Tools = Record<BotTool, boolean>
 
 const MISSING_BOT = 'This bot is no longer available'
 
@@ -26,6 +31,7 @@ export const botSchema = z.object({
   instructions: z.string().max(4000),
   starters: z.array(z.string().max(200)).max(4),
   tools: z.object({ read: z.boolean(), edit: z.boolean(), web: z.boolean() }),
+  toolsOff: z.array(z.enum(BOT_TOOLS)).max(BOT_TOOLS.length).optional(),
   projects: z.array(z.string().min(1).max(1024)).max(100),
   roles: z.array(z.enum(ROLES)),
   canAsk: z.array(identifier).max(100),
@@ -34,9 +40,24 @@ export const botSchema = z.object({
     answersPerDay: z.number().int().min(0),
     generalAsks: z.number().int().min(0),
   }),
+  updatedAt: z.string().max(40).optional(),
 })
 export type Bot = z.infer<typeof botSchema>
 export type ResolvedBot = Bot & { preset: Bot | null }
+
+export const toolsWithout = (tools: Tools, off: readonly BotTool[] = []): Tools =>
+  Object.fromEntries(BOT_TOOLS.map(tool => [tool, tools[tool] && !off.includes(tool)])) as Tools
+
+const ALL_TOOLS: Tools = { read: true, edit: true, web: true }
+
+export const toolSwitches = (bot: Bot): Tools => toolsWithout(ALL_TOOLS, bot.toolsOff)
+
+export const engineTools = <T extends { engine: string; tools: Tools }>(bot: T): T => BRIDGE_ENGINES.includes(bot.engine as EngineName) ? bot : { ...bot, tools: ALL_TOOLS }
+
+export async function missingProjects(paths: string[]): Promise<string[]> {
+  const gone = await Promise.all(paths.map(path => access(path).then(() => null, () => path)))
+  return gone.filter((path): path is string => path !== null)
+}
 
 export const SHIKIDAN_BOT_ID = 'shikidan'
 export const SHIKIDAN_BOT: Bot = {
@@ -109,12 +130,12 @@ async function readJson(path: string): Promise<unknown> {
 }
 
 export async function resolveDraftBot(store: ReturnType<typeof createBotStore>, bot: Bot): Promise<ResolvedBot | { unavailable: string }> {
-  if (bot.kind !== 'personal') return { ...bot, preset: null }
+  if (bot.kind !== 'personal') return engineTools({ ...bot, preset: null })
   const preset = bot.presetId ? await store.get(bot.presetId) : null
   if (!preset || preset.kind !== 'preset') return { unavailable: MISSING_BOT }
   const modelAllowed = bot.model !== null && (preset.allowedModels.length === 0 || preset.allowedModels.includes(bot.model))
   const instructions = bot.instructions.trim() === '' ? preset.instructions : bot.instructions
-  return { ...bot, tools: preset.tools, projects: preset.projects, engine: preset.engine, model: modelAllowed ? bot.model : preset.model, instructions, preset }
+  return engineTools({ ...bot, tools: toolsWithout(preset.tools, bot.toolsOff), projects: preset.projects, engine: preset.engine, model: modelAllowed ? bot.model : preset.model, instructions, preset })
 }
 
 export async function resolveBot(store: ReturnType<typeof createBotStore>, id: string): Promise<ResolvedBot | { unavailable: string }> {

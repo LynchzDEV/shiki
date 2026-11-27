@@ -264,6 +264,20 @@ describe('tool guard hook', () => {
     expect(output).toEqual({})
   })
 
+  test('a web-only guard blocks the web, leaves other tools to the usual permissions and keeps launch allowedTools', async () => {
+    const captured: { options?: Options } = {}
+    await bridgeRun(baseLaunch({ toolGuard: { ...guardOf({ read: 'allowed', edit: 'allowed' }), webOnly: true }, allowedTools: ['Bash(x)'] }), harness(), recordingQuery([INIT, resultLine(false)], captured))
+    expect(captured.options?.allowedTools).toEqual(['Bash(x)'])
+    expect((await runHook(captured.options, 'WebSearch', { query: 'x' })).hookSpecificOutput).toMatchObject({ permissionDecision: 'deny' })
+    expect(await runHook(captured.options, 'Bash', { command: 'ls' })).toEqual({})
+    for (const permissionMode of ['settings', 'bypass'] as const) {
+      const unprompted: { options?: Options } = {}
+      await bridgeRun(baseLaunch({ permissionMode, toolGuard: { ...guardOf({ read: 'allowed', edit: 'allowed' }), webOnly: true } }), harness(), recordingQuery([INIT, resultLine(false)], unprompted))
+      expect((await runHook(unprompted.options, 'WebSearch', { query: 'x' })).hookSpecificOutput).toMatchObject({ permissionDecision: 'deny' })
+      if (permissionMode === 'bypass') expect(unprompted.options?.permissionMode).toBe('bypassPermissions')
+    }
+  })
+
   test('a guarded launch ignores launch allowedTools', async () => {
     const captured: { options?: Options } = {}
     await bridgeRun(baseLaunch({ toolGuard: guardOf({}), allowedTools: ['Bash(x)'] }), harness(), recordingQuery([INIT, resultLine(false)], captured))

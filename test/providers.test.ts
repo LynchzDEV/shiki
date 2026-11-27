@@ -11,7 +11,12 @@ describe('listProviders', () => {
   test('built-ins come first with their live model lists and are resumable', async () => {
     const providers = await listProviders({ models: async () => ({ claude: ['opus', 'sonnet'], glm: ['glm-5.3'], codex: ['gpt-5.5'] }), connections: async () => [], signedIn: () => true })
     expect(providers.map(p => p.id)).toEqual(['claude', 'glm', 'codex'])
-    expect(providers[0]).toEqual({ id: 'claude', name: 'Claude', builtin: true, models: ['opus', 'sonnet'], resumable: true, family: 'claude', signedIn: true })
+    expect(providers[0]).toEqual({ id: 'claude', name: 'Claude', builtin: true, models: ['opus', 'sonnet'], modelsLive: true, resumable: true, family: 'claude', signedIn: true })
+  })
+
+  test('a built-in list that is only the stand-in for a failed lookup is not live', async () => {
+    const providers = await listProviders({ models: async () => ({ claude: ['opus'], glm: ['glm-5.3[1m]', 'glm-5.3-flash'], codex: ['gpt-6.2-sol'] }), connections: async () => [acp], signedIn: () => true })
+    expect(providers.map(p => [p.id, p.modelsLive])).toEqual([['claude', true], ['glm', false], ['codex', true], ['qwen', true]])
   })
 
   test('custom connections follow, sorted by name, with resumable derived from the connection', async () => {

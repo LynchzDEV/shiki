@@ -11,6 +11,7 @@ import { botsRoutes } from '../server/routes/bots'
 import { jobsRoutes } from '../server/routes/jobs'
 import { createBotStore, recordRecentBot, type Bot } from '../server/bots'
 import { createConnectionStore } from '../server/agent-connections'
+import { decideTool } from '../server/tool-guard'
 import { initScratchGitRepo } from './support/scratch-git-repo'
 
 type Entry = Bot & { power: 'talk' | 'read' | 'full'; usable: boolean; unavailable: string | null }
@@ -216,6 +217,113 @@ describe('bots CRUD', () => {
     expect(bots.find(entry => entry.id === 'mine')).toMatchObject({ engine: 'glm', tools: { read: true, edit: false, web: true } })
   })
 
+  test('an existing personal bot keeps every preset tool', async () => {
+    const store = createBotStore()
+    await store.save(storedBot({ id: 'biz', kind: 'preset', tools: { read: true, edit: false, web: true }, projects: [] }))
+    await store.save(storedBot({ id: 'mine', kind: 'personal', presetId: 'biz', model: null, roles: [], tools: { read: true, edit: false, web: false }, projects: [] }))
+    const { bot } = (await (await send(buildApp(), 'GET', '/api/bots/mine')).json()) as { bot: Entry }
+    expect(bot.tools).toEqual({ read: true, edit: false, web: true })
+    expect((await send(buildApp(), 'PUT', '/api/bots/mine', { name: 'Renamed' })).status).toBe(200)
+    expect(((await (await send(buildApp(), 'GET', '/api/bots/mine')).json()) as { bot: Entry }).bot.tools).toEqual({ read: true, edit: false, web: true })
+  })
+
+  test('a personal bot can turn off a tool its preset allows', async () => {
+    const calls: EngineResolverParams[] = []
+    const app = buildApp(createJobManager(), capture(calls))
+    const store = createBotStore()
+    await store.save(storedBot({ id: 'biz', kind: 'preset', tools: { read: true, edit: false, web: true }, projects: [repo] }))
+    await store.save(storedBot({ id: 'mine', kind: 'personal', presetId: 'biz', model: null, roles: [], projects: [] }))
+    const response = await send(app, 'PUT', '/api/bots/mine', { tools: { read: true, edit: false, web: false } })
+    expect(response.status).toBe(200)
+    expect(((await response.json()) as { bot: Entry }).bot).toMatchObject({ tools: { read: true, edit: false, web: false }, power: 'read' })
+    await store.save(storedBot({ id: 'biz', kind: 'preset', tools: { read: true, edit: false, web: false }, projects: [repo] }))
+    expect((await send(app, 'PUT', '/api/bots/mine', { name: 'Renamed', tools: { read: true, edit: false, web: false } })).status).toBe(200)
+    await store.save(storedBot({ id: 'biz', kind: 'preset', tools: { read: true, edit: false, web: true }, projects: [repo] }))
+    expect(((await (await send(app, 'GET', '/api/bots/mine')).json()) as { bot: Entry }).bot.tools).toEqual({ read: true, edit: false, web: false })
+    expect((await send(app, 'POST', '/api/jobs', { purpose: 'chat', bot: 'mine', engine: 'claude', cwd: repo, prompt: 'hi' })).status).toBe(200)
+    expect(calls[0]!.toolGuard).toMatchObject({ tools: { read: 'allowed', edit: 'off', web: 'off' } })
+    const draft = { ...(await store.get('mine')), tools: { read: false, edit: false, web: true } }
+    expect((await send(app, 'POST', '/api/bots/test', { draft, message: 'hi' })).status).toBe(200)
+    expect(calls[1]!.toolGuard).toMatchObject({ tools: { read: 'off', edit: 'off', web: 'allowed' } })
+  })
+
+  test('a personal bot cannot turn on a tool its preset lacks', async () => {
+    const store = createBotStore()
+    await store.save(storedBot({ id: 'biz', kind: 'preset', tools: { read: true, edit: false, web: false }, projects: [] }))
+    await store.save(storedBot({ id: 'mine', kind: 'personal', presetId: 'biz', model: null, roles: [], projects: [] }))
+    const response = await send(buildApp(), 'PUT', '/api/bots/mine', { tools: { read: true, edit: false, web: true } })
+    expect(response.status).toBe(400)
+    expect(await response.json()).toEqual({ error: "Web search and pages isn't in the preset this bot was made from." })
+    expect(((await (await send(buildApp(), 'GET', '/api/bots/mine')).json()) as { bot: Entry }).bot.tools).toEqual({ read: true, edit: false, web: false })
+  })
+
+  test('a personal bot from a Full-access preset can toggle Edit', async () => {
+    const store = createBotStore()
+    await store.save(storedBot({ id: 'full', kind: 'preset', tools: { read: false, edit: true, web: false }, projects: [] }))
+    await store.save(storedBot({ id: 'mine', kind: 'personal', presetId: 'full', model: null, roles: [], projects: [], tools: { read: false, edit: true, web: false } }))
+    const app = buildApp()
+    expect((await send(app, 'PUT', '/api/bots/mine', { tools: { read: true, edit: false, web: false } })).status).toBe(200)
+    expect((await store.get('mine'))!.toolsOff).toEqual(['edit'])
+    expect((await send(app, 'PUT', '/api/bots/mine', { tools: { read: true, edit: true, web: false } })).status).toBe(200)
+    expect((await store.get('mine'))!.toolsOff).toEqual([])
+    const web = await send(app, 'PUT', '/api/bots/mine', { tools: { read: true, edit: true, web: true } })
+    expect(web.status).toBe(400)
+    expect(await web.json()).toEqual({ error: "Web search and pages isn't in the preset this bot was made from." })
+  })
+
+  test('a Codex bot counts every tool as on, whatever is stored', async () => {
+    const store = createBotStore()
+    await store.save(storedBot({ id: 'cx', engine: 'codex', model: null, tools: { read: false, edit: true, web: false }, projects: [] }))
+    await store.save(storedBot({ id: 'cx-preset', kind: 'preset', engine: 'codex', model: null, tools: { read: false, edit: true, web: false }, projects: [] }))
+    await store.save(storedBot({ id: 'mine', kind: 'personal', presetId: 'cx-preset', model: null, roles: [], projects: [], toolsOff: ['web'] }))
+    for (const id of ['cx', 'mine']) {
+      const { bot } = (await (await send(buildApp(), 'GET', `/api/bots/${id}`)).json()) as { bot: Entry & { power: string } }
+      expect(bot.tools).toEqual({ read: true, edit: true, web: true })
+      expect(bot.power).toBe('full')
+    }
+  })
+
+  test('a personal bot from a Codex preset stored with web off still saves', async () => {
+    const store = createBotStore()
+    await store.save(storedBot({ id: 'cx-preset', kind: 'preset', engine: 'codex', model: null, tools: { read: false, edit: true, web: false }, projects: [] }))
+    await store.save(storedBot({ id: 'mine', kind: 'personal', presetId: 'cx-preset', engine: 'codex', model: null, roles: [], projects: [], tools: { read: true, edit: true, web: true } }))
+    const app = buildApp()
+    const response = await send(app, 'PUT', '/api/bots/mine', { instructions: 'Changed.', tools: { read: true, edit: true, web: true } })
+    expect(response.status).toBe(200)
+    expect((await store.get('mine'))!.instructions).toBe('Changed.')
+    expect((await store.get('mine'))!.toolsOff).toEqual([])
+    expect((await store.get('mine'))!.tools).toEqual({ read: true, edit: true, web: true })
+    const { bot } = (await (await send(app, 'GET', '/api/bots/mine')).json()) as { bot: Entry }
+    expect(bot.tools).toEqual({ read: true, edit: true, web: true })
+  })
+
+  test('GET /api/bots lists the saved projects that no longer exist', async () => {
+    const gone = join(repo, 'gone')
+    await createBotStore().save(storedBot({ projects: [repo, gone] }))
+    const { bots } = (await (await send(buildApp(), 'GET', '/api/bots')).json()) as { bots: Array<Entry & { missingProjects: string[] }> }
+    expect(bots.find(entry => entry.id === 'reader')?.missingProjects).toEqual([gone])
+    expect(bots.find(entry => entry.id === 'shikidan')?.missingProjects).toEqual([])
+  })
+
+  test('a personal bot whose preset lists a missing project still saves and tests', async () => {
+    const calls: EngineResolverParams[] = []
+    const manager = createJobManager()
+    const app = buildApp(manager, capture(calls))
+    const store = createBotStore()
+    const gone = join(repo, 'gone')
+    await store.save(storedBot({ id: 'biz', kind: 'preset', projects: [gone, repo] }))
+    await store.save(storedBot({ id: 'mine', kind: 'personal', presetId: 'biz', model: null, roles: [], projects: [] }))
+    expect((await send(app, 'PUT', '/api/bots/mine', { name: 'Renamed' })).status).toBe(200)
+    const { bot } = (await (await send(app, 'GET', '/api/bots/mine')).json()) as { bot: Entry & { missingProjects: string[] } }
+    expect(bot.missingProjects).toEqual([gone])
+    const tested = await send(app, 'POST', '/api/bots/test', { draft: await store.get('mine'), message: 'hi' })
+    expect(tested.status).toBe(200)
+    expect(manager.getJob(((await tested.json()) as { id: string }).id)?.project).toBe(await realpath(repo))
+    const chat = await send(app, 'POST', '/api/jobs', { purpose: 'chat', bot: 'mine', engine: 'claude', cwd: repo, prompt: 'hi' })
+    expect(chat.status).toBe(200)
+    expect(manager.getJob(((await chat.json()) as { id: string }).id)?.project).toBe(await realpath(repo))
+  })
+
   test('GET /api/bots/:id returns one entry and 404s an unknown id', async () => {
     await createBotStore().save(storedBot())
     const found = await send(buildApp(), 'GET', '/api/bots/reader')
@@ -225,11 +333,48 @@ describe('bots CRUD', () => {
     expect(await missing.json()).toEqual({ error: 'bot not found' })
   })
 
-  test('PUT keeps kind and ownerId', async () => {
+  test('PUT keeps ownerId and a personal bot\'s kind; presets and general bots can switch kind', async () => {
+    const app = buildApp()
     await createBotStore().save(storedBot({ ownerId: 'someone' }))
-    const response = await send(buildApp(), 'PUT', '/api/bots/reader', botFields({ name: 'Renamed', kind: 'preset' }))
+    expect((await send(app, 'PUT', '/api/bots/reader', botFields({ name: 'Renamed', kind: 'preset' }))).status).toBe(200)
+    expect(await createBotStore().get('reader')).toMatchObject({ name: 'Renamed', kind: 'preset', ownerId: 'someone', id: 'reader' })
+    expect((await send(app, 'PUT', '/api/bots/reader', botFields({ kind: 'personal' }))).status).toBe(200)
+    expect((await createBotStore().get('reader'))?.kind).toBe('preset')
+    await createBotStore().save(storedBot({ id: 'mine', kind: 'personal', presetId: 'reader', model: null, roles: [] }))
+    expect((await send(app, 'PUT', '/api/bots/mine', { kind: 'general' })).status).toBe(200)
+    expect((await createBotStore().get('mine'))?.kind).toBe('personal')
+  })
+
+  test('a preset with bots made from it stays a preset', async () => {
+    await createBotStore().save(storedBot({ id: 'biz', kind: 'preset', projects: [] }))
+    await createBotStore().save(storedBot({ id: 'mine', kind: 'personal', presetId: 'biz', model: null, roles: [] }))
+    const response = await send(buildApp(), 'PUT', '/api/bots/biz', botFields({ kind: 'general', projects: [] }))
+    expect(response.status).toBe(400)
+    expect(await response.json()).toEqual({ error: 'Bots were made from this preset, so it stays a preset.' })
+  })
+
+  test('a PUT with only some fields keeps the rest, so a personal bot never stores its preset\'s model', async () => {
+    await createBotStore().save(storedBot({ id: 'biz', kind: 'preset', model: 'sonnet', allowedModels: ['sonnet', 'opus'], projects: [] }))
+    await createBotStore().save(storedBot({ id: 'mine', kind: 'personal', presetId: 'biz', model: null, roles: [], starters: ['Old'] }))
+    const response = await send(buildApp(), 'PUT', '/api/bots/mine', { name: 'Grill', instructions: 'Grill me.', starters: ['Go'] })
     expect(response.status).toBe(200)
-    expect(await createBotStore().get('reader')).toMatchObject({ name: 'Renamed', kind: 'general', ownerId: 'someone', id: 'reader' })
+    expect(await createBotStore().get('mine')).toMatchObject({ name: 'Grill', instructions: 'Grill me.', starters: ['Go'], model: null, presetId: 'biz', kind: 'personal' })
+  })
+
+  test('saving a bot records when', async () => {
+    const before = Date.now()
+    const { bot } = (await (await send(buildApp(), 'POST', '/api/bots', botFields())).json()) as { bot: Entry & { updatedAt: string } }
+    expect(Date.parse(bot.updatedAt)).toBeGreaterThanOrEqual(before)
+    await createBotStore().save({ ...(await createBotStore().get(bot.id))!, updatedAt: '2020-01-01T00:00:00.000Z' })
+    expect((await send(buildApp(), 'PUT', `/api/bots/${bot.id}`, { name: 'Reader two', updatedAt: '2019-01-01T00:00:00.000Z' })).status).toBe(200)
+    expect(Date.parse((await createBotStore().get(bot.id))!.updatedAt!)).toBeGreaterThanOrEqual(before)
+  })
+
+  test('a name over 40 characters is refused', async () => {
+    const response = await send(buildApp(), 'POST', '/api/bots', botFields({ name: 'n'.repeat(41) }))
+    expect(response.status).toBe(400)
+    expect(await response.json()).toEqual({ error: 'Names can be up to 40 characters.', field: 'name' })
+    expect((await send(buildApp(), 'POST', '/api/bots', botFields({ name: 'n'.repeat(40) }))).status).toBe(200)
   })
 
   test('PUT to an unknown bot is 404', async () => {
@@ -391,6 +536,54 @@ describe('POST /api/bots/test', () => {
     const hidden = await send(app, 'PATCH', `/api/jobs/${id}`, { deleted: true })
     expect(hidden.status).toBe(200)
     expect((await send(app, 'GET', `/api/jobs/${id}/thread`)).status).toBe(404)
+  })
+
+  test('a test turn as Biz uses Biz\'s policy', async () => {
+    const calls: EngineResolverParams[] = []
+    const manager = createJobManager()
+    const app = buildApp(manager, capture(calls))
+    expect((await send(app, 'PUT', '/api/policy', { role: 'biz', tool: 'web', access: 'ask' })).status).toBe(200)
+    const shared = botFields({ roles: ['admin', 'biz'], tools: { read: true, edit: false, web: true } })
+    const { id } = (await (await send(app, 'POST', '/api/bots/test', { draft: shared, message: 'one', cwd: repo, role: 'biz' })).json()) as { id: string }
+    expect(calls[0]!.toolGuard).toMatchObject({ tools: { read: 'allowed', edit: 'off', web: 'ask' }, projects: [] })
+    await waitUntil(() => manager.getJob(id)?.status !== 'running')
+    expect((await send(app, 'POST', `/api/jobs/${id}/reply`, { message: 'two', draft: shared, role: 'admin' })).status).toBe(200)
+    expect(calls[1]!.toolGuard).toMatchObject({ tools: { read: 'allowed', edit: 'off', web: 'allowed' }, projects: [await realpath(repo)] })
+  })
+
+  test('a Full-access bot with web off cannot search the web', async () => {
+    const calls: EngineResolverParams[] = []
+    const manager = createJobManager()
+    const app = buildApp(manager, capture(calls))
+    const full = botFields({ tools: { read: false, edit: true, web: false } })
+    const webOff = await send(app, 'POST', '/api/bots/test', { draft: full, message: 'hi', cwd: repo })
+    expect(webOff.status).toBe(200)
+    const guard = calls[0]!.toolGuard!
+    expect(guard).toMatchObject({ webOnly: true, tools: { read: 'allowed', edit: 'allowed', web: 'off' } })
+    expect((await decideTool(guard, 'WebSearch', { query: 'x' })).decision).toBe('deny')
+    expect(await decideTool(guard, 'Bash', { command: 'ls' })).toEqual({ decision: 'pass' })
+    const webOn = await send(app, 'POST', '/api/bots/test', { draft: botFields({ tools: { read: true, edit: true, web: true } }), message: 'hi', cwd: repo })
+    expect(webOn.status).toBe(200)
+    expect(calls[1]!.toolGuard ?? null).toBeNull()
+    expect(calls[0]!.permissionMode).toBe(calls[1]!.permissionMode)
+    expect(calls[0]!.permissionMode).not.toBe('ask')
+    const job = (response: { id: string }) => manager.getJob(response.id)!
+    expect(job((await webOff.json()) as { id: string }).permissionMode).toBe(job((await webOn.json()) as { id: string }).permissionMode)
+    expect((await send(app, 'POST', '/api/bots/test', { draft: botFields({ engine: 'codex', model: null, tools: { read: true, edit: true, web: false } }), message: 'hi', cwd: repo })).status).toBe(200)
+    expect(calls[2]!.toolGuard ?? null).toBeNull()
+  })
+
+  test('a test role the draft isn\'t shared with is refused', async () => {
+    const manager = createJobManager()
+    const app = buildApp(manager, capture([]))
+    const refused = await send(app, 'POST', '/api/bots/test', { draft: draft(), message: 'one', cwd: repo, role: 'biz' })
+    expect(refused.status).toBe(400)
+    expect(await refused.json()).toEqual({ error: 'Pick a role this bot is shared with.' })
+    const { id } = (await (await send(app, 'POST', '/api/bots/test', { draft: draft(), message: 'one', cwd: repo })).json()) as { id: string }
+    await waitUntil(() => manager.getJob(id)?.status !== 'running')
+    const reply = await send(app, 'POST', `/api/jobs/${id}/reply`, { message: 'two', draft: draft(), role: 'po' })
+    expect(reply.status).toBe(400)
+    expect(await reply.json()).toEqual({ error: 'Pick a role this bot is shared with.' })
   })
 
   test('a reply with a draft to a non-test chat is refused', async () => {

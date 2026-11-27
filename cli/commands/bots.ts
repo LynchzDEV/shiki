@@ -2,13 +2,14 @@ import { readFile } from 'node:fs/promises'
 import { resolve } from 'node:path'
 
 import { segment } from '../client'
-import { arg, emit, expandHome, flag, listOpt, oneOf, records, stringOpt, textArg, UsageError, type Command, type Context, type OptionSpec } from '../command'
+import { arg, countOpt, emit, expandHome, flag, listOpt, oneOf, records, stringOpt, textArg, UsageError, type Command, type Context, type OptionSpec } from '../command'
 import { cell, keyValue, table } from '../format'
 import { follow } from './jobs'
 
 type Json = Record<string, unknown>
 
 const KINDS = ['preset', 'general', 'personal'] as const
+const SHARED_KINDS = ['preset', 'general'] as const
 const TOOLS = ['read', 'edit', 'web'] as const
 const ROLES = ['admin', 'biz', 'po', 'dev'] as const
 const ACCESS = ['allowed', 'ask', 'off'] as const
@@ -18,7 +19,7 @@ const POLICY_TOOLS = ['read', 'edit', 'web', 'terminal', 'slack', 'drive', 'clic
 const MEMBER_ROLES = ['biz', 'po', 'dev'] as const
 const POWER_LABEL: Record<string, string> = { talk: 'Talk only', read: 'Reads files', full: 'Full access' }
 const ACCESS_LABEL: Record<string, string> = { allowed: 'allowed', ask: 'asks first', off: 'off' }
-const SERVER_ONLY_FIELDS = ['power', 'usable', 'unavailable']
+const SERVER_ONLY_FIELDS = ['power', 'usable', 'unavailable', 'missingProjects']
 const DEFAULT_LOOK = { kind: 'mochi', palette: 'sky' }
 const DEFAULT_LIMITS = { maxRunMinutes: 5, answersPerDay: 0, generalAsks: 3 }
 const TERMINAL_WARNING = "A Dev terminal can read everything on this machine: other people's chats, saved secrets and the API token. Re-run with --yes."
@@ -31,7 +32,7 @@ const strings = (value: unknown): string[] => (Array.isArray(value) ? value.map(
 const BOT_OPTIONS: Record<string, OptionSpec> = {
   engine: { type: 'string', description: 'AI the bot runs on (default: claude)', placeholder: 'ID' },
   model: { type: 'string', description: 'model for that AI', placeholder: 'MODEL' },
-  tools: { type: 'string', description: 'tools the bot may use: read,edit,web (default: none)', placeholder: 'LIST' },
+  tools: { type: 'string', description: 'tools the bot may use: read,edit,web (default: none; a personal bot gets every tool its preset allows)', placeholder: 'LIST' },
   project: { type: 'string', multiple: true, description: 'project folder the bot works in', placeholder: 'PATH' },
   role: { type: 'string', multiple: true, description: 'role that may use the bot', placeholder: 'ROLE' },
   instructions: { type: 'string', description: 'the bot instructions', placeholder: 'TEXT' },
@@ -39,7 +40,16 @@ const BOT_OPTIONS: Record<string, OptionSpec> = {
   character: { type: 'string', description: 'mochi, kitsune, kumo, ofuda, hoshi or tama', placeholder: 'KIND' },
   colour: { type: 'string', description: 'sakura, lilac, sky, mint, peach or paper', placeholder: 'COLOUR' },
   description: { type: 'string', description: 'one-line description', placeholder: 'TEXT' },
+  starter: { type: 'string', multiple: true, description: 'starter prompt shown on New chat, up to 4; an empty value clears them', placeholder: 'TEXT' },
+  'allowed-model': { type: 'string', multiple: true, description: 'model people may switch to; an empty value clears them', placeholder: 'MODEL' },
+  'can-ask': { type: 'string', multiple: true, description: 'general bot it may ask mid-chat; an empty value clears them', placeholder: 'ID' },
+  'max-minutes': { type: 'string', description: 'longest answer time, 1 to 30 minutes', placeholder: 'N' },
+  'answers-per-day': { type: 'string', description: 'answers per person per day, 0 for no limit', placeholder: 'N' },
+  'general-asks': { type: 'string', description: 'questions to general bots per answer, 0 to 10', placeholder: 'N' },
 }
+const LIMIT_OPTIONS: Array<[string, keyof typeof DEFAULT_LIMITS, number, number]> = [
+  ['max-minutes', 'maxRunMinutes', 1, 30], ['answers-per-day', 'answersPerDay', 0, Number.MAX_SAFE_INTEGER], ['general-asks', 'generalAsks', 0, 10],
+]
 
 function toolsOpt(ctx: Context): Json | undefined {
   const raw = stringOpt(ctx, 'tools')
@@ -66,7 +76,20 @@ async function instructionsOpt(ctx: Context): Promise<string | undefined> {
   return file === undefined ? text : readFile(resolve(ctx.cwd, expandHome(file)), 'utf8')
 }
 
-async function optionFields(ctx: Context, savedLook?: unknown): Promise<Json> {
+const clearableList = (ctx: Context, name: string): string[] | undefined =>
+  ctx.values[name] === undefined ? undefined : listOpt(ctx, name).filter((entry) => entry !== '')
+
+function limitsOpt(ctx: Context, saved: unknown): Json | undefined {
+  const given = LIMIT_OPTIONS.flatMap(([name, field, min, max]) => {
+    const value = countOpt(ctx, name)
+    if (value === undefined) return []
+    if (value < min || value > max) throw new UsageError(`--${name} must be ${min} to ${max}`)
+    return [[field, value]]
+  })
+  return given.length === 0 ? undefined : { ...(isRecord(saved) ? saved : DEFAULT_LIMITS), ...Object.fromEntries(given) }
+}
+
+async function optionFields(ctx: Context, saved: Json = {}): Promise<Json> {
   const tools = toolsOpt(ctx)
   const projects = listOpt(ctx, 'project')
   const roles = listOpt(ctx, 'role')
@@ -78,7 +101,11 @@ async function optionFields(ctx: Context, savedLook?: unknown): Promise<Json> {
     projects: projects.length === 0 ? undefined : projects.map(expandHome),
     roles: roles.length === 0 ? undefined : roles.map((role) => oneOf(role, ROLES, 'a role')),
     instructions: await instructionsOpt(ctx),
-    look: lookOpt(ctx, savedLook),
+    look: lookOpt(ctx, saved.look),
+    starters: clearableList(ctx, 'starter'),
+    allowedModels: clearableList(ctx, 'allowed-model'),
+    canAsk: clearableList(ctx, 'can-ask'),
+    limits: limitsOpt(ctx, saved.limits),
   }
   return Object.fromEntries(Object.entries(fields).filter(([, value]) => value !== undefined))
 }
@@ -88,7 +115,7 @@ function limitsText(limits: unknown): string {
   return `${cell(maxRunMinutes)} min · ${answersPerDay === 0 ? 'no daily cap' : `${cell(answersPerDay)} answers a day`} · ${cell(generalAsks)} asks`
 }
 
-function readable(bot: Json): Json {
+function readable({ missingProjects, toolsOff, ...bot }: Json): Json {
   const tools = TOOLS.filter((tool) => isRecord(bot.tools) && bot.tools[tool] === true)
   const look = isRecord(bot.look) ? bot.look : {}
   const list = (value: unknown): string => strings(value).join(', ') || 'none'
@@ -99,6 +126,7 @@ function readable(bot: Json): Json {
     roles: list(bot.roles), projects: list(bot.projects), starters: list(bot.starters),
     allowedModels: list(bot.allowedModels), canAsk: list(bot.canAsk),
     limits: limitsText(bot.limits),
+    ...(strings(missingProjects).length > 0 ? { 'no longer exists': list(missingProjects) } : {}),
   }
 }
 
@@ -152,7 +180,7 @@ async function addBot(ctx: Context): Promise<void> {
   const body = {
     name: arg(ctx, 'name'), description: '', kind, presetId: from ?? null, look: DEFAULT_LOOK,
     engine: 'claude', model: null, allowedModels: [], instructions: '', starters: [],
-    tools: { read: false, edit: false, web: false }, projects: [], roles: [], canAsk: [], limits: DEFAULT_LIMITS,
+    tools: Object.fromEntries(TOOLS.map((tool) => [tool, kind === 'personal'])), projects: [], roles: [], canAsk: [], limits: DEFAULT_LIMITS,
     ...(await optionFields(ctx)),
   }
   const saved = await ctx.client.post('/api/bots', body)
@@ -167,7 +195,8 @@ async function savedBot(ctx: Context, id: string): Promise<Json> {
 async function editBot(ctx: Context): Promise<void> {
   const id = arg(ctx, 'id')
   const bot = await savedBot(ctx, id)
-  const saved = await ctx.client.put(botPath(id), { ...bot, ...(await optionFields(ctx, bot.look)) })
+  const kind = stringOpt(ctx, 'kind')
+  const saved = await ctx.client.put(botPath(id), { ...bot, ...(await optionFields(ctx, bot)), ...(kind === undefined ? {} : { kind: oneOf(kind, SHARED_KINDS, '--kind') }) })
   emit(ctx, saved, () => `Bot ${id} saved.\n`)
 }
 
@@ -197,7 +226,8 @@ async function testBot(ctx: Context): Promise<void> {
   const id = arg(ctx, 'id')
   const message = await textArg(ctx, 'message')
   const draft = await savedBot(ctx, id)
-  const started = await ctx.client.post('/api/bots/test', { draft: { ...draft, id }, message, cwd: stringOpt(ctx, 'cwd') ?? ctx.cwd })
+  const role = stringOpt(ctx, 'as')
+  const started = await ctx.client.post('/api/bots/test', { draft: { ...draft, id }, message, cwd: stringOpt(ctx, 'cwd') ?? ctx.cwd, ...(role === undefined ? {} : { role: oneOf(role, ROLES, '--as') }) })
   const chatId = cell(isRecord(started) ? started.id : undefined)
   emit(ctx, started, () => `Test chat ${chatId} started (not saved to history). Follow it with: shiki job follow ${chatId}\n`)
 }
@@ -256,14 +286,18 @@ export const botCommands: Command[] = [
     options: { kind: { type: 'string', description: 'preset, general or personal', placeholder: 'KIND' }, from: { type: 'string', description: 'preset a personal bot starts from', placeholder: 'PRESET' }, ...BOT_OPTIONS },
     run: addBot,
   },
-  { path: ['bots', 'edit'], args: ['id'], summary: 'Change a bot; only the options you give change', options: BOT_OPTIONS, run: editBot },
+  { path: ['bots', 'edit'], args: ['id'], summary: 'Change a bot; only the options you give change', options: { kind: { type: 'string', description: 'preset or general; a personal bot keeps its kind', placeholder: 'KIND' }, ...BOT_OPTIONS }, run: editBot },
   { path: ['bots', 'remove'], args: ['id'], summary: 'Delete a bot (needs --yes)', options: YES_OPTION, run: removeBot },
   {
     path: ['bots', 'chat'], args: ['id', 'prompt'], summary: 'Start a chat with a bot (- reads stdin)',
     options: { ...CWD_OPTION, follow: { type: 'boolean', description: 'stream the reply until the chat ends' } },
     run: chatWithBot,
   },
-  { path: ['bots', 'test'], args: ['id', 'message'], summary: 'Try the saved bot in a chat that is not kept in history', options: CWD_OPTION, run: testBot },
+  {
+    path: ['bots', 'test'], args: ['id', 'message'], summary: 'Try the saved bot in a chat that is not kept in history',
+    options: { ...CWD_OPTION, as: { type: 'string', description: 'role to test as: admin, or a role the bot is shared with (default: admin)', placeholder: 'ROLE' } },
+    run: testBot,
+  },
   { path: ['access'], summary: 'Show what each role may let bots use', run: showPolicy },
   { path: ['access', 'show'], summary: 'Show what each role may let bots use', run: showPolicy },
   {

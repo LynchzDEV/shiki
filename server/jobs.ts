@@ -132,6 +132,7 @@ export type CreateJobParams = {
   branchFrom?: string
   bot?: string
   draftBot?: import('./bots').Bot
+  testRole?: import('./bots').Role
   ephemeral?: true
 }
 
@@ -764,11 +765,11 @@ export function createJobManager(options: JobManagerOptions = {}): JobManager {
       if (input.threadRoot !== undefined && root === undefined) return { ok: false, status: 409, error: BOT_UNAVAILABLE }
       const ephemeralTurn = input.ephemeral === true || root?.ephemeral === true
       if (input.draftBot !== undefined && !ephemeralTurn) return { ok: false, status: 400, error: 'draft bots only run in test chats' }
-      turn = await resolveBotTurn(dir, root === undefined ? input.bot ?? SHIKIDAN_BOT_ID : root.bot ?? SHIKIDAN_BOT_ID, cwdCheck.path, input.draftBot)
+      turn = await resolveBotTurn(dir, root === undefined ? input.bot ?? SHIKIDAN_BOT_ID : root.bot ?? SHIKIDAN_BOT_ID, cwdCheck.path, input.draftBot, ephemeralTurn ? input.testRole : undefined)
       if (turn === null) return { ok: false, status: 409, error: BOT_UNAVAILABLE }
       if (!turn.builtIn) {
         const { permissionMode: _mode, model: _model, ...rest } = input
-        params = { ...rest, ...turn.overrides, ...(turn.guard ? { permissionMode: 'ask' as const } : {}) }
+        params = { ...rest, ...turn.overrides, ...(turn.guard && !turn.guard.webOnly ? { permissionMode: 'ask' as const } : {}) }
       }
     }
     if (params.chatId && !params.reviewOf && !params.workflowRunId && params.threadRoot === undefined && stepAttempts(params.chatId, params.label) >= CHAT_STEP_ATTEMPTS) {

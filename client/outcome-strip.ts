@@ -24,13 +24,25 @@ export function capacity(width: number): number {
   return Math.max(0, Math.floor((width + GAP_PX) / (CELL_PX + GAP_PX)))
 }
 
-export function relativeTime(at: number, now: number): string {
+const UNIT_WORDS = { m: 'minute', h: 'hour', d: 'day' } as const
+
+function elapsed(at: number, now: number): { count: number; unit: keyof typeof UNIT_WORDS } | null {
   const seconds = Math.max(0, Math.round((now - at) / 1000))
-  if (seconds < 45) return 'just now'
+  if (seconds < 45) return null
   const minutes = Math.round(seconds / 60)
-  if (minutes < 60) return `${minutes}m ago`
+  if (minutes < 60) return { count: minutes, unit: 'm' }
   const hours = Math.round(minutes / 60)
-  return hours < 24 ? `${hours}h ago` : `${Math.round(hours / 24)}d ago`
+  return hours < 24 ? { count: hours, unit: 'h' } : { count: Math.round(hours / 24), unit: 'd' }
+}
+
+export function relativeTime(at: number, now: number): string {
+  const span = elapsed(at, now)
+  return span === null ? 'just now' : `${span.count}${span.unit} ago`
+}
+
+export function relativeTimeLong(at: number, now: number): string {
+  const span = elapsed(at, now)
+  return span === null ? 'just now' : `${span.count} ${UNIT_WORDS[span.unit]}${span.count === 1 ? '' : 's'} ago`
 }
 
 export function whoText(outcome: Outcome): string {

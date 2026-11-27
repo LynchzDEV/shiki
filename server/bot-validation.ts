@@ -1,5 +1,5 @@
 import { createConnectionStore } from './agent-connections'
-import { PHASE1_ROLE, SHIKIDAN_BOT_ID, botSchema, botUsableBy, createBotStore, resolveDraftBot, type Bot, type ResolvedBot } from './bots'
+import { BOT_TOOLS, PHASE1_ROLE, SHIKIDAN_BOT_ID, botSchema, botUsableBy, createBotStore, engineTools, missingProjects, resolveDraftBot, toolsWithout, type Bot, type BotTool, type ResolvedBot, type Role } from './bots'
 import { engineSignedIn } from './engine-availability'
 import type { EngineName } from './engines'
 import { BRIDGE_ENGINES } from './jobs-engine-iface'
@@ -7,7 +7,7 @@ import { BUILTIN_NAMES } from './providers'
 import { readSecrets } from './secrets'
 import { validateWorkspaceCwd } from './workspace'
 
-export type Failure = { status: number; error: string }
+export type Failure = { status: number; error: string; field?: 'name' }
 export type BotIdentity = Pick<Bot, 'id' | 'ownerId'> & Partial<Pick<Bot, 'kind'>>
 
 export type EngineStatus = (engine: string) => { name: string; signedIn: boolean }
@@ -22,6 +22,7 @@ export async function engineStatus(): Promise<EngineStatus> {
 }
 
 const bad = (error: string): Failure => ({ status: 400, error })
+const NAME_MAX = 40
 
 export async function validateBotInput(input: unknown, identity: BotIdentity, store: ReturnType<typeof createBotStore>, realHome: () => Promise<string>): Promise<Bot | Failure> {
   const body = typeof input === 'object' && input !== null ? input : {}
@@ -29,12 +30,16 @@ export async function validateBotInput(input: unknown, identity: BotIdentity, st
   if (!parsed.success) return bad(parsed.error.issues[0]?.message ?? 'Invalid bot.')
   let bot = parsed.data
   if (bot.id === SHIKIDAN_BOT_ID) return bad('The Shikidan bot is built in.')
+  if (bot.name.length > NAME_MAX) return { ...bad(`Names can be up to ${NAME_MAX} characters.`), field: 'name' }
   if (bot.kind === 'personal') {
     const preset = bot.presetId && bot.presetId !== SHIKIDAN_BOT_ID ? await store.get(bot.presetId) : null
     if (!preset || preset.kind !== 'preset') return bad('Pick a preset to make this bot from.')
     if (!botUsableBy({ ...preset, preset: null }, PHASE1_ROLE)) return bad("This preset isn't shared with your role.")
     if (bot.model !== null && preset.allowedModels.length > 0 && !preset.allowedModels.includes(bot.model)) return bad("Pick one of the preset's models.")
-    bot = { ...bot, tools: preset.tools, projects: preset.projects, engine: preset.engine, roles: [] }
+    const presetTools = engineTools(preset).tools
+    const toolsOff = BOT_TOOLS.filter(tool => presetTools[tool] ? !bot.tools[tool] : bot.toolsOff?.includes(tool))
+    const gone = await missingProjects(preset.projects)
+    bot = { ...bot, tools: toolsWithout(presetTools, toolsOff), toolsOff, projects: preset.projects.filter(project => !gone.includes(project)), engine: preset.engine, roles: [] }
   }
   const status = (await engineStatus())(bot.engine)
   if (!status.signedIn) return bad(`${status.name} isn't signed in on this server.`)
@@ -51,6 +56,21 @@ export async function validateBotInput(input: unknown, identity: BotIdentity, st
 }
 
 export const isFailure = (value: Bot | Failure): value is Failure => 'error' in value
+
+const TOOL_LABELS: Record<BotTool, string> = { read: 'Read projects', edit: 'Edit projects and run commands', web: 'Web search and pages' }
+
+export function toolNotInPreset(body: unknown, preset: Bot): Failure | null {
+  const asked = typeof body === 'object' && body !== null && 'tools' in body && typeof body.tools === 'object' && body.tools !== null ? body.tools as Record<string, unknown> : {}
+  const added = BOT_TOOLS.find(tool => asked[tool] === true && !preset.tools[tool] && !(tool === 'read' && preset.tools.edit))
+  return added === undefined ? null : bad(`${TOOL_LABELS[added]} isn't in the preset this bot was made from.`)
+}
+
+export const failureBody = (failure: Failure) => ({ error: failure.error, ...(failure.field === undefined ? {} : { field: failure.field }) })
+
+export const testRoleOf = (role: unknown, draft: Bot): Role | null =>
+  role === undefined || role === 'admin' ? 'admin' : draft.roles.find(shared => shared === role) ?? null
+
+export const NOT_SHARED_ROLE = 'Pick a role this bot is shared with.'
 
 export const usableNow = (resolved: ResolvedBot | { unavailable: string }, status: EngineStatus): resolved is ResolvedBot =>
   !('unavailable' in resolved) && botUsableBy(resolved, PHASE1_ROLE) && status(resolved.engine).signedIn

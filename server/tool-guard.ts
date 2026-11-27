@@ -4,8 +4,8 @@ import { basename, dirname, isAbsolute, join, resolve, sep } from 'node:path'
 import type { ResolvedBot, Role } from './bots'
 import { effectiveProjects, effectiveTools, powerTag, type Access, type EffectiveTools, type Policy } from './tool-policy'
 
-export type ToolGuard = { botName: string; tools: EffectiveTools; projects: string[]; cwd: string }
-export type GuardDecision = { decision: 'allow' } | { decision: 'ask' } | { decision: 'deny'; reason: string }
+export type ToolGuard = { botName: string; tools: EffectiveTools; projects: string[]; cwd: string; webOnly?: true }
+export type GuardDecision = { decision: 'allow' } | { decision: 'ask' } | { decision: 'deny'; reason: string } | { decision: 'pass' }
 
 type Capability = keyof EffectiveTools
 
@@ -17,13 +17,15 @@ const TOOL_LABELS: [Capability, string][] = [['read', 'project files'], ['edit',
 
 export function toolGuardFor(bot: ResolvedBot, role: Role, policy: Policy, cwd: string): ToolGuard | null {
   const tools = effectiveTools(bot, role, policy)
-  if (role === 'admin' && powerTag(tools) === 'full') return null
-  return { botName: bot.name, tools, projects: effectiveProjects(bot, role, policy), cwd }
+  const guard: ToolGuard = { botName: bot.name, tools, projects: effectiveProjects(bot, role, policy), cwd }
+  if (role !== 'admin' || powerTag(tools) !== 'full') return guard
+  return tools.web === 'off' ? { ...guard, webOnly: true } : null
 }
 
 export async function decideTool(guard: ToolGuard, toolName: string, input: unknown): Promise<GuardDecision> {
-  if (FREE_TOOLS.has(toolName)) return { decision: 'allow' }
   const capability = capabilityFor(toolName)
+  if (guard.webOnly) return capability === 'web' ? deny(`${offReason(guard.botName, 'web')} ${toolsSentence(guard.tools)}`) : { decision: 'pass' }
+  if (FREE_TOOLS.has(toolName)) return { decision: 'allow' }
   if (!capability) return deny(`Blocked: ${guard.botName} can’t use ${toolName}.`)
   const access = guard.tools[capability]
   if (access === 'off') return deny(`${offReason(guard.botName, capability)} ${toolsSentence(guard.tools)}`)

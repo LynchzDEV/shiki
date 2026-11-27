@@ -41,6 +41,17 @@ const BOT_DIALOGS = `
     <div class="bot-remove-top"><span class="bot-remove-face"></span><div><strong id="bot-remove-head" class="bot-remove-head"></strong><span id="bot-remove-body" class="bot-remove-body"></span></div></div>
     <span id="bot-remove-error" class="bot-remove-error" role="alert" hidden>Couldn’t remove. Try again.</span>
     <div class="bot-remove-actions"><button type="button" id="bot-remove-cancel" class="bot-remove-cancel">Cancel</button><button type="button" id="bot-remove-confirm" class="bot-remove-confirm">Remove bot</button></div>
+  </dialog>
+  <dialog id="cfg-save-confirm" class="cfg-confirm" aria-labelledby="cfg-save-head">
+    <strong id="cfg-save-head" class="cfg-confirm-head"></strong>
+    <p class="cfg-confirm-body">These bots made from it use the new tools from their next message. Their past chats don’t change.</p>
+    <div class="cfg-confirm-list"></div>
+    <div class="cfg-confirm-actions"><button type="button" id="cfg-save-cancel">Cancel</button><button type="button" id="cfg-save-go" class="cfg-confirm-primary">Save preset</button></div>
+  </dialog>
+  <dialog id="cfg-leave" class="cfg-confirm" aria-labelledby="cfg-leave-head" aria-describedby="cfg-leave-body">
+    <strong id="cfg-leave-head" class="cfg-confirm-head">Leave without saving?</strong>
+    <p id="cfg-leave-body" class="cfg-confirm-body"></p>
+    <div class="cfg-confirm-actions"><button type="button" id="cfg-leave-stay">Stay</button><button type="button" id="cfg-leave-discard" class="cfg-confirm-danger">Discard changes</button></div>
   </dialog>`
 
 const BODY = `
@@ -60,6 +71,8 @@ const BODY = `
     <symbol id="expand-icon" viewBox="0 0 20 20"><path d="M3 8V3h5M17 8V3h-5M3 12v5h5M17 12v5h-5"/></symbol>
     <symbol id="rec-icon" viewBox="0 0 20 20"><path d="M10 2.5v3M10 14.5v3M2.5 10h3M14.5 10h3M4.7 4.7l2.1 2.1M13.2 13.2l2.1 2.1M4.7 15.3l2.1-2.1M13.2 6.8l2.1-2.1"/></symbol>
     <symbol id="spark-icon" viewBox="0 0 24 24"><path d="m14 3 2.4 6.6L23 12l-6.6 2.4L14 21l-2.4-6.6L5 12l6.6-2.4L14 3ZM5 3l1 3 3 1-3 1-1 3-1-3-3-1 3-1 1-3Z"/></symbol>
+    <symbol id="key-icon" viewBox="0 0 20 20"><circle cx="7" cy="12" r="3.5"/><path d="m9.5 9.5 6-6M13 6l2 2M11.5 7.5l1.5 1.5"/></symbol>
+    <symbol id="alert-icon" viewBox="0 0 20 20"><circle cx="10" cy="10" r="7"/><path d="M10 6.5v4.2M10 13.4v.1"/></symbol>
     <symbol id="lock-icon" viewBox="0 0 20 20"><rect x="4" y="8" width="12" height="9" rx="2"/><path d="M7 8V6a3 3 0 0 1 6 0v2M10 11v3"/></symbol>
     <symbol id="back-icon" viewBox="0 0 20 20"><path d="M16 10H4m5-5-5 5 5 5"/></symbol>
     <symbol id="folder-icon" viewBox="0 0 20 20"><path d="M3 6.5A1.5 1.5 0 0 1 4.5 5H8l1.5 2h6A1.5 1.5 0 0 1 17 8.5v6a1.5 1.5 0 0 1-1.5 1.5h-11A1.5 1.5 0 0 1 3 14.5Z"/></symbol>
@@ -212,7 +225,28 @@ const BODY = `
         <div class="bots-filter" role="group" aria-label="Show bots a role can start"></div>
         <div class="bots-sections"></div>
       </section>
-      <section id="bot-config" class="studio" aria-label="Bot settings" hidden></section>
+      <section id="bot-config" class="bot-config" aria-label="Bot settings" data-pane="settings" hidden>
+        <header class="cfg-head">
+          <button type="button" id="cfg-back" class="cfg-back" aria-label="Back to Bots" title="Back to Bots"><svg aria-hidden="true"><use href="#chevron-icon"/></svg></button>
+          <span id="cfg-face" class="cfg-face"></span>
+          <div class="cfg-titles">
+            <span class="cfg-title-row"><h1 id="cfg-title"></h1><span id="cfg-chips" class="cfg-chips"></span></span>
+            <span id="cfg-used" class="cfg-used"></span>
+            <span id="cfg-phone-sub" class="cfg-phone-sub"></span>
+          </div>
+        </header>
+        <div class="cfg-actions"><span id="cfg-unsaved" class="cfg-unsaved" hidden></span><button type="button" id="cfg-discard" class="cfg-discard">Discard</button><button type="button" id="cfg-save" class="cfg-save">Save</button></div>
+        <div class="cfg-phone-tabs" role="tablist" aria-label="Bot settings"><button type="button" role="tab" data-pane="settings" aria-selected="true">Settings</button><button type="button" role="tab" data-pane="test" aria-selected="false">Test chat<i class="cfg-dot" hidden></i></button></div>
+        <div class="cfg-body">
+          <div class="cfg-left">
+            <div id="cfg-banner" class="bot-new-banner cfg-banner" role="alert" hidden><span>Couldn’t save. Your changes are kept.</span><button type="button">Try again</button></div>
+            <nav id="cfg-tabs" class="cfg-tabs" aria-label="Sections"></nav>
+            <div id="cfg-scroll" class="cfg-scroll"><fieldset id="cfg-form" class="cfg-form"></fieldset></div>
+          </div>
+          <div class="cfg-test"><div id="test-chat" class="tc"></div></div>
+        </div>
+        <div id="cfg-toast" class="toast cfg-toast" role="status" hidden><span></span><button type="button">Undo</button></div>
+      </section>
       <section id="queue-review" class="studio q-review" aria-label="Pick a design" hidden></section>
     </div>
 

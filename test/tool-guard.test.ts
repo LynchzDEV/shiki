@@ -219,6 +219,15 @@ describe('toolGuardFor', () => {
     expect(toolGuardFor(bot({ read: true, edit: true, web: true }), 'admin', DEFAULT_POLICY, project)).toBeNull()
   })
 
+  test('an admin on a Full access bot with web off gets a guard that only blocks the web', async () => {
+    const result = toolGuardFor(bot({ read: false, edit: true, web: false }), 'admin', DEFAULT_POLICY, project)
+    expect(result).toMatchObject({ webOnly: true, tools: { read: 'allowed', edit: 'allowed', web: 'off' } })
+    expect(await decideTool(result!, 'WebSearch', {})).toEqual(denied('Blocked: Grill can’t search the web. Its tools are project files and commands and file changes.'))
+    expect((await decideTool(result!, 'WebFetch', {})).decision).toBe('deny')
+    for (const [tool, input] of [['Bash', { command: 'ls' }], ['Read', { file_path: join(secret, 'keys.txt') }], ['TodoWrite', {}], ['SomethingNew', {}]] as const)
+      expect(await decideTool(result!, tool, input)).toEqual({ decision: 'pass' })
+  })
+
   test('returns a guard for a Reads-files bot', () => {
     expect(toolGuardFor(bot({ read: true, edit: false, web: false }), 'admin', DEFAULT_POLICY, project)).toEqual({
       botName: 'Grill', tools: { read: 'allowed', edit: 'off', web: 'off' }, projects: [project], cwd: project,

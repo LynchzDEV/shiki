@@ -2,11 +2,11 @@ import { Elysia } from 'elysia'
 import { z, ZodError } from 'zod'
 
 import { requireLocal } from '../auth'
-import { duplicateName, engineStatus, isFailure, usableNow, validateBotInput, type EngineStatus } from '../bot-validation'
-import { PHASE1_ROLE, RECENT_BOTS_MAX, SHIKIDAN_BOT, createBotStore, readBotRecents, readRemovedBots, readRoster, recordRecentBot, resolveBot, resolveDraftBot, saveRoster, type Bot } from '../bots'
+import { NOT_SHARED_ROLE, duplicateName, engineStatus, failureBody, isFailure, testRoleOf, toolNotInPreset, usableNow, validateBotInput, type EngineStatus } from '../bot-validation'
+import { PHASE1_ROLE, RECENT_BOTS_MAX, SHIKIDAN_BOT, createBotStore, readBotRecents, readRemovedBots, readRoster, recordRecentBot, resolveBot, resolveDraftBot, saveRoster, toolSwitches, missingProjects, engineTools, type Bot } from '../bots'
 import type { JobManager } from '../jobs'
 import { engineSupportsResume, type EngineResolver } from '../jobs-engine-iface'
-import { PolicyError, effectiveProjects, effectiveTools, powerTag, readPolicy, setAccess, setReadProjects, type Access, type Policy } from '../tool-policy'
+import { PolicyError, firstProject, effectiveTools, powerTag, readPolicy, setAccess, setReadProjects, type Access, type Policy } from '../tool-policy'
 import { realHome } from './jobs'
 
 const OWNER = 'owner'
@@ -14,6 +14,7 @@ const NOT_FOUND = 'bot not found'
 const POLICY_SHAPE = 'Send role with tool and access, or role with readProjects.'
 const TEST_BOT_ID = 'draft'
 const PINNED_SHAPE = 'Send pinned as a list of bot ids.'
+const STAYS_PRESET = 'Bots were made from this preset, so it stays a preset.'
 const pinnedBody = z.object({ pinned: z.array(z.string()).max(50).refine(ids => new Set(ids).size === ids.length) })
 
 async function entryFor(bot: Bot, store: ReturnType<typeof createBotStore>, policy: Policy, status: EngineStatus) {
@@ -24,7 +25,7 @@ async function entryFor(bot: Bot, store: ReturnType<typeof createBotStore>, poli
     : effectiveTools(resolved, PHASE1_ROLE, policy)
   const usable = usableNow(resolved, status)
   const shown = 'unavailable' in resolved ? bot : { ...bot, engine: resolved.engine, model: resolved.model, tools: resolved.tools, projects: resolved.projects }
-  return { ...shown, power: powerTag(tools), usable, unavailable }
+  return { ...shown, power: powerTag(tools), usable, unavailable, missingProjects: await missingProjects(shown.projects) }
 }
 
 function botsWithChats(manager: JobManager): Set<string> {
@@ -63,22 +64,28 @@ export function botsRoutes(manager: JobManager, resolver: EngineResolver): Elysi
     })
     .post('/api/bots', async ({ body, set }) => {
       const bot = await validateBotInput(body, { id: newBotId(), ownerId: OWNER }, store(), realHome)
-      if (isFailure(bot)) { set.status = bot.status; return { error: bot.error } }
+      if (isFailure(bot)) { set.status = bot.status; return failureBody(bot) }
       const taken = await duplicateName(bot, store())
       if (taken) { set.status = taken.status; return { error: taken.error, field: taken.field } }
-      const saved = await store().save(bot)
+      const saved = await store().save({ ...bot, updatedAt: new Date().toISOString() })
       if (saved.kind === 'personal') await recordRecentBot(PHASE1_ROLE, saved.id).catch((error: unknown) => console.error(`recent bots not saved: ${error instanceof Error ? error.message : String(error)}`))
       return { bot: (await entries([saved]))[0] }
     })
     .put('/api/bots/:id', async ({ params, body, set }) => {
       const stored = await store().get(params.id)
       if (stored === null) { set.status = 404; return { error: NOT_FOUND } }
-      const bot = await validateBotInput(body, { id: stored.id, kind: stored.kind, ownerId: stored.ownerId }, store(), realHome)
-      if (isFailure(bot)) { set.status = bot.status; return { error: bot.error } }
+      const merged: Record<string, unknown> = { ...stored, ...(stored.kind === 'personal' ? { tools: toolSwitches(stored) } : {}), ...(typeof body === 'object' && body !== null ? body : {}) }
+      const kind = stored.kind !== 'personal' && (merged.kind === 'preset' || merged.kind === 'general') ? merged.kind : stored.kind
+      if (stored.kind === 'preset' && kind === 'general' && (await store().list()).some(other => other.kind === 'personal' && other.presetId === stored.id)) { set.status = 400; return { error: STAYS_PRESET } }
+      const bot = await validateBotInput(merged, { id: stored.id, kind, ownerId: stored.ownerId }, store(), realHome)
+      if (isFailure(bot)) { set.status = bot.status; return failureBody(bot) }
+      const preset = bot.kind === 'personal' && bot.presetId ? await store().get(bot.presetId) : null
+      const notInPreset = preset ? toolNotInPreset(body, engineTools(preset)) : null
+      if (notInPreset) { set.status = notInPreset.status; return failureBody(notInPreset) }
       const renamed = bot.name.toLowerCase() !== stored.name.trim().toLowerCase()
       const taken = renamed ? await duplicateName(bot, store()) : null
       if (taken) { set.status = taken.status; return { error: taken.error, field: taken.field } }
-      const saved = await store().save(bot)
+      const saved = await store().save({ ...bot, updatedAt: new Date().toISOString() })
       return { bot: (await entries([saved]))[0] }
     })
     .delete('/api/bots/:id', async ({ params, set }) => {
@@ -124,9 +131,11 @@ export function botsRoutes(manager: JobManager, resolver: EngineResolver): Elysi
       const draft = await validateBotInput(payload.draft, { id: TEST_BOT_ID, ownerId: OWNER }, store(), realHome)
       if (isFailure(draft)) { set.status = draft.status; return { error: draft.error } }
       if (!engineSupportsResume(draft.engine)) { set.status = 400; return { error: 'chat needs an AI that can resume a conversation' } }
+      const role = testRoleOf(payload.role, draft)
+      if (role === null) { set.status = 400; return { error: NOT_SHARED_ROLE } }
       const resolved = await resolveDraftBot(store(), draft)
       if ('unavailable' in resolved) { set.status = 409; return { error: resolved.unavailable } }
-      const project = effectiveProjects(resolved, PHASE1_ROLE, await readPolicy())[0]
+      const project = await firstProject(resolved, role, await readPolicy())
       const result = await manager.createJob({
         purpose: 'chat',
         engine: draft.engine,
@@ -137,6 +146,7 @@ export function botsRoutes(manager: JobManager, resolver: EngineResolver): Elysi
         ephemeral: true,
         bot: TEST_BOT_ID,
         draftBot: draft,
+        testRole: role,
       }, resolver)
       if (!result.ok) { set.status = result.status; return { error: result.error } }
       return { id: result.job.id }

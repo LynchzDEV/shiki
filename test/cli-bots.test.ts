@@ -140,6 +140,14 @@ describe('shiki bots', () => {
     expect(h.calls[0]!.body).toMatchObject({ kind: 'personal', presetId: 'biz', model: 'opus', look: { kind: 'kitsune', palette: 'peach' }, instructions: 'Be tough.' })
   })
 
+  test('bots add gives a personal bot every tool its preset allows, and --tools turns the rest off', async () => {
+    const h = harness(() => Response.json({ bot: { ...BOT, id: 'bot-9' } }))
+    expect(await main(['bots', 'add', 'Grill', '--kind', 'personal', '--from', 'biz'], h.deps)).toBe(0)
+    expect(await main(['bots', 'add', 'Grill', '--kind', 'personal', '--from', 'biz', '--tools', 'read'], h.deps)).toBe(0)
+    expect(await main(['bots', 'add', 'Notes', '--kind', 'general'], h.deps)).toBe(0)
+    expect(h.calls.map(call => call.body!.tools)).toEqual([{ read: true, edit: true, web: true }, { read: true, edit: false, web: false }, { read: false, edit: false, web: false }])
+  })
+
   test('bots add refuses an unknown character or colour, and both instruction options at once', async () => {
     const h = harness()
     expect(await main(['bots', 'add', 'X', '--kind', 'preset', '--character', 'dragon'], h.deps)).toBe(2)
@@ -202,7 +210,7 @@ describe('shiki bots', () => {
   })
 
   test('bots show prints nested values readably', async () => {
-    const h = harness(() => Response.json({ bot: { ...BOT, tools: { read: true, edit: false, web: true }, projects: ['/a', '/b'] } }))
+    const h = harness(() => Response.json({ bot: { ...BOT, tools: { read: true, edit: false, web: true }, projects: ['/a', '/b'], updatedAt: '2026-11-27T06:00:00.000Z' } }))
     expect(await main(['bots', 'show', 'bot-1'], h.deps)).toBe(0)
     expect(h.out()).toContain('tools: read, web\n')
     expect(h.out()).toContain('look: mochi · sky\n')
@@ -210,6 +218,41 @@ describe('shiki bots', () => {
     expect(h.out()).toContain('projects: /a, /b\n')
     expect(h.out()).toContain('starters: none\n')
     expect(h.out()).toContain('limits: 5 min · no daily cap · 3 asks\n')
+    expect(h.out()).toContain('updatedAt: 2026-11-27T06:00:00.000Z\n')
+  })
+
+  test('bots show marks projects that no longer exist, and edit leaves that list out of the save', async () => {
+    const h = harness(() => Response.json({ bot: { ...BOT, projects: ['/a', '/b'], missingProjects: ['/b'] } }))
+    expect(await main(['bots', 'show', 'bot-1'], h.deps)).toBe(0)
+    expect(h.out()).toContain('projects: /a, /b\n')
+    expect(h.out()).toContain('no longer exists: /b\n')
+    expect(h.out()).not.toContain('missingProjects')
+    expect(await main(['bots', 'edit', 'bot-1', '--tools', 'read'], h.deps)).toBe(0)
+    expect(h.calls[2]!.body).not.toHaveProperty('missingProjects')
+    expect(h.calls[2]!.body).toMatchObject({ tools: { read: true, edit: false, web: false } })
+  })
+
+  test('bots edit reaches starters, allowed models, can ask, limits and kind', async () => {
+    const h = harness(() => Response.json({ bot: BOT }))
+    expect(await main(['bots', 'edit', 'bot-1', '--starter', 'Hi', '--starter', 'Price?', '--allowed-model', 'sonnet', '--allowed-model', 'opus', '--can-ask', 'super-dev', '--max-minutes', '10', '--answers-per-day', '50', '--kind', 'general'], h.deps)).toBe(0)
+    expect(h.calls[1]!.body).toMatchObject({ starters: ['Hi', 'Price?'], allowedModels: ['sonnet', 'opus'], canAsk: ['super-dev'], limits: { maxRunMinutes: 10, answersPerDay: 50, generalAsks: 3 }, kind: 'general' })
+  })
+
+  test('bots edit clears a list with an empty value and refuses limits out of range', async () => {
+    const h = harness(() => Response.json({ bot: { ...BOT, starters: ['Old'] } }))
+    expect(await main(['bots', 'edit', 'bot-1', '--starter', '', '--general-asks', '0'], h.deps)).toBe(0)
+    expect(h.calls[1]!.body).toMatchObject({ starters: [], limits: { maxRunMinutes: 5, answersPerDay: 0, generalAsks: 0 } })
+    for (const [option, value, message] of [['--max-minutes', '31', '--max-minutes must be 1 to 30'], ['--general-asks', '11', '--general-asks must be 0 to 10'], ['--kind', 'personal', '--kind must be one of preset, general']]) {
+      const refused = harness(() => Response.json({ bot: BOT }))
+      expect(await main(['bots', 'edit', 'bot-1', option!, value!], refused.deps)).toBe(2)
+      expect(refused.err()).toContain(message)
+    }
+  })
+
+  test('bots test --as runs the test as that role', async () => {
+    const h = harness((call) => (call.method === 'GET' ? Response.json({ bot: BOT }) : Response.json({ id: 'job-5' })))
+    expect(await main(['bots', 'test', 'bot-1', 'hi', '--as', 'biz'], h.deps)).toBe(0)
+    expect(h.calls[1]!.body).toMatchObject({ role: 'biz', message: 'hi' })
   })
 
   test('bots test posts the saved bot as the draft', async () => {

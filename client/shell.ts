@@ -7,9 +7,11 @@ import { rosterStartsOpen } from './roster'
 import './spirit'
 import { initBotPicker } from './bot-picker'
 import { initBotsScreen } from './bots-screen'
+import { initBotConfig, leaveGuard } from './bot-config'
 
 initBotPicker()
 initBotsScreen()
+initBotConfig()
 
 const $ = (id: string): HTMLElement => document.getElementById(id) as HTMLElement
 const screens = ['welcome', 'history', 'conversation', 'studio', 'plugin', 'marketplace', 'queue', 'queue-review', 'bots', 'bot-config'] as const
@@ -21,7 +23,14 @@ const composer = $('composer') as HTMLFormElement
 const STUDIO_LAYOUT = new Set<string>(['plugin', 'marketplace', 'queue', 'queue-review', 'bots', 'bot-config'])
 const layoutOf = (name: (typeof screens)[number]): string => STUDIO_LAYOUT.has(name) ? 'studio' : name
 
+const leavingBotConfig = (retry: () => void): boolean => !$('bot-config').hidden && leaveGuard(retry)
+for (const intent of ['quiet:open-chat', 'quiet:open-terminal', 'quiet:show-plugin', 'quiet:pick-bot']) addEventListener(intent, (event) => {
+  const { detail } = event as CustomEvent
+  if (leavingBotConfig(() => dispatchEvent(new CustomEvent(intent, { detail })))) event.stopImmediatePropagation()
+}, true)
+
 function showScreen(name: (typeof screens)[number]): void {
+  if (name !== 'bot-config' && leavingBotConfig(() => showScreen(name))) return
   const changed = $(name).hidden
   if (name !== 'history') { beforeHistory = null; $('search').setAttribute('aria-pressed', 'false') }
   if (name !== 'studio' && name !== 'history') beforeStudio = null
@@ -73,6 +82,7 @@ $('close-flow').onclick = () => { toggleFlow(false); $('toggle-flow').focus() }
 
 
 $('new-chat').onclick = () => {
+  if (leavingBotConfig(() => $('new-chat').click())) return
   dispatchEvent(new Event('quiet:new-chat'))
   morph(composer, () => { composer.reset(); message.style.height = '' })
   showScreen('welcome')
@@ -101,6 +111,7 @@ $('open-studio').onclick = () => {
 addEventListener('quiet:studio-run', () => { toggleFlow(false); if ($('studio').hidden) enterStudio() })
 addEventListener('quiet:flow-watch', () => toggleFlow(true))
 function showHistory(): void {
+  if (leavingBotConfig(showHistory)) return
   beforeHistory = currentView()
   closeDrawerOnPhone()
   showScreen('history')

@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test'
 
-import { capacity, mergeOutcomes, relativeTime, whoText, type Outcome } from '../client/outcome-strip'
+import { capacity, mergeOutcomes, relativeTime, relativeTimeLong, whoText, type Outcome } from '../client/outcome-strip'
 
 const outcome = (seq: number, fields: Partial<Outcome> = {}): Outcome => ({ seq, at: 0, ok: true, kind: 'command', tool: 'Bash', target: 'ls', result: 'Passed', detail: '', actor: { by: 'main', label: 'Main agent', engine: 'claude' }, ...fields })
 
@@ -20,6 +20,14 @@ describe('relativeTime', () => {
     expect(relativeTime(0, 3 * 3_600_000)).toBe('3h ago')
     expect(relativeTime(0, 2 * 86_400_000)).toBe('2d ago')
     expect(relativeTime(10_000, 0)).toBe('just now')
+  })
+
+  test('the long form spells the unit out', () => {
+    expect(relativeTimeLong(0, 30_000)).toBe('just now')
+    expect(relativeTimeLong(0, 60_000)).toBe('1 minute ago')
+    expect(relativeTimeLong(0, 8 * 60_000)).toBe('8 minutes ago')
+    expect(relativeTimeLong(0, 3_600_000)).toBe('1 hour ago')
+    expect(relativeTimeLong(0, 2 * 86_400_000)).toBe('2 days ago')
   })
 })
 

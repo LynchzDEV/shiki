@@ -233,6 +233,7 @@ export function guardHookFor(guard: ToolGuard): HookCallback {
   return async (input) => {
     if (input.hook_event_name !== 'PreToolUse') return {}
     const verdict = await decideTool(guard, input.tool_name, input.tool_input)
+    if (verdict.decision === 'pass') return {}
     const reason = verdict.decision === 'deny' ? verdict.reason : verdict.decision === 'ask' ? `${guard.botName} asks first for this tool.` : `Allowed for ${guard.botName}.`
     return { hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: verdict.decision, permissionDecisionReason: reason } }
   }
@@ -252,7 +253,7 @@ function launchOptions(launch: BridgeLaunch, abortController: AbortController, c
     pathToClaudeCodeExecutable: launch.claudePath,
     abortController,
     canUseTool,
-    allowedTools: launch.toolGuard === null ? launch.allowedTools : [],
+    allowedTools: launch.toolGuard === null || launch.toolGuard.webOnly ? launch.allowedTools : [],
     ...(launch.toolGuard === null ? {} : { hooks: { PreToolUse: [{ hooks: [guardHookFor(launch.toolGuard)] }] } }),
     spawnClaudeCodeProcess,
   }

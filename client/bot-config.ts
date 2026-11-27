@@ -1,0 +1,818 @@
+import { CHARACTERS, COLOURS, DEFAULT_LIMITS, DESCRIPTION_MAX, INSTRUCTIONS_MAX, LIMIT_ROWS, MEMBER_ROLES, NAME_MAX, PERSONAL_FIELDS, REACHING, ROLE_NAMES, SECTIONS, STARTERS_MAX, STARTER_MAX, alwaysFull, offers, changedKeys, clone, fieldsOf, listed, plural, roleNames, same, sectionLabel, sectionsOf, strings, text, withSlash, type Fields, type Limits, type Provider, type RolePolicy, type Section, type Tool } from './bot-fields'
+import { relativeTimeLong } from './outcome-strip'
+import { POWER, basename, icon, readFeed, spirit, tag, type PickerBot } from './bot-picker'
+import { confirmRemoveBot, type BotConfigRequest, type BotConfigTarget } from './bots-screen'
+import { PHONE_QUERY, getJson, postJson, providerName, putJson, readArray, readRecord, type ApiResult, type JsonRecord } from './shared'
+import { createTestChat } from './test-chat'
+
+const SHIKIDAN_BOT_ID = 'shikidan'
+const UNDO_MS = 8000
+
+const $ = <T extends HTMLElement = HTMLElement>(id: string): T => document.getElementById(id) as T
+
+function el<K extends keyof HTMLElementTagNameMap>(name: K, className: string, ...children: Array<Node | string>): HTMLElementTagNameMap[K] {
+  const element = tag(name, className)
+  element.append(...children)
+  return element
+}
+
+function button(className: string, label: string | Node, run: () => void): HTMLButtonElement {
+  const element = el('button', className, label)
+  element.type = 'button'
+  element.onclick = run
+  return element
+}
+
+function svg(id: string): HTMLElement {
+  const holder = tag('span', '')
+  holder.innerHTML = icon(id)
+  return holder.firstElementChild as HTMLElement
+}
+
+function toggle(on: boolean, disabled: boolean, label: string, run: () => void): HTMLButtonElement {
+  const element = button('cfg-switch', el('i', ''), run)
+  element.setAttribute('role', 'switch')
+  element.setAttribute('aria-checked', String(on))
+  element.setAttribute('aria-label', label)
+  element.disabled = disabled
+  return element
+}
+
+function check(className: string, label: string, on: boolean, run: () => void): HTMLButtonElement {
+  const box = el('span', 'cfg-box')
+  if (on) box.innerHTML = icon('check-icon')
+  const element = button(className, box, run)
+  element.append(label)
+  element.setAttribute('aria-pressed', String(on))
+  return element
+}
+
+
+let feed: PickerBot[] = []
+let providers: Provider[] = []
+let policy: Record<string, RolePolicy> = {}
+let home = ''
+let homeRepos: string[] = []
+let chats = new Map<string, number>()
+let loading = 0
+
+let id: string | null = null
+let presetId: string | null = null
+let saved: Fields = fieldsOf({})
+let goneProjects: string[] = []
+let savedAt: string | null = null
+let form: Fields = fieldsOf({})
+let personal = false
+let readOnly = false
+let isNew = false
+let saving = false
+let nameError = ''
+let notes: Partial<Record<keyof Limits, string>> = {}
+let editing: number | null = null
+let codexUndo: { fields: Fields; message: string } | null = null
+let pendingLeave: (() => void) | null = null
+let undoTimer = 0
+
+const test = createTestChat($('test-chat'))
+const phone = matchMedia(PHONE_QUERY)
+const scroller = $('cfg-scroll')
+const host = $<HTMLFieldSetElement>('cfg-form')
+const bots = (): PickerBot[] => feed.filter(bot => bot.usable)
+const preset = (): PickerBot | undefined => feed.find(bot => bot.id === presetId)
+const madeFrom = (): PickerBot[] => id === null ? [] : feed.filter(bot => bot.kind === 'personal' && bot.presetId === id)
+const provider = (engine: string): Provider => providers.find(entry => entry.id === engine) ?? { id: engine, name: providerName(engine), models: [], live: false }
+const sharedRoles = (): string[] => personal ? (preset()?.roles ?? []).filter(role => role !== 'admin') : form.roles.filter(role => role !== 'admin')
+const chatsOf = (botId: string): number => chats.get(botId) ?? 0
+const kindLabel = (): string => personal ? 'My bot' : form.kind === 'general' ? 'General bot' : 'Preset'
+const saveLabel = (): string => personal ? 'Save bot' : form.kind === 'preset' ? 'Save preset' : 'Save'
+const shown = (): boolean => !$('bot-config').hidden
+const changes = (): Array<keyof Fields> => changedKeys(saved, form)
+const dirty = (): boolean => changes().length > 0
+
+function blockedBy(tool: Tool): string[] {
+  return sharedRoles().filter(role => tool === 'edit' || policy[role]?.[tool] === 'off')
+}
+
+function cannotRead(project: string): string[] {
+  return sharedRoles().filter(role => !(policy[role]?.readProjects ?? []).some(root => withSlash(project).startsWith(withSlash(root))))
+}
+
+function errors(): Partial<Record<Section, true>> {
+  if (readOnly) return {}
+  const name = form.name.trim()
+  return {
+    ...(name === '' || name.length > NAME_MAX || nameError !== '' || form.description.length > DESCRIPTION_MAX ? { identity: true as const } : {}),
+    ...(form.instructions.length > INSTRUCTIONS_MAX || form.starters.some(starter => starter.length > STARTER_MAX) ? { instructions: true as const } : {}),
+    ...(noProjects() || goneTicked() ? { tools: true as const } : {}),
+    ...(retiredModel() === null ? {} : { ai: true as const }),
+    ...(rolesMissing() ? { roles: true as const } : {}),
+  }
+}
+
+const reads = (): boolean => form.tools.read || form.tools.edit
+const noProjects = (): boolean => !personal && form.tools.read && !form.tools.edit && form.projects.length === 0
+const goneTicked = (): boolean => !personal && form.projects.some(path => goneProjects.includes(path))
+
+const rolesShown = (): boolean => rolesMissing() && !(isNew && !dirty())
+
+function retiredModel(): string | null {
+  const { models, live } = provider(form.engine)
+  return form.model !== null && live && models.length > 0 && !offers(models, form.model) ? form.model : null
+}
+
+function rolesMissing(): boolean {
+  return !personal && !form.tools.edit && form.roles.every(role => role === 'admin')
+}
+
+function power(): keyof typeof POWER {
+  return form.tools.edit ? 'full' : form.tools.read ? 'read' : 'talk'
+}
+
+function draftForTest(): JsonRecord {
+  return { ...form, name: form.name.trim() || saved.name || 'New bot', presetId }
+}
+
+function payload(): JsonRecord {
+  if (!personal) return { ...form, name: form.name.trim(), presetId: null }
+  const own: JsonRecord = Object.fromEntries(PERSONAL_FIELDS.map(key => [key, form[key]]))
+  own.name = form.name.trim()
+  return form.model === saved.model ? own : { ...own, model: form.model }
+}
+
+function card(section: Section | 'remove', iconId: string, tone: string, title: string, hint: string, ...body: Array<Node | string>): HTMLElement {
+  const tile = el('span', 'cfg-icon', svg(iconId))
+  tile.style.setProperty('--tone', `var(--tone-${tone})`)
+  const element = el('section', 'cfg-card', el('div', 'cfg-card-head', tile, el('div', 'cfg-card-titles', el('strong', '', title), el('span', 'cfg-hint', hint))), ...body)
+  element.dataset.section = section
+  return element
+}
+
+const regions = {
+  characters: el('div', 'cfg-characters'),
+  colours: el('div', 'cfg-colours'),
+  preview: el('span', 'cfg-preview'),
+  kind: el('div', 'cfg-kind'),
+  starters: el('div', 'cfg-starters'),
+  engines: el('div', 'cfg-engines'),
+  modelField: el('span', 'cfg-select'),
+  models: el('div', 'cfg-models'),
+  tools: el('div', 'cfg-tools'),
+  powerTag: el('span', 'cfg-picker'),
+  roles: el('div', 'cfg-roles'),
+  toggles: el('div', 'cfg-toggles'),
+  generals: el('div', 'cfg-generals'),
+  limits: el('div', 'cfg-limits'),
+}
+
+const inputs = {
+  name: Object.assign(tag('input', 'cfg-input'), { id: 'cfg-name-input', maxLength: NAME_MAX, autocomplete: 'off', spellcheck: false }),
+  description: Object.assign(tag('textarea', 'cfg-desc'), { id: 'cfg-desc', rows: 1, autocomplete: 'off' }),
+  instructions: Object.assign(tag('textarea', 'cfg-text'), { id: 'cfg-instructions' }),
+  model: Object.assign(tag('select', ''), { id: 'cfg-model' }),
+}
+const nameErrorLine = Object.assign(el('span', 'cfg-error'), { id: 'cfg-name-error', hidden: true })
+const descCount = Object.assign(el('span', ''), { id: 'cfg-desc-count' })
+const instructionsCount = Object.assign(el('span', ''), { id: 'cfg-instructions-count' })
+const starterError = Object.assign(el('span', 'cfg-error', `Starter prompts can be up to ${STARTER_MAX} characters.`), { hidden: true })
+const rolesError = Object.assign(el('span', 'cfg-error'), { id: 'cfg-roles-error', hidden: true })
+const projectsError = Object.assign(el('span', 'cfg-error', 'Pick at least one project, or turn this off.'), { hidden: true })
+const modelError = Object.assign(el('span', 'cfg-error'), { id: 'cfg-model-error', hidden: true })
+const notice = Object.assign(el('div', 'cfg-notice', svg('terminal-icon'), el('span', ''), button('', 'Undo', () => undoCodex())), { hidden: true })
+const aiNote = el('span', 'cfg-ai-note')
+const madeFromField = el('span', 'cfg-made')
+inputs.name.setAttribute('aria-describedby', 'cfg-name-error')
+inputs.model.setAttribute('aria-describedby', 'cfg-model-error')
+
+function build(): void {
+  const identity = card('identity', 'spark-icon', 'sakura', 'Identity', 'How it looks in the picker, the sidebar and every chat.',
+    el('div', 'cfg-look', regions.preview, el('div', 'cfg-picks', el('div', 'cfg-pick', el('span', 'cfg-label', 'Character'), regions.characters), regions.colours)),
+    el('div', 'cfg-pair', el('label', 'cfg-field', el('span', 'cfg-label', 'Name'), inputs.name, nameErrorLine), personal
+      ? el('div', 'cfg-field', el('span', 'cfg-label', 'Made from'), madeFromField)
+      : el('div', 'cfg-field', el('span', 'cfg-label', 'Kind'), regions.kind)),
+    el('label', 'cfg-field', el('span', 'cfg-label cfg-label-row', el('span', '', 'Description'), descCount), el('span', 'cfg-input cfg-desc-box', inputs.description), el('span', 'cfg-note', 'Shown under the name in the picker and on the Bots screen.')))
+  const instructions = card('instructions', 'pencil-icon', 'lilac', 'Instructions', personal ? `Started from the ${preset()?.name ?? 'preset'}. Yours to change.` : 'What the bot is told before every chat. Bots made from this preset start with this text.',
+    el('div', 'cfg-field', inputs.instructions, el('span', 'cfg-note cfg-label-row', el('span', '', 'Plain sentences work best.'), instructionsCount)),
+    el('div', 'cfg-field', el('span', 'cfg-starters-label', el('span', '', 'Starter prompts'), el('span', '', 'Shown on New chat when this bot is picked. Up to 4.')), regions.starters, starterError))
+  const ai = card('ai', 'settings-icon', 'sky', 'AI and model', personal ? 'The AI is set by the preset. You can pick a model it allows.' : 'The AI family is fixed for bots made from this preset. People can switch model within the list you allow.',
+    ...(personal ? [] : [regions.engines, notice]),
+    el('div', 'cfg-model-row', el('label', 'cfg-field', el('span', 'cfg-label', 'Model'), regions.modelField, modelError), personal ? aiNote : el('div', 'cfg-field', el('span', 'cfg-label', 'People can switch to'), regions.models)))
+  const toolsLink = button('cfg-link', personal ? 'Why some tools are off' : 'Manage tools for each role in Tools and access →', () => dispatchEvent(new CustomEvent('quiet:show', { detail: 'tools-access' })))
+  const tools = card('tools', 'key-icon', 'mint', 'Tools', personal ? `Your bot can use the tools the ${preset()?.name ?? 'preset'} allows. ${alwaysFull(form.engine) ? `${provider(form.engine).name} bots always have all of them on.` : 'You can turn any of them off.'}` : 'Turn on what this bot needs. Only tools that every ticked role is allowed in Tools and access can be on.', regions.tools, toolsLink)
+  tools.querySelector('.cfg-card-head')!.append(regions.powerTag)
+  const sharing = card('roles', 'users-icon', 'peach', 'Who can use it', 'Only these roles see it. Tools are limited to what every ticked role allows.', el('div', 'cfg-field', regions.roles, rolesError), regions.toggles)
+  const ask = card('ask', 'mk-chat', 'lilac', 'Can ask', 'General bots it may ask mid-chat. Each question starts fresh and doesn’t see this chat.', regions.generals)
+  regions.limits.replaceChildren(...LIMIT_ROWS.map(limitRow))
+  const limits = card('limits', 'history-icon', 'paper', 'Limits', form.kind === 'general' ? 'Apply to every chat with this bot.' : 'Apply to every chat with this preset and the bots made from it.', regions.limits)
+  const remove = el('div', 'cfg-remove', el('span', 'cfg-remove-text', el('span', 'cfg-remove-title', personal ? 'Remove bot' : form.kind === 'preset' ? 'Remove preset' : 'Remove bot'), el('span', 'cfg-hint', removeText())), button('', el('span', ''), () => void remove_()))
+  const removeButton = remove.querySelector('button')!
+  removeButton.replaceChildren(svg('trash-icon'), 'Remove…')
+  host.replaceChildren(identity, instructions, ai, tools, ...(personal ? [] : [sharing]), ask, ...(personal ? [] : [limits]), ...(isNew || readOnly ? [] : [remove]))
+  regions.modelField.replaceChildren(Object.assign(tag('img', ''), { alt: '' }), inputs.model, svg('chevron-icon'))
+  $('cfg-tabs').replaceChildren(...SECTIONS.filter(([section]) => host.querySelector(`[data-section="${section}"]`)).map(([section, label]) => {
+    const tab = button('', label, () => jumpTo(section))
+    tab.dataset.section = section
+    return tab
+  }))
+}
+
+function removeText(): string {
+  const made = form.kind === 'preset' && !personal ? madeFrom() : []
+  const count = (id === null ? 0 : chatsOf(id)) + made.reduce((sum, bot) => sum + chatsOf(bot.id), 0)
+  if (made.length > 0) return `${plural(made.length, 'bot')} made from it stop${made.length === 1 ? 's' : ''} working. Their ${plural(count, 'chat')} stay readable.`
+  if (count > 0) return `Its ${plural(count, 'chat')} stay${count === 1 ? 's' : ''} in your history, read-only.`
+  return 'This can’t be undone.'
+}
+
+function fillInputs(): void {
+  inputs.name.value = form.name
+  inputs.description.value = form.description
+  inputs.instructions.value = form.instructions
+}
+
+const painted = new WeakMap<Element, string>()
+function paintOnce(element: Element, key: unknown, render: () => void): void {
+  const next = JSON.stringify(key)
+  if (painted.get(element) === next) return
+  painted.set(element, next)
+  render()
+}
+
+function paintLook(): void {
+  paintOnce(regions.preview, [form.look, phone.matches], () => regions.preview.replaceChildren(spirit(form.look, phone.matches ? 64 : 88, { state: 'listening', track: '1' })))
+  paintOnce(regions.characters, [form.look, phone.matches], () => regions.characters.replaceChildren(...CHARACTERS.map(kind => {
+    const pick = button('cfg-character', spirit({ kind, palette: form.look.palette }, phone.matches ? 28 : 32, { still: '1' }), () => { form.look = { ...form.look, kind }; paint() })
+    pick.title = kind
+    pick.setAttribute('aria-label', kind)
+    pick.setAttribute('aria-pressed', String(kind === form.look.kind))
+    return pick
+  })))
+  paintOnce(regions.colours, form.look.palette, () => regions.colours.replaceChildren(el('span', 'cfg-label', 'Colour'), ...COLOURS.map(palette => {
+    const pick = button('cfg-colour', '', () => { form.look = { ...form.look, palette }; paint() })
+    pick.dataset.value = palette
+    pick.title = palette
+    pick.setAttribute('aria-label', palette)
+    pick.setAttribute('aria-pressed', String(palette === form.look.palette))
+    return pick
+  })))
+  const kinds: Array<[string, string]> = [['preset', 'Preset'], ['general', 'General bot']]
+  const locked = form.kind === 'preset' && madeFrom().length > 0
+  regions.kind.replaceChildren(...kinds.map(([value, label]) => {
+    const pick = button('', label, () => { form.kind = value; paint() })
+    pick.dataset.value = value
+    pick.setAttribute('aria-pressed', String(form.kind === value))
+    pick.disabled = locked && value !== 'preset'
+    if (pick.disabled) pick.title = `${plural(madeFrom().length, 'bot')} ${madeFrom().length === 1 ? 'was' : 'were'} made from it`
+    return pick
+  }))
+  const from = preset()
+  madeFromField.replaceChildren(...(from ? [spirit(from.look, 22)] : []), el('span', 'cfg-made-from', from?.name ?? ''), svg('lock-icon'))
+}
+
+function paintStarters(): void {
+  const chips = form.starters.map((starter, index) => {
+    if (index === editing) {
+      const field = Object.assign(tag('input', 'cfg-starter-edit'), { value: starter })
+      field.setAttribute('aria-label', 'Starter prompt')
+      field.oninput = () => { form.starters = form.starters.map((entry, at) => at === index ? field.value : entry); refresh() }
+      field.onkeydown = (event) => { if (event.key === 'Enter' || event.key === 'Escape') { event.preventDefault(); field.blur() } }
+      field.onblur = () => { editing = null; form.starters = form.starters.filter(entry => entry.trim() !== ''); paint() }
+      queueMicrotask(() => field.focus())
+      return field
+    }
+    const chip = el('span', 'cfg-starter', button('cfg-starter-text', starter, () => { editing = index; paint() }), button('cfg-starter-remove', svg('close-icon'), () => { form.starters = form.starters.filter((_, at) => at !== index); paint() }))
+    chip.querySelector('.cfg-starter-remove')!.setAttribute('aria-label', `Remove ${starter}`)
+    return chip
+  })
+  const add = button('cfg-starter-add', svg('plus-icon'), () => { form.starters = [...form.starters, '']; editing = form.starters.length - 1; paint() })
+  add.append('Add')
+  regions.starters.replaceChildren(...chips, ...(form.starters.length < STARTERS_MAX ? [add] : []))
+}
+
+function pickEngine(engine: string): void {
+  if (engine === form.engine) return
+  const before = clone(form)
+  const models = provider(engine).models
+  form.engine = engine
+  form.model = models[0] ?? null
+  form.allowedModels = []
+  codexUndo = null
+  if (alwaysFull(engine)) {
+    const removed = form.roles.filter(role => role !== 'admin')
+    form.tools = { read: true, edit: true, web: true }
+    form.roles = ['admin']
+    if (removed.length > 0) codexUndo = { fields: before, message: `${provider(engine).name} bots always edit projects and run commands, which is off for ${roleNames(removed)} in Tools and access. ${roleNames(removed)} ${removed.length === 1 ? 'was' : 'were'} removed from Who can use it.` }
+  }
+  paint()
+}
+
+function undoCodex(): void {
+  if (!codexUndo) return
+  const { engine, model, allowedModels, tools, roles } = codexUndo.fields
+  form = { ...form, engine, model, allowedModels, tools, roles }
+  turnOffBlocked(roles)
+  codexUndo = null
+  fillInputs()
+  paint()
+}
+
+function paintAi(): void {
+  const shared = form.roles.filter(role => role !== 'admin')
+  regions.engines.replaceChildren(...providers.map(entry => {
+    const full = alwaysFull(entry.id)
+    const option = button('cfg-engine', '', () => pickEngine(entry.id))
+    option.dataset.engine = entry.id
+    option.setAttribute('role', 'radio')
+    option.setAttribute('aria-checked', String(entry.id === form.engine))
+    option.toggleAttribute('data-dim', full && shared.length > 0 && entry.id !== form.engine)
+    option.title = full && shared.length > 0 ? `${entry.name} bots always edit projects and run commands, which is off for ${roleNames(shared)}.` : ''
+    option.replaceChildren(Object.assign(tag('img', ''), { src: `/providers/${entry.id}.svg`, alt: '' }), el('span', 'cfg-engine-text', el('span', 'cfg-engine-name', entry.name), el('span', 'cfg-engine-sub', full ? 'Always edits and runs' : 'Any tools')), el('span', 'cfg-radio'))
+    return option
+  }))
+  regions.engines.setAttribute('role', 'radiogroup')
+  regions.engines.setAttribute('aria-label', 'AI family')
+  notice.hidden = codexUndo === null
+  notice.querySelector('span')!.textContent = codexUndo?.message ?? ''
+  const from = preset()
+  const known = provider(form.engine).models
+  const retired = retiredModel()
+  const allowed = personal ? (from && from.allowedModels.length > 0 ? from.allowedModels : []) : known
+  const offered = allowed.filter(model => model !== retired && (known.length === 0 || offers(known, model)))
+  const unlisted = form.model === null ? [''] : retired === null && !offered.includes(form.model) ? [form.model] : []
+  const models = unlisted.length + offered.length > 0 ? [...unlisted, ...offered] : ['']
+  inputs.model.replaceChildren(...models.map(model => Object.assign(tag('option', '', model || 'Default'), { value: model })))
+  inputs.model.value = form.model ?? ''
+  inputs.model.disabled = personal && models.length < 2 && retired === null
+  modelError.hidden = retired === null
+  modelError.textContent = retired === null ? '' : `${retired} was retired. Pick another model.`
+  regions.modelField.toggleAttribute('data-locked', inputs.model.disabled)
+  regions.modelField.querySelector('img')!.setAttribute('src', `/providers/${form.engine}.svg`)
+  aiNote.textContent = from && from.allowedModels.length > 0 ? `The ${from.name} allows ${listed(from.allowedModels)}.` : `Set by the ${from?.name ?? 'preset'}.`
+  regions.models.replaceChildren(...provider(form.engine).models.map(model => {
+    const isDefault = model === form.model
+    const chip = check('cfg-check', model, isDefault || form.allowedModels.includes(model), () => {
+      const next = form.allowedModels.includes(model) ? form.allowedModels.filter(entry => entry !== model) : [...form.allowedModels, model]
+      form.allowedModels = [...new Set([...(form.model ? [form.model] : []), ...next])]
+      paint()
+    })
+    chip.dataset.model = model
+    chip.disabled = isDefault
+    return chip
+  }))
+}
+
+type ToolRow = { id: string; name: string; desc: string; iconId?: string; mono?: string; tone: string; on: boolean; disabled: boolean; why: string; ask: boolean; run?: () => void; projects?: HTMLElement[] }
+
+function toolRow(row: ToolRow): HTMLElement {
+  const tile = el('span', 'cfg-tool-tile', row.iconId ? svg(row.iconId) : row.mono ?? '')
+  tile.style.setProperty('--tone', `var(--tone-${row.tone})`)
+  const name = el('span', 'cfg-tool-name', row.name, ...(row.ask ? [el('span', 'cfg-ask', 'Asks first')] : []))
+  const element = el('div', 'cfg-tool', tile, el('span', 'cfg-tool-text', name, el('span', 'cfg-hint', row.desc)), ...(row.projects ? [el('span', 'cfg-projects', ...row.projects)] : []), toggle(row.on, row.disabled, row.name, row.run ?? (() => {})))
+  if (row.why) element.append(el('span', 'cfg-why', svg('lock-icon'), row.why))
+  element.dataset.tool = row.id
+  element.toggleAttribute('data-dim', row.why !== '' && !row.on)
+  return element
+}
+
+function paintTools(): void {
+  const from = preset()
+  const flip = (tool: Tool) => () => { form.tools = { ...form.tools, [tool]: !form.tools[tool], ...(tool === 'edit' && !form.tools.edit ? { read: true } : {}) }; paint() }
+  const dimmedOff = (tool: Tool): boolean => blockedBy(tool).length > 0 && !form.tools[tool]
+  const asks = (tool: Tool): boolean => !dimmedOff(tool) && sharedRoles().some(role => policy[role]?.[tool] === 'ask')
+  const policyWhy = (tool: Tool): string => blockedBy(tool).length > 0 ? `Off for ${roleNames(blockedBy(tool))} in Tools and access` : ''
+  const inPreset = (tool: Tool): boolean => from?.tools[tool] === true
+  const presetWhy = (tool: Tool): string => inPreset(tool) ? '' : `Not in the ${from?.name ?? 'preset'}`
+  const fullOnly = (): boolean => alwaysFull(form.engine) && form.tools.edit
+  const allOn = alwaysFull(form.engine)
+  const allOnWhy = `Always on for ${provider(form.engine).name} bots`
+  const candidates = [...new Set([...homeRepos, ...saved.projects, ...form.projects])].sort((a, b) => basename(a).localeCompare(basename(b)))
+  const projects = reads() || goneTicked() ? candidates.filter(path => !personal || form.projects.includes(path)).map(path => {
+    const blocked = personal ? [] : cannotRead(path)
+    const on = form.projects.includes(path)
+    const chip = check('cfg-project', basename(path), on, () => { form.projects = on ? form.projects.filter(entry => entry !== path) : [...form.projects, path]; paint() })
+    const gone = goneProjects.includes(path)
+    chip.dataset.path = path
+    chip.disabled = personal || ((blocked.length > 0 || gone) && !on)
+    if (gone) chip.replaceChildren(chip.firstChild!, el('s', '', basename(path)), el('span', 'cfg-gone', 'No longer exists'))
+    chip.toggleAttribute('data-dim', blocked.length > 0)
+    if (blocked.length > 0) chip.title = `${roleNames(blocked)} can’t read ${basename(path)}`
+    return chip
+  }) : []
+  const rows: ToolRow[] = personal ? [
+    { id: 'read', name: 'Read projects', iconId: 'eye-icon', tone: 'mint', desc: form.projects.length > 0 ? 'Read files in the ticked projects.' : `The ${from?.name ?? 'preset'} gives this bot no projects.`, on: reads(), disabled: !inPreset('read') || form.tools.edit, why: form.tools.edit ? '' : presetWhy('read'), ask: false, run: flip('read'), projects },
+    { id: 'edit', name: 'Edit projects and run commands', iconId: 'terminal-icon', tone: 'peach', desc: 'Change files and run commands. Shows as Full access.', on: form.tools.edit, disabled: !inPreset('edit') || fullOnly(), why: allOn ? allOnWhy : presetWhy('edit'), ask: false, run: flip('edit') },
+  ] : [
+    { id: 'read', name: 'Read projects', iconId: 'eye-icon', tone: 'mint', desc: 'Read files in the ticked projects.', on: reads(), disabled: form.tools.edit || dimmedOff('read'), why: policyWhy('read'), ask: asks('read'), run: flip('read'), projects },
+    { id: 'edit', name: 'Edit projects and run commands', iconId: 'terminal-icon', tone: 'peach', desc: 'Change files and run commands. Shows as Full access.', on: form.tools.edit, disabled: (blockedBy('edit').length > 0 && !form.tools.edit) || fullOnly(), why: allOn ? allOnWhy : policyWhy('edit'), ask: false, run: flip('edit') },
+  ]
+  const web: ToolRow = { id: 'web', name: 'Web search and pages', iconId: 'search-icon', tone: 'sky', desc: 'Search the web and read pages it finds.', on: allOn || form.tools.web, disabled: allOn || (personal ? !inPreset('web') : dimmedOff('web')), why: allOn ? allOnWhy : personal ? presetWhy('web') : policyWhy('web'), ask: !allOn && !personal && asks('web'), run: flip('web') }
+  const later = (id: string, name: string, mono: string, tone: string, desc: string): ToolRow => ({ id, name, mono, tone, desc, on: false, disabled: true, why: 'Not available yet', ask: false })
+  const group = (label: string, list: ToolRow[]): HTMLElement => el('div', 'cfg-group', el('span', 'cfg-group-label', label), ...list.map(toolRow))
+  regions.tools.replaceChildren(
+    group('Files and commands', rows),
+    group('Research', [web]),
+    group('Connectors', personal
+      ? [later('slack', 'Slack', 'S', 'sakura', 'Read channels. Posting asks you first.'), later('drive', 'Google Drive', 'D', 'mint', 'Read files shared with you.')]
+      : [later('slack', 'Slack', 'S', 'sakura', 'Read channels and post messages.'), later('drive', 'Google Drive', 'D', 'mint', 'Read files in shared drives.'), later('clickup', 'ClickUp', 'C', 'lilac', 'Read and create tasks.')]),
+    ...(personal ? [] : [group('MCP servers', [later('mcp', 'MCP servers', 'M', 'peach', 'Tools from the MCP servers you add.')])]),
+  )
+  const projectRow = regions.tools.querySelector('.cfg-tool[data-tool="read"]')!
+  projectsError.hidden = !noProjects()
+  projectRow.append(projectsError)
+  const tagElement = el('span', 'cfg-picker-tag', svg(POWER[power()].icon))
+  tagElement.id = 'cfg-power'
+  tagElement.append(POWER[power()].label)
+  regions.powerTag.replaceChildren('In the picker:', tagElement, ...(allOn || form.tools.web ? ['· Web'] : []))
+}
+
+function paintRoles(): void {
+  const full = form.tools.edit
+  regions.roles.replaceChildren(...['admin', ...MEMBER_ROLES].map(role => {
+    const admin = role === 'admin'
+    const chip = check('cfg-role', ROLE_NAMES[role]!, admin || form.roles.includes(role), () => toggleRole(role))
+    chip.dataset.role = role
+    chip.disabled = admin || full
+    if (admin) { chip.title = 'Admins can always use every bot'; chip.append(el('span', 'cfg-always', 'always')) }
+    else if (full) chip.title = 'Full access bots can only be shared with Admin.'
+    return chip
+  }))
+  const shared = form.roles.filter(role => role !== 'admin')
+  const made = madeFrom().length
+  const rows: Array<[string, string]> = [
+    ...(form.kind === 'preset' ? [['People can make their own bot from it', made > 0 ? `${plural(made, 'bot')} made so far, by you.` : 'No bots made from it yet.'] as [string, string]] : []),
+    [`Start new ${shared.length > 0 ? `${roleNames(shared)} ` : ''}people here`, 'Picked in the composer for anyone who hasn’t used a bot yet.'],
+  ]
+  regions.toggles.replaceChildren(...rows.map(([name, desc]) => el('div', 'cfg-toggle', el('span', 'cfg-toggle-text', el('span', 'cfg-toggle-name', name), el('span', 'cfg-hint', desc)), toggle(false, true, name, () => {}))))
+}
+
+function toggleRole(role: string): void {
+  if (form.roles.includes(role)) form.roles = form.roles.filter(entry => entry !== role)
+  else {
+    form.roles = [...form.roles, role]
+    turnOffBlocked([role])
+  }
+  paint()
+}
+
+function turnOffBlocked(roles: string[]): void {
+  const off = (tool: 'read' | 'web'): boolean => roles.some(role => policy[role]?.[tool] === 'off')
+  form.tools = { ...form.tools, ...(off('read') ? { read: false } : {}), ...(off('web') ? { web: false } : {}) }
+}
+
+function aiLine(bot: PickerBot): string {
+  const reach = bot.power === 'full' ? POWER.full.label : bot.power === 'read' ? `Reads ${bot.projects.map(basename).join(', ')}` : bot.tools.web ? 'Web search' : POWER.talk.label
+  return [provider(bot.engine).name, bot.model, reach].filter(Boolean).join(' · ')
+}
+
+function paintGenerals(): void {
+  const generals = bots().filter(bot => bot.kind === 'general' && bot.id !== id)
+  if (generals.length === 0) { regions.generals.replaceChildren(el('span', 'cfg-empty', 'No general bots yet. Make one on the Bots screen.')); return }
+  const roles = sharedRoles()
+  regions.generals.replaceChildren(...generals.map(bot => {
+    const missing = roles.filter(role => !bot.roles.includes(role))
+    const off = roles.length > 0 && missing.length === roles.length
+    const on = form.canAsk.includes(bot.id)
+    const tile = el('span', 'cfg-general-tile', spirit(bot.look, 30))
+    tile.style.setProperty('--tone', `var(--tone-${bot.look.palette})`)
+    const row = el('div', 'cfg-general', tile, el('span', 'cfg-general-text', el('span', 'cfg-general-name', bot.name), el('span', 'cfg-general-sub', off ? `Not shared with ${roleNames(roles)}` : aiLine(bot))),
+      toggle(on, off && !on, `Can ask ${bot.name}`, () => { form.canAsk = on ? form.canAsk.filter(entry => entry !== bot.id) : [...form.canAsk, bot.id]; paint() }))
+    row.dataset.bot = bot.id
+    row.toggleAttribute('data-dim', off)
+    return row
+  }))
+}
+
+type LimitRow = typeof LIMIT_ROWS[number]
+type LimitControls = { field: HTMLInputElement; minus: HTMLButtonElement; plus: HTMLButtonElement; note: HTMLElement }
+const limitControls = new Map<keyof Limits, LimitControls>()
+
+function setLimit(row: LimitRow, value: number): void {
+  const clamped = Math.min(row.max, Math.max(row.min, Math.round(value)))
+  const lowest = row.min === 0 && row.key === 'answersPerDay' ? 'Set to 0, which means no limit.' : `Set to ${clamped}, the least allowed.`
+  notes = { ...notes, [row.key]: clamped === value ? '' : clamped === row.max ? `Set to ${clamped}, the most allowed.` : lowest }
+  form.limits = { ...form.limits, [row.key]: clamped }
+  paint()
+}
+
+function limitRow(row: LimitRow): HTMLElement {
+  const field = Object.assign(tag('input', ''), { inputMode: 'numeric' })
+  field.setAttribute('aria-label', row.name)
+  field.onchange = () => {
+    const typed = Number(field.value.trim())
+    if (field.value.trim() === '' || !Number.isFinite(typed)) { field.value = String(form.limits[row.key]); return }
+    setLimit(row, typed)
+  }
+  const minus = button('cfg-minus', '−', () => setLimit(row, form.limits[row.key] - 1))
+  const plus = button('cfg-plus', '+', () => setLimit(row, form.limits[row.key] + 1))
+  minus.setAttribute('aria-label', `Less ${row.name.toLowerCase()}`)
+  plus.setAttribute('aria-label', `More ${row.name.toLowerCase()}`)
+  const note = el('span', 'cfg-limit-note')
+  limitControls.set(row.key, { field, minus, plus, note })
+  const element = el('div', 'cfg-limit', el('span', 'cfg-limit-text', el('span', 'cfg-limit-name', row.name), el('span', 'cfg-hint', row.desc), note), el('span', 'cfg-stepper', minus, el('span', 'cfg-step-value', field, ...(row.unit ? [el('span', '', row.unit)] : [])), plus))
+  element.dataset.limit = row.key
+  return element
+}
+
+function paintLimits(): void {
+  for (const row of LIMIT_ROWS) {
+    const controls = limitControls.get(row.key)!
+    const value = form.limits[row.key]
+    controls.field.value = String(value)
+    controls.minus.disabled = value <= row.min
+    controls.plus.disabled = value >= row.max
+    controls.note.textContent = notes[row.key] ?? ''
+    controls.note.hidden = !notes[row.key]
+  }
+}
+
+function paintHeader(): void {
+  $('bot-config').style.setProperty('--bot-tone', `var(--tone-${form.look.palette})`)
+  paintOnce($('cfg-face'), [form.look, phone.matches], () => $('cfg-face').replaceChildren(spirit(form.look, phone.matches ? 34 : 44, { state: phone.matches ? 'idle' : 'listening', track: '1' })))
+  $('cfg-title').textContent = form.name.trim() || saved.name || (form.kind === 'general' ? 'New general bot' : 'New preset')
+  const shared = personal ? [] : form.roles.filter(role => role !== 'admin')
+  const roleChips = personal ? [] : shared.length > 0 ? shared : ['admin']
+  $('cfg-chips').replaceChildren(el('span', 'cfg-chip', kindLabel()), ...roleChips.map(role => { const chip = el('span', 'cfg-chip', ROLE_NAMES[role]!); chip.dataset.role = role; return chip }))
+  $('cfg-used').textContent = usedLine()
+  const count = changes().length
+  const unsaved = count === 0 ? '' : `${count} unsaved change${count === 1 ? '' : 's'}`
+  $('cfg-unsaved').hidden = count === 0
+  $('cfg-unsaved').replaceChildren(el('i', ''), unsaved)
+  $('cfg-phone-sub').textContent = [kindLabel(), ...shared.map(role => ROLE_NAMES[role]), unsaved].filter(Boolean).join(' · ')
+  const discard = $<HTMLButtonElement>('cfg-discard')
+  const save = $<HTMLButtonElement>('cfg-save')
+  discard.hidden = readOnly
+  save.hidden = readOnly
+  discard.disabled = count === 0 || saving
+  save.disabled = saving || readOnly || (!dirty() && !isNew) || Object.keys(errors()).length > 0
+  save.textContent = saving ? 'Saving…' : saveLabel()
+}
+
+function usedLine(): string {
+  if (isNew) return ''
+  const own = id === null ? 0 : chatsOf(id)
+  if (personal) return [`From ${preset()?.name ?? 'a preset'}`, plural(own, 'chat'), 'Only you can see it'].join(' · ')
+  const made = madeFrom()
+  const used = form.kind === 'general'
+    ? `Used by ${plural(bots().filter(bot => bot.canAsk.includes(id!)).length, 'bot')} and ${plural(own, 'chat')}`
+    : `Used by ${plural(made.length, 'bot')} and ${plural(own + made.reduce((sum, bot) => sum + chatsOf(bot.id), 0), 'chat')}`
+  const at = savedAt === null ? NaN : Date.parse(savedAt)
+  return Number.isNaN(at) ? used : `${used} · Last saved by you, ${relativeTimeLong(at, Date.now())}`
+}
+
+function paintTabs(): void {
+  const keys = changes()
+  const wrong = errors()
+  const unsaved = sectionsOf(keys)
+  for (const tab of $('cfg-tabs').querySelectorAll<HTMLElement>('button')) {
+    const section = tab.dataset.section as Section
+    tab.querySelector('.cfg-dot')?.remove()
+    const quiet = section === 'identity' ? isNew && nameError === '' && form.name.trim() === '' : section === 'roles' && !rolesShown()
+    const marked = unsaved.includes(section) || (wrong[section] === true && !quiet)
+    if (!marked) continue
+    const dot = el('i', 'cfg-dot')
+    dot.toggleAttribute('data-error', wrong[section] === true)
+    tab.append(dot)
+  }
+}
+
+function refresh(): void {
+  const length = form.instructions.length
+  instructionsCount.textContent = `${length.toLocaleString('en-US')} / ${INSTRUCTIONS_MAX.toLocaleString('en-US')}`
+  instructionsCount.toggleAttribute('data-over', length > INSTRUCTIONS_MAX)
+  descCount.textContent = `${form.description.length} / ${DESCRIPTION_MAX}`
+  descCount.toggleAttribute('data-over', form.description.length > DESCRIPTION_MAX)
+  nameErrorLine.hidden = nameError === ''
+  nameErrorLine.textContent = nameError
+  if (nameError === '') inputs.name.removeAttribute('aria-invalid')
+  else inputs.name.setAttribute('aria-invalid', 'true')
+  starterError.hidden = !form.starters.some(starter => starter.length > STARTER_MAX)
+  rolesError.hidden = !rolesShown()
+  rolesError.textContent = form.kind === 'preset' ? 'Pick Biz, PO or Dev. A preset only admins can use has no one to make bots from it.' : 'Pick Biz, PO or Dev.'
+  regions.roles.toggleAttribute('data-error', rolesShown())
+  if (dirty()) $('cfg-toast').hidden = true
+  paintHeader()
+  paintTabs()
+  const changedTest = test.show({
+    draft: draftForTest(), name: draftForTest().name as string, look: form.look, engineName: provider(form.engine).name, starters: form.starters,
+    roles: personal ? null : form.roles.filter(role => role !== 'admin'), dirty: dirty() || isNew, cwd: home,
+    changes: (since) => sectionsOf(changedKeys(fieldsOf(since), fieldsOf(draftForTest()))).map(sectionLabel),
+  })
+  $('bot-config').querySelector('.cfg-phone-tabs [data-pane="test"] .cfg-dot')!.toggleAttribute('hidden', !changedTest)
+}
+
+function paint(): void {
+  paintLook()
+  paintStarters()
+  paintAi()
+  paintTools()
+  if (!personal) { paintRoles(); paintLimits() }
+  paintGenerals()
+  refresh()
+}
+
+function jumpTo(section: Section): void {
+  const target = host.querySelector<HTMLElement>(`[data-section="${section}"]`)
+  if (!target) return
+  scroller.scrollTo({ top: target.offsetTop - (host.firstElementChild as HTMLElement).offsetTop, behavior: 'smooth' })
+  markTab(section)
+}
+
+function markTab(section: Section): void {
+  for (const tab of $('cfg-tabs').querySelectorAll<HTMLElement>('button')) tab.setAttribute('aria-current', String(tab.dataset.section === section))
+}
+
+function followScroll(): void {
+  const cards = [...host.querySelectorAll<HTMLElement>('.cfg-card')]
+  const top = scroller.scrollTop + ((host.firstElementChild as HTMLElement | null)?.offsetTop ?? 0)
+  const atEnd = scroller.scrollTop + scroller.clientHeight >= scroller.scrollHeight - 2
+  const current = atEnd && scroller.scrollTop > 0 ? cards.at(-1) : [...cards].reverse().find(entry => entry.offsetTop <= top + 40) ?? cards[0]
+  if (current) markTab(current.dataset.section as Section)
+  scroller.toggleAttribute('data-scrolled', scroller.scrollTop > 0)
+}
+
+async function loadContext(): Promise<void> {
+  const [bots_, providers_, policy_, home_] = await Promise.all([getJson('/api/bots'), getJson('/api/providers'), getJson('/api/policy'), getJson('/api/chat/home')])
+  feed = readFeed(bots_.data)?.bots ?? feed
+  providers = readArray(providers_.data.providers).filter(entry => entry.signedIn === true && typeof entry.id === 'string').map(entry => ({ id: String(entry.id), name: text(entry.name) || providerName(String(entry.id)), models: strings(entry.models), live: entry.modelsLive !== false }))
+  policy = readRecord(policy_.data.policy) as unknown as Record<string, RolePolicy>
+  home = home_.data.ok === true ? text(home_.data.path) : ''
+  const folder = home === '' ? null : await getJson(`/api/queue/folder?path=${encodeURIComponent(home)}`)
+  homeRepos = folder?.ok ? strings(folder.data.repos).map(repo => `${text(folder.data.path) || home}/${repo}`) : []
+}
+
+function blankFields(): Fields {
+  const engine = providers.some(entry => entry.id === 'claude') || providers.length === 0 ? 'claude' : providers[0]!.id
+  return { ...fieldsOf({}), engine, model: provider(engine).models[0] ?? null, ...(alwaysFull(engine) ? { tools: { read: true, edit: true, web: true } } : {}), roles: ['admin'], limits: { ...DEFAULT_LIMITS } }
+}
+
+async function load(request: BotConfigRequest): Promise<void> {
+  const mine = ++loading
+  void test.reset()
+  await loadContext()
+  const target: BotConfigTarget = request.target
+  const fromId = 'id' in target ? target.id : 'draftFrom' in target ? target.draftFrom : null
+  const raw = fromId === null ? null : await getJson(`/api/bots/${encodeURIComponent(fromId)}`)
+  if (mine !== loading) return
+  const bot = raw?.ok ? readRecord(raw.data.bot) : null
+  isNew = !('id' in target)
+  id = 'id' in target ? target.id : null
+  presetId = bot && typeof bot.presetId === 'string' ? bot.presetId : null
+  saved = bot ? fieldsOf(bot) : blankFields()
+  goneProjects = bot ? strings(bot.missingProjects) : []
+  savedAt = 'id' in target && typeof bot?.updatedAt === 'string' ? bot.updatedAt : null
+  if ('draftFrom' in target) saved = { ...saved, name: '' }
+  personal = saved.kind === 'personal'
+  readOnly = id === SHIKIDAN_BOT_ID
+  form = clone(saved)
+  nameError = ''
+  notes = {}
+  editing = null
+  codexUndo = null
+  saving = false
+  $('cfg-banner').hidden = true
+  $('cfg-toast').hidden = true
+  showPane('settings')
+  host.disabled = readOnly
+  build()
+  fillInputs()
+  paint()
+  scroller.scrollTop = 0
+  markTab('identity')
+  if (isNew) inputs.name.focus()
+  if (request.section === 'roles') requestAnimationFrame(() => jumpTo('roles'))
+}
+
+async function save(): Promise<void> {
+  saving = true
+  $('cfg-banner').hidden = true
+  $<HTMLDialogElement>('cfg-save-confirm').close()
+  paint()
+  const body = payload()
+  const result: ApiResult = id === null ? await postJson('/api/bots', body) : await putJson(`/api/bots/${encodeURIComponent(id)}`, body)
+  saving = false
+  const bot = readRecord(result.data.bot)
+  if (result.ok && typeof bot.id === 'string') {
+    id = bot.id
+    isNew = false
+    savedAt = typeof bot.updatedAt === 'string' ? bot.updatedAt : null
+    saved = personal ? { ...fieldsOf(bot), model: form.model } : fieldsOf(bot)
+    form = clone(saved)
+    void getJson('/api/bots').then(fresh => { if (fresh.ok) dispatchEvent(new CustomEvent('quiet:bots', { detail: fresh.data })) })
+    build()
+    fillInputs()
+    paint()
+    return
+  }
+  if (result.data.field === 'name' && typeof result.data.error === 'string') {
+    nameError = result.data.error
+    paint()
+    inputs.name.focus()
+    return
+  }
+  $('cfg-banner').hidden = false
+  paint()
+}
+
+function requestSave(): void {
+  if ($<HTMLButtonElement>('cfg-save').disabled) return
+  const reaching = form.kind === 'preset' && !personal && madeFrom().length > 0 && REACHING.some(key => changes().includes(key))
+  if (!reaching) { void save(); return }
+  const dialog = $<HTMLDialogElement>('cfg-save-confirm')
+  $('cfg-save-head').textContent = `Save ${form.name.trim()}?`
+  $('cfg-save-go').textContent = saveLabel()
+  dialog.querySelector('.cfg-confirm-list')!.replaceChildren(...madeFrom().map(bot => el('div', 'cfg-confirm-row', spirit(bot.look, 26), el('span', '', bot.name), el('span', 'cfg-confirm-owner', 'You'))))
+  dialog.showModal()
+  $('cfg-save-go').focus()
+}
+
+function showPane(pane: string): void {
+  $('bot-config').dataset.pane = pane
+  for (const tab of $('bot-config').querySelectorAll<HTMLElement>('.cfg-phone-tabs [role="tab"]')) tab.setAttribute('aria-selected', String(tab.dataset.pane === pane))
+}
+
+function resetForm(): void {
+  form = clone(saved)
+  nameError = ''
+  notes = {}
+  codexUndo = null
+  editing = null
+  fillInputs()
+  paint()
+}
+
+function discard(): void {
+  const before = clone(form)
+  resetForm()
+  const toast = $('cfg-toast')
+  toast.querySelector('span')!.textContent = 'Changes discarded.'
+  toast.hidden = false
+  clearTimeout(undoTimer)
+  undoTimer = window.setTimeout(() => { toast.hidden = true }, UNDO_MS)
+  toast.querySelector('button')!.onclick = () => { form = before; toast.hidden = true; fillInputs(); paint() }
+}
+
+async function remove_(): Promise<void> {
+  if (id === null) return
+  if (!(await confirmRemoveBot(id))) return
+  form = clone(saved)
+  dispatchEvent(new CustomEvent('quiet:show', { detail: 'bots' }))
+}
+
+export function leaveGuard(next: () => void): boolean {
+  if (!dirty() || readOnly) { void test.reset(); return false }
+  const dialog = $<HTMLDialogElement>('cfg-leave')
+  const earlier = dialog.open ? pendingLeave : null
+  pendingLeave = earlier ? () => { earlier(); next() } : next
+  if (dialog.open) return true
+  $('cfg-leave-body').textContent = `Your changes to ${listed(sectionsOf(changes()).map(sectionLabel))} will be lost. The test chat is cleared either way.`
+  dialog.showModal()
+  $('cfg-leave-stay').focus()
+  return true
+}
+
+export function initBotConfig(): void {
+  inputs.name.addEventListener('input', () => { form.name = inputs.name.value; nameError = ''; refresh() })
+  inputs.description.addEventListener('keydown', (event) => { if (event.key === 'Enter' && !event.isComposing) event.preventDefault() })
+  inputs.description.addEventListener('input', () => {
+    if (inputs.description.value.includes('\n')) inputs.description.value = inputs.description.value.replace(/\s*\n\s*/g, ' ')
+    form.description = inputs.description.value
+    refresh()
+  })
+  inputs.instructions.addEventListener('input', () => { form.instructions = inputs.instructions.value; refresh() })
+  inputs.model.addEventListener('change', () => {
+    form.model = inputs.model.value || null
+    if (form.allowedModels.length > 0 && form.model) form.allowedModels = [...new Set([form.model, ...form.allowedModels])]
+    paint()
+  })
+  $('cfg-back').onclick = () => dispatchEvent(new CustomEvent('quiet:show', { detail: 'bots' }))
+  $('cfg-save').onclick = requestSave
+  $('cfg-discard').onclick = discard
+  $('cfg-banner').querySelector('button')!.onclick = requestSave
+  $('cfg-save-go').onclick = () => void save()
+  $('cfg-save-cancel').onclick = () => $<HTMLDialogElement>('cfg-save-confirm').close()
+  $('cfg-leave-stay').onclick = () => $<HTMLDialogElement>('cfg-leave').close()
+  $('cfg-leave').addEventListener('close', () => { pendingLeave = null })
+  $('cfg-leave-discard').onclick = () => {
+    const next = pendingLeave
+    pendingLeave = null
+    resetForm()
+    $<HTMLDialogElement>('cfg-leave').close()
+    next?.()
+  }
+  for (const tab of $('bot-config').querySelectorAll<HTMLElement>('.cfg-phone-tabs [role="tab"]')) tab.onclick = () => showPane(tab.dataset.pane!)
+  scroller.addEventListener('scroll', followScroll, { passive: true })
+  phone.addEventListener('change', () => { if (shown()) paint() })
+  addEventListener('beforeunload', (event) => { if (shown() && dirty() && !readOnly) event.preventDefault() })
+  addEventListener('quiet:bot-config', (event) => void load((event as CustomEvent<BotConfigRequest>).detail))
+  addEventListener('quiet:bots', (event) => {
+    const next = readFeed((event as CustomEvent<unknown>).detail)
+    if (next === null || same(next.bots, feed)) return
+    feed = next.bots
+    if (shown()) paint()
+  })
+  addEventListener('quiet:history', (event) => {
+    const counts = new Map<string, number>()
+    for (const item of readArray((event as CustomEvent<unknown>).detail)) if (item.kind === 'chat' && typeof item.bot === 'string') counts.set(item.bot, (counts.get(item.bot) ?? 0) + 1)
+    chats = counts
+    if (shown()) paintHeader()
+  })
+}

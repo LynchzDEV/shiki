@@ -554,21 +554,49 @@ Unpin a bot; it goes back among the bots sorted by their newest chat.
 Set the pinned bots, in this order; no id unpins them all.
 .TP
 .BI "shiki bots show " id
-One bot in full.
+One bot in full, with when it was last saved under
+.BR updatedAt
+(bots saved before that field existed have none); project folders that no
+longer exist are listed again under
+.BR "no longer exists" .
 .TP
-.BI "shiki bots add " name " \fB\-\-kind\fR preset|general|personal \fR[\fB\-\-from\fR \fIpreset\fR] [\fB\-\-engine\fR \fIid\fR] [\fB\-\-model\fR \fImodel\fR] [\fB\-\-tools\fR \fIread,edit,web\fR] [\fB\-\-project\fR \fIpath\fR]... [\fB\-\-role\fR \fIrole\fR]... [\fB\-\-instructions\fR \fItext\fR | \fB\-\-instructions\-file\fR \fIfile\fR] [\fB\-\-character\fR \fIkind\fR] [\fB\-\-colour\fR \fIcolour\fR] [\fB\-\-description\fR \fItext\fR]"
+.BI "shiki bots add " name " \fB\-\-kind\fR preset|general|personal \fR[\fB\-\-from\fR \fIpreset\fR] [\fB\-\-engine\fR \fIid\fR] [\fB\-\-model\fR \fImodel\fR] [\fB\-\-tools\fR \fIread,edit,web\fR] [\fB\-\-project\fR \fIpath\fR]... [\fB\-\-role\fR \fIrole\fR]... [\fB\-\-instructions\fR \fItext\fR | \fB\-\-instructions\-file\fR \fIfile\fR] [\fB\-\-character\fR \fIkind\fR] [\fB\-\-colour\fR \fIcolour\fR] [\fB\-\-description\fR \fItext\fR] [\fB\-\-starter\fR \fItext\fR]... [\fB\-\-allowed\-model\fR \fImodel\fR]... [\fB\-\-can\-ask\fR \fIid\fR]... [\fB\-\-max\-minutes\fR \fIn\fR] [\fB\-\-answers\-per\-day\fR \fIn\fR] [\fB\-\-general\-asks\fR \fIn\fR]"
 Create a bot. It runs on claude and has no tools unless you say so.
 A personal bot needs
-.BR \-\-from .
+.BR \-\-from ;
+it starts with every tool its preset allows, and
+.B \-\-tools
+keeps only the ones you list.
+For a codex bot,
+.B \-\-tools
+must include edit; the bot then runs with every tool on, since codex can't hold a switch off.
+A personal bot made from a codex preset also runs with every tool on.
 .B \-\-character
 is mochi, kitsune, kumo, ofuda, hoshi or tama;
 .B \-\-colour
 is sakura, lilac, sky, mint, peach or paper.
 A name already taken is refused: among your own bots for a personal bot, among presets and general bots for the rest.
-Starters and limits stay in the browser.
+Names can be up to 40 characters.
+.B \-\-starter
+(up to 4),
+.B \-\-allowed\-model
+and
+.B \-\-can\-ask
+repeat; an empty value clears the list.
+.B \-\-max\-minutes
+is 1 to 30,
+.B \-\-answers\-per\-day
+0 for no limit, and
+.B \-\-general\-asks
+0 to 10.
 .TP
-.BI "shiki bots edit " id " \fR[same options as add]"
+.BI "shiki bots edit " id " \fR[\fB\-\-kind\fR preset|general] [same options as add]"
 Change only the options you give.
+.B \-\-kind
+moves a preset or general bot to the other kind; a preset stays a preset while bots are made from it, and a personal bot keeps its kind.
+On a personal bot,
+.B \-\-tools
+turns off the preset's tools you leave out; a tool the preset doesn't have is refused.
 .TP
 .BI "shiki bots remove " id " \fB\-\-yes\fR"
 Delete a bot; chats with it become read\-only and keep its name and look.
@@ -577,8 +605,10 @@ Delete a bot; chats with it become read\-only and keep its name and look.
 Start a chat with a bot
 .RB ( \- " reads stdin)."
 .TP
-.BI "shiki bots test " "id message" " \fR[\fB\-\-cwd\fR \fIdir\fR]"
+.BI "shiki bots test " "id message" " \fR[\fB\-\-cwd\fR \fIdir\fR] [\fB\-\-as\fR \fIrole\fR]"
 Try the saved bot in a chat that is not kept in history.
+.B \-\-as
+runs it with that role's tools and projects: admin (the default) or a role the bot is shared with.
 .TP
 .BR "shiki access" ", " "shiki access show"
 What each role lets bots use: one row per tool, one column per role, then the projects each role may read.

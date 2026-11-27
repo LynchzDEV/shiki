@@ -1,4 +1,4 @@
-import { PHASE1_ROLE, SHIKIDAN_BOT_ID, botUsableBy, createBotStore, resolveBot, resolveDraftBot, type Bot, type ResolvedBot } from './bots'
+import { PHASE1_ROLE, SHIKIDAN_BOT_ID, botUsableBy, createBotStore, resolveBot, resolveDraftBot, type Bot, type ResolvedBot, type Role } from './bots'
 import { effectiveTools, readPolicy } from './tool-policy'
 import { toolGuardFor, type ToolGuard } from './tool-guard'
 
@@ -7,19 +7,19 @@ export const BOT_UNAVAILABLE = 'This bot is no longer available'
 export type BotOverrides = { engine: string; model?: string; edit: boolean; worktree: false }
 export type BotTurn = { id: string; bot: ResolvedBot; builtIn: boolean; guard: ToolGuard | null; overrides: BotOverrides }
 
-export async function resolveBotTurn(dir: string, botId: string, cwd: string, draft?: Bot): Promise<BotTurn | null> {
+export async function resolveBotTurn(dir: string, botId: string, cwd: string, draft?: Bot, role: Role = PHASE1_ROLE): Promise<BotTurn | null> {
   const store = createBotStore(dir)
   const bot = draft ? await resolveDraftBot(store, draft) : await resolveBot(store, botId)
-  if ('unavailable' in bot || !botUsableBy(bot, PHASE1_ROLE)) return null
+  if ('unavailable' in bot || !botUsableBy(bot, role)) return null
   const policy = await readPolicy(dir)
   const builtIn = draft === undefined && botId === SHIKIDAN_BOT_ID
   const overrides = {
     engine: bot.engine,
     ...(bot.model === null ? {} : { model: bot.model }),
-    edit: effectiveTools(bot, PHASE1_ROLE, policy).edit !== 'off',
+    edit: effectiveTools(bot, role, policy).edit !== 'off',
     worktree: false as const,
   }
-  return { id: botId, bot, builtIn, guard: builtIn ? null : toolGuardFor(bot, PHASE1_ROLE, policy, cwd), overrides }
+  return { id: botId, bot, builtIn, guard: builtIn ? null : toolGuardFor(bot, role, policy, cwd), overrides }
 }
 
 export function botRules(rules: string, turn: BotTurn | null): string {
