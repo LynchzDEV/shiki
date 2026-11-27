@@ -1,4 +1,4 @@
-import { mkdirSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test'
@@ -10,6 +10,7 @@ import { DUO_OPEN_QUERY, PHONE_TERMINAL_QUERY } from '../client/shared'
 import { createApp } from '../server/index'
 
 const scratch = process.env.SKD_GOAL_SCRATCH ?? join(tmpdir(), 'mc-responsive-shots')
+const chromiumPath = process.env.CHROMIUM_PATH ?? (existsSync('/usr/bin/chromium') ? '/usr/bin/chromium' : undefined)
 const quiet = await Bun.file(join(import.meta.dir, '../public/quiet.css')).text()
 const plugins = await Bun.file(join(import.meta.dir, '../public/plugins.css')).text()
 const pluginUi = await Bun.file(join(import.meta.dir, '../public/plugin-ui.css')).text()
@@ -147,29 +148,14 @@ describe('real shell at phone, tablet and desktop widths', () => {
     await rm(dir, { recursive: true, force: true })
   })
 
-  test('the shipped shell stays inside the viewport on every surface', async () => {
+  test.skipIf(chromiumPath === undefined)('the shipped shell stays inside the viewport on every surface', async () => {
     mkdirSync(scratch, { recursive: true })
     const logPath = join(scratch, 'responsive-launch.log')
     const lines: string[] = []
     const server = app.listen({ hostname: '127.0.0.1', port: 0 })
     const base = `http://127.0.0.1:${server.server?.port}`
     try {
-      let chromium: typeof import('playwright').chromium
-      try {
-        chromium = (await import('playwright')).chromium
-      } catch (error) {
-        lines.push(`launcher error: ${error instanceof Error ? error.message : String(error)}`)
-        writeFileSync(logPath, `${lines.join('\n')}\n`)
-        return
-      }
-      let browser: Awaited<ReturnType<typeof chromium.launch>>
-      try {
-        browser = await chromium.launch({ headless: true, ...(process.env.CHROMIUM_PATH ? { executablePath: process.env.CHROMIUM_PATH } : {}) })
-      } catch (error) {
-        lines.push(`launcher error: ${error instanceof Error ? error.message : String(error)}`)
-        writeFileSync(logPath, `${lines.join('\n')}\n`)
-        return
-      }
+      const browser = await (await import('playwright')).chromium.launch({ headless: true, executablePath: chromiumPath })
       try {
         for (const run of [1, 2]) {
           for (const size of widths) {
