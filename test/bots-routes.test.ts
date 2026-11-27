@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test'
-import { mkdtemp, readFile, realpath, rm } from 'node:fs/promises'
+import { mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promises'
 import { homedir, tmpdir } from 'node:os'
 import { join } from 'node:path'
 
@@ -419,7 +419,7 @@ describe('removed bots and the pinned roster', () => {
     await createBotStore().save(storedBot())
     await createBotStore().save(storedBot({ id: 'gone', name: 'Gone' }))
     const app = buildApp(withChats(['gone']))
-    expect(await (await send(app, 'GET', '/api/roster')).json()).toEqual({ pinned: [] })
+    expect(await (await send(app, 'GET', '/api/roster')).json()).toEqual({ pinned: [], terminals: [] })
     for (const body of [{}, { pinned: 'reader' }, { pinned: ['reader', 'reader'] }, { pinned: [1] }, { pinned: Array.from({ length: 51 }, (_, index) => `bot-${index}`) }]) {
       const refused = await send(app, 'PUT', '/api/roster', body)
       expect(refused.status, JSON.stringify(body)).toBe(400)
@@ -429,14 +429,67 @@ describe('removed bots and the pinned roster', () => {
     expect(unknown.status).toBe(400)
     expect(await unknown.json()).toEqual({ error: 'Unknown bot ghost.' })
     const saved = await send(app, 'PUT', '/api/roster', { pinned: ['gone', 'reader', 'shikidan'] })
-    expect(await saved.json()).toEqual({ pinned: ['gone', 'reader', 'shikidan'] })
-    expect(JSON.parse(await readFile(join(configDir, 'roster.json'), 'utf8'))).toEqual({ pinned: ['gone', 'reader', 'shikidan'] })
+    expect(await saved.json()).toEqual({ pinned: ['gone', 'reader', 'shikidan'], terminals: [] })
+    expect(JSON.parse(await readFile(join(configDir, 'roster.json'), 'utf8'))).toEqual({ pinned: ['gone', 'reader', 'shikidan'], terminals: [] })
     await send(app, 'DELETE', '/api/bots/gone')
     await send(app, 'DELETE', '/api/bots/reader')
-    expect(await (await send(app, 'GET', '/api/roster')).json()).toEqual({ pinned: ['gone', 'shikidan'] })
-    expect((await send(app, 'PUT', '/api/roster', { pinned: ['reader'] })).status).toBe(200)
-    expect(await (await send(app, 'GET', '/api/roster')).json()).toEqual({ pinned: [] })
+    expect(await (await send(app, 'GET', '/api/roster')).json()).toEqual({ pinned: ['gone', 'shikidan'], terminals: [] })
+    const removedOnly = await send(app, 'PUT', '/api/roster', { pinned: ['reader'] })
+    expect(removedOnly.status).toBe(200)
+    expect(await removedOnly.json()).toEqual({ pinned: [], terminals: [] })
+    expect(await (await send(app, 'GET', '/api/roster')).json()).toEqual({ pinned: [], terminals: [] })
+    expect(await (await send(app, 'PUT', '/api/roster', { terminals: ['session:s1'] })).json()).toEqual({ pinned: [], terminals: ['session:s1'] })
+    expect(JSON.parse(await readFile(join(configDir, 'roster.json'), 'utf8'))).toEqual({ pinned: ['reader'], terminals: ['session:s1'] })
     expect((await buildApp().handle(new Request('http://rebind.example/api/roster'))).status).toBe(403)
+  })
+
+  test('PUT /api/roster validates and stores the terminal order', async () => {
+    const app = buildApp()
+    const longId = `terminal:${'a'.repeat(129)}`
+    for (const terminals of ['terminal:t1', ['terminal:t1', 'terminal:t1'], [1], ['t1'], ['bot:t1'], ['terminal:'], ['session:a b'], ['session:../x'], [longId], [...Array.from({ length: 50 }, (_, index) => `terminal:t${index}`), 'bad key'], Array.from({ length: 51 }, () => 'terminal:t1')]) {
+      const refused = await send(app, 'PUT', '/api/roster', { terminals })
+      expect(refused.status, JSON.stringify(terminals)).toBe(400)
+      expect(await refused.json()).toEqual({ error: 'Send terminals as a list of terminal keys.' })
+    }
+    expect((await send(app, 'PUT', '/api/roster', { pinned: ['shikidan'], terminals: ['terminal:t1', 'terminal:t1'] })).status).toBe(400)
+    const full = await send(app, 'PUT', '/api/roster', { terminals: Array.from({ length: 51 }, (_, index) => `terminal:t${index}`) })
+    expect(full.status).toBe(400)
+    expect(await full.json()).toEqual({ error: 'You can pin up to 50 terminals. Unpin one first.' })
+    expect(await (await send(app, 'PUT', '/api/roster', { pinned: 'shikidan', terminals: Array.from({ length: 51 }, (_, index) => `terminal:t${index}`) })).json()).toEqual({ error: 'Send pinned as a list of bot ids.' })
+    expect(await (await send(app, 'GET', '/api/roster')).json()).toEqual({ pinned: [], terminals: [] })
+    const keys = ['session:3f2a1c9e-0000-4000-8000-00000000abcd', 'terminal:t-9_x.1', `terminal:${'a'.repeat(128)}`]
+    const saved = await send(app, 'PUT', '/api/roster', { terminals: keys })
+    expect(saved.status).toBe(200)
+    expect(await saved.json()).toEqual({ pinned: [], terminals: keys })
+    expect(JSON.parse(await readFile(join(configDir, 'roster.json'), 'utf8'))).toEqual({ pinned: [], terminals: keys })
+    expect(await (await send(app, 'PUT', '/api/roster', { pinned: ['shikidan'] })).json()).toEqual({ pinned: ['shikidan'], terminals: keys })
+    expect(await (await send(app, 'PUT', '/api/roster', { terminals: ['terminal:ghost'] })).json()).toEqual({ pinned: ['shikidan'], terminals: ['terminal:ghost'] })
+    expect(await (await send(app, 'PUT', '/api/roster', { pinned: [], terminals: [] })).json()).toEqual({ pinned: [], terminals: [] })
+    expect((await buildApp().handle(new Request('http://rebind.example/api/roster', { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ terminals: [] }) }))).status).toBe(403)
+  })
+
+  test('a roster file with bad terminal keys reads clean', async () => {
+    const app = buildApp()
+    const many = Array.from({ length: 55 }, (_, index) => `terminal:t${index}`)
+    await writeFile(join(configDir, 'roster.json'), JSON.stringify({ pinned: [], terminals: ['session:s1', 'session:s1', 'bad key', 'session:../x', 7, `terminal:${'a'.repeat(129)}`, ...many] }))
+    const clean = ['session:s1', ...many.slice(0, 49)]
+    expect(await (await send(app, 'GET', '/api/roster')).json()).toEqual({ pinned: [], terminals: clean })
+    const unpinned = await send(app, 'PUT', '/api/roster', { terminals: clean.slice(1) })
+    expect(unpinned.status).toBe(200)
+    expect(await (await send(app, 'PUT', '/api/roster', { pinned: ['shikidan'] })).json()).toEqual({ pinned: ['shikidan'], terminals: clean.slice(1) })
+  })
+
+  test('GET /api/roster returns pinned terminals beside pinned bots', async () => {
+    await createBotStore().save(storedBot())
+    const app = buildApp()
+    await Promise.all([send(app, 'PUT', '/api/roster', { pinned: ['reader'] }), send(app, 'PUT', '/api/roster', { terminals: ['terminal:t1', 'session:s1'] })])
+    expect(await (await send(app, 'GET', '/api/roster')).json()).toEqual({ pinned: ['reader'], terminals: ['terminal:t1', 'session:s1'] })
+    await writeFile(join(configDir, 'roster.json'), JSON.stringify({ pinned: ['reader'], terminals: 'session:s1' }))
+    expect(await (await send(app, 'GET', '/api/roster')).json()).toEqual({ pinned: ['reader'], terminals: [] })
+    await writeFile(join(configDir, 'roster.json'), JSON.stringify({ terminals: ['session:s1', 7] }))
+    expect(await (await send(app, 'GET', '/api/roster')).json()).toEqual({ pinned: [], terminals: ['session:s1'] })
+    await writeFile(join(configDir, 'roster.json'), JSON.stringify({ pinned: 'reader', terminals: ['session:s1'] }))
+    expect(await (await send(app, 'GET', '/api/roster')).json()).toEqual({ pinned: [], terminals: ['session:s1'] })
   })
 })
 

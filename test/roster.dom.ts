@@ -42,6 +42,7 @@ let botsReply: () => Response = () => Response.json({ bots, recent: [], lastBotI
 let rosterReply: () => Response = () => Response.json({ pinned: [] })
 let rosterSave: (body: unknown) => Response | Promise<Response> = (body) => Response.json(body)
 const rosterPuts: unknown[] = []
+const requests: string[] = []
 const toasts: unknown[] = []
 const opened: unknown[] = []
 const phoneMedia = { matches: true, media: PHONE_TERMINAL_QUERY, addEventListener() {}, removeEventListener() {} }
@@ -69,6 +70,7 @@ beforeAll(async () => {
   })
   Object.defineProperty(globalThis, 'navigator', { configurable: true, value: { userAgent: '', serviceWorker: { register: async () => ({}), ready: new Promise(() => {}), addEventListener: (_type: string, listener: (event: { data: unknown }) => void) => { workerMessage = listener } } } })
   globalThis.fetch = (async (url: string, init?: RequestInit) => {
+    requests.push(`${init?.method ?? 'GET'} ${String(url)}`)
     if (String(url) === '/api/history') return historyReply()
     if (String(url) === '/api/bots') return botsReply()
     if (String(url) === '/api/roster' && init?.method === 'PUT') { const body: unknown = JSON.parse(String(init.body)); rosterPuts.push(body); return rosterSave(body) }
@@ -391,6 +393,8 @@ const resetRoster = async (): Promise<void> => {
   rosterSave = (body) => Response.json(body)
   rosterPuts.length = 0
   toasts.length = 0
+  localStorage.removeItem('skd.sidebar.hidden')
+  dispatchEvent(new window.StorageEvent('storage', { key: 'skd.sidebar.hidden' }))
   await refresh()
 }
 const pinnedKeys = (): string[] => [...list().querySelectorAll<HTMLElement>('.sb-row[data-kind="bot"]')].filter(element => element.querySelector('.sb-pin')).map(element => element.dataset.key!)
@@ -600,6 +604,202 @@ test('a repaint waits while a finger is held on a bot row, so a long press keeps
   await flush()
   expect(row('bot:release')).not.toBe(held)
   expect(botKeys()[0]).toBe('bot:churn')
+})
+
+const terminalHistory = [
+  ...history,
+  { kind: 'claude-history', id: 'sess-recent', title: 'Fix the login bug', updatedAt: NOW - 10 * MIN, cwd: '/work/api', bytes: 100 },
+  { kind: 'terminal', id: 't-ended', title: 'portal', updatedAt: NOW - 20 * MIN, cwd: '/work/portal', engine: 'claude', sessionId: 'sess-portal', live: false },
+  { kind: 'claude-history', id: 'sess-old', title: 'Plan the migration', updatedAt: NOW - 5 * DAY, cwd: '/work/api', bytes: 100 },
+].sort((a, b) => b.updatedAt - a.updatedAt)
+const terminalKeys = (): string[] => [...list().querySelectorAll<HTMLElement>('.sb-terms .sb-row')].map(element => element.dataset.key!)
+const pinnedTerminals = (): string[] => [...list().querySelectorAll<HTMLElement>('.sb-terms .sb-row')].filter(element => element.querySelector('.sb-pin')).map(element => element.dataset.key!)
+const showTerminals = async (terminals: string[], items: unknown[] = terminalHistory): Promise<void> => {
+  await resetRoster()
+  historyReply = () => Response.json({ items })
+  let stored: unknown = { pinned: [], terminals }
+  rosterReply = () => Response.json(stored)
+  rosterSave = (body) => { stored = { ...stored as object, ...body as object }; return Response.json(stored) }
+  await refresh()
+}
+const removeButtonOf = (key: string): HTMLButtonElement => row(key).closest('.sb-item')!.querySelector<HTMLButtonElement>('.sb-morph')!
+
+test('pinned terminals come first in pinned order', async () => {
+  await showTerminals(['session:sess-portal', 'terminal:t-old', 'terminal:never-seen'])
+  expect(terminalKeys()).toEqual(['terminal:t-ended', 'terminal:t-old', 'terminal:t1', 'claude-history:sess-recent'])
+  expect(pinnedTerminals()).toEqual(['terminal:t-ended', 'terminal:t-old'])
+  expect(section('Terminals').querySelector('span')?.textContent).toBe('4')
+  const glyph = row('terminal:t-old').querySelector<HTMLElement>('.sb-l1 .sb-pin')!
+  expect(glyph.getAttribute('title')).toBe('Pinned to top')
+  expect(glyph.querySelector('use')?.getAttribute('href')).toBe('#pin-icon')
+  expect(glyph.previousElementSibling?.className).toBe('sb-t')
+  expect(glyph.nextElementSibling?.tagName).toBe('TIME')
+  expect(row('terminal:t-old').closest('.sb-item')!.querySelector('.sb-menu')?.getAttribute('aria-label')).toBe('More for army')
+  expect(botKeys()).toEqual(['bot:release', 'bot:shikidan', 'bot:super-dev', 'bot:churn', 'bot:deleted-bot'])
+})
+
+test('a pinned terminal outside the recent days still shows', async () => {
+  await showTerminals(['session:sess-old'])
+  expect(terminalKeys()[0]).toBe('claude-history:sess-old')
+  expect(pinnedTerminals()).toEqual(['claude-history:sess-old'])
+  expect(row('claude-history:sess-old').querySelector('.sb-t')?.textContent).toBe('Plan the migration')
+  await showTerminals(['session:sess-old'], terminalHistory.filter(item => item.id !== 'sess-old'))
+  expect(terminalKeys()).toEqual(['terminal:t1', 'claude-history:sess-recent', 'terminal:t-ended', 'terminal:t-old'])
+  expect(pinnedTerminals()).toEqual([])
+})
+
+test('a pinned Claude session stays pinned when reopened in a terminal', async () => {
+  await showTerminals(['session:sess-old'])
+  dispatchEvent(new window.CustomEvent('quiet:terminals', { detail: [{ id: 't-reopened', engine: 'claude', cwd: '/work/api', title: 'Plan the migration', sessionId: 'sess-old' }] }))
+  expect(terminalKeys()[0]).toBe('terminal:t-reopened')
+  expect(pinnedTerminals()).toEqual(['terminal:t-reopened'])
+  expect(terminalKeys()).not.toContain('claude-history:sess-old')
+  dispatchEvent(new window.CustomEvent('quiet:terminals', { detail: [] }))
+  historyReply = () => Response.json({ items: [...terminalHistory.filter(item => item.id !== 'sess-old'), { kind: 'terminal', id: 't-reopened', title: 'Plan the migration', updatedAt: NOW - 4 * DAY, cwd: '/work/api', engine: 'claude', sessionId: 'sess-old', live: false }] })
+  await refresh()
+  expect(pinnedTerminals()).toEqual(['terminal:t-reopened'])
+  expect(row('terminal:t-reopened').querySelector('.sb-pv')?.textContent).toBe('Claude Code · ended')
+  expect(rosterPuts).toEqual([])
+  dispatchEvent(new window.CustomEvent('quiet:terminals', { detail: null }))
+})
+
+test('Move up/down reorders pinned terminals', async () => {
+  await showTerminals(['session:sess-portal', 'terminal:t-old'])
+  menuButton('terminal:t1').click()
+  expect(menuItems()).toEqual(['Pin to top'])
+  expect(menuButton('terminal:t1').getAttribute('aria-expanded')).toBe('true')
+  doc.activeElement!.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }))
+  expect(list().querySelector('.row-menu')).toBeNull()
+  expect(doc.activeElement).toBe(row('terminal:t1'))
+  menuButton('terminal:t-old').click()
+  expect(menuItems()).toEqual(['Unpin', 'Move up'])
+  choose('Move up')
+  expect(rosterPuts).toEqual([{ terminals: ['terminal:t-old', 'session:sess-portal'] }])
+  expect(terminalKeys().slice(0, 2)).toEqual(['terminal:t-old', 'terminal:t-ended'])
+  expect(doc.activeElement).toBe(row('terminal:t-old'))
+  await flush()
+  row('terminal:t-old').dispatchEvent(new window.MouseEvent('contextmenu', { bubbles: true, cancelable: true }))
+  expect(menuItems()).toEqual(['Unpin', 'Move down'])
+  choose('Move down')
+  expect(rosterPuts.at(-1)).toEqual({ terminals: ['session:sess-portal', 'terminal:t-old'] })
+  await flush()
+  row('terminal:t-ended').dispatchEvent(new window.KeyboardEvent('keydown', { key: 'F10', shiftKey: true, bubbles: true, cancelable: true }))
+  expect(menuItems()).toEqual(['Unpin', 'Move down'])
+  choose('Unpin')
+  expect(rosterPuts.at(-1)).toEqual({ terminals: ['terminal:t-old'] })
+  await flush()
+  menuButton('claude-history:sess-recent').click()
+  choose('Pin to top')
+  expect(rosterPuts.at(-1)).toEqual({ terminals: ['session:sess-recent', 'terminal:t-old'] })
+  await flush()
+  expect(pinnedTerminals()).toEqual(['claude-history:sess-recent', 'terminal:t-old'])
+  expect(botKeys()).toEqual(['bot:release', 'bot:shikidan', 'bot:super-dev', 'bot:churn', 'bot:deleted-bot'])
+})
+
+test('Clear all skips pinned terminals', async () => {
+  await showTerminals(['terminal:t-old'])
+  requests.length = 0
+  const clear = section('Terminals').querySelector<HTMLButtonElement>('.sb-clear')!
+  clear.click()
+  clear.click()
+  await flush()
+  expect(requests.filter(request => request.startsWith('DELETE'))).toEqual(['DELETE /api/terminals/t-ended'])
+  expect(terminalKeys()).toEqual(['terminal:t-old', 'terminal:t1'])
+  expect(section('Terminals').querySelector('.sb-clear')).toBeNull()
+  await showTerminals(['terminal:t-old', 'session:sess-portal', 'session:sess-recent'])
+  expect(section('Terminals').querySelector('.sb-clear')).toBeNull()
+  await showTerminals(['terminal:t-old', 'session:sess-portal'])
+  expect(section('Terminals').querySelector('.sb-clear')).not.toBeNull()
+})
+
+test('removing a pinned terminal unpins it', async () => {
+  await showTerminals(['terminal:t-old', 'session:sess-recent'])
+  const ended: unknown[] = []
+  const record = (event: Event): void => { ended.push((event as CustomEvent).detail) }
+  addEventListener('quiet:terminal-end', record)
+  removeButtonOf('terminal:t-old').click()
+  expect(rosterPuts).toEqual([])
+  removeButtonOf('terminal:t-old').click()
+  removeEventListener('quiet:terminal-end', record)
+  expect(ended).toEqual(['t-old'])
+  expect(rosterPuts).toEqual([])
+  dispatchEvent(new window.CustomEvent('quiet:terminal-ended', { detail: 't-old' }))
+  expect(rosterPuts).toEqual([{ terminals: ['session:sess-recent'] }])
+  await flush()
+  removeButtonOf('claude-history:sess-recent').click()
+  removeButtonOf('claude-history:sess-recent').click()
+  expect(rosterPuts.at(-1)).toEqual({ terminals: [] })
+  await flush()
+  expect(terminalKeys()).not.toContain('claude-history:sess-recent')
+})
+
+test('a pinned terminal that fails to end keeps its pin', async () => {
+  await showTerminals(['terminal:t-old', 'session:sess-portal'])
+  removeButtonOf('terminal:t-ended').click()
+  removeButtonOf('terminal:t-ended').click()
+  await flush()
+  expect(rosterPuts).toEqual([])
+  expect(pinnedTerminals()).toEqual(['terminal:t-old', 'terminal:t-ended'])
+})
+
+test('closing a pinned terminal from its own screen unpins it', async () => {
+  await showTerminals(['terminal:t-old', 'session:sess-portal'])
+  dispatchEvent(new window.CustomEvent('quiet:terminal-ended', { detail: 't-ended' }))
+  expect(rosterPuts).toEqual([{ terminals: ['terminal:t-old'] }])
+  await flush()
+  dispatchEvent(new window.CustomEvent('quiet:terminal-ended', { detail: 't1' }))
+  await flush()
+  expect(rosterPuts).toEqual([{ terminals: ['terminal:t-old'] }])
+  expect(pinnedTerminals()).toEqual(['terminal:t-old'])
+  expect(terminalKeys()).not.toContain('terminal:t-ended')
+})
+
+test('unpinning a row from outside the recent days moves focus to the next row, or the Terminals header', async () => {
+  await showTerminals(['session:sess-old'])
+  menuButton('claude-history:sess-old').click()
+  choose('Unpin')
+  expect(terminalKeys()).not.toContain('claude-history:sess-old')
+  expect(doc.activeElement).toBe(row('terminal:t1'))
+  await flush()
+  await showTerminals(['terminal:t-old', 'session:sess-old'], terminalHistory.filter(item => item.kind === 'chat' || item.id === 'sess-old' || item.id === 't-old'))
+  expect(terminalKeys()).toEqual(['terminal:t-old', 'claude-history:sess-old'])
+  menuButton('claude-history:sess-old').click()
+  choose('Unpin')
+  expect(terminalKeys()).toEqual(['terminal:t-old'])
+  expect(doc.activeElement).toBe(section('Terminals'))
+})
+
+test('a pin change keeps pinned keys that have no row', async () => {
+  await showTerminals(['session:gone-1', 'terminal:t-old', 'session:gone-2', 'session:sess-portal'])
+  menuButton('terminal:t-ended').click()
+  choose('Move up')
+  expect(rosterPuts).toEqual([{ terminals: ['session:gone-2', 'session:sess-portal', 'session:gone-1', 'terminal:t-old'] }])
+  await flush()
+  menuButton('terminal:t-old').click()
+  choose('Unpin')
+  expect(rosterPuts.at(-1)).toEqual({ terminals: ['session:gone-2', 'session:sess-portal', 'session:gone-1'] })
+})
+
+test("a failed history load doesn't drop pins", async () => {
+  await showTerminals(['session:sess-old', 'terminal:t-old'], [])
+  dispatchEvent(new window.CustomEvent('quiet:terminals', { detail: [{ id: 't-new', engine: 'codex', cwd: '/work/api', title: 'fresh', sessionId: null }] }))
+  expect(terminalKeys()).toEqual(['terminal:t-new'])
+  menuButton('terminal:t-new').click()
+  choose('Pin to top')
+  expect(rosterPuts).toEqual([{ terminals: ['terminal:t-new', 'session:sess-old', 'terminal:t-old'] }])
+  dispatchEvent(new window.CustomEvent('quiet:terminals', { detail: null }))
+})
+
+test('a failed terminal pin save puts the row back', async () => {
+  await showTerminals(['terminal:t-old'])
+  rosterSave = () => Response.json({ error: 'Send terminals as a list of terminal keys.' }, { status: 400 })
+  menuButton('claude-history:sess-recent').click()
+  choose('Pin to top')
+  expect(terminalKeys()[0]).toBe('claude-history:sess-recent')
+  await flush()
+  expect(terminalKeys()).toEqual(['terminal:t-old', 'terminal:t1', 'claude-history:sess-recent', 'terminal:t-ended'])
+  expect(pinnedTerminals()).toEqual(['terminal:t-old'])
+  expect(toasts).toEqual(['Send terminals as a list of terminal keys.'])
 })
 
 test('on a phone, tapping Search while History is open closes a reopened roster and shows the welcome screen', async () => {

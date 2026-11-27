@@ -1326,17 +1326,21 @@ body:has(#welcome:not([hidden])) :is(.phone-logo, .sb-strip-logo) { display: non
 .sb-item:is(:hover, :has(.sb-morph:focus-visible, .sb-morph[data-armed="true"])) .sb-l1 time { visibility: hidden; }
 .sb-pin { flex: none; align-self: center; width: 13px; height: 13px; color: var(--accent); }
 .sb-pin svg { display: block; width: 13px; height: 13px; stroke-width: 1.6; }
-.sb-bots .sb-row { -webkit-touch-callout: none; -webkit-user-select: none; user-select: none; }
+:is(.sb-bots, .sb-terms) .sb-row { -webkit-touch-callout: none; -webkit-user-select: none; user-select: none; }
 .sb-menu { position: absolute; top: 50%; right: 12px; translate: 0 -50%; display: grid; place-items: center; width: 22px; height: 22px; min-height: 0; padding: 0; border: 0; border-radius: var(--r-xs); background: color-mix(in srgb, var(--hi) 55%, var(--paper)); color: var(--muted); box-shadow: none; opacity: 0; pointer-events: none; cursor: pointer; }
 .sb-menu svg { width: 14px; height: 14px; }
 .sb-menu:hover { color: var(--text-strong); }
 .sb-item:is(:hover, :focus-within, .menu-open) .sb-menu { opacity: 1; pointer-events: auto; }
-.sb-bots .sb-item:is(:hover, :focus-within, .menu-open) .sb-l1 :is(time, .sb-pin) { visibility: hidden; }
+:is(.sb-bots, .sb-terms) .sb-item:is(:hover, :focus-within, .menu-open) .sb-l1 :is(time, .sb-pin) { visibility: hidden; }
+.sb-terms .sb-menu { right: 38px; }
+.sb-terms .sb-item:is(:hover, :focus-within, .menu-open):not(:has(.sb-rename)) .sb-txt { mask-image: linear-gradient(90deg, #000 calc(100% - 72px), transparent calc(100% - 54px)); }
+.sb-item:has(.sb-morph[data-armed="true"], .sb-rename) .sb-menu { display: none; }
 .sb-item.menu-open { z-index: 4; }
 .sb-item:is(.menu-open, .sb-chosen) .sb-row { background: color-mix(in srgb, var(--hi) 30%, var(--paper)); }
 .sb-item.sb-drop { z-index: 100001; }
 .sb-item.sb-drop > * { visibility: hidden; }
 .sb-item.sb-drop::before { content: ''; position: absolute; top: 0; left: 8px; right: 8px; height: 2px; border-radius: 1px; background: var(--accent); }
+.sb-terms.sb-on-stage .sb-drop::before { display: none; }
 /* Sortable writes opacity .8 and z-index 100000 inline on the drag clone */
 .sb-item.sb-dragging { opacity: 1 !important; translate: 0 calc(var(--grab-y, 0px) + 6px); }
 .sb-item.sb-dragging .sb-row { background: var(--paper); box-shadow: var(--raised); }

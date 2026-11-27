@@ -238,6 +238,131 @@ describe('command table', () => {
   })
 })
 
+describe('terminal pins', () => {
+  const HISTORY = {
+    items: [
+      { kind: 'chat', id: 't-live', title: 'A chat', updatedAt: 1, project: null, bot: 'shikidan', running: false, agents: [] },
+      { kind: 'terminal', id: 't-live', title: 'kchat', updatedAt: 1, cwd: '/w', engine: 'claude', sessionId: 'sess-live', live: true },
+      { kind: 'terminal', id: 't-codex', title: 'army', updatedAt: 1, cwd: '/w', engine: 'codex', sessionId: null, live: false },
+      { kind: 'claude-history', id: 'sess-old', title: 'Old session', updatedAt: 1, cwd: '/w', bytes: 10 },
+    ],
+  }
+  const ROSTER = { pinned: ['shikidan'], terminals: ['terminal:t-codex'] }
+  const respond = (_method: string, path: string): Response => {
+    if (path === '/api/history') return Response.json(HISTORY)
+    if (path === '/api/terminals') return Response.json({ sessions: [{ id: 't-live', engine: 'claude', createdAt: Date.now(), title: 'kchat', cwd: '/w', sessionId: 'sess-live' }, { id: 't-new', engine: 'codex', createdAt: Date.now(), title: 'new', cwd: '/w', sessionId: null }] })
+    return Response.json(ROSTER)
+  }
+  const puts = (calls: Call[]): unknown[] => calls.filter((call) => call.method === 'PUT').map((call) => call.body)
+
+  test('shiki terminal pin/unpin/order send the expected body', async () => {
+    const h = harness(respond)
+    expect(await main(['terminal', 'pin', 't-live'], h.deps)).toBe(0)
+    expect(h.calls.map((call) => `${call.method} ${call.path}`)).toEqual(['GET /api/history', 'GET /api/roster', 'PUT /api/roster'])
+    expect(await main(['terminal', 'pin', 'sess-live'], h.deps)).toBe(0)
+    expect(await main(['terminal', 'pin', 'sess-old'], h.deps)).toBe(0)
+    expect(await main(['terminal', 'pin', 't-codex'], h.deps)).toBe(0)
+    expect(await main(['terminal', 'unpin', 't-codex'], h.deps)).toBe(0)
+    expect(await main(['terminal', 'order', 'sess-old', 't-live', 't-codex'], h.deps)).toBe(0)
+    expect(await main(['terminal', 'order'], h.deps)).toBe(0)
+    expect(puts(h.calls)).toEqual([
+      { terminals: ['terminal:t-codex', 'session:sess-live'] },
+      { terminals: ['terminal:t-codex', 'session:sess-live'] },
+      { terminals: ['terminal:t-codex', 'session:sess-old'] },
+      { terminals: ['terminal:t-codex'] },
+      { terminals: [] },
+      { terminals: ['session:sess-old', 'session:sess-live', 'terminal:t-codex'] },
+      { terminals: [] },
+    ])
+    expect(h.out()).toBe('Terminal t-live pinned.\nTerminal sess-live pinned.\nTerminal sess-old pinned.\nTerminal t-codex pinned.\nTerminal t-codex unpinned.\nPinned: sess-old, t-live, t-codex.\nNo terminals are pinned.\n')
+  })
+
+  test('shiki terminal order sends a terminal and its own session once', async () => {
+    const h = harness(respond)
+    expect(await main(['terminal', 'order', 't-live', 'sess-live', 't-codex'], h.deps)).toBe(0)
+    expect(puts(h.calls)).toEqual([{ terminals: ['session:sess-live', 'terminal:t-codex'] }])
+  })
+
+  test('shiki terminal unpin takes a raw key, so a pin whose row is gone can be cleared', async () => {
+    const h = harness((method, path) => path === '/api/roster' ? Response.json({ pinned: [], terminals: ['session:gone', 'terminal:t-codex'] }) : respond(method, path))
+    expect(await main(['terminal', 'unpin', 'session:gone'], h.deps)).toBe(0)
+    expect(await main(['terminal', 'unpin', 'terminal:t-codex'], h.deps)).toBe(0)
+    expect(h.calls.map((call) => `${call.method} ${call.path}`)).toEqual(['GET /api/roster', 'PUT /api/roster', 'GET /api/roster', 'PUT /api/roster'])
+    expect(puts(h.calls)).toEqual([{ terminals: ['terminal:t-codex'] }, { terminals: ['session:gone'] }])
+    expect(h.out()).toBe('Terminal session:gone unpinned.\nTerminal terminal:t-codex unpinned.\n')
+    const bad = harness(respond)
+    expect(await main(['terminal', 'unpin', 'session:a b'], bad.deps)).toBe(2)
+    expect(bad.err()).toContain('No terminal or session session:a b.')
+  })
+
+  test('shiki terminal pin on a full list says how to make room', async () => {
+    const h = harness((method, path) => method === 'PUT' ? Response.json({ error: 'You can pin up to 50 terminals. Unpin one first.' }, { status: 400 }) : respond(method, path))
+    expect(await main(['terminal', 'pin', 't-live'], h.deps)).toBe(1)
+    expect(h.err()).toBe('Error: You can pin up to 50 terminals. Unpin one first. Run `shiki terminals --json` to see the pinned keys, then `shiki terminal unpin <key>`.\n')
+    const other = harness((method, path) => method === 'PUT' ? Response.json({ error: 'Send terminals as a list of terminal keys.' }, { status: 400 }) : respond(method, path))
+    expect(await main(['terminal', 'pin', 't-live'], other.deps)).toBe(1)
+    expect(other.err()).toBe('Error: Send terminals as a list of terminal keys.\n')
+  })
+
+  test('shiki terminal close also unpins the terminal, once the close has worked', async () => {
+    const roster = { pinned: ['shikidan'], terminals: ['session:sess-live', 'terminal:t-codex', 'terminal:t-new'] }
+    const closing = (failing: string | null) => (method: string, path: string): Response => {
+      if (method === 'DELETE') return path.endsWith(`/${failing}`) ? Response.json({ error: 'No such terminal.' }, { status: 404 }) : Response.json({ ok: true })
+      return path === '/api/roster' ? Response.json(roster) : respond(method, path)
+    }
+    const h = harness(closing(null))
+    expect(await main(['terminal', 'close', 't-live'], h.deps)).toBe(0)
+    expect(h.calls.map((call) => `${call.method} ${call.path}`)).toEqual(['GET /api/history', 'DELETE /api/terminals/t-live', 'GET /api/roster', 'PUT /api/roster'])
+    expect(await main(['terminal', 'close', 't-new'], h.deps)).toBe(0)
+    expect(await main(['terminal', 'close', 'unpinned-one'], h.deps)).toBe(0)
+    expect(puts(h.calls)).toEqual([{ terminals: ['terminal:t-codex', 'terminal:t-new'] }, { terminals: ['session:sess-live', 'terminal:t-codex'] }])
+    const failed = harness(closing('t-codex'))
+    expect(await main(['terminal', 'close', 't-codex'], failed.deps)).toBe(1)
+    expect(puts(failed.calls)).toEqual([])
+  })
+
+  test("terminal close still closes when history can't be read", async () => {
+    const h = harness((method, path) => path === '/api/history' ? Response.json({ error: 'scan failed' }, { status: 500 }) : method === 'DELETE' ? Response.json({ ok: true }) : respond(method, path))
+    expect(await main(['terminal', 'close', 't-live'], h.deps)).toBe(0)
+    expect(h.calls.map((call) => `${call.method} ${call.path}`)).toEqual(['GET /api/history', 'DELETE /api/terminals/t-live'])
+    expect(h.out()).toBe('ok: true\n')
+    expect(h.err()).toBe('Warning: terminal t-live is closed, but its pin could not be checked (scan failed). Run `shiki terminals --json` to see the pinned keys, then `shiki terminal unpin <key>`.\n')
+  })
+
+  test('terminal close warns but succeeds when the unpin fails', async () => {
+    for (const failing of ['GET', 'PUT']) {
+      const h = harness((method, path) => {
+        if (method === 'DELETE') return Response.json({ ok: true })
+        if (path !== '/api/roster') return respond(method, path)
+        return method === failing ? Response.json({ error: 'roster is busy' }, { status: 500 }) : Response.json({ pinned: [], terminals: ['session:sess-live'] })
+      })
+      expect(await main(['terminal', 'close', 't-live'], h.deps), failing).toBe(0)
+      expect(h.out()).toBe('ok: true\n')
+      expect(h.err()).toBe('Warning: terminal t-live is closed, but its pin could not be removed (roster is busy). Run `shiki terminal unpin session:sess-live`.\n')
+    }
+  })
+
+  test('an id with no terminal or session row is a usage error', async () => {
+    for (const argv of [['terminal', 'pin', 'ghost'], ['terminal', 'unpin', 'ghost'], ['terminal', 'order', 't-live', 'ghost']]) {
+      const h = harness(respond)
+      expect(await main(argv, h.deps)).toBe(2)
+      expect(h.err()).toContain('No terminal or session ghost.')
+      expect(puts(h.calls)).toEqual([])
+    }
+  })
+
+  test('shiki terminals marks pinned terminals', async () => {
+    const h = harness((method, path) => path === '/api/roster' ? Response.json({ pinned: [], terminals: ['terminal:t-new', 'session:sess-live'] }) : respond(method, path))
+    expect(await main(['terminals'], h.deps)).toBe(0)
+    const lines = h.out().trimEnd().split('\n')
+    expect(lines[1]).toMatch(/^t-live\s+claude\s+\S+\s+kchat \(pinned 2\)\s+\/w$/)
+    expect(lines[2]).toMatch(/^t-new\s+codex\s+\S+\s+new \(pinned 1\)\s+\/w$/)
+    const json = harness((method, path) => path === '/api/roster' ? Response.json({ pinned: [], terminals: ['session:sess-live'] }) : respond(method, path))
+    expect(await main(['terminals', '--json'], json.deps)).toBe(0)
+    expect(JSON.parse(json.out()).pinned).toEqual(['session:sess-live'])
+  })
+})
+
 describe('usage errors exit 2 without calling the server', () => {
   const cases: Array<[string, string[]]> = [
     ['unknown command', ['frobnicate']],

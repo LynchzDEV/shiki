@@ -443,6 +443,11 @@ Drop one step's override, or all of the flow's. Human only.
 .TP
 .B shiki terminals
 Live terminals: id, engine, age, title and folder.
+.BI "(pinned " n )
+marks the terminals pinned to the top of the sidebar's Terminals list, in their order.
+.B \-\-json
+adds the pinned terminal keys as
+.BR pinned .
 .TP
 .BR "shiki terminal new " [ \fIoptions\fR ]
 Open a new terminal.
@@ -470,6 +475,28 @@ Rename a terminal.
 .TP
 .BI "shiki terminal close " id
 End a terminal.
+A pin stays when its terminal ends on its own; Remove in the sidebar, Close terminal in the terminal screen's menu, or \fBshiki terminal close\fR unpins it.
+The unpin happens only after the close has worked. If the pin can't be checked or removed, the close still counts: shiki prints a warning that says how to unpin it.
+.TP
+.BI "shiki terminal pin " id
+Pin a terminal or a Claude session to the top of the sidebar's Terminals list, after the ones already pinned.
+Takes a terminal id or a Claude session id. A pin follows the Claude session when there is one, so reopening
+the session in a new terminal keeps it pinned.
+A pin stays when its terminal ends on its own; Remove in the sidebar, Close terminal in the terminal screen's menu, or \fBshiki terminal close\fR unpins it.
+Up to 50 terminals can be pinned; on a full list the error says how to see the pinned keys and unpin one.
+.TP
+.BI "shiki terminal unpin " id
+Unpin a terminal or a Claude session; it goes back among the terminals sorted by their newest activity.
+Also takes a pin key as it is stored
+.RI ( terminal: id
+or
+.IR session: id ),
+so a pin whose terminal or session is gone can be cleared.
+.TP
+.BI "shiki terminal order " "\fR[\fIid\fR...]"
+Set the pinned terminals, in this order; no id unpins them all.
+A terminal id and its own Claude session id count once.
+An id that matches no terminal or session is a usage error.
 .TP
 .BI "shiki terminal thread " id
 Transcript of a terminal session.

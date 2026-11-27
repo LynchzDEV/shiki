@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'bun:test'
 import { join } from 'node:path'
 
-import { droppedPinned, shortTime } from '../client/roster'
+import { droppedPinned, keepRowlessPins, shortTime, terminalOrder, terminalPinKey, type TerminalItem } from '../client/roster'
 
 // Own process: client/shell.ts and client/sidebar.ts bind to the shell markup when they load, so they need their own DOM and module cache.
 test('bot roster (own process)', () => {
@@ -61,5 +61,50 @@ describe('droppedPinned: the pinned list after a drop, or null when nothing chan
     expect(droppedPinned(order, 0, 2, 1)).toBeNull()
     expect(droppedPinned(order, 0, 0, 2)).toBeNull()
     expect(droppedPinned(order, 2, 1, 1)).toBeNull()
+  })
+})
+
+describe('terminalPinKey: a pin follows the Claude session when the row has one', () => {
+  test('a Claude history item and a terminal with a session use the session id', () => {
+    expect(terminalPinKey({ kind: 'claude-history', id: 's1', title: 'x', updatedAt: 0, cwd: '/w', bytes: 1 })).toBe('session:s1')
+    expect(terminalPinKey({ kind: 'terminal', id: 't1', title: 'x', updatedAt: 0, cwd: '/w', engine: 'claude', sessionId: 's1', live: false })).toBe('session:s1')
+  })
+  test('a terminal without a session uses its own id', () => {
+    expect(terminalPinKey({ kind: 'terminal', id: 't1', title: 'x', updatedAt: 0, cwd: '/w', engine: 'codex', sessionId: null, live: true })).toBe('terminal:t1')
+  })
+})
+
+describe('keepRowlessPins: a saved pin list keeps the keys that have no row', () => {
+  const visible = new Set(['a', 'b', 'new'])
+  test('a key with no row stays just before the visible pinned row it preceded', () => {
+    expect(keepRowlessPins(['gone-1', 'a', 'gone-2', 'b'], visible, ['b', 'a'])).toEqual(['gone-2', 'b', 'gone-1', 'a'])
+    expect(keepRowlessPins(['a', 'gone'], visible, ['new', 'a'])).toEqual(['new', 'a', 'gone'])
+  })
+  test('unpinning a row hands its rowless neighbours to the next pinned row, or the end', () => {
+    expect(keepRowlessPins(['gone', 'a', 'b'], visible, ['b'])).toEqual(['gone', 'b'])
+    expect(keepRowlessPins(['gone', 'a'], visible, [])).toEqual(['gone'])
+  })
+  test('with no rows at all, a pin to top still goes first and every stored key stays', () => {
+    expect(keepRowlessPins(['session:s1', 'terminal:t1'], new Set(['terminal:new']), ['terminal:new'])).toEqual(['terminal:new', 'session:s1', 'terminal:t1'])
+  })
+})
+
+describe('terminalOrder: pinned rows first in pinned order, then the recent rows', () => {
+  const term = (id: string, sessionId: string | null = null): TerminalItem => ({ kind: 'terminal', id, title: id, updatedAt: 0, cwd: '/w', engine: 'claude', sessionId, live: false })
+  const old = term('old', 's-old')
+  const all = [term('a'), term('b', 's-b'), term('c'), old]
+  const recent = all.slice(0, 3)
+  test('pinned rows come first in pinned order, the others keep their order', () => {
+    const order = terminalOrder(all, recent, ['terminal:c', 'session:s-b'])
+    expect(order.pinned.map(item => item.id)).toEqual(['c', 'b'])
+    expect(order.rest.map(item => item.id)).toEqual(['a'])
+  })
+  test('a pinned row outside the recent rows still shows, and a key with no row shows nothing', () => {
+    const order = terminalOrder(all, recent, ['terminal:gone', 'session:s-old'])
+    expect(order.pinned).toEqual([old])
+    expect(order.rest.map(item => item.id)).toEqual(['a', 'b', 'c'])
+  })
+  test('with nothing pinned the recent rows are unchanged', () => {
+    expect(terminalOrder(all, recent, [])).toEqual({ pinned: [], rest: recent })
   })
 })

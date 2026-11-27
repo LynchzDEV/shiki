@@ -248,11 +248,37 @@ panes.onHide(id => {
   if (id === activeId) { const next = panes.active() ?? panes.shown()[0] ?? null; if (next) setActiveState(next) }
 })
 
-let dragZone: 'right' | 'bottom' | null = null
-function paintZones(zone: 'right' | 'bottom' | null, show: boolean): void {
-  dragZone = zone
+type Zone = 'right' | 'bottom' | null
+export type TerminalDrag = { id: string; x: number; y: number; drop: boolean }
+
+function paintZones(zone: Zone, show: boolean): void {
   dropStage.dataset.dragging = String(show)
   for (const name of ['right', 'bottom'] as const) $(`drop-${name}`).dataset.hot = String(show && zone === name)
+}
+
+function stageZone(x: number, y: number): Zone | undefined {
+  if (!dropStage.contains(document.elementFromPoint(x, y))) return undefined
+  const box = dropStage.getBoundingClientRect()
+  return x > box.left + box.width * 0.52 ? 'right' : y > box.top + box.height * 0.6 ? 'bottom' : null
+}
+
+function previewTerminalDrop(x: number, y: number): boolean {
+  const zone = stageZone(x, y)
+  paintZones(zone ?? null, zone !== undefined)
+  return zone !== undefined
+}
+
+function dropTerminal(id: string, x: number, y: number): boolean {
+  const zone = stageZone(x, y)
+  paintZones(null, false)
+  if (zone === undefined) return false
+  const view = views.get(id)
+  if (!view) return true
+  const plan = splitPlan(id, panes.shown(), zone)
+  if (!plan) { if (panes.shown().includes(id)) activate(id); return true }
+  panes.split(id, view.host, paneHeader(view.session), plan.direction)
+  setActiveState(id)
+  return true
 }
 const MATCH_DECORATIONS = { matchBackground: '#8062bd33', activeMatchBackground: '#8062bd88', matchOverviewRuler: '#8062bd88', activeMatchColorOverviewRuler: '#8062bd' }
 function findStep(direction: 'next' | 'prev'): void {
@@ -347,28 +373,21 @@ attachInput?.addEventListener('change', () => {
   else toast('Open a terminal first')
 })
 dropStage.addEventListener('dragover', (event) => {
-  const kind = dragKind(event.dataTransfer?.types ?? [])
-  if (kind === 'none') return
+  if (dragKind(event.dataTransfer?.types ?? []) === 'none') return
   event.preventDefault()
-  if (kind === 'files') { paintDropOver(event.dataTransfer, true); return }
-  const box = dropStage.getBoundingClientRect()
-  const zone = event.clientX > box.left + box.width * 0.52 ? 'right' : event.clientY > box.top + box.height * 0.6 ? 'bottom' : null
-  paintZones(zone, true)
+  paintDropOver(event.dataTransfer, true)
 })
-dropStage.addEventListener('dragleave', (event) => { if (!dropStage.contains(event.relatedTarget as Node | null)) { paintZones(null, false); paintDropOver(null, false) } })
+dropStage.addEventListener('dragleave', (event) => { if (!dropStage.contains(event.relatedTarget as Node | null)) paintDropOver(null, false) })
 dropStage.addEventListener('drop', (event) => {
-  const kind = dragKind(event.dataTransfer?.types ?? [])
-  if (kind === 'none') return
+  if (dragKind(event.dataTransfer?.types ?? []) === 'none') return
   event.preventDefault()
-  if (kind === 'files') { paintDropOver(null, false); const view = dropTarget(event); if (view) void dropFiles(event.dataTransfer, view); return }
-  const id = event.dataTransfer?.getData('text/x-skd-terminal') ?? ''
-  const plan = splitPlan(id, panes.shown(), dragZone)
-  paintZones(null, false)
-  const view = views.get(id)
-  if (!view) return
-  if (!plan) { if (panes.shown().includes(id)) activate(id); return }
-  panes.split(id, view.host, paneHeader(view.session), plan.direction)
-  setActiveState(id)
+  paintDropOver(null, false)
+  const view = dropTarget(event)
+  if (view) void dropFiles(event.dataTransfer, view)
+})
+addEventListener('quiet:terminal-drag', (event) => {
+  const { id, x, y, drop } = (event as CustomEvent<TerminalDrag>).detail
+  if (drop ? dropTerminal(id, x, y) : previewTerminalDrop(x, y)) event.preventDefault()
 })
 
 async function endSession(id: string): Promise<void> {
@@ -525,7 +544,6 @@ async function launchTerminal(options: TerminalLaunch): Promise<void> {
 engineSelect.onchange = () => { modelInput.value = ''; updateModelChoices() }
 addEventListener('quiet:terminal-end', (event) => void endSession((event as CustomEvent<string>).detail))
 addEventListener('quiet:terminal-rename', (event) => { const { id, title } = (event as CustomEvent<{ id: string; title: string }>).detail; void rename(id, title) })
-document.addEventListener('dragend', () => paintZones(null, false))
 addEventListener('quiet:design', () => { if (canvas.dataset.live === 'true') visible(false) })
 addEventListener('quiet:open-terminal', (event) => {
   const detail = (event as CustomEvent<{ restore?: boolean; id?: string; cwd?: string; resume?: ResumeRequest; launch?: TerminalLaunch }>).detail

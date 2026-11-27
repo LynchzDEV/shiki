@@ -3,6 +3,8 @@ import { chatSignal, type HistoryItem } from './chat-view'
 import { readArray, terminalEngineName, type JsonRecord } from './shared'
 
 type ChatItem = Extract<HistoryItem, { kind: 'chat' }>
+export type TerminalItem = Exclude<HistoryItem, ChatItem>
+export type PinnableTerminal = { kind: TerminalItem['kind']; id: string; sessionId?: string | null }
 export type BotLook = { kind: string; palette: string }
 export type RosterBot = { id: string; name: string; description: string; kind: string; look: BotLook; unavailable: boolean; usable: boolean }
 export type SpiritState = 'thinking' | 'sleep' | 'idle'
@@ -50,6 +52,26 @@ export function droppedPinned(order: readonly string[], pinnedCount: number, fro
   const wasPinned = from < pinnedCount
   if (to >= pinnedCount) return wasPinned ? next.slice(0, pinnedCount - 1) : null
   return next.slice(0, wasPinned ? pinnedCount : pinnedCount + 1)
+}
+
+export function terminalPinKey(item: PinnableTerminal): string {
+  if (item.kind === 'claude-history') return `session:${item.id}`
+  return item.sessionId ? `session:${item.sessionId}` : `terminal:${item.id}`
+}
+
+export function keepRowlessPins(stored: readonly string[], visible: ReadonlySet<string>, next: readonly string[]): string[] {
+  const before = new Map<string, string[]>()
+  let waiting: string[] = []
+  for (const key of stored) {
+    if (!visible.has(key)) waiting.push(key)
+    else if (next.includes(key)) { before.set(key, waiting); waiting = [] }
+  }
+  return [...next.flatMap(key => [...before.get(key) ?? [], key]), ...waiting]
+}
+
+export function terminalOrder<T extends TerminalItem>(all: readonly T[], recent: readonly T[], pinned: readonly string[]): { pinned: T[]; rest: T[] } {
+  const shown = pinned.flatMap(key => all.find(item => terminalPinKey(item) === key) ?? [])
+  return { pinned: shown, rest: recent.filter(item => !shown.includes(item)) }
 }
 
 export const railRows = (rows: readonly BotRow[]): BotRow[] => rows.slice(0, MAX_MINIS)
@@ -124,10 +146,10 @@ export function botRowElement(row: BotRow, now: number): HTMLAnchorElement {
   })
 }
 
-export function terminalRowElement(item: Exclude<HistoryItem, ChatItem>, href: string, now: number): HTMLAnchorElement {
+export function terminalRowElement(item: TerminalItem, href: string, now: number, pinned = false): HTMLAnchorElement {
   const live = item.kind === 'terminal' && item.live
   return rosterRow(link(href), {
-    key: `${item.kind}:${item.id}`, kind: item.kind, name: item.title, time: shortTime(item.updatedAt, now),
+    key: `${item.kind}:${item.id}`, kind: item.kind, name: item.title, time: shortTime(item.updatedAt, now), pinned,
     preview: `${terminalEngineName(item.kind === 'terminal' ? item.engine : 'claude')} · ${live ? 'live' : 'ended'}`, ...(live ? { tone: 'live' as const } : {}),
     tile: '<svg aria-hidden="true"><use href="#terminal-icon"/></svg>',
   })

@@ -1,3 +1,5 @@
+import { terminalPinKey, type PinnableTerminal } from '../../client/roster'
+import { TERMINAL_PIN_KEY, TOO_MANY_TERMINALS } from '../../server/terminal-pin-key'
 import { ApiError, segment } from '../client'
 import { arg, countOpt, emit, flag, listOpt, records, stringOpt, UsageError, type Command, type Context } from '../command'
 import { cell, keyValue, relativeAge, table } from '../format'
@@ -92,16 +94,96 @@ function attentionText(value: unknown): string {
   ])
 }
 
+const textList = (value: unknown): string[] => Array.isArray(value) ? value.filter((item): item is string => typeof item === 'string') : []
+
 function terminalsText(value: unknown): string {
   const sessions = records(value, 'sessions')
   if (sessions.length === 0) return 'No live terminals.\n'
+  const pinned = textList(isRecord(value) ? value.pinned : [])
+  const pinMark = (row: Record<string, unknown>): string => {
+    const at = pinned.indexOf(terminalPinKey({ kind: 'terminal', id: String(row.id), sessionId: typeof row.sessionId === 'string' ? row.sessionId : null }))
+    return at < 0 ? '' : ` (pinned ${at + 1})`
+  }
   return table(sessions, [
     { header: 'ID', value: (row) => cell(row.id) },
     { header: 'ENGINE', value: (row) => cell(row.engine) },
     { header: 'AGE', value: (row) => relativeAge(row.createdAt) },
-    { header: 'TITLE', value: (row) => cell(row.title) },
+    { header: 'TITLE', value: (row) => `${cell(row.title)}${pinMark(row)}` },
     { header: 'CWD', value: (row) => cell(row.cwd) },
   ])
+}
+
+async function listTerminals(ctx: Context): Promise<void> {
+  const [terminals, roster] = await Promise.all([ctx.client.get('/api/terminals'), ctx.client.get('/api/roster')])
+  emit(ctx, { ...(isRecord(terminals) ? terminals : {}), pinned: textList(isRecord(roster) ? roster.terminals : []) }, terminalsText)
+}
+
+async function terminalRows(ctx: Context): Promise<PinnableTerminal[]> {
+  return records(await ctx.client.get('/api/history'), 'items').flatMap((item) => (item.kind === 'terminal' || item.kind === 'claude-history') && typeof item.id === 'string'
+    ? [{ kind: item.kind, id: item.id, sessionId: typeof item.sessionId === 'string' ? item.sessionId : null }]
+    : [])
+}
+
+function pinKeyOf(rows: PinnableTerminal[], id: string): string {
+  const row = rows.find((entry) => entry.id === id) ?? rows.find((entry) => entry.sessionId === id)
+  if (row === undefined) throw new UsageError(`No terminal or session ${id}.`)
+  return terminalPinKey(row)
+}
+
+async function pinnedTerminals(ctx: Context): Promise<string[]> {
+  const roster = await ctx.client.get('/api/roster')
+  return textList(isRecord(roster) ? roster.terminals : [])
+}
+
+async function saveTerminalPins(ctx: Context, terminals: string[], done: string): Promise<void> {
+  emit(ctx, await ctx.client.put('/api/roster', { terminals }), () => `${done}\n`)
+}
+
+async function pinTerminal(ctx: Context): Promise<void> {
+  const id = arg(ctx, 'id')
+  const key = pinKeyOf(await terminalRows(ctx), id)
+  const pinned = await pinnedTerminals(ctx)
+  try {
+    await saveTerminalPins(ctx, pinned.includes(key) ? pinned : [...pinned, key], `Terminal ${id} pinned.`)
+  } catch (error) {
+    if (!(error instanceof ApiError) || error.message !== TOO_MANY_TERMINALS) throw error
+    throw new ApiError(error.status, `${error.message} Run \`shiki terminals --json\` to see the pinned keys, then \`shiki terminal unpin <key>\`.`, error.body)
+  }
+}
+
+async function closedTerminalKey(ctx: Context, id: string): Promise<string | null> {
+  const row = (await terminalRows(ctx)).find((entry) => entry.kind === 'terminal' && entry.id === id)
+  if (row !== undefined) return terminalPinKey(row)
+  const session = records(await ctx.client.get('/api/terminals'), 'sessions').find((entry) => entry.id === id)
+  return session === undefined ? null : terminalPinKey({ kind: 'terminal', id, sessionId: typeof session.sessionId === 'string' ? session.sessionId : null })
+}
+
+const errorText = (error: unknown): string => error instanceof Error ? error.message : String(error)
+
+async function closeTerminal(ctx: Context): Promise<void> {
+  const id = arg(ctx, 'id')
+  const lookup = await closedTerminalKey(ctx, id).then((key) => ({ key }), (error: unknown) => ({ error }))
+  emit(ctx, await ctx.client.del(`/api/terminals/${segment(id)}`), keyValue)
+  if ('error' in lookup) return ctx.err(`Warning: terminal ${id} is closed, but its pin could not be checked (${errorText(lookup.error)}). Run \`shiki terminals --json\` to see the pinned keys, then \`shiki terminal unpin <key>\`.\n`)
+  const { key } = lookup
+  if (key === null) return
+  try {
+    const pinned = await pinnedTerminals(ctx)
+    if (pinned.includes(key)) await ctx.client.put('/api/roster', { terminals: pinned.filter((pinnedKey) => pinnedKey !== key) })
+  } catch (error) {
+    ctx.err(`Warning: terminal ${id} is closed, but its pin could not be removed (${errorText(error)}). Run \`shiki terminal unpin ${key}\`.\n`)
+  }
+}
+
+async function unpinTerminal(ctx: Context): Promise<void> {
+  const id = arg(ctx, 'id')
+  const key = TERMINAL_PIN_KEY.test(id) ? id : pinKeyOf(await terminalRows(ctx), id)
+  await saveTerminalPins(ctx, (await pinnedTerminals(ctx)).filter((pinnedKey) => pinnedKey !== key), `Terminal ${id} unpinned.`)
+}
+
+async function orderTerminals(ctx: Context): Promise<void> {
+  const rows = ctx.rest.length === 0 ? [] : await terminalRows(ctx)
+  await saveTerminalPins(ctx, [...new Set(ctx.rest.map((id) => pinKeyOf(rows, id)))], ctx.rest.length === 0 ? 'No terminals are pinned.' : `Pinned: ${ctx.rest.join(', ')}.`)
 }
 
 function modelsText(models: unknown, state: unknown): string {
@@ -224,7 +306,7 @@ export const systemCommands: Command[] = [
     summary: 'Dismiss one waiting item (not permission requests)',
     run: async (ctx) => emit(ctx, await ctx.client.post(`/api/attention/${segment(arg(ctx, 'key'))}/dismiss`), keyValue),
   },
-  { path: ['terminals'], summary: 'List live terminals', run: async (ctx) => emit(ctx, await ctx.client.get('/api/terminals'), terminalsText) },
+  { path: ['terminals'], summary: 'List live terminals, marking the ones pinned in the sidebar', run: listTerminals },
   {
     path: ['terminal', 'new'],
     options: {
@@ -256,9 +338,12 @@ export const systemCommands: Command[] = [
   {
     path: ['terminal', 'close'],
     args: ['id'],
-    summary: 'End a terminal',
-    run: async (ctx) => emit(ctx, await ctx.client.del(`/api/terminals/${segment(arg(ctx, 'id'))}`), keyValue),
+    summary: 'End a terminal, and unpin it from the sidebar',
+    run: closeTerminal,
   },
+  { path: ['terminal', 'pin'], args: ['id'], summary: 'Pin a terminal or Claude session to the top of the Terminals list, after the ones already pinned', run: pinTerminal },
+  { path: ['terminal', 'unpin'], args: ['id'], summary: 'Unpin a terminal or Claude session', run: unpinTerminal },
+  { path: ['terminal', 'order'], args: ['id...'], summary: 'Set the pinned terminals, in this order; no id unpins them all', run: orderTerminals },
   {
     path: ['terminal', 'thread'],
     args: ['id'],

@@ -3,6 +3,7 @@ import { join } from 'node:path'
 import { z } from 'zod'
 import { atomicJson, identifier } from './workflows'
 import { configDir } from './secrets'
+import { MAX_TERMINAL_PINS, TERMINAL_PIN_KEY } from './terminal-pin-key'
 import { BRIDGE_ENGINES } from './jobs-engine-iface'
 import type { EngineName } from './engines'
 
@@ -112,17 +113,29 @@ export async function readRemovedBots(base = configDir()): Promise<Record<string
   }))
 }
 
-const rosterSchema = z.object({ pinned: z.array(z.string()) })
+export type Roster = { pinned: string[]; terminals: string[] }
+const rosterList = z.array(z.string())
 const rosterFile = (base: string) => join(base, 'roster.json')
+let rosterWrites: Promise<unknown> = Promise.resolve()
 
-export async function readRoster(base = configDir()): Promise<{ pinned: string[] }> {
-  const roster = rosterSchema.safeParse(await readJson(rosterFile(base)))
-  return { pinned: roster.success ? roster.data.pinned : [] }
+export async function readRoster(base = configDir()): Promise<Roster> {
+  const stored = await readJson(rosterFile(base))
+  const value = (name: keyof Roster): unknown => typeof stored === 'object' && stored !== null ? (stored as Record<string, unknown>)[name] : undefined
+  const pinned = rosterList.safeParse(value('pinned'))
+  const terminals = value('terminals')
+  const keys = Array.isArray(terminals) ? terminals.filter((key): key is string => typeof key === 'string' && TERMINAL_PIN_KEY.test(key)) : []
+  return { pinned: pinned.success ? pinned.data : [], terminals: [...new Set(keys)].slice(0, MAX_TERMINAL_PINS) }
 }
 
-export async function saveRoster(pinned: string[], base = configDir()): Promise<void> {
-  await mkdir(base, { recursive: true, mode: 0o700 })
-  await atomicJson(rosterFile(base), { pinned })
+export function updateRoster(change: Partial<Roster>, base = configDir()): Promise<Roster> {
+  const write = rosterWrites.then(async () => {
+    const next = { ...await readRoster(base), ...change }
+    await mkdir(base, { recursive: true, mode: 0o700 })
+    await atomicJson(rosterFile(base), next)
+    return next
+  })
+  rosterWrites = write.catch(() => undefined)
+  return write
 }
 
 async function readJson(path: string): Promise<unknown> {

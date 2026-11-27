@@ -3,7 +3,7 @@ import { mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { resolveBotTurn } from '../server/bot-turn'
-import { SHIKIDAN_BOT, SHIKIDAN_BOT_ID, createBotStore, readBotRecents, readRemovedBots, readRoster, resolveBot, saveRoster, type Bot } from '../server/bots'
+import { SHIKIDAN_BOT, SHIKIDAN_BOT_ID, createBotStore, readBotRecents, readRemovedBots, readRoster, resolveBot, updateRoster, type Bot } from '../server/bots'
 
 let configDir: string
 beforeEach(async () => {
@@ -88,14 +88,15 @@ describe('bot store', () => {
   })
 
   test('the roster keeps the pinned ids in order and reads a missing or malformed file as no pins', async () => {
-    expect(await readRoster(configDir)).toEqual({ pinned: [] })
-    await saveRoster(['b', 'a'], configDir)
-    expect(JSON.parse(await readFile(join(configDir, 'roster.json'), 'utf8'))).toEqual({ pinned: ['b', 'a'] })
+    expect(await readRoster(configDir)).toEqual({ pinned: [], terminals: [] })
+    expect(await updateRoster({ pinned: ['b', 'a'] }, configDir)).toEqual({ pinned: ['b', 'a'], terminals: [] })
+    expect(JSON.parse(await readFile(join(configDir, 'roster.json'), 'utf8'))).toEqual({ pinned: ['b', 'a'], terminals: [] })
     expect((await stat(join(configDir, 'roster.json'))).mode & 0o777).toBe(0o600)
-    expect(await readRoster(configDir)).toEqual({ pinned: ['b', 'a'] })
-    for (const bad of ['{nope', '[]', '{"pinned":"a"}', '{"pinned":[1]}']) {
+    expect(await updateRoster({ terminals: ['terminal:t1'] }, configDir)).toEqual({ pinned: ['b', 'a'], terminals: ['terminal:t1'] })
+    expect(await readRoster(configDir)).toEqual({ pinned: ['b', 'a'], terminals: ['terminal:t1'] })
+    for (const bad of ['{nope', '[]', '{"pinned":"a"}', '{"pinned":[1]}', '{"terminals":{}}']) {
       await writeFile(join(configDir, 'roster.json'), bad)
-      expect(await readRoster(configDir), bad).toEqual({ pinned: [] })
+      expect(await readRoster(configDir), bad).toEqual({ pinned: [], terminals: [] })
     }
   })
 
