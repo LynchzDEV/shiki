@@ -38,6 +38,8 @@ function showScreen(name: (typeof screens)[number]): void {
   if (name !== 'history') { beforeHistory = null; $('search').setAttribute('aria-pressed', 'false') }
   if (name !== 'studio' && name !== 'history') beforeStudio = null
   $('open-studio').setAttribute('aria-pressed', String(name === 'studio'))
+  if (name === 'bots' || name === 'bot-config') $('open-bots').setAttribute('aria-current', 'page')
+  else $('open-bots').removeAttribute('aria-current')
   dispatchEvent(new Event('quiet:design'))
   dispatchEvent(new CustomEvent('quiet:screen', { detail: name }))
   for (const screen of screens) $(screen).hidden = screen !== name

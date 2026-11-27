@@ -179,6 +179,14 @@ test('sections list bots by kind', () => {
   expect([...rowOf('Market research').querySelectorAll('.bots-actions button')].map(button => button.textContent || button.getAttribute('aria-label'))).toEqual(['Chat', 'More for Market research'])
 })
 
+test('the Bots footer row shows as current while Bots or bot settings is open', () => {
+  expect(byId('open-bots').getAttribute('aria-current')).toBe('page')
+  dispatchEvent(new window.CustomEvent('quiet:show', { detail: 'bot-config' }))
+  expect(byId('open-bots').getAttribute('aria-current')).toBe('page')
+  dispatchEvent(new window.CustomEvent('quiet:show', { detail: 'welcome' }))
+  expect(byId('open-bots').getAttribute('aria-current')).toBeNull()
+})
+
 test('an empty section stays hidden while searching', async () => {
   bots = BOTS.filter(entry => entry.kind !== 'general')
   await openBots()
