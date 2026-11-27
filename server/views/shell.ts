@@ -48,6 +48,12 @@ const BOT_DIALOGS = `
     <div class="cfg-confirm-list"></div>
     <div class="cfg-confirm-actions"><button type="button" id="cfg-save-cancel">Cancel</button><button type="button" id="cfg-save-go" class="cfg-confirm-primary">Save preset</button></div>
   </dialog>
+  <dialog id="ta-confirm" class="cfg-confirm ta-confirm" aria-labelledby="ta-confirm-head" aria-describedby="ta-confirm-body">
+    <div class="ta-confirm-top"><span class="ta-confirm-tile"></span><strong id="ta-confirm-head" class="cfg-confirm-head"></strong></div>
+    <p id="ta-confirm-body" class="cfg-confirm-body"></p>
+    <div class="cfg-confirm-list"></div>
+    <div class="cfg-confirm-actions"><button type="button" id="ta-confirm-cancel">Cancel</button><button type="button" id="ta-confirm-go" class="cfg-confirm-danger"></button></div>
+  </dialog>
   <dialog id="cfg-leave" class="cfg-confirm" aria-labelledby="cfg-leave-head" aria-describedby="cfg-leave-body">
     <strong id="cfg-leave-head" class="cfg-confirm-head">Leave without saving?</strong>
     <p id="cfg-leave-body" class="cfg-confirm-body"></p>
@@ -129,7 +135,7 @@ const BODY = `
       <button type="button" id="new-chat" class="sb-new"><svg><use href="#plus-icon"/></svg>New chat<span class="sb-new-hint">bot or group</span></button>
       <button type="button" class="sb-new" data-live><svg><use href="#terminal-icon"/></svg>New terminal</button>
       <nav id="sidebar-list" class="sb-list" aria-label="Bots and terminals"></nav>
-      <div class="sb-foot"><button type="button" id="open-bots" class="sb-link" data-show="bots"><svg><use href="#bot-icon"/></svg>Bots</button><button type="button" id="open-connectors" class="sb-link"><svg><use href="#link-icon"/></svg>Connectors</button><button type="button" id="open-marketplace" class="sb-link"><svg><use href="#store-icon"/></svg>Marketplace</button><button type="button" id="open-settings" class="sb-acct" data-dialog="settings" aria-label="Account and settings" title="Account and settings"><span class="sb-ini" aria-hidden="true">Y</span><span class="sb-who"><strong>You</strong><small>Admin</small></span><span class="sb-more"><svg aria-hidden="true"><use href="#more-icon"/></svg></span></button></div>
+      <div class="sb-foot"><button type="button" id="open-bots" class="sb-link" data-show="bots"><svg><use href="#bot-icon"/></svg>Bots</button><button type="button" id="open-connectors" class="sb-link"><svg><use href="#link-icon"/></svg>Connectors</button><button type="button" id="open-marketplace" class="sb-link"><svg><use href="#store-icon"/></svg>Marketplace</button><button type="button" id="open-account" class="sb-acct" aria-haspopup="menu" aria-expanded="false" aria-label="Account" title="Account"><span class="sb-ini" aria-hidden="true">Y</span><span class="sb-who"><strong>You</strong><small>Admin</small></span><span class="sb-more"><svg aria-hidden="true"><use href="#more-icon"/></svg></span></button></div>
     </div>
     <div class="sb-strip">
       <img class="sb-strip-logo" src="/logo-stacked.png" alt="Shikidan">
@@ -142,7 +148,7 @@ const BODY = `
       <button type="button" class="sb-icon" data-click="open-bots" aria-label="Bots" title="Bots"><svg><use href="#bot-icon"/></svg></button>
       <button type="button" class="sb-icon" data-click="open-connectors" aria-label="Connectors" title="Connectors"><svg><use href="#link-icon"/></svg></button>
       <button type="button" class="sb-icon" data-click="open-marketplace" aria-label="Marketplace" title="Marketplace"><svg><use href="#store-icon"/></svg></button>
-      <button type="button" class="sb-icon sb-ini" data-dialog="settings" aria-label="Account and settings" title="Account and settings">Y</button>
+      <button type="button" class="sb-icon sb-ini" data-account aria-haspopup="menu" aria-expanded="false" aria-label="Account" title="Account">Y</button>
     </div>
   </aside>
   <main class="canvas">
@@ -247,6 +253,7 @@ const BODY = `
         </div>
         <div id="cfg-toast" class="toast cfg-toast" role="status" hidden><span></span><button type="button">Undo</button></div>
       </section>
+      <section id="tools-access" class="studio ta" aria-label="Tools and access" hidden><div class="ta-page"></div><div id="ta-toast" class="toast cfg-toast" role="status" hidden><span></span><button type="button">Undo</button></div><dialog id="ta-sheet" class="ta-sheet"></dialog></section>
       <section id="queue-review" class="studio q-review" aria-label="Pick a design" hidden></section>
     </div>
 

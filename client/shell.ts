@@ -8,19 +8,22 @@ import './spirit'
 import { initBotPicker } from './bot-picker'
 import { initBotsScreen } from './bots-screen'
 import { initBotConfig, leaveGuard } from './bot-config'
+import { initToolsAccess } from './tools-access'
+import { initAccountMenu } from './account-menu'
 
 initBotPicker()
 initBotsScreen()
 initBotConfig()
+initToolsAccess()
 
 const $ = (id: string): HTMLElement => document.getElementById(id) as HTMLElement
-const screens = ['welcome', 'history', 'conversation', 'studio', 'plugin', 'marketplace', 'queue', 'queue-review', 'bots', 'bot-config'] as const
+const screens = ['welcome', 'history', 'conversation', 'studio', 'plugin', 'marketplace', 'queue', 'queue-review', 'bots', 'bot-config', 'tools-access'] as const
 const agents = $('agents') as HTMLDialogElement
 const flow = $('flow')
 const message = $('message') as HTMLTextAreaElement
 const composer = $('composer') as HTMLFormElement
 
-const STUDIO_LAYOUT = new Set<string>(['plugin', 'marketplace', 'queue', 'queue-review', 'bots', 'bot-config'])
+const STUDIO_LAYOUT = new Set<string>(['plugin', 'marketplace', 'queue', 'queue-review', 'bots', 'bot-config', 'tools-access'])
 const layoutOf = (name: (typeof screens)[number]): string => STUDIO_LAYOUT.has(name) ? 'studio' : name
 
 const leavingBotConfig = (retry: () => void): boolean => !$('bot-config').hidden && leaveGuard(retry)
@@ -169,6 +172,7 @@ document.querySelector('.sb-foot')?.addEventListener('click', (event) => {
   if (row) dispatchEvent(new CustomEvent('quiet:show', { detail: row.dataset.show }))
 })
 closeSidebarOnPick()
+initAccountMenu()
 setSidebarOpen(rosterStartsOpen(drawerLayout.matches, new URL(location.href)))
 document.querySelector('.canvas')?.toggleAttribute('inert', drawerCovers())
 addEventListener('quiet:sidebar-open', (event) => setSidebarOpen((event as CustomEvent<boolean>).detail))
@@ -198,10 +202,6 @@ $('chat-search').oninput = () => {
 ;($('access-host') as HTMLInputElement).value = location.host
 if (new URLSearchParams(location.search).get('screen') === 'studio') { history.replaceState(null, '', location.pathname); showScreen('studio') }
 
-document.querySelectorAll<HTMLElement>('[data-dialog]').forEach(button => {
-  button.onclick = () => ($(button.dataset.dialog ?? '') as HTMLDialogElement).showModal()
-})
-
 message.onkeydown = (event) => {
   if (enterIntent(event, false) !== 'send') return
   event.preventDefault()
@@ -221,7 +221,7 @@ function closeSidebarOnPick(): void {
   const holdOpen = (): boolean => document.querySelector('.sb-rename, .popover.row-menu') !== null
   const closable = (): boolean => drawer.matches && sidebarOpen() && !holdOpen()
   $('sidebar').addEventListener('click', (event) => {
-    if (closable() && (event.target as Element).closest('.sb-row:not([data-kind="preset"]), .sb-new, .sb-link, .sb-acct')) setSidebarOpen(false)
+    if (closable() && (event.target as Element).closest('.sb-row:not([data-kind="preset"]), .sb-new, .sb-link, .acct-menu .row')) setSidebarOpen(false)
   })
   document.addEventListener('pointerdown', (event) => {
     if (closable() && !(event.target as Element).closest('#sidebar, [data-sidebar-toggle], [data-sidebar-sheet]')) setSidebarOpen(false)

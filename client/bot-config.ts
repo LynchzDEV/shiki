@@ -2,7 +2,7 @@ import { CHARACTERS, COLOURS, DEFAULT_LIMITS, DESCRIPTION_MAX, INSTRUCTIONS_MAX,
 import { relativeTimeLong } from './outcome-strip'
 import { POWER, basename, icon, readFeed, spirit, tag, type PickerBot } from './bot-picker'
 import { confirmRemoveBot, type BotConfigRequest, type BotConfigTarget } from './bots-screen'
-import { PHONE_QUERY, getJson, postJson, providerName, putJson, readArray, readRecord, type ApiResult, type JsonRecord } from './shared'
+import { PHONE_QUERY, getJson, postJson, providerName, putJson, readArray, readRecord, reposIn, type ApiResult, type JsonRecord } from './shared'
 import { createTestChat } from './test-chat'
 
 const SHIKIDAN_BOT_ID = 'shikidan'
@@ -635,8 +635,7 @@ async function loadContext(): Promise<void> {
   providers = readArray(providers_.data.providers).filter(entry => entry.signedIn === true && typeof entry.id === 'string').map(entry => ({ id: String(entry.id), name: text(entry.name) || providerName(String(entry.id)), models: strings(entry.models), live: entry.modelsLive !== false }))
   policy = readRecord(policy_.data.policy) as unknown as Record<string, RolePolicy>
   home = home_.data.ok === true ? text(home_.data.path) : ''
-  const folder = home === '' ? null : await getJson(`/api/queue/folder?path=${encodeURIComponent(home)}`)
-  homeRepos = folder?.ok ? strings(folder.data.repos).map(repo => `${text(folder.data.path) || home}/${repo}`) : []
+  homeRepos = await reposIn(home)
 }
 
 function blankFields(): Fields {

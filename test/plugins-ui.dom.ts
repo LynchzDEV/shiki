@@ -247,19 +247,19 @@ test('the Marketplace button sits after Connectors and before the account in the
   const page = ShellPage({ workspaceDir: '/home/dev' })
   const foot = page.slice(page.indexOf('class="sb-foot"'), page.indexOf('</div>', page.indexOf('class="sb-foot"')))
   expect(foot.indexOf('id="open-marketplace"')).toBeGreaterThan(foot.indexOf('id="open-connectors"'))
-  expect(foot.indexOf('id="open-marketplace"')).toBeLessThan(foot.indexOf('id="open-settings"'))
+  expect(foot.indexOf('id="open-marketplace"')).toBeLessThan(foot.indexOf('id="open-account"'))
   const strip = page.slice(page.indexOf('class="sb-strip"'), page.indexOf('</aside>'))
   expect(strip.indexOf('data-click="open-marketplace"')).toBeGreaterThan(strip.indexOf('data-click="open-connectors"'))
-  expect(strip.indexOf('data-click="open-marketplace"')).toBeLessThan(strip.indexOf('data-dialog="settings"'))
+  expect(strip.indexOf('data-click="open-marketplace"')).toBeLessThan(strip.indexOf('data-account'))
   expect(page).not.toContain('all-history')
   for (const marker of ['<symbol id="store-icon"', '<section id="plugin" class="studio"', '<section id="marketplace" class="studio"', '<dialog id="plugin-launch" class="access-dialog flat"', '/js/plugins.js']) expect(page).toContain(marker)
 })
 
-test('Connectors opens the marketplace until Tools and access exists', async () => {
+test('Connectors no longer opens the marketplace', async () => {
   sent.length = 0
   byId('open-connectors').click()
   await flush(4)
-  expect(sent.filter(request => request.method === 'GET').map(request => request.url)).toContain('/api/plugins/catalog')
+  expect(sent.filter(request => request.method === 'GET').map(request => request.url)).not.toContain('/api/plugins/catalog')
 })
 
 test('the bundled plugins island opens the marketplace through the shell event', async () => {

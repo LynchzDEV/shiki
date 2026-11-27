@@ -214,16 +214,16 @@ test('a failed bots refresh keeps the last known names', async () => {
 
 test('the footer lists Bots, Connectors, Marketplace and the account row, in that order, and so does the rail', () => {
   const foot = doc.querySelector('.sb-foot')!
-  expect([...foot.children].map(child => child.id)).toEqual(['open-bots', 'open-connectors', 'open-marketplace', 'open-settings'])
+  expect([...foot.children].map(child => child.id)).toEqual(['open-bots', 'open-connectors', 'open-marketplace', 'open-account'])
   expect(byId('open-bots').dataset.show).toBe('bots')
   expect(byId('open-connectors').textContent).toBe('Connectors')
   expect(byId('open-marketplace').textContent).toBe('Marketplace')
   expect(byId('open-marketplace').querySelector('use')?.getAttribute('href')).toBe('#store-icon')
   expect(doc.getElementById('all-history')).toBeNull()
-  const rail = [...doc.querySelectorAll<HTMLElement>('.sb-strip .sb-icon')].map(icon => icon.dataset.click ?? icon.dataset.dialog)
-  expect(rail.slice(-4)).toEqual(['open-bots', 'open-connectors', 'open-marketplace', 'settings'])
-  expect(byId('open-settings').dataset.dialog).toBe('settings')
-  expect(byId('open-settings').querySelector('small')?.textContent).toBe('Admin')
+  const rail = [...doc.querySelectorAll<HTMLElement>('.sb-strip .sb-icon')].map(icon => icon.dataset.click ?? (icon.hasAttribute('data-account') ? 'account' : undefined))
+  expect(rail.slice(-4)).toEqual(['open-bots', 'open-connectors', 'open-marketplace', 'account'])
+  expect(byId('open-account').getAttribute('aria-haspopup')).toBe('menu')
+  expect(byId('open-account').querySelector('small')?.textContent).toBe('Admin')
 })
 
 test('the Bots footer row shows the bots view', () => {

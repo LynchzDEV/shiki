@@ -5,7 +5,7 @@ import type { InstalledPlugin } from './plugins/types'
 
 const $ = (id: string): HTMLElement => document.getElementById(id) as HTMLElement
 
-for (const id of ['open-marketplace', 'open-connectors']) $(id).onclick = () => dispatchEvent(new CustomEvent('quiet:show', { detail: 'marketplace' }))
+$('open-marketplace').onclick = () => dispatchEvent(new CustomEvent('quiet:show', { detail: 'marketplace' }))
 
 addEventListener('quiet:show-plugin', (event) => {
   const id = (event as CustomEvent<string>).detail
