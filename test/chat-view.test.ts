@@ -89,6 +89,12 @@ describe('blocked tool calls', () => {
     expect(card.blocked).toEqual({ target: 'Bash · python pricing.py --quarter q3', reason: 'Biz grill bot can’t run commands or change files. It can only talk.' })
   })
 
+  test('the hook error wrapper that real Claude Code adds around the reason still renders the Blocked card', () => {
+    const card = cardOf('Bash', { command: 'ls' }, 'PreToolUse:Bash hook error: Blocked: Guard check can’t run commands or change files. Its only tool is project files.')
+    expect(card.blocked).toEqual({ target: 'Bash · ls', reason: 'Guard check can’t run commands or change files. Its only tool is project files.' })
+    expect(cardOf('mcp__slack__post', {}, 'PreToolUse:mcp__slack__post hook error: Blocked: no').blocked?.reason).toBe('no')
+  })
+
   test('the target falls back to the path, pattern or url, then to the tool name alone', () => {
     expect(cardOf('Read', { file_path: '/work/eiz/a.csv' }, 'Blocked: no').blocked?.target).toBe('Read · /work/eiz/a.csv')
     expect(cardOf('Glob', { pattern: '**/*.ts' }, 'Blocked: no').blocked?.target).toBe('Glob · **/*.ts')

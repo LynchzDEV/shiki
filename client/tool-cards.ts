@@ -42,7 +42,7 @@ const KIND_BY_TITLE: Record<string, ToolCardKind> = {
   Agent: 'agent',
 }
 
-const BLOCKED = 'Blocked: '
+const BLOCKED = /^(?:PreToolUse:\S+ hook error: )?Blocked: /
 const BLOCKED_TARGET_FIELDS = ['file_path', 'path', 'pattern', 'url']
 const OUTPUT_MAX_LINES = 400
 const OUTPUT_MAX_CHARS = 20_000
@@ -133,10 +133,11 @@ export function editDiff(title: string, input: Record<string, unknown>): EditDif
 }
 
 function blockedCall(title: string, input: Record<string, unknown>, result: string): BlockedCall | null {
-  if (!result.startsWith(BLOCKED)) return null
+  const marker = BLOCKED.exec(result)
+  if (marker === null) return null
   const fields = title === 'Bash' ? ['command', ...BLOCKED_TARGET_FIELDS] : BLOCKED_TARGET_FIELDS
   const value = fields.map(field => textOf(input[field])).find(text => text !== '')
-  return { target: value === undefined ? title : `${title} · ${value}`, reason: result.slice(BLOCKED.length) }
+  return { target: value === undefined ? title : `${title} · ${value}`, reason: result.slice(marker[0].length) }
 }
 
 function summaryFor(card: Omit<ToolCard, 'summary'>, title: string, input: Record<string, unknown>, isImage: boolean): string {
