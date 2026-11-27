@@ -495,7 +495,9 @@ test('a pinned bot without chats shows and opens New chat with it', async () => 
 
 test('Move up/down reorders pinned rows', async () => {
   await resetRoster()
-  rosterReply = () => Response.json({ pinned: ['super-dev', 'churn'] })
+  let stored: unknown = { pinned: ['super-dev', 'churn'] }
+  rosterReply = () => Response.json(stored)
+  rosterSave = (body) => { stored = { ...stored as object, ...body as object }; return Response.json(stored) }
   await refresh()
   menuButton('bot:release').click()
   expect(menuItems()).toEqual(['Pin to top'])
