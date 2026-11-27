@@ -624,6 +624,10 @@ moves a preset or general bot to the other kind; a preset stays a preset while b
 On a personal bot,
 .B \-\-tools
 turns off the preset's tools you leave out; a tool the preset doesn't have is refused.
+A personal bot gets its AI, projects and tools from its preset, so edit sends them only when you give them.
+Its model is one of the preset's allowed models, sent only with
+.BR \-\-model ;
+a model the preset doesn't allow is stored as none, and a preset with no allowed models sets the model itself.
 .TP
 .BI "shiki bots remove " id " \fB\-\-yes\fR"
 Delete a bot; chats with it become read\-only and keep its name and look.

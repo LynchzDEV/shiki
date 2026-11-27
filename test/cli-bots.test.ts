@@ -221,6 +221,18 @@ describe('shiki bots', () => {
     expect(h.out()).toContain('updatedAt: 2026-11-27T06:00:00.000Z\n')
   })
 
+  test('bots edit on a personal bot sends back none of what it gets from its preset, and the model only with --model', async () => {
+    const mine = { ...BOT, id: 'mine', kind: 'personal', presetId: 'biz', model: 'sonnet', engine: 'claude', projects: ['/work/eiz'], tools: { read: true, edit: false, web: true }, roles: [] }
+    const h = harness((call) => (call.method === 'GET' ? Response.json({ bot: mine }) : Response.json({ bot: mine })))
+    expect(await main(['bots', 'edit', 'mine', '--description', 'Grills pitches'], h.deps)).toBe(0)
+    const body = h.calls[1]!.body!
+    expect(body).toMatchObject({ name: 'Grill', description: 'Grills pitches', kind: 'personal', presetId: 'biz' })
+    for (const field of ['model', 'engine', 'projects', 'tools']) expect(body).not.toHaveProperty(field)
+    expect(await main(['bots', 'edit', 'mine', '--model', 'opus', '--tools', 'read'], h.deps)).toBe(0)
+    expect(h.calls[3]!.body).toMatchObject({ model: 'opus', tools: { read: true, edit: false, web: false } })
+    expect(h.calls[3]!.body).not.toHaveProperty('engine')
+  })
+
   test('bots show marks projects that no longer exist, and edit leaves that list out of the save', async () => {
     const h = harness(() => Response.json({ bot: { ...BOT, projects: ['/a', '/b'], missingProjects: ['/b'] } }))
     expect(await main(['bots', 'show', 'bot-1'], h.deps)).toBe(0)

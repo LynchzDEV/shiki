@@ -20,6 +20,7 @@ const MEMBER_ROLES = ['biz', 'po', 'dev'] as const
 const POWER_LABEL: Record<string, string> = { talk: 'Talk only', read: 'Reads files', full: 'Full access' }
 const ACCESS_LABEL: Record<string, string> = { allowed: 'allowed', ask: 'asks first', off: 'off' }
 const SERVER_ONLY_FIELDS = ['power', 'usable', 'unavailable', 'missingProjects']
+const FROM_PRESET_FIELDS = ['model', 'engine', 'projects', 'tools']
 const DEFAULT_LOOK = { kind: 'mochi', palette: 'sky' }
 const DEFAULT_LIMITS = { maxRunMinutes: 5, answersPerDay: 0, generalAsks: 3 }
 const TERMINAL_WARNING = "A Dev terminal can read everything on this machine: other people's chats, saved secrets and the API token. Re-run with --yes."
@@ -194,7 +195,8 @@ async function savedBot(ctx: Context, id: string): Promise<Json> {
 
 async function editBot(ctx: Context): Promise<void> {
   const id = arg(ctx, 'id')
-  const bot = await savedBot(ctx, id)
+  const shown = await savedBot(ctx, id)
+  const bot = shown.kind === 'personal' ? Object.fromEntries(Object.entries(shown).filter(([key]) => !FROM_PRESET_FIELDS.includes(key))) : shown
   const kind = stringOpt(ctx, 'kind')
   const saved = await ctx.client.put(botPath(id), { ...bot, ...(await optionFields(ctx, bot)), ...(kind === undefined ? {} : { kind: oneOf(kind, SHARED_KINDS, '--kind') }) })
   emit(ctx, saved, () => `Bot ${id} saved.\n`)
