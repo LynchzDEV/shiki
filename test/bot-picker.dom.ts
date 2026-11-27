@@ -331,8 +331,13 @@ test('quiet:pick-bot preselects that bot', () => {
   expect(chipName()).toBe('Biz grill bot')
   expect(doc.activeElement).toBe(message())
   newChat()
+  toasts.length = 0
   dispatchEvent(new window.CustomEvent('quiet:pick-bot', { detail: { botId: 'hidden' } }))
   expect(chipName()).toBe('Dev builder')
+  dispatchEvent(new window.CustomEvent('quiet:pick-bot', { detail: { botId: 'gone' } }))
+  dispatchEvent(new window.CustomEvent('quiet:pick-bot', { detail: { botId: 'never-made' } }))
+  expect(chipName()).toBe('Dev builder')
+  expect(toasts).toEqual(['Hidden helper is no longer available', 'Old helper is no longer available', 'This bot is no longer available'])
 })
 
 test('a bot removed while the list is open disappears with a toast', () => {

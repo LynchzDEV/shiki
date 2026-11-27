@@ -137,6 +137,7 @@ export function initBotPicker(): void {
   const pickedBot = (): PickerBot | undefined => listed().find(bot => bot.id === picked)
   const isOpen = (): boolean => chip.getAttribute('aria-expanded') === 'true'
   const toast = (detail: string): void => { dispatchEvent(new CustomEvent('quiet:toast', { detail })) }
+  const goneToast = (id: string): void => toast(`${[...feed?.bots ?? [], ...feed?.removed ?? []].find(bot => bot.id === id)?.name ?? 'This bot'} is no longer available`)
   const defaultPick = (): string | null => [feed?.lastBotId ?? null, ...(feed?.recent ?? []), SHIKIDAN_BOT_ID, listed()[0]?.id ?? null].find(isListed) ?? null
 
   function chipState(): Chip {
@@ -324,6 +325,7 @@ export function initBotPicker(): void {
     feed = next
     if (isOpen()) for (const bot of before) if (!isListed(bot.id)) toast(`${bot.name} is no longer available`)
     if (isListed(held)) picked = held
+    else if (held !== null) goneToast(held)
     held = null
     if (!isListed(picked)) picked = defaultPick()
     paintChip()
@@ -392,6 +394,7 @@ export function initBotPicker(): void {
     if (typeof id !== 'string') return
     if (feed === null) held = id
     else if (isListed(id)) pick(id)
+    else goneToast(id)
     message.focus()
   })
   addEventListener('quiet:chat-open', () => {
