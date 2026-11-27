@@ -1,6 +1,6 @@
 import { access, mkdir, readFile, readdir, rm } from 'node:fs/promises'
 import { join } from 'node:path'
-import { z } from 'zod'
+import { z, ZodError } from 'zod'
 import { atomicJson, identifier } from './workflows'
 import { configDir } from './secrets'
 import { MAX_TERMINAL_PINS, TERMINAL_PIN_KEY } from './terminal-pin-key'
@@ -73,10 +73,14 @@ export function createBotStore(base = configDir()) {
   async function get(id: string): Promise<Bot | null> {
     if (id === SHIKIDAN_BOT_ID) return SHIKIDAN_BOT
     if (!identifier.safeParse(id).success) return null
-    try { return botSchema.parse(JSON.parse(await readFile(join(root, `${id}.json`), 'utf8'))) } catch (error) {
-      if ((error as NodeJS.ErrnoException).code === 'ENOENT') return null
-      throw error
+    const file = join(root, `${id}.json`)
+    try { return botSchema.parse(JSON.parse(await readFile(file, 'utf8'))) } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== 'ENOENT') console.error(`skipped bot file ${file}: ${error instanceof ZodError ? error.issues[0]?.message : error instanceof Error ? error.message : String(error)}`)
+      return null
     }
+  }
+  async function stored(id: string): Promise<boolean> {
+    return identifier.safeParse(id).success && access(join(root, `${id}.json`)).then(() => true, () => false)
   }
   async function list(): Promise<Bot[]> {
     const files = await readdir(root).catch((error: NodeJS.ErrnoException) => { if (error.code === 'ENOENT') return []; throw error })
@@ -97,7 +101,7 @@ export function createBotStore(base = configDir()) {
     if (bot) await atomicJson(removedFile(base), { ...await readRemovedBots(base), [bot.id]: { name: bot.name, look: bot.look, removedAt: new Date().toISOString() } })
     await rm(file, { force: true })
   }
-  return { get, list, save, remove }
+  return { get, stored, list, save, remove }
 }
 
 const removedBotSchema = botSchema.pick({ name: true, look: true }).extend({ removedAt: z.string().optional() })

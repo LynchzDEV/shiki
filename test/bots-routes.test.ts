@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test'
-import { mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promises'
+import { exists, mkdir, mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promises'
 import { homedir, tmpdir } from 'node:os'
 import { join } from 'node:path'
 
@@ -648,6 +648,39 @@ describe('POST /api/bots/test', () => {
     const reply = await send(app, 'POST', `/api/jobs/${id}/reply`, { message: 'again', draft: draft() })
     expect(reply.status).toBe(400)
     expect(await reply.json()).toEqual({ error: 'draft bots only run in test chats' })
+  })
+})
+
+describe('a bad bot file', () => {
+  const corrupt = async (id: string): Promise<string> => {
+    const file = join(configDir, 'bots', `${id}.json`)
+    await mkdir(join(configDir, 'bots'), { recursive: true })
+    await writeFile(file, '{ "id": ')
+    return file
+  }
+
+  test('Bots still lists, a new bot still saves, and the bad file can be deleted', async () => {
+    const app = buildApp()
+    const file = await corrupt('broken')
+    const listed = await send(app, 'GET', '/api/bots')
+    expect(listed.status).toBe(200)
+    expect(((await listed.json()) as { bots: Entry[] }).bots.map(entry => entry.id)).toEqual(['shikidan'])
+    expect((await send(app, 'POST', '/api/bots', botFields())).status).toBe(200)
+    const removed = await send(app, 'DELETE', '/api/bots/broken')
+    expect(removed.status).toBe(200)
+    expect(await exists(file)).toBe(false)
+    expect((await send(app, 'DELETE', '/api/bots/broken')).status).toBe(404)
+  })
+
+  test('a personal bot whose preset file is bad shows as no longer available', async () => {
+    const app = buildApp()
+    await createBotStore().save(storedBot({ id: 'mine', name: 'Mine', kind: 'personal', presetId: 'biz', model: null, roles: [] }))
+    await corrupt('biz')
+    const listed = await send(app, 'GET', '/api/bots')
+    expect(listed.status).toBe(200)
+    expect(((await listed.json()) as { bots: Entry[] }).bots.find(entry => entry.id === 'mine')).toMatchObject({ usable: false, unavailable: 'This bot is no longer available' })
+    expect((await send(app, 'GET', '/api/bots/mine')).status).toBe(200)
+    expect((await send(app, 'POST', '/api/bots', botFields({ name: 'Another' }))).status).toBe(200)
   })
 })
 

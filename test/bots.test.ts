@@ -24,6 +24,26 @@ const bot = (overrides: Partial<Bot> = {}) => ({
 })
 
 describe('bot store', () => {
+  test('list skips and logs bot files it cannot parse, and get answers null for them', async () => {
+    const store = createBotStore()
+    await store.save(bot())
+    await writeFile(join(configDir, 'bots', 'broken.json'), '{ "id": ')
+    await writeFile(join(configDir, 'bots', 'odd.json'), JSON.stringify({ id: 'odd', name: '' }))
+    const logged: unknown[][] = []
+    const original = console.error
+    console.error = (...args: unknown[]) => { logged.push(args) }
+    try {
+      expect((await store.list()).map(entry => entry.id)).toEqual([SHIKIDAN_BOT_ID, 'legal'])
+      expect(await store.get('broken')).toBeNull()
+    } finally {
+      console.error = original
+    }
+    expect(logged.map(args => String(args[0])).filter(line => line.includes('broken.json'))).not.toHaveLength(0)
+    expect(logged.map(args => String(args[0])).filter(line => line.includes('odd.json'))).toHaveLength(1)
+    expect(await store.stored('broken')).toBe(true)
+    expect(await store.stored('never-made')).toBe(false)
+  })
+
   test('list includes the built-in Shikidan bot first', async () => {
     const store = createBotStore()
     await store.save(bot())

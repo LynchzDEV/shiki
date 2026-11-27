@@ -110,7 +110,7 @@ export function botsRoutes(manager: JobManager, resolver: EngineResolver): Elysi
     })
     .delete('/api/bots/:id', async ({ params, set }) => {
       if (params.id === SHIKIDAN_BOT.id) { set.status = 400; return { error: 'The Shikidan bot is built in.' } }
-      if (await store().get(params.id) === null) { set.status = 404; return { error: NOT_FOUND } }
+      if (!(await store().stored(params.id))) { set.status = 404; return { error: NOT_FOUND } }
       await store().remove(params.id)
       return { ok: true }
     })
