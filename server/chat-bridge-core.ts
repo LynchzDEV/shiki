@@ -239,6 +239,14 @@ export function guardHookFor(guard: ToolGuard): HookCallback {
   }
 }
 
+// Native Claude Code hides Grep and Glob unless they are named in allowedTools; the guard hook still decides each call.
+const SEARCH_TOOLS = ['Grep', 'Glob']
+
+function allowedToolsFor(guard: ToolGuard | null, launchAllowed: string[]): string[] {
+  if (guard === null || guard.webOnly) return launchAllowed
+  return guard.tools.read === 'off' ? [] : SEARCH_TOOLS
+}
+
 function launchOptions(launch: BridgeLaunch, abortController: AbortController, canUseTool: CanUseTool, spawnClaudeCodeProcess: (options: SpawnOptions) => SpawnedProcess): Options {
   return {
     ...(launch.resumeSessionId === null ? {} : { resume: launch.resumeSessionId }),
@@ -253,7 +261,7 @@ function launchOptions(launch: BridgeLaunch, abortController: AbortController, c
     pathToClaudeCodeExecutable: launch.claudePath,
     abortController,
     canUseTool,
-    allowedTools: launch.toolGuard === null || launch.toolGuard.webOnly ? launch.allowedTools : [],
+    allowedTools: allowedToolsFor(launch.toolGuard, launch.allowedTools),
     ...(launch.toolGuard === null ? {} : { hooks: { PreToolUse: [{ hooks: [guardHookFor(launch.toolGuard)] }] } }),
     spawnClaudeCodeProcess,
   }

@@ -284,6 +284,15 @@ describe('tool guard hook', () => {
     expect(captured.options?.allowedTools).toEqual([])
   })
 
+  test('a guarded bot that reads files names Grep and Glob, which native Claude Code hides otherwise, and the hook still decides them', async () => {
+    for (const read of ['allowed', 'ask'] as const) {
+      const captured: { options?: Options } = {}
+      await bridgeRun(baseLaunch({ toolGuard: guardOf({ read }), allowedTools: ['Bash(x)'] }), harness(), recordingQuery([INIT, resultLine(false)], captured))
+      expect(captured.options?.allowedTools).toEqual(['Grep', 'Glob'])
+      expect((await runHook(captured.options, 'Grep', { pattern: 'x', path: '/etc' })).hookSpecificOutput).toMatchObject({ permissionDecision: 'deny' })
+    }
+  })
+
   test('the fake engine reports a hook deny as a tool error without asking', async () => {
     const h = harness()
     const code = await bridgeRun(baseLaunch({ prompt: 'fixture:blocked', toolGuard: guardOf({}) }), h, fakeQuery(FIXTURES))
