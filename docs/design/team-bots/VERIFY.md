@@ -80,6 +80,10 @@ Still open from earlier tasks (owner checks in the build ledger):
 - Task 12: unusable bots (for example, a preset whose AI is signed out) are hidden from Bots; a phone row tap opens the row menu; count line "N bots · 4 roles"; only the W tool tile; search-miss lines; the blank-only New bot dialog; locked Tools line "Talk only, Web".
 - Task 13: Kind can switch between preset and general; phone bot settings has Back only; Instructions can't show paragraph gaps; general-bot roles error "Pick Biz, PO or Dev."; Codex copy "Always on for Codex bots" and "Codex bots always have all of them on."
 - Task 14: undrawn copy ("No bots yet", "No <Role> bots use it yet", "None added yet", "No MCP servers yet.", the Dev terminal confirm, the turn-off confirm, "Couldn’t load Tools and access."); the phone top-bar ⋯ isn't built.
+- Task 11: while a permission is pending, the chat header says "Thinking…". The mock (ChatMain.dc.html) says "Answering…", and "Waiting for your OK" / "Needs your OK" while it waits.
+- Guarded bots (Talk only, Reads files, or used by a member role) get the Shikidan chat rules too, which tell them to call `curl $SKD_URL` and spawn agents. They can't do either. The spec (line 120) appends the bot's instructions after those rules, so the build keeps them.
+- Full access bots with web off: web off stops only WebSearch and WebFetch. Commands and MCP tools can still reach the web.
+- Upgrading Claude Code: re-run the live guard check below on every Claude Code upgrade. Glob and Grep safety relies on Claude Code not following links, and on it reading brace alternatives the way the guard expands them.
 - Build ruling R18: the per-chat row menu left the sidebar. Rename and Delete moved to the chat header's chat list. Pin to top was dropped.
 - Owner decision D1 is still open ("isn't the project picked with the bot?"). The build follows option A meanwhile.
 
