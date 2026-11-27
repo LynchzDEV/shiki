@@ -212,6 +212,17 @@ describe('path confinement', () => {
       expect(await decideTool(guard(), 'Glob', { pattern, path: project })).toEqual(denied(outside))
   })
 
+  test('a Glob pattern is denied when any brace alternative is absolute, home-based or climbs', async () => {
+    for (const pattern of ['{/etc/*,x}', '{x,~/y}', '{a,{b,/c}}', '{,x}/etc/*', '{.,x}./y', '{,{c,~/d}}/*', '{-..1}etc/*'])
+      expect(await decideTool(guard(), 'Glob', { pattern, path: project }), pattern).toEqual(denied(outside))
+  })
+
+  test('brace alternatives that stay in the project are allowed, and too many alternatives are denied', async () => {
+    for (const pattern of ['{a,b}/*.md', 'src/{x,{y,z}}/*', '{a}', '{a,b', '{a{b,/c}'])
+      expect(await decideTool(guard(), 'Glob', { pattern, path: project }), pattern).toEqual({ decision: 'allow' })
+    expect(await decideTool(guard(), 'Glob', { pattern: '{a,b}'.repeat(12), path: project })).toEqual(denied(outside))
+  })
+
   test('a Grep glob with .. is denied', async () => {
     expect(await decideTool(guard(), 'Grep', { pattern: 'x', glob: '../secret/*' })).toEqual(denied(outside))
     expect(await decideTool(guard(), 'Grep', { pattern: 'x', glob: '*.md' })).toEqual({ decision: 'allow' })

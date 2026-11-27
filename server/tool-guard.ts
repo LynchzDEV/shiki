@@ -57,12 +57,42 @@ function toolsSentence(tools: EffectiveTools): string {
 }
 
 const hasDotDot = (value: string) => value.split(/[\\/]/).includes('..')
+const MAX_GLOB_EXPANSIONS = 256
+const leavesProjects = (pattern: string) => isAbsolute(pattern) || pattern.startsWith('~') || pattern.includes('..')
+
+function globLeavesProjects(pattern: string): boolean {
+  const expanded = expandBraces(pattern, MAX_GLOB_EXPANSIONS)
+  return expanded === null || [pattern, ...expanded].some(leavesProjects)
+}
+
+function expandBraces(pattern: string, limit: number): string[] | null {
+  const start = pattern.indexOf('{')
+  if (start < 0) return [pattern]
+  const cuts = [start]
+  let depth = 0
+  for (let index = start; index < pattern.length; index++) {
+    const char = pattern[index]
+    if (char === '{') depth++
+    else if (char === ',' && depth === 1) cuts.push(index)
+    else if (char === '}' && --depth === 0) {
+      cuts.push(index)
+      const out: string[] = []
+      for (let at = 0; at < cuts.length - 1; at++) {
+        const more = expandBraces(pattern.slice(0, start) + pattern.slice(cuts[at]! + 1, cuts[at + 1]) + pattern.slice(index + 1), limit - out.length)
+        if (more === null || out.push(...more) > limit) return null
+      }
+      return out
+    }
+  }
+  const rest = expandBraces(pattern.slice(start + 1), limit)
+  return rest && rest.map(tail => pattern.slice(0, start + 1) + tail)
+}
 
 async function readsStayInProjects(guard: ToolGuard, toolName: string, input: unknown): Promise<boolean> {
   try {
     const args = (input && typeof input === 'object' ? input : null) as Record<string, unknown> | null
     if (!args) return false
-    if (toolName === 'Glob' && typeof args.pattern === 'string' && (isAbsolute(args.pattern) || args.pattern.startsWith('~') || args.pattern.includes('..'))) return false
+    if (toolName === 'Glob' && typeof args.pattern === 'string' && globLeavesProjects(args.pattern)) return false
     if (toolName === 'Grep' && typeof args.glob === 'string' && args.glob.includes('..')) return false
     const given = args[PATH_FIELDS[toolName]]
     if (given !== undefined && typeof given !== 'string') return false
