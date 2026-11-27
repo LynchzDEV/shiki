@@ -171,13 +171,14 @@ async function readJson(path: string): Promise<unknown> {
   try { return JSON.parse(await readFile(path, 'utf8')) } catch { return null }
 }
 
+export const personalModel = (model: string | null, preset: Bot): string | null => model !== null && preset.allowedModels.includes(model) ? model : null
+
 export async function resolveDraftBot(store: ReturnType<typeof createBotStore>, bot: Bot): Promise<ResolvedBot | { unavailable: string }> {
   if (bot.kind !== 'personal') return engineTools({ ...bot, preset: null })
   const preset = bot.presetId ? await store.get(bot.presetId) : null
   if (!preset || preset.kind !== 'preset') return { unavailable: MISSING_BOT }
-  const modelAllowed = bot.model !== null && (preset.allowedModels.length === 0 || preset.allowedModels.includes(bot.model))
   const instructions = bot.instructions.trim() === '' ? preset.instructions : bot.instructions
-  return engineTools({ ...bot, tools: toolsWithout(preset.tools, bot.toolsOff), projects: preset.projects, engine: preset.engine, model: modelAllowed ? bot.model : preset.model, instructions, preset })
+  return engineTools({ ...bot, tools: toolsWithout(preset.tools, bot.toolsOff), projects: preset.projects, engine: preset.engine, model: personalModel(bot.model, preset) ?? preset.model, instructions, preset })
 }
 
 export async function resolveBot(store: ReturnType<typeof createBotStore>, id: string): Promise<ResolvedBot | { unavailable: string }> {

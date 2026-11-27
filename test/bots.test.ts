@@ -208,6 +208,14 @@ describe('resolveBot', () => {
     expect([before, after].map(entry => 'unavailable' in entry ? null : entry.model)).toEqual(['opus', 'glm-5'])
   })
 
+  test('a personal bot follows the preset model when the preset allows no list, whatever it stored', async () => {
+    const store = createBotStore()
+    await store.save(bot({ id: 'preset-a', model: 'sonnet', allowedModels: [] }))
+    await store.save(bot({ id: 'mine', kind: 'personal', presetId: 'preset-a', model: 'opus' }))
+    const resolved = await resolveBot(store, 'mine')
+    expect('unavailable' in resolved ? null : resolved.model).toBe('sonnet')
+  })
+
   test('a personal bot whose preset was removed is unavailable', async () => {
     const store = createBotStore()
     await store.save(bot({ id: 'preset-a' }))

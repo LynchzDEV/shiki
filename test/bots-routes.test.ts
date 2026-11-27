@@ -128,11 +128,33 @@ describe('POST /api/bots validation', () => {
     expect(bot.engine).toBe('claude')
   })
 
-  test('a personal bot picks only models the preset allows', async () => {
-    await createBotStore().save(storedBot({ id: 'preset-one', kind: 'preset', allowedModels: ['sonnet'] }))
-    const response = await send(buildApp(), 'POST', '/api/bots', botFields({ kind: 'personal', presetId: 'preset-one', model: 'opus' }))
-    expect(response.status).toBe(400)
-    expect(await response.json()).toEqual({ error: "Pick one of the preset's models." })
+  test('a personal bot keeps a model the preset allows and stores an off-list model as null', async () => {
+    await createBotStore().save(storedBot({ id: 'preset-one', kind: 'preset', model: 'sonnet', allowedModels: ['sonnet', 'haiku'] }))
+    const picked = await send(buildApp(), 'POST', '/api/bots', botFields({ kind: 'personal', presetId: 'preset-one', model: 'haiku' }))
+    expect(picked.status).toBe(200)
+    const pickedBot = ((await picked.json()) as { bot: Entry }).bot
+    expect(pickedBot.model).toBe('haiku')
+    expect((await createBotStore().get(pickedBot.id))?.model).toBe('haiku')
+    const offList = await send(buildApp(), 'POST', '/api/bots', botFields({ kind: 'personal', presetId: 'preset-one', model: 'opus', name: 'Other' }))
+    expect(offList.status).toBe(200)
+    const offListBot = ((await offList.json()) as { bot: Entry }).bot
+    expect(offListBot.model).toBe('sonnet')
+    expect((await createBotStore().get(offListBot.id))?.model).toBeNull()
+  })
+
+  test('a personal bot of a preset with no allowed models follows the preset model, through a GET and PUT round trip', async () => {
+    const app = buildApp()
+    await createBotStore().save(storedBot({ id: 'preset-one', kind: 'preset', model: 'sonnet', allowedModels: [], projects: [] }))
+    await createBotStore().save(storedBot({ id: 'mine', kind: 'personal', presetId: 'preset-one', model: 'opus', roles: [], projects: [] }))
+    const { bot: shown } = (await (await send(app, 'GET', '/api/bots/mine')).json()) as { bot: Entry & Record<string, unknown> }
+    expect(shown.model).toBe('sonnet')
+    const { power: _power, usable: _usable, unavailable: _unavailable, missingProjects: _missing, ...echo } = shown
+    expect((await send(app, 'PUT', '/api/bots/mine', { ...echo, name: 'Renamed' })).status).toBe(200)
+    expect(await createBotStore().get('mine')).toMatchObject({ name: 'Renamed', model: null })
+    expect((await send(app, 'PUT', '/api/bots/preset-one', { model: 'opus' })).status).toBe(200)
+    const { bot: after } = (await (await send(app, 'GET', '/api/bots/mine')).json()) as { bot: Entry }
+    expect(after.model).toBe('opus')
+    expect(await createBotStore().get('mine')).toMatchObject({ model: null })
   })
 
   test('a personal bot saves its preset engine, not the body engine', async () => {

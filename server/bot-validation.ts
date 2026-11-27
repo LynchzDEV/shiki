@@ -1,5 +1,5 @@
 import { createConnectionStore } from './agent-connections'
-import { BOT_TOOLS, PHASE1_ROLE, SHIKIDAN_BOT_ID, botSchema, botUsableBy, createBotStore, engineTools, missingProjects, resolveDraftBot, toolsWithout, type Bot, type BotTool, type ResolvedBot, type Role } from './bots'
+import { BOT_TOOLS, PHASE1_ROLE, SHIKIDAN_BOT_ID, botSchema, botUsableBy, createBotStore, engineTools, missingProjects, personalModel, resolveDraftBot, toolsWithout, type Bot, type BotTool, type ResolvedBot, type Role } from './bots'
 import { engineSignedIn } from './engine-availability'
 import type { EngineName } from './engines'
 import { BRIDGE_ENGINES } from './jobs-engine-iface'
@@ -35,11 +35,10 @@ export async function validateBotInput(input: unknown, identity: BotIdentity, st
     const preset = bot.presetId && bot.presetId !== SHIKIDAN_BOT_ID ? await store.get(bot.presetId) : null
     if (!preset || preset.kind !== 'preset') return bad('Pick a preset to make this bot from.')
     if (!botUsableBy({ ...preset, preset: null }, PHASE1_ROLE)) return bad("This preset isn't shared with your role.")
-    if (bot.model !== null && preset.allowedModels.length > 0 && !preset.allowedModels.includes(bot.model)) return bad("Pick one of the preset's models.")
     const presetTools = engineTools(preset).tools
     const toolsOff = BOT_TOOLS.filter(tool => presetTools[tool] ? !bot.tools[tool] : bot.toolsOff?.includes(tool))
     const gone = await missingProjects(preset.projects)
-    bot = { ...bot, tools: toolsWithout(presetTools, toolsOff), toolsOff, projects: preset.projects.filter(project => !gone.includes(project)), engine: preset.engine, roles: [] }
+    bot = { ...bot, model: personalModel(bot.model, preset), tools: toolsWithout(presetTools, toolsOff), toolsOff, projects: preset.projects.filter(project => !gone.includes(project)), engine: preset.engine, roles: [] }
   }
   const status = (await engineStatus())(bot.engine)
   if (!status.signedIn) return bad(`${status.name} isn't signed in on this server.`)
