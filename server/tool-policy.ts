@@ -1,6 +1,6 @@
 import { readFile } from 'node:fs/promises'
 import { join, resolve } from 'node:path'
-import { z } from 'zod'
+import { z, ZodError } from 'zod'
 import { atomicJson } from './workflows'
 import { configDir } from './secrets'
 import { BOT_TOOLS, ROLES, missingProjects, type BotTool, type ResolvedBot, type Role } from './bots'
@@ -24,6 +24,12 @@ export const DEFAULT_POLICY: Policy = {
   dev: { read: 'allowed', edit: 'off', web: 'allowed', readProjects: [], terminal: 'off' },
 }
 
+export const ALL_OFF_POLICY: Policy = {
+  biz: { read: 'off', edit: 'off', web: 'off', readProjects: [] },
+  po: { read: 'off', edit: 'off', web: 'off', readProjects: [] },
+  dev: { read: 'off', edit: 'off', web: 'off', readProjects: [], terminal: 'off' },
+}
+
 export class PolicyError extends Error {}
 
 const access = z.enum(['allowed', 'ask', 'off'])
@@ -44,7 +50,10 @@ export async function readPolicy(base = configDir()): Promise<Policy> {
     if ((error as NodeJS.ErrnoException).code === 'ENOENT') return structuredClone(DEFAULT_POLICY)
     throw error
   }
-  return storedSchema.parse(JSON.parse(raw))
+  try { return storedSchema.parse(JSON.parse(raw)) } catch (error) {
+    console.error(`${policyFile(base)} is unreadable, so every member tool is off until it is saved again: ${error instanceof ZodError ? error.issues[0]?.message : error instanceof Error ? error.message : String(error)}`)
+    return structuredClone(ALL_OFF_POLICY)
+  }
 }
 
 function assertMemberRole(role: string): asserts role is MemberRole {

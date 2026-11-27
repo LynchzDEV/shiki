@@ -651,6 +651,28 @@ describe('POST /api/bots/test', () => {
   })
 })
 
+describe('a bad tool-policy.json', () => {
+  test('keeps Bots, the plain Shikidan chat and Tools and access working, and one PUT repairs the file', async () => {
+    await writeFile(join(configDir, 'tool-policy.json'), '{ "biz": { "edit": "allowed" } }')
+    const manager = createJobManager()
+    const app = buildApp(manager, capture([]))
+    const bots = await send(app, 'GET', '/api/bots')
+    expect(bots.status).toBe(200)
+    expect(((await bots.json()) as { bots: Entry[] }).bots[0]).toMatchObject({ id: 'shikidan', usable: true })
+    const chat = await send(app, 'POST', '/api/jobs', { purpose: 'chat', engine: 'claude', cwd: repo, prompt: 'hi' })
+    expect(chat.status).toBe(200)
+    const { id } = (await chat.json()) as { id: string }
+    await waitUntil(() => manager.getJob(id)?.status !== 'running')
+    const policy = await send(app, 'GET', '/api/policy')
+    expect(policy.status).toBe(200)
+    expect(((await policy.json()) as { policy: { biz: { read: string } } }).policy.biz.read).toBe('off')
+    const fixed = await send(app, 'PUT', '/api/policy', { role: 'biz', tool: 'read', access: 'allowed' })
+    expect(fixed.status).toBe(200)
+    const stored = JSON.parse(await readFile(join(configDir, 'tool-policy.json'), 'utf8')) as { biz: { read: string; edit: string; web: string } }
+    expect(stored.biz).toMatchObject({ read: 'allowed', edit: 'off', web: 'off' })
+  })
+})
+
 describe('bot names and new personal bots', () => {
   const preset = (overrides: Partial<Bot> = {}): Bot => storedBot({ id: 'biz', name: 'Biz preset', kind: 'preset', tools: { read: false, edit: false, web: false }, projects: [], ...overrides })
   const personal = (name: string) => botFields({ kind: 'personal', presetId: 'biz', name, model: null })

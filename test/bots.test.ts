@@ -194,6 +194,13 @@ describe('resolveBotTurn with a draft', () => {
     expect(turn?.guard).not.toBeNull()
   })
 
+  test('a bad tool-policy.json leaves a member bot with every tool off and the built-in bot working', async () => {
+    await writeFile(join(configDir, 'tool-policy.json'), '{ broken')
+    const member = await resolveBotTurn(configDir, 'legal', configDir, bot({ kind: 'general', roles: ['admin', 'dev'] }), 'dev')
+    expect(member?.guard?.tools).toEqual({ read: 'off', edit: 'off', web: 'off' })
+    expect(await resolveBotTurn(configDir, SHIKIDAN_BOT_ID, configDir)).toMatchObject({ builtIn: true, guard: null })
+  })
+
   test('the built-in bot without a draft has no guard', async () => {
     const turn = await resolveBotTurn(configDir, SHIKIDAN_BOT_ID, configDir)
     expect(turn).toMatchObject({ builtIn: true, guard: null })

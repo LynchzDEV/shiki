@@ -1,10 +1,10 @@
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test'
-import { access, mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { access, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import type { ResolvedBot } from '../server/bots'
 import {
-  DEFAULT_POLICY, PolicyError, effectiveProjects, effectiveTools, mayOpenTerminal, powerTag, readPolicy, setAccess, setReadProjects,
+  ALL_OFF_POLICY, DEFAULT_POLICY, PolicyError, effectiveProjects, effectiveTools, mayOpenTerminal, powerTag, readPolicy, setAccess, setReadProjects,
   type Policy,
 } from '../server/tool-policy'
 
@@ -129,9 +129,36 @@ describe('readPolicy', () => {
     expect(stored.dev.terminal).toBe('off')
   })
 
-  test('rejects a stored file that grants a member edit', async () => {
+  test('a stored file that grants a member edit fails closed to every member tool off', async () => {
     await writeFile(join(configDir, 'tool-policy.json'), JSON.stringify({ biz: { edit: 'allowed' } }))
-    await expect(readPolicy()).rejects.toThrow()
+    expect(await readPolicy()).toEqual(ALL_OFF_POLICY)
+  })
+
+  test('a file that is not JSON fails closed and logs one line', async () => {
+    await writeFile(join(configDir, 'tool-policy.json'), '{ "biz": ')
+    const logged: unknown[][] = []
+    const original = console.error
+    console.error = (...args: unknown[]) => { logged.push(args) }
+    try {
+      expect(await readPolicy()).toEqual(ALL_OFF_POLICY)
+    } finally {
+      console.error = original
+    }
+    expect(logged).toHaveLength(1)
+    expect(String(logged[0]![0])).toContain('tool-policy.json')
+  })
+
+  test('the all-off policy turns every member tool and terminal off', () => {
+    for (const role of ['biz', 'po', 'dev'] as const) expect(ALL_OFF_POLICY[role]).toMatchObject({ read: 'off', edit: 'off', web: 'off', readProjects: [] })
+    expect(ALL_OFF_POLICY.dev.terminal).toBe('off')
+  })
+
+  test('one change rewrites a bad file as a valid one, starting from all off', async () => {
+    await writeFile(join(configDir, 'tool-policy.json'), 'not json')
+    await setAccess('biz', 'web', 'allowed')
+    const stored = JSON.parse(await readFile(join(configDir, 'tool-policy.json'), 'utf8')) as Policy
+    expect(stored).toEqual({ ...ALL_OFF_POLICY, biz: { ...ALL_OFF_POLICY.biz, web: 'allowed' } })
+    expect(await readPolicy()).toEqual(stored)
   })
 
   test('returns a copy, not the shared defaults', async () => {
@@ -140,9 +167,9 @@ describe('readPolicy', () => {
     expect((await readPolicy()).biz.web).toBe('allowed')
   })
 
-  test('rejects a stored file with an unknown access value', async () => {
+  test('a stored file with an unknown access value fails closed', async () => {
     await writeFile(join(configDir, 'tool-policy.json'), JSON.stringify({ biz: { web: 'maybe' } }))
-    await expect(readPolicy()).rejects.toThrow()
+    expect(await readPolicy()).toEqual(ALL_OFF_POLICY)
   })
 })
 

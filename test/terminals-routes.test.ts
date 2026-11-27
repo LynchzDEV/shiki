@@ -534,6 +534,14 @@ describe('POST /api/terminals with resumeSessionId', () => {
 describe('terminal routes by role', () => {
   const asRole = (role: 'biz' | 'dev') => new Elysia().use(terminalsRoutes(registry, { roleOf: () => role }))
 
+  test('a bad tool-policy.json still lets admin open a terminal and keeps dev out', async () => {
+    await Bun.write(join(configDir, 'tool-policy.json'), '{ "dev": { "terminal": "allowed" ')
+    const created = await buildApp().handle(request('/api/terminals', 'POST', LOCAL, { engine: 'claude', cwd: repo }))
+    expect(created.status).toBe(200)
+    registry.kill(((await created.json()) as { id: string }).id)
+    expect((await asRole('dev').handle(request('/api/terminals', 'POST', LOCAL, { engine: 'claude', cwd: repo }))).status).toBe(403)
+  })
+
   test('terminal routes refuse a role that may not open terminals', async () => {
     const response = await asRole('biz').handle(request('/api/terminals', 'POST', LOCAL, { engine: 'claude', cwd: repo }))
     expect(response.status).toBe(403)
