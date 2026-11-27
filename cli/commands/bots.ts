@@ -21,6 +21,7 @@ const POWER_LABEL: Record<string, string> = { talk: 'Talk only', read: 'Reads fi
 const ACCESS_LABEL: Record<string, string> = { allowed: 'allowed', ask: 'asks first', off: 'off' }
 const SERVER_ONLY_FIELDS = ['power', 'usable', 'unavailable', 'missingProjects']
 const FROM_PRESET_FIELDS = ['model', 'engine', 'projects', 'tools']
+const SETTINGS_FIELDS = ['description', 'kind', 'look', 'engine', 'model', 'allowedModels', 'instructions', 'starters', 'tools', 'projects', 'roles', 'canAsk', 'limits']
 const DEFAULT_LOOK = { kind: 'mochi', palette: 'sky' }
 const DEFAULT_LIMITS = { maxRunMinutes: 5, answersPerDay: 0, generalAsks: 3 }
 const TERMINAL_WARNING = "A Dev terminal can read everything on this machine: other people's chats, saved secrets and the API token. Re-run with --yes."
@@ -201,6 +202,20 @@ async function editBot(ctx: Context): Promise<void> {
   emit(ctx, saved, () => `Bot ${id} saved.\n`)
 }
 
+function copyOf(bot: Json, name: string): Json {
+  if (bot.kind !== 'personal') return { name, ...Object.fromEntries(SETTINGS_FIELDS.map((key) => [key, bot[key]])), presetId: null }
+  return {
+    name, description: '', kind: 'personal', presetId: bot.presetId, look: bot.look, engine: bot.engine, model: bot.model,
+    allowedModels: [], instructions: bot.instructions, starters: [], tools: Object.fromEntries(TOOLS.map((tool) => [tool, true])), projects: [], roles: [], canAsk: bot.canAsk, limits: DEFAULT_LIMITS,
+  }
+}
+
+async function duplicateBot(ctx: Context): Promise<void> {
+  const id = arg(ctx, 'id')
+  const saved = await ctx.client.post('/api/bots', copyOf(await savedBot(ctx, id), arg(ctx, 'name')))
+  emit(ctx, saved, () => `Bot ${cell(botOf(saved).id)} added as a copy of ${id}.\n`)
+}
+
 async function removeBot(ctx: Context): Promise<void> {
   const id = arg(ctx, 'id')
   if (!flag(ctx, 'yes')) throw new UsageError(`This deletes bot ${id}; chats with it become read-only. Re-run with --yes.`)
@@ -226,9 +241,19 @@ async function chatWithBot(ctx: Context): Promise<number> {
 async function testBot(ctx: Context): Promise<void> {
   const id = arg(ctx, 'id')
   const message = await textArg(ctx, 'message')
-  const draft = await savedBot(ctx, id)
-  const role = stringOpt(ctx, 'as')
-  const started = await ctx.client.post('/api/bots/test', { draft: { ...draft, id }, message, cwd: stringOpt(ctx, 'cwd') ?? ctx.cwd, ...(role === undefined ? {} : { role: oneOf(role, ROLES, '--as') }) })
+  const draft = { ...await savedBot(ctx, id), id }
+  const as = stringOpt(ctx, 'as')
+  const role = as === undefined ? {} : { role: oneOf(as, ROLES, '--as') }
+  const thread = stringOpt(ctx, 'chat')
+  if (thread !== undefined) {
+    const reply = await ctx.client.post(`/api/jobs/${segment(thread)}/reply`, { message, draft, ...role })
+    const replyId = cell(isRecord(reply) ? reply.id : undefined)
+    emit(ctx, reply, () => isRecord(reply) && reply.queued === true
+      ? `Message queued in test chat ${thread}; it sends when the current reply finishes.\n`
+      : `Reply ${replyId} started in test chat ${thread}. Follow it with: shiki job follow ${replyId}\n`)
+    return
+  }
+  const started = await ctx.client.post('/api/bots/test', { draft, message, cwd: stringOpt(ctx, 'cwd') ?? ctx.cwd, ...role })
   const chatId = cell(isRecord(started) ? started.id : undefined)
   emit(ctx, started, () => `Test chat ${chatId} started (not saved to history). Follow it with: shiki job follow ${chatId}\n`)
 }
@@ -288,6 +313,7 @@ export const botCommands: Command[] = [
     run: addBot,
   },
   { path: ['bots', 'edit'], args: ['id'], summary: 'Change a bot; only the options you give change', options: { name: { type: 'string', description: 'new name', placeholder: 'NAME' }, kind: { type: 'string', description: 'preset or general; a personal bot keeps its kind', placeholder: 'KIND' }, ...BOT_OPTIONS }, run: editBot },
+  { path: ['bots', 'duplicate'], args: ['id', 'name'], summary: 'Make a new bot from a copy of a bot, with a new name', run: duplicateBot },
   { path: ['bots', 'remove'], args: ['id'], summary: 'Delete a bot (needs --yes)', options: YES_OPTION, run: removeBot },
   {
     path: ['bots', 'chat'], args: ['id', 'prompt'], summary: 'Start a chat with a bot (- reads stdin)',
@@ -296,7 +322,11 @@ export const botCommands: Command[] = [
   },
   {
     path: ['bots', 'test'], args: ['id', 'message'], summary: 'Try the saved bot in a chat that is not kept in history',
-    options: { ...CWD_OPTION, as: { type: 'string', description: 'role to test as: admin, or a role the bot is shared with (default: admin)', placeholder: 'ROLE' } },
+    options: {
+      ...CWD_OPTION,
+      as: { type: 'string', description: 'role to test as: admin, or a role the bot is shared with (default: admin)', placeholder: 'ROLE' },
+      chat: { type: 'string', description: 'test chat to continue, with the bot as saved now', placeholder: 'ID' },
+    },
     run: testBot,
   },
   { path: ['access'], summary: 'Show what each role may let bots use', run: showPolicy },

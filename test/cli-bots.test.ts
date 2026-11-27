@@ -270,6 +270,44 @@ describe('shiki bots', () => {
     }
   })
 
+  test('bots duplicate copies a personal bot the way the New bot dialog does', async () => {
+    const mine = { ...BOT, id: 'mine', name: 'Grill', kind: 'personal', presetId: 'biz', look: { kind: 'kitsune', palette: 'peach' }, model: 'opus', instructions: 'Grill me.', starters: ['Go'], canAsk: ['super-dev'], roles: [], projects: ['/work/eiz'], toolsOff: ['web'], updatedAt: '2026-11-01T00:00:00.000Z' }
+    const h = harness((call) => (call.method === 'GET' ? Response.json({ bot: mine }) : Response.json({ bot: { ...mine, id: 'bot-copy', name: 'Grill two' } })))
+    expect(await main(['bots', 'duplicate', 'mine', 'Grill two'], h.deps)).toBe(0)
+    expect(h.calls[1]!.method).toBe('POST')
+    expect(h.calls[1]!.path).toBe('/api/bots')
+    expect(h.calls[1]!.body).toEqual({
+      name: 'Grill two', description: '', kind: 'personal', presetId: 'biz', look: { kind: 'kitsune', palette: 'peach' }, engine: 'claude', model: 'opus',
+      allowedModels: [], instructions: 'Grill me.', starters: [], tools: { read: true, edit: true, web: true }, projects: [], roles: [], canAsk: ['super-dev'],
+      limits: { maxRunMinutes: 5, answersPerDay: 0, generalAsks: 3 },
+    })
+    expect(h.out()).toBe('Bot bot-copy added as a copy of mine.\n')
+  })
+
+  test('bots duplicate copies a preset or general bot the way bot settings does', async () => {
+    const preset = { ...BOT, allowedModels: ['sonnet'], starters: ['Hi'], projects: ['/work/eiz'], canAsk: ['super-dev'], toolsOff: [], updatedAt: '2026-11-01T00:00:00.000Z', missingProjects: [] }
+    const h = harness((call) => (call.method === 'GET' ? Response.json({ bot: preset }) : Response.json({ bot: { ...preset, id: 'bot-copy' } })))
+    expect(await main(['bots', 'duplicate', 'bot-1', 'Grill copy'], h.deps)).toBe(0)
+    expect(h.calls[1]!.body).toEqual({
+      name: 'Grill copy', description: '', kind: 'preset', presetId: null, look: { kind: 'mochi', palette: 'sky' }, engine: 'claude', model: 'sonnet', allowedModels: ['sonnet'],
+      instructions: '', starters: ['Hi'], tools: { read: true, edit: false, web: false }, projects: ['/work/eiz'], roles: ['biz'], canAsk: ['super-dev'],
+      limits: { maxRunMinutes: 5, answersPerDay: 0, generalAsks: 3 },
+    })
+  })
+
+  test('bots test --chat continues a test chat with the saved bot as the draft', async () => {
+    const h = harness((call) => (call.method === 'GET' ? Response.json({ bot: BOT }) : Response.json({ id: 'job-6' })))
+    expect(await main(['bots', 'test', 'bot-1', 'and now?', '--chat', 'job-5', '--as', 'biz'], h.deps)).toBe(0)
+    expect(h.calls[1]!.method).toBe('POST')
+    expect(h.calls[1]!.path).toBe('/api/jobs/job-5/reply')
+    expect(h.calls[1]!.body).toEqual({ message: 'and now?', draft: { ...Object.fromEntries(Object.entries(BOT).filter(([key]) => !['power', 'usable', 'unavailable'].includes(key))), id: 'bot-1' }, role: 'biz' })
+    expect(h.out()).toBe('Reply job-6 started in test chat job-5. Follow it with: shiki job follow job-6\n')
+    const busy = harness((call) => (call.method === 'GET' ? Response.json({ bot: BOT }) : Response.json({ queued: true, item: { id: 'q1' } }, { status: 202 })))
+    expect(await main(['bots', 'test', 'bot-1', 'one more', '--chat', 'job-5'], busy.deps)).toBe(0)
+    expect(busy.calls[1]!.body).not.toHaveProperty('role')
+    expect(busy.out()).toBe('Message queued in test chat job-5; it sends when the current reply finishes.\n')
+  })
+
   test('bots test --as runs the test as that role', async () => {
     const h = harness((call) => (call.method === 'GET' ? Response.json({ bot: BOT }) : Response.json({ id: 'job-5' })))
     expect(await main(['bots', 'test', 'bot-1', 'hi', '--as', 'biz'], h.deps)).toBe(0)

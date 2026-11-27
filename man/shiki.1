@@ -635,6 +635,11 @@ Its model is one of the preset's allowed models, sent only with
 .BR \-\-model ;
 a model the preset doesn't allow is stored as none, and a preset with no allowed models sets the model itself.
 .TP
+.BI "shiki bots duplicate " "id name"
+Make a new bot from a copy of a bot, as Duplicate on the Bots screen does.
+A copy of a personal bot keeps its preset, look, model, instructions and the general bots it may ask, and starts with every tool its preset allows;
+a copy of a preset or general bot keeps all its settings.
+.TP
 .BI "shiki bots remove " id " \fB\-\-yes\fR"
 Delete a bot; chats with it become read\-only and keep its name and look.
 .TP
@@ -642,10 +647,12 @@ Delete a bot; chats with it become read\-only and keep its name and look.
 Start a chat with a bot
 .RB ( \- " reads stdin)."
 .TP
-.BI "shiki bots test " "id message" " \fR[\fB\-\-cwd\fR \fIdir\fR] [\fB\-\-as\fR \fIrole\fR]"
+.BI "shiki bots test " "id message" " \fR[\fB\-\-cwd\fR \fIdir\fR] [\fB\-\-as\fR \fIrole\fR] [\fB\-\-chat\fR \fIid\fR]"
 Try the saved bot in a chat that is not kept in history.
 .B \-\-as
 runs it with that role's tools and projects: admin (the default) or a role the bot is shared with.
+.B \-\-chat
+sends the message to that test chat instead of starting one, with the bot as saved now; while a reply is running the message waits until it finishes.
 .TP
 .BR "shiki access" ", " "shiki access show"
 What each role lets bots use: one row per tool, one column per role, then the projects each role may read.
