@@ -512,6 +512,21 @@ test('deleting asks to confirm', async () => {
   expect(rowOf('Docs gardener')).toBeUndefined()
 })
 
+test('removing a bot that was already deleted elsewhere counts as removed', async () => {
+  deleteReply = () => {
+    bots = bots.filter(entry => entry.id !== 'po-notes')
+    return Response.json({ error: 'bot not found' }, { status: 404 })
+  }
+  openMenu('PO notes')
+  menuItem('Remove…').click()
+  byId('bot-remove-confirm').click()
+  await flush()
+  expect(deletes.at(-1)).toBe('po-notes')
+  expect(confirm().open).toBe(false)
+  expect(byId('bot-remove-error').hidden).toBe(true)
+  expect(rowOf('PO notes')).toBeUndefined()
+})
+
 test("remove confirm counts the bot's chats", async () => {
   expect(await removeCopy('Docs gardener')).toEqual(['Remove Docs gardener?', 'Its 3 chats stay in your history but become read-only. This can’t be undone.', 'Remove bot'])
   expect(await removeCopy('Release captain')).toEqual(['Remove Release captain?', 'Its 1 chat stays in your history but becomes read-only. This can’t be undone.', 'Remove bot'])

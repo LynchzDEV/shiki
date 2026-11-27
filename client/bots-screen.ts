@@ -86,7 +86,7 @@ async function removeConfirmed(): Promise<void> {
   const { bot, settle } = removing
   const button = $<HTMLButtonElement>('bot-remove-confirm')
   button.disabled = true
-  const ok = await fetch(`/api/bots/${encodeURIComponent(bot.id)}`, { method: 'DELETE' }).then(response => response.ok, () => false)
+  const ok = await fetch(`/api/bots/${encodeURIComponent(bot.id)}`, { method: 'DELETE' }).then(response => response.ok || response.status === 404, () => false)
   button.disabled = false
   if (!ok) { $('bot-remove-error').hidden = false; return }
   removing = null
