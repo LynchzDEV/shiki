@@ -61,7 +61,19 @@ function assertMemberRole(role: string): asserts role is MemberRole {
   if (!MEMBER_ROLES.includes(role as MemberRole)) throw new PolicyError('Unknown role or tool.')
 }
 
-export async function setAccess(role: Role, tool: string, level: Access, base = configDir()): Promise<Policy> {
+let policyWrites: Promise<unknown> = Promise.resolve()
+
+function queued(change: () => Promise<Policy>): Promise<Policy> {
+  const write = policyWrites.then(change)
+  policyWrites = write.catch(() => undefined)
+  return write
+}
+
+export function setAccess(role: Role, tool: string, level: Access, base = configDir()): Promise<Policy> {
+  return queued(() => changeAccess(role, tool, level, base))
+}
+
+async function changeAccess(role: Role, tool: string, level: Access, base: string): Promise<Policy> {
   assertMemberRole(role)
   if (!access.safeParse(level).success) throw new PolicyError('Unknown access level.')
   const policy = await readPolicy(base)
@@ -78,10 +90,12 @@ export async function setAccess(role: Role, tool: string, level: Access, base = 
   return save({ ...policy, [role]: { ...policy[role], [tool]: level } }, base)
 }
 
-export async function setReadProjects(role: Role, projects: string[], base = configDir()): Promise<Policy> {
-  assertMemberRole(role)
-  const policy = await readPolicy(base)
-  return save({ ...policy, [role]: { ...policy[role], readProjects: z.array(z.string().min(1).max(1024)).max(100).parse(projects) } }, base)
+export function setReadProjects(role: Role, projects: string[], base = configDir()): Promise<Policy> {
+  return queued(async () => {
+    assertMemberRole(role)
+    const policy = await readPolicy(base)
+    return save({ ...policy, [role]: { ...policy[role], readProjects: z.array(z.string().min(1).max(1024)).max(100).parse(projects) } }, base)
+  })
 }
 
 async function save(policy: Policy, base: string): Promise<Policy> {

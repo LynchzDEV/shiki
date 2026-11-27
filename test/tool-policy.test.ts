@@ -105,6 +105,16 @@ describe('setAccess', () => {
   })
 })
 
+describe('concurrent policy changes', () => {
+  test('three changes to different roles and fields at once all survive', async () => {
+    await Promise.all([setAccess('biz', 'web', 'off'), setReadProjects('po', ['/home/a/kchat']), setAccess('dev', 'terminal', 'ask')])
+    const stored = await readPolicy()
+    expect(stored.biz.web).toBe('off')
+    expect(stored.po.readProjects).toEqual(['/home/a/kchat'])
+    expect(stored.dev.terminal).toBe('ask')
+  })
+})
+
 describe('setReadProjects', () => {
   test('stores the list for a member role', async () => {
     const stored = await setReadProjects('po', ['/home/a/kchat'])
