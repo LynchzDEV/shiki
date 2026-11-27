@@ -65,6 +65,17 @@ describe('capability mapping', () => {
     expect(await decideTool(talkOnly, 'ExitPlanMode', {})).toEqual({ decision: 'allow' })
   })
 
+  test('ToolSearch is allowed for every guarded bot, and the tool it loads is still guarded', async () => {
+    const talkOnly = guard({ read: 'off', web: 'allowed' })
+    const readsFiles = guard()
+    const webOff = guard({ read: 'allowed', edit: 'allowed', web: 'off' })
+    for (const bot of [talkOnly, readsFiles, webOff])
+      expect(await decideTool(bot, 'ToolSearch', { query: 'select:WebSearch' })).toEqual({ decision: 'allow' })
+    expect(await decideTool(talkOnly, 'WebSearch', { query: 'q' })).toEqual({ decision: 'allow' })
+    for (const bot of [readsFiles, webOff])
+      expect((await decideTool(bot, 'WebSearch', { query: 'q' })).decision).toBe('deny')
+  })
+
   test('an unknown tool is denied', async () => {
     expect(await decideTool(guard(), 'Frobnicate', {})).toEqual(denied('Blocked: Grill can’t use Frobnicate.'))
   })
