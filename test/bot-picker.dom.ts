@@ -38,6 +38,8 @@ const roots: Record<string, Record<string, unknown>> = {
   'c-lost': { id: 'c-lost', threadRoot: 'c-lost', purpose: 'chat', engine: 'claude', cwd: '/work', label: 'Lost', status: 'done', bot: 'never-saved' },
 }
 const posts: Array<{ url: string; body: Record<string, unknown> }> = []
+const HOME_SET = (): Response => Response.json({ ok: true, path: '/work' })
+let chatHome: () => Response | Promise<Response> = HOME_SET
 const toasts: unknown[] = []
 const views: unknown[] = []
 const terminals: unknown[] = []
@@ -107,7 +109,7 @@ beforeAll(async () => {
     if (url === '/api/providers') return Response.json({ providers })
     if (url === '/api/history') return Response.json({ items: [] })
     if (url === '/api/roster') return Response.json({ pinned: [] })
-    if (url === '/api/chat/home') return Response.json({ ok: true, path: '/work' })
+    if (url === '/api/chat/home') return chatHome()
     if (init?.method === 'POST') {
       const sent = JSON.parse(String(init.body)) as Record<string, unknown>
       posts.push({ url, body: sent })
@@ -543,4 +545,46 @@ test('a plugin start-chat keeps its project, edit and permission mode', async ()
   dispatchEvent(new window.CustomEvent('quiet:start-chat', { detail: { engine: 'claude', model: 'opus', cwd: '/work/army', prompt: 'Read the task', project: '/work/army', edit: true, permissionMode: 'plan' } }))
   await flush(12)
   expect(posts.slice(before).find(post => post.url === '/api/jobs')?.body).toMatchObject({ purpose: 'chat', engine: 'claude', model: 'opus', cwd: '/work/army', prompt: 'Read the task', project: '/work/army', edit: true, permissionMode: 'plan' })
+})
+
+test('a bot with its own projects starts without waiting on Chat home, a talk-only one too', async () => {
+  chatHome = () => new Promise(() => {})
+  sendBots({ ...feed, bots: [...bots, bot({ id: 'army-talk', name: 'Army talk', kind: 'preset', look: ['tama', 'sky'], engine: 'claude', model: 'sonnet', power: 'talk', projects: ['/work/army'] })] })
+  for (const name of ['Army talk', 'Dev builder']) {
+    newChat()
+    chip().click()
+    rowOf(name).click()
+    const before = posts.length
+    await submit(`Hello ${name}`)
+    expect(posts.slice(before).find(post => post.url === '/api/jobs')?.body, name).toMatchObject({ prompt: `Hello ${name}` })
+  }
+  sendBots(feed)
+  chatHome = HOME_SET
+})
+
+test('with no known projects, Shikidan and a bot with no projects don\'t start: the chat says to set Chat home and opens it, and no dialog pops up', async () => {
+  const dialogProto = window.HTMLDialogElement.prototype as unknown as Record<string, unknown>
+  dialogProto.showModal = function (this: HTMLDialogElement): void { this.open = true }
+  chatHome = () => Response.json({ ok: false, reason: 'none' })
+  for (const name of ['Shikidan', 'Market research']) {
+    newChat()
+    chip().click()
+    rowOf(name).click()
+    const before = posts.length
+    await submit('Hello there')
+    expect(posts.slice(before).filter(post => post.url === '/api/jobs'), name).toHaveLength(0)
+    expect(views.at(-1), name).toBe('conversation')
+    expect([...doc.querySelectorAll('#messages > *')].map(line => line.className), name).toEqual(['chat-error'])
+    expect(doc.querySelector('#messages .chat-error')?.firstChild?.textContent, name).toBe('Set your projects folder in Chat home first.')
+    expect(message().value, name).toBe('Hello there')
+  }
+  expect(doc.getElementById('chat-home')).toBeNull()
+  expect(doc.querySelector('dialog[open]')).toBeNull()
+  const open = doc.querySelector<HTMLButtonElement>('#messages .chat-error button')!
+  expect(open.textContent).toBe('Open Chat home')
+  open.click()
+  expect((byId('settings') as HTMLDialogElement).open).toBe(true)
+  expect(doc.activeElement).toBe(byId('access-home'))
+  ;(byId('settings') as HTMLDialogElement).open = false
+  chatHome = HOME_SET
 })

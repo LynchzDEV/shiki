@@ -9,7 +9,7 @@ export type PickerBot = { id: string; name: string; description: string; kind: s
 export type RemovedBot = { id: string; name: string; look: BotLook; removedAt?: string }
 export type BotsFeed = { bots: PickerBot[]; recent: string[]; lastBotId: string | null; removed: RemovedBot[] }
 export type BotGroup = { label: string; bots: PickerBot[] }
-export type PickedBot = { id: string; engine: string }
+export type PickedBot = { id: string; engine: string; ownProject: boolean }
 export type BotAsk = { bot: PickedBot | null; pending: boolean; project?: string }
 type Chip = { kind: 'pending' } | { kind: 'pick' } | { kind: 'bot'; bot: PickerBot } | { kind: 'locked'; name: string; look: BotLook; power: Power | null; asleep: boolean }
 
@@ -395,7 +395,7 @@ export function initBotPicker(): void {
   addEventListener('quiet:collect-bot', (event) => {
     const ask = (event as CustomEvent<BotAsk>).detail
     const bot = inChat ? undefined : pickedBot()
-    if (bot) ask.bot = { id: bot.id, engine: bot.engine }
+    if (bot) ask.bot = { id: bot.id, engine: bot.engine, ownProject: bot.id !== SHIKIDAN_BOT_ID && bot.projects.some(project => !bot.missingProjects?.includes(project)) }
     ask.pending = !inChat && feed === null && !failed
   })
   addEventListener('quiet:new-chat', () => {

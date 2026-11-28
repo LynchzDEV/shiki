@@ -1060,9 +1060,8 @@ a.pill:hover { color: var(--accent); }
 .team-card [data-state="needs-you"] .state { color: var(--danger); }
 .team-card [data-state="landed"] .state, .team-card [data-state="done"] .state { color: #5b8a6a; }
 .send[disabled] { opacity: .5; }
-.home-candidates { display: flex; flex-wrap: wrap; gap: 8px; }
-.home-candidates button { padding: 6px 12px; border-radius: var(--r-md); corner-shape: var(--corner); font-size: 12px; box-shadow: var(--raised); }
 .chat-error { font-size: 13px; color: var(--danger); margin: 0 0 24px; }
+.chat-error .text-button { font-weight: 600; color: var(--accent); }
 .count { position: absolute; top: -4px; right: -4px; min-width: 16px; height: 16px; padding: 0 4px; border-radius: var(--r-sm); corner-shape: var(--corner); font-size: 10px; line-height: 16px; text-align: center; color: #fff; background: var(--accent); }
 .count[hidden] { display: none; }
 #open-agents, #open-attention { position: relative; }

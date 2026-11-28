@@ -335,11 +335,6 @@ const BODY = `
     <article class="team-card"><header><strong>Team for this task</strong><span class="muted"></span><button type="button" class="text-button" data-open-agents>Open in Agents <svg><use href="#open-icon"/></svg></button></header><ol></ol><div class="team-progress" hidden><span></span></div></article>
   </template>
 ${BOT_DIALOGS}
-  <dialog id="chat-home" class="access-dialog flat" aria-labelledby="chat-home-title">
-    <header class="dialog-heading"><h2 id="chat-home-title">Where do your projects live?</h2><form method="dialog"><button class="round" aria-label="Close" type="submit"><svg><use href="#close-icon"/></svg></button></form></header>
-    <p class="muted" id="chat-home-why">The chat runs in one folder that holds your projects. It is never your home folder.</p>
-    <form id="chat-home-form" class="field-stack"><label>Folder<input id="chat-home-path" type="text" autocomplete="off" spellcheck="false" required></label><div id="chat-home-candidates" class="home-candidates"></div><p id="chat-home-error" class="muted" role="alert"></p><button class="pill" type="submit">Use this folder</button></form>
-  </dialog>
 `
 
 export function ShellPage(props: ShellProps): string {

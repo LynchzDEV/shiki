@@ -358,7 +358,6 @@ function auditSurfaces(longText: string): Audit {
     ['#settings', 'settings'],
     ['#live-launch', 'open terminal'],
     ['#plugin-launch', 'start chat'],
-    ['#chat-home', 'chat home'],
     ['#agents', 'agents dialog'],
   ]
   for (const [selector, label] of dialogs) {

@@ -1,5 +1,5 @@
 import { renderMarkdown } from './markdown'
-import { MORPH_EASE, MORPH_MS, blendColor, morph, reveal, rollText } from './morph'
+import { blendColor, morph, reveal, rollText } from './morph'
 import { PHONE_QUERY, copyButton, enterIntent, errorText, getJson, postJson, readArray, showInBackground } from './shared'
 import { type LaunchProvider } from './shell-launch'
 import { POWER, botCardParts, readFeed, type BotAsk, type BotLook, type BotsFeed } from './bot-picker'
@@ -27,6 +27,7 @@ const outcomes = createOutcomeStrip()
 composer.before(outcomes.element)
 const stored = (key: string): string | null => { try { return localStorage.getItem(key) } catch { return null } }
 const toast = (detail: string): void => { dispatchEvent(new CustomEvent('quiet:toast', { detail })) }
+const NO_CHAT_HOME = 'Set your projects folder in Chat home first.'
 
 let root: string | null = null
 let rootBot: string | null | undefined
@@ -1154,36 +1155,21 @@ function stopPolling(): void {
   tickTimer = 0
 }
 
-function askHome(why: string, candidates: string[]): Promise<string | null> {
-  const dialog = $('chat-home') as HTMLDialogElement
-  const input = $('chat-home-path') as HTMLInputElement
-  const form = $('chat-home-form') as HTMLFormElement
-  $('chat-home-why').textContent = why
-  $('chat-home-error').textContent = ''
-  input.value = candidates[0] ?? ''
-  $('chat-home-candidates').replaceChildren(...candidates.map(path => { const button = document.createElement('button'); button.type = 'button'; button.textContent = path; button.onclick = () => { input.value = path }; return button }))
-  dialog.showModal()
-  ;[...$('chat-home-candidates').children].forEach((choice, index) => (choice as HTMLElement).animate?.([{ opacity: 0, transform: 'translateY(4px)' }, { opacity: 1, transform: 'none' }], { duration: MORPH_MS, easing: MORPH_EASE, delay: 60 + index * 40, fill: 'backwards' }))
-  return new Promise(resolve => {
-    const done = (value: string | null): void => { dialog.removeEventListener('close', onClose); dialog.close(); resolve(value) }
-    const onClose = (): void => done(null)
-    dialog.addEventListener('close', onClose)
-    form.onsubmit = async (event) => {
-      event.preventDefault()
-      const response = await fetch('/api/chat/home', { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ path: input.value.trim() }) })
-      const payload = (await response.json().catch(() => ({}))) as { path?: string; error?: string }
-      if (response.ok && typeof payload.path === 'string') done(payload.path)
-      else $('chat-home-error').textContent = payload.error ?? 'That folder cannot be used.'
-    }
-  })
+function openChatHome(): void {
+  ;($('settings') as HTMLDialogElement).showModal()
+  $('access-home').focus()
 }
 
-async function ensureHome(): Promise<string | null> {
-  const status = await getJson('/api/chat/home')
-  if (!status.ok) { chatError(errorText(status)); return null }
-  if (status.data.ok === true) return String(status.data.path)
-  const candidates = (readArray(status.data.candidates) as unknown[]).map(String)
-  return askHome(status.data.reason === 'home' ? 'Your projects share only your home folder. Pick the folder that holds them.' : 'No projects yet. Type the folder where your projects live.', candidates)
+function chatHomeLine(): HTMLElement {
+  const line = document.createElement('p')
+  line.className = 'chat-error'
+  const open = document.createElement('button')
+  open.type = 'button'
+  open.className = 'text-button'
+  open.textContent = 'Open Chat home'
+  open.onclick = openChatHome
+  line.append(NO_CHAT_HOME, ' ', open)
+  return line
 }
 
 type ChatStart = { engine: string; cwd: string; prompt: string; images: string[]; bot?: string; model?: string; project?: string; edit?: boolean; permissionMode?: string }
@@ -1215,12 +1201,15 @@ async function createChat(start: ChatStart): Promise<void> {
   await refresh()
 }
 
-async function startChat(prompt: string, images: string[]): Promise<void> {
+async function startChat(prompt: string, images: string[]): Promise<'no-chat-home' | undefined> {
   const { bot, project } = askBot()
   if (bot === null) { chatError('Pick a bot to start'); return }
-  const home = await ensureHome()
-  if (!home) return
-  await createChat({ bot: bot.id, engine: bot.engine, cwd: home, prompt, images, project })
+  const start = { bot: bot.id, engine: bot.engine, prompt, images, project }
+  if (bot.ownProject) { await createChat({ ...start, cwd: '' }); return }
+  const home = await getJson('/api/chat/home')
+  if (!home.ok) { chatError(errorText(home)); return }
+  if (home.data.ok !== true) return 'no-chat-home'
+  await createChat({ ...start, cwd: String(home.data.path) })
 }
 
 addEventListener('quiet:start-chat', (event) => {
@@ -1257,7 +1246,16 @@ function startEasterEgg(prompt: string): void {
 async function sendMessage(prompt: string, images: string[] = []): Promise<void> {
   clearEasterEgg()
   show('conversation')
-  if (!root) { messages.replaceChildren(userRow(draftTurn(prompt, images))); setRunning(true); toBottom(); await startChat(prompt, images); if (!root) { setRunning(false); messages.replaceChildren(); restoreComposer(prompt, images); show('welcome') } return }
+  if (!root) {
+    messages.replaceChildren(userRow(draftTurn(prompt, images))); setRunning(true); toBottom()
+    const missing = await startChat(prompt, images)
+    if (root) return
+    setRunning(false)
+    messages.replaceChildren(...(missing ? [chatHomeLine()] : []))
+    restoreComposer(prompt, images)
+    if (!missing) show('welcome')
+    return
+  }
   const result = await postJson(`/api/jobs/${encodeURIComponent(root)}/reply`, {
     message: prompt,
     ...(images.length > 0 ? { images: images.map(path => ({ path })) } : {}),
