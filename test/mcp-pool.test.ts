@@ -554,6 +554,24 @@ describe('the MCP pool', () => {
     }
   })
 
+  test('a tool name over 64 characters is dropped with one log line', async () => {
+    const warn = spyOn(console, 'warn').mockImplementation(() => undefined)
+    try {
+      const longest = 'n'.repeat(64)
+      const listed = httpMcp(() => toolText('ok'), JSON.stringify([{ name: longest, inputSchema: { type: 'object' } }, { name: 'x'.repeat(65), inputSchema: { type: 'object' } }, { name: 'y'.repeat(100_000), inputSchema: { type: 'object' } }]))
+      const tested = await pool.test({ transport: 'http', url: listed.url }, [])
+      expect(tested.ok && tested.tools.map(tool => tool.name)).toEqual([longest])
+      const lines = warn.mock.calls.map(call => String(call[0]))
+      expect(lines).toHaveLength(2)
+      for (const line of lines) {
+        expect(line).toEndWith(': its name is over 64 characters.')
+        expect(line.length).toBeLessThan(300)
+      }
+    } finally {
+      warn.mockRestore()
+    }
+  })
+
   test('a page of 5000 schemas never blocks the event loop, stops at 200 kept, and keeps its deadline', async () => {
     const quick = createMcpPool({ store, port: 7798, listMs: 400 })
     const valid = httpMcp(() => toolText('ok'), schemaTools(5000, () => ({ type: 'object', properties: tenProperties })))

@@ -16,6 +16,7 @@ import { listenTarget } from './secrets'
 
 const INHERITED_ENV = ['HOME', 'LOGNAME', 'PATH', 'SHELL', 'TERM', 'USER'] as const
 const MAX_DESCRIPTION = 1024
+const MAX_TOOL_NAME = 64
 const LOG_LINES = 200
 const MAX_TOOL_PAGES = 20
 const MAX_LOG_LINE = 4096
@@ -68,6 +69,7 @@ function toolProblem(tool: ListedTool): string | null {
   if (typeof tool !== 'object' || tool === null || Array.isArray(tool)) return 'it isn’t a tool'
   const schema = tool.inputSchema as { type?: unknown } | undefined
   if (typeof tool.name !== 'string' || tool.name === '') return 'it has no name'
+  if (tool.name.length > MAX_TOOL_NAME) return `its name is over ${MAX_TOOL_NAME} characters`
   if (typeof schema !== 'object' || schema === null || schema.type !== 'object') return 'its input schema isn’t an object schema'
   let json: string
   try { json = JSON.stringify(schema) } catch { return 'its input schema can’t be serialised' }
