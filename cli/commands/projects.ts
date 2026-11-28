@@ -19,7 +19,7 @@ const projectPath = (project: Json): string => `/api/projects/${segment(String(p
 
 export const projectList = async (ctx: Context): Promise<Json[]> => records(await ctx.client.get('/api/projects'), 'projects')
 
-export function findProject(projects: Json[], given: string): Json | undefined {
+function findProject(projects: Json[], given: string): Json | undefined {
   return projects.find((project) => project.id === given) ?? projects.find((project) => String(project.name).toLowerCase() === given.toLowerCase())
 }
 
@@ -34,10 +34,6 @@ export const namesIn = (projects: Json[]): Map<string, string> => new Map(projec
 
 export async function projectIdsFor(ctx: Context, names: string[]): Promise<string[]> {
   return names.length === 0 ? [] : idsIn(await projectList(ctx), names)
-}
-
-export async function projectNamesFor(ctx: Context): Promise<Map<string, string>> {
-  return namesIn(await projectList(ctx))
 }
 
 async function foundRepos(ctx: Context): Promise<{ home: unknown; repos: FoundRepo[]; truncated: boolean }> {

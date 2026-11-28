@@ -4,10 +4,10 @@ import { basename, join } from 'node:path'
 import { safeRepoPath } from './projects'
 import { isPlainRepoName } from './repo-names'
 
-export const DISCOVERY_DEPTH = 3
-export const DISCOVERY_MAX_REPOS = 200
-export const DISCOVERY_MAX_FOLDERS = 2000
-export const DISCOVERY_BUDGET_MS = 3000
+const DISCOVERY_DEPTH = 3
+const DISCOVERY_MAX_REPOS = 200
+const DISCOVERY_MAX_FOLDERS = 2000
+const DISCOVERY_BUDGET_MS = 3000
 
 export type FoundRepo = { name: string; path: string }
 export type DiscoveryOptions = { home?: string; depth?: number; maxRepos?: number; maxFolders?: number; budgetMs?: number; now?: () => number }
