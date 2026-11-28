@@ -34,6 +34,9 @@ const toasts: string[] = []
 const replaced: string[] = []
 const jobs: Array<Record<string, unknown>> = []
 let passwordReply: (body: { current: string; next: string }) => Response = () => Response.json({ user: VIEWERS[AS]!.user })
+const signInFirst = (): Response => Response.json({ error: 'Sign in first.' }, { status: 401, headers: { 'x-skd-auth': 'signin' } })
+let meReply: () => Response = signInFirst
+let staleReplies: Array<() => Promise<Response>> = []
 const flush = async (times = 8): Promise<void> => { for (let index = 0; index < times; index++) await new Promise(resolve => setTimeout(resolve, 0)) }
 const byId = <T extends HTMLElement = HTMLElement>(id: string): T => doc.getElementById(id) as T
 const menuItems = (): HTMLElement[] => [...doc.querySelectorAll<HTMLElement>('.acct-menu [role^="menuitem"]')]
@@ -95,7 +98,9 @@ beforeAll(async () => {
     requests.push(`${method} ${url}`)
     if (method === 'POST' && url === '/api/jobs') jobs.push(JSON.parse(String(init?.body)) as Record<string, unknown>)
     const role = VIEWERS[AS]!.role
-    if (url === '/test/signin') return Response.json({ error: 'Sign in first.' }, { status: 401, headers: { 'x-skd-auth': 'signin' } })
+    if (url === '/test/signin') return signInFirst()
+    if (url === '/test/stale') return staleReplies.shift()!()
+    if (url === '/api/auth/me') return meReply()
     if (url === '/test/role') return Response.json({ error: 'Admins only.' }, { status: 403, headers: { 'x-skd-auth': 'role' } })
     if (role !== 'admin' && ADMIN_ONLY.some(prefix => url.startsWith(prefix))) return Response.json({ error: 'Admins only.' }, { status: 403, headers: { 'x-skd-auth': 'role' } })
     if (url === '/api/history') return Response.json({ items: history })
@@ -328,6 +333,32 @@ test.if(isBiz)('members open no admin feeds', () => {
   expect(streams.filter(url => ['/api/attention/stream', '/api/queue/stream'].includes(url) || url.startsWith('/api/studio/events'))).toEqual([])
   expect(requests.filter(request => ADMIN_ONLY.some(prefix => request.split(' ')[1]!.startsWith(prefix)))).toEqual([])
   expect(requests.filter(request => request.endsWith('/api/terminals'))).toEqual([])
+})
+
+test.if(isBiz)('a stale 401 that lands after a password change keeps the person signed in', async () => {
+  let release!: () => void
+  const held = new Promise<void>(resolve => { release = resolve })
+  staleReplies = [async () => { await held; return signInFirst() }, async () => Response.json({ items: [] })]
+  const stale = fetch('/test/stale')
+  openMenu()
+  item('Change password').click()
+  const dialog = byId<HTMLDialogElement>('change-password')
+  for (const [id, value] of [['pw-current', 'long-password-2'], ['pw-next', 'a-much-longer-password'], ['pw-confirm', 'a-much-longer-password']] as const) {
+    byId<HTMLInputElement>(id).value = value
+    byId(id).dispatchEvent(new window.Event('input', { bubbles: true }))
+  }
+  passwordReply = () => Response.json({ user: VIEWERS.biz!.user })
+  meReply = () => Response.json({ teamMode: true, via: 'session', role: 'biz', user: VIEWERS.biz!.user })
+  dialog.querySelector<HTMLButtonElement>('.cfg-confirm-primary')!.click()
+  await flush()
+  expect(dialog.open).toBe(false)
+  release()
+  const response = await stale
+  expect(response.status).toBe(200)
+  expect(replaced).toEqual([])
+  expect(requests.filter(request => request === 'GET /test/stale')).toHaveLength(2)
+  expect(requests.filter(request => request === 'GET /api/auth/me')).toHaveLength(1)
+  meReply = signInFirst
 })
 
 test.if(isBiz)('a 403 for a role keeps a member on the page, and a 401 with x-skd-auth signin goes to /', async () => {

@@ -14,8 +14,19 @@ if (scope[WATCHED] !== true) {
   scope[WATCHED] = true
   const original = globalThis.fetch.bind(globalThis)
   let leaving = false
+  const stillSignedIn = async (): Promise<boolean> => {
+    try {
+      const me = await original('/api/auth/me')
+      if (!me.ok) return false
+      const { user } = await me.json() as { user?: unknown }
+      return typeof user === 'object' && user !== null
+    } catch {
+      return false
+    }
+  }
   globalThis.fetch = Object.assign(async (...args: Parameters<typeof fetch>): Promise<Response> => {
-    const response = await original(...args)
+    let response = await original(...args)
+    if (response.headers.get('x-skd-auth') === 'signin' && await stillSignedIn()) response = await original(...args)
     if (!leaving && shouldLeave(response.headers.get('x-skd-auth'), isAdmin())) {
       leaving = true
       location.replace('/')
