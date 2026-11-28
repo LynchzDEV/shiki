@@ -511,7 +511,7 @@ at all (never returns anything secret).
 |---|---|---|---|---|
 | GET | `/api/chat/home` | — | `ChatHomeStatus` | no |
 | PUT | `/api/chat/home` | `{path}` | `{ok, path}` or `400` | no |
-| POST | `/api/folders/missing` | `{paths}` (up to 100) | `{missing: string[]}` (relative paths count as missing) or `400` | no |
+| POST | `/api/folders/missing` | `{paths}` (up to 100) | `{missing: string[]}`: a path that is relative, outside home, not a folder or gone counts as missing; or `400` | no |
 | GET | `/api/history` | — | `{items: HistoryItem[]}` | no |
 | POST | `/api/terminals` | `{engine, cwd, cols?, rows?, model?, resumeSessionId?, title?, workflowId?, revision?}` | `TerminalRecord` or `400` | no |
 | POST | `/api/terminals/drops` | multipart `{file, lastModified?}` | `{path, original}` or `413` | no |

@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test'
-import { mkdtemp, rm } from 'node:fs/promises'
+import { mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { homedir, tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { Elysia } from 'elysia'
@@ -30,10 +30,11 @@ describe('chat home routes', () => {
     expect(put.status).toBe(200)
     expect((await readConfig()).chatHome).toBe(project)
   })
-  test('folders/missing names the folders that no longer exist', async () => {
+  test('folders/missing counts a path outside home, a file or a gone folder as missing', async () => {
     const ask = (body: unknown) => app([]).handle(new Request('http://127.0.0.1:7777/api/folders/missing', local({ method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) })))
-    const reply = await ask({ paths: [project, join(project, 'gone'), 'relative/path'] })
-    expect(await reply.json()).toEqual({ missing: [join(project, 'gone'), 'relative/path'] })
+    await writeFile(join(project, 'notes.md'), 'x')
+    const reply = await ask({ paths: [project, join(project, 'gone'), 'relative/path', tmpdir(), '/etc/passwd', join(project, 'notes.md')] })
+    expect(await reply.json()).toEqual({ missing: [join(project, 'gone'), 'relative/path', tmpdir(), '/etc/passwd', join(project, 'notes.md')] })
     expect((await ask({ paths: 'not a list' })).status).toBe(400)
     expect((await ask({ paths: Array.from({ length: 101 }, () => project) })).status).toBe(400)
   })

@@ -3,7 +3,6 @@ import { homedir } from 'node:os'
 import { basename, isAbsolute } from 'node:path'
 import { Elysia } from 'elysia'
 import { requireLocal } from '../auth'
-import { missingProjects } from '../bots'
 import { chatHome } from '../chat-home'
 import { rankFiles, listProjectFiles } from '../chat-files'
 import type { JobManager } from '../jobs'
@@ -39,9 +38,9 @@ export function chatRoutes(deps: ChatDeps): Elysia {
     .post('/api/folders/missing', async ({ body, set }) => {
       const paths = (body as { paths?: unknown } | null)?.paths
       if (!Array.isArray(paths) || paths.length > MAX_FOLDER_CHECKS || !paths.every(path => typeof path === 'string')) { set.status = 400; return { error: `paths must be a list of up to ${MAX_FOLDER_CHECKS} folders` } }
-      const absolute = paths.filter(path => isAbsolute(path))
-      const gone = new Set(await missingProjects(absolute))
-      return { missing: paths.filter(path => !isAbsolute(path) || gone.has(path)) }
+      const realHomeDir = await home()
+      const present = await Promise.all(paths.map(async path => isAbsolute(path) && (await validateWorkspaceCwd(path, realHomeDir, { requireGit: false })).ok))
+      return { missing: paths.filter((_, index) => !present[index]) }
     })
     .get('/api/chat/files', async ({ query }) => {
       const rootId = typeof query.root === 'string' ? query.root : ''
