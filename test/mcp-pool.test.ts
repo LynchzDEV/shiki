@@ -378,6 +378,17 @@ describe('the MCP pool', () => {
     expect(warnings.flat().join('\n')).not.toContain('\u001b')
   })
 
+  test("a server's own JSON-RPC prefix is not doubled", async () => {
+    const url = serve(async request => {
+      if (request.method !== 'POST') return new Response(null, { status: 405 })
+      const message = await request.json() as { id?: number; method: string; params?: { protocolVersion?: string } }
+      if (message.method === 'initialize') return Response.json({ jsonrpc: '2.0', id: message.id, result: { protocolVersion: message.params?.protocolVersion, capabilities: { tools: {} }, serverInfo: { name: 'stub', version: '1.0.0' } } })
+      if (message.id === undefined) return new Response(null, { status: 202 })
+      return Response.json({ jsonrpc: '2.0', id: message.id, error: { code: -32602, message: 'MCP error -32602: bad cursor' } })
+    })
+    expect(await pool.test({ transport: 'http', url }, [])).toEqual({ ok: false, error: 'MCP error -32602: bad cursor' })
+  })
+
   test('a tools list Shikidan cannot read says so in words when testing', async () => {
     expect(await pool.test({ transport: 'http', url: httpMcp(async () => toolText('x'), '"nope"').url }, [])).toEqual({ ok: false, error: 'The server sent a result Shikidan can’t read.' })
   })

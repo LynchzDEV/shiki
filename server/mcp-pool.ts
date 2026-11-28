@@ -34,7 +34,7 @@ export function serverEnv(base: NodeJS.ProcessEnv, secrets: readonly McpSecret[]
   return env
 }
 
-const firstLine = (error: unknown): string => (error instanceof Error ? error.message : String(error)).split('\n')[0]!.trim()
+const firstLine = (error: unknown): string => (error instanceof Error ? error.message : String(error)).split('\n')[0]!.trim().replace(/^(MCP error -?\d+: )\1+/, '$1')
 
 const noRedirectFetch = async (url: string | URL, init?: RequestInit): Promise<Response> => {
   try {
