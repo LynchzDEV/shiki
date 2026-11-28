@@ -160,7 +160,7 @@ describe('the chat follows a fast stream only while the reader stays at the bott
     expect(await openDone(true)).toBe(plain)
   }, 30_000)
 
-  async function finishedChat(imageDelayMs: number, lastReply = `${sentence.repeat(8)}\n\nThat is all.`): Promise<Page> {
+  async function finishedChat(imageDelayMs: number, lastReply = `${sentence.repeat(8)}\n\nThat is all.`, loading: { threadDelayMs: number; meanwhile: (page: Page) => Promise<void> } | null = null): Promise<Page> {
     const done = 'c-shot'
     const thread = {
       messages: [
@@ -173,11 +173,12 @@ describe('the chat follows a fast stream only while the reader stays at the bott
     }
     const finished = (id: string, at: number) => ({ id, threadRoot: done, purpose: 'chat', engine: 'claude', cwd: '/tmp', label: id, status: 'done', startedAt: at, endedAt: at + 50 })
     const page = await browser!.newPage({ viewport: { width: 1000, height: 600 } })
-    await page.route(`**/api/jobs/${done}/thread*`, route => route.fulfill({ json: thread }))
+    await page.route(`**/api/jobs/${done}/thread*`, async route => { await sleep(loading?.threadDelayMs ?? 0); await route.fulfill({ json: thread }) })
     await page.route(`**/api/jobs?chat=${done}`, route => route.fulfill({ json: { jobs: [finished(done, 900), finished('j2', 1000)] } }))
     await page.route(`**/api/jobs/${done}/queue`, route => route.fulfill({ json: { items: [] } }))
     await page.route('**/api/jobs/j2/images/0', async route => { await sleep(imageDelayMs); await route.fulfill({ contentType: 'image/svg+xml', body: '<svg xmlns="http://www.w3.org/2000/svg" width="400" height="300"><rect width="400" height="300" fill="teal"/></svg>' }) })
     await page.goto(`${base}/?chat=${done}`)
+    if (loading !== null) await loading.meanwhile(page)
     await page.waitForSelector('[data-turn="j2"][data-part="reply"]')
     return page
   }
@@ -202,6 +203,22 @@ describe('the chat follows a fast stream only while the reader stays at the bott
       await page.waitForFunction(() => document.querySelector<HTMLImageElement>('.chat-shot')?.complete === true && document.querySelector<HTMLImageElement>('.chat-shot')!.naturalHeight > 0)
       await sleep(300)
       expect(await gap(page)).toBeGreaterThan(200)
+    } finally {
+      await page.close()
+    }
+  }, 20_000)
+
+  test.skipIf(chromiumPath === undefined)('a wheel turn while a chat is still loading neither keeps it at the top nor jumps it later', async () => {
+    const page = await finishedChat(900, undefined, {
+      threadDelayMs: 500,
+      meanwhile: async (page) => { await sleep(100); await page.mouse.move(500, 300); await page.mouse.wheel(0, -200) },
+    })
+    try {
+      await sleep(100)
+      expect(await gap(page)).toBeLessThanOrEqual(1)
+      await imageLoaded(page)
+      await sleep(300)
+      expect(await gap(page)).toBeLessThanOrEqual(1)
     } finally {
       await page.close()
     }

@@ -1042,6 +1042,7 @@ function paint(turns: Turn[], project: string | null): void {
       }
     })
   }
+  if (firstPaint) readerUntil = 0
   if (following() && (reordered || grew)) toBottom(firstPaint ? 'auto' : 'smooth')
 }
 
@@ -1446,7 +1447,6 @@ export function openChat(id: string): void {
   closeLiveText()
   closeDetail(false)
   messages.replaceChildren()
-  readerUntil = 0
   readerHolds = false
   gliding = false
   pinned = true
