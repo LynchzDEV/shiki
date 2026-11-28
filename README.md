@@ -38,7 +38,7 @@ bun install
 bun start            # port taken? SKD_PORT=7778 bun start
 ```
 
-Open http://127.0.0.1:7777. On your first message, Shikidan asks **where your projects live**. Give it a folder under your home directory (for example `~/code`).
+Open http://127.0.0.1:7777. Chats run in **Chat home**, the folder that holds your projects. Shikidan works it out from your projects. On a fresh install, set it in Settings → Chat home, or run `shiki chat-home set ~/code`. It must be a folder under your home directory.
 
 ### Connect your AIs
 | AI | Setup |

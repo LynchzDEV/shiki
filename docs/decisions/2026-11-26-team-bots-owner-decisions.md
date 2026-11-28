@@ -84,4 +84,18 @@ How the build applies round 2 (build calls, not owner picks):
 - R1: Shikidan's list is the old composer project picker's list, the recent folders saved in the browser (`skd.term.recentCwd`); its default is the last project picked for Shikidan, else No project. A bot's pick must be one of the bot's projects for the role (the server refuses others with "Pick one of this bot's projects."), and the tool guard keeps the bot's own project list. `shiki bots chat --project` picks it from the CLI.
 - R3: the field is `botsCanAsk` on general bots only (the server drops it from presets and personal bots, also on a kind switch), and the bots feed always sends it for general bots, true when missing. "Bots only" is general, Bots ticked, no Biz, PO or Dev, and not Full access. Full access bots can only be shared with Admin, so every existing Full access general bot would otherwise have vanished from the picker. A Bots-only bot is left out of the bot picker and the sidebar as a listing filter only: the server still serves it (`botUsableBy` is unchanged), an open chat with it keeps working, and its older chats stay reachable from History and links but lose their sidebar row. Admin still sees it on Bots and in Can ask. The Bots chip sits next to "Admin always", although the admin can't pick a Bots-only bot. The New bot dialog makes personal bots only, so the chip appears in bot settings, including a new general bot.
 
+### Chat home: one setting, no popup, 2026-11-28
+
+The owner on the "Where do your projects live?" popup: the account menu already has a Chat home field, so being asked again in a popup is "weird to set it two times". Their instance had Chat home unset, with 75 known project folders under `~/Work` and `~/SideProject`. The old guess gave up because those folders share only the home folder, and the popup then showed an empty field.
+
+- The popup is gone. Chat home is set only in Settings, or with `shiki chat-home set <folder>`. `shiki chat-home` shows it.
+- A bot with a project of its own starts in that project and never reads Chat home.
+- When the known folders share no root below home, the server groups them by their top folder under home and takes the shared root of the biggest group, with ties going to the first name. For the owner this is the Work side. A configured value still wins.
+- With no known projects, Shikidan and bots with no project don't start. The chat shows "Set your projects folder in Chat home first." with an "Open Chat home" button that opens Settings at the field.
+
+How the build applies it (build calls, not owner picks):
+- The client decides "has a project of its own" the way the server does: not Shikidan, and at least one of the bot's project folders still exists. It does not use the Talk only rule, so a Talk only bot with projects also starts at once.
+- A failed start used to clear its error line and go back to the welcome screen. The no-Chat-home case now keeps its line and gives the message back to the composer. Other failed starts behave as before.
+- Folders in the smaller groups (the owner's `~/SideProject`) sit outside the worked-out Chat home. Setting Chat home in Settings covers them.
+
 Still open after round 2: the other four K8 details (Kind can switch between preset and general, phone bot settings has Back only, Instructions can't show paragraph gaps, the Codex copy).

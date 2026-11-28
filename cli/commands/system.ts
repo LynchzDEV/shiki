@@ -1,7 +1,9 @@
+import { resolve } from 'node:path'
+
 import { terminalPinKey, type PinnableTerminal } from '../../client/roster'
 import { TERMINAL_PIN_KEY, TOO_MANY_TERMINALS } from '../../server/terminal-pin-key'
 import { ApiError, segment } from '../client'
-import { arg, countOpt, emit, flag, listOpt, records, stringOpt, UsageError, type Command, type Context } from '../command'
+import { arg, countOpt, emit, expandHome, flag, listOpt, records, stringOpt, UsageError, type Command, type Context } from '../command'
 import { cell, keyValue, relativeAge, table } from '../format'
 
 const ROLE_NAMES = ['plan', 'execute', 'review'] as const
@@ -13,6 +15,11 @@ const USAGE_WINDOWS: Array<[string, string]> = [['fiveHourPct', '5h'], ['weeklyP
 
 type RoleAssignment = { engine: string; model: string | null }
 type ConnectionDoc = { builtins: string[]; connections: Array<Record<string, unknown>>; presets: Array<Record<string, unknown>> }
+
+function chatHomeText(value: unknown): string {
+  if (!isRecord(value) || value.ok !== true) return 'Chat home: not set. Set it with: shiki chat-home set <folder>\n'
+  return `Chat home: ${cell(value.path)} (${value.source === 'config' ? 'set by you' : 'worked out from your projects'})\n`
+}
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === 'object' && !Array.isArray(value)
@@ -401,5 +408,12 @@ export const systemCommands: Command[] = [
       if (value === undefined) throw new UsageError('value must be one of on, off, true, false')
       emit(ctx, await ctx.client.put('/api/flow-approval', { flowApproval: value }), keyValue)
     },
+  },
+  { path: ['chat-home'], summary: 'The folder chats with Shikidan and with bots without a project run in', run: async (ctx) => emit(ctx, await ctx.client.get('/api/chat/home'), chatHomeText) },
+  {
+    path: ['chat-home', 'set'],
+    args: ['folder'],
+    summary: 'Set Chat home to a folder under your home folder',
+    run: async (ctx) => emit(ctx, await ctx.client.put('/api/chat/home', { path: resolve(ctx.cwd, expandHome(arg(ctx, 'folder'))) }), (saved) => `Chat home set to ${cell(isRecord(saved) ? saved.path : '')}.\n`),
   },
 ]

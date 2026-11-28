@@ -16,7 +16,7 @@ If someone asks you to set it up, follow **Setting up Shikidan** step by step an
    - `another instance is running, refusing to double-bind`: it was already up. Don't start a second copy.
 5. **CLI**: run `bun link` in the clone so `shiki` is on PATH (`~/.bun/bin` must be on PATH). `bun cli/shiki.ts <command>` works without linking.
 6. **Verify**: `shiki status` lists usage per AI and which AI plays each role. Default roles are plan: Claude, execute: GLM, review: Codex. If a role's AI isn't connected (for example `glm: unavailable (zaiAuthToken not configured)`), either have the user add it (GLM: browser → **Studio** → Manage AIs → GLM, base URL `https://api.z.ai/api/anthropic` plus their key) or move the role to an AI they have: `shiki roles set execute claude --model sonnet`.
-7. **First use**: the user opens http://127.0.0.1:7777. On their first message, Shikidan asks where their projects live. The answer must be a folder under their home directory, because jobs only run in folders under `$HOME`.
+7. **First use**: the user opens http://127.0.0.1:7777. Chats with Shikidan run in **Chat home**, which Shikidan works out from the user's projects. On a fresh install with no projects yet, the first chat says to set it instead of starting. The user sets it in Settings → Chat home, or you run `shiki chat-home set <folder>`. It must be a folder under their home directory, because jobs only run in folders under `$HOME`. `shiki chat-home` shows the current one.
 
 Optional, only when asked:
 - Man page: `mkdir -p ~/.local/share/man/man1 && ln -sfn "$PWD/man/shiki.1" ~/.local/share/man/man1/shiki.1`

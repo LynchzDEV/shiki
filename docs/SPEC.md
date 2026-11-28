@@ -238,11 +238,18 @@ resumable. Product intent is in `docs/decisions/system-chat.md`; this section is
   yet under Chat home at creation — only the later `PATCH` enforces Chat-home containment). No
   `label` is required; it defaults to the first line of the prompt, truncated to 60 chars
   (`chatTitle`).
-- **Chat home** (`server/chat-home.ts`): the one folder every chat runs in and never leaves. `chatHome`
-  prefers the configured path (`config.json.chatHome`) if it resolves under real `$HOME`; otherwise
-  it derives the deepest shared ancestor (`sharedRoot`) of every known job/terminal directory, and
-  reports `{ ok: false, reason: 'none' | 'home' }` with candidates when there's no history or the
-  only shared root is `$HOME` itself (`GET/PUT /api/chat/home`).
+- **Chat home** (`server/chat-home.ts`): the folder that chats with Shikidan, and with bots that have no
+  project of their own, run in and never leave. A bot with a project starts in that project
+  (`botChatFields`), and the client starts it without reading Chat home. `chatHome` prefers the
+  configured path (`config.json.chatHome`) if it resolves under real `$HOME`. Otherwise it derives
+  the deepest shared ancestor (`sharedRoot`) of every known job/terminal directory under `$HOME`.
+  If that ancestor would be `$HOME` itself, it groups the folders by their top folder under `$HOME`
+  and takes the shared root of the biggest group, with ties going to the first name. The Settings
+  field then reads "Worked out from your projects." With no known folder it reports
+  `{ ok: false, reason: 'none' }`. In that case the client does not start the chat: the conversation
+  shows "Set your projects folder in Chat home first." with an "Open Chat home" button that opens
+  Settings at the field. There is no popup. Chat home is set only in Settings or with
+  `shiki chat-home set` (`GET/PUT /api/chat/home`). Owner decision, 2026-11-28.
   Project inside a chat (`PATCH /api/jobs/:id` `{project}`) must resolve under Chat home
   (`projectInChatHome`), matching the model where the chat's own working tree never moves (Claude
   sessions are stored per-folder) but the project it discusses can be anywhere under Chat home; a

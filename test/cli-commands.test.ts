@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test'
 import { mkdtemp, rm, writeFile } from 'node:fs/promises'
-import { tmpdir } from 'node:os'
+import { homedir, tmpdir } from 'node:os'
 import { join } from 'node:path'
 
 import { main, VERSION, type MainDeps } from '../cli/shiki'
@@ -120,6 +120,9 @@ const ROWS: Row[] = [
   { argv: ['flow-approval'], method: 'GET', path: '/api/flow-approval' },
   { argv: ['flow-approval', 'set', 'on'], method: 'PUT', path: '/api/flow-approval', body: { flowApproval: true } },
   { argv: ['flow-approval', 'set', 'false'], method: 'PUT', path: '/api/flow-approval', body: { flowApproval: false } },
+  { argv: ['chat-home'], method: 'GET', path: '/api/chat/home' },
+  { argv: ['chat-home', 'set', '~/code'], method: 'PUT', path: '/api/chat/home', body: { path: join(homedir(), 'code') } },
+  { argv: ['chat-home', 'set', 'projects'], method: 'PUT', path: '/api/chat/home', body: { path: '/work/here/projects' } },
 
   { argv: ['jobs'], method: 'GET', path: '/api/jobs' },
   { argv: ['jobs', '--chat', 'chat-1'], method: 'GET', path: '/api/jobs', query: { chat: 'chat-1' } },
@@ -428,6 +431,21 @@ describe('output', () => {
     const lines = h.out().trimEnd().split('\n')
     expect(lines[0]).toMatch(/^ID\s+STATUS\s+ENGINE\s+AGE\s+PROMPT$/)
     expect(lines[1]).toMatch(/^job-1\s+done\s+claude\s+2m\s+Fix the bug$/)
+  })
+
+  test('chat-home says where chats run and why', async () => {
+    for (const [reply, line] of [
+      [{ ok: true, path: '/home/me/code', source: 'config' }, 'Chat home: /home/me/code (set by you)\n'],
+      [{ ok: true, path: '/home/me/Work', source: 'derived' }, 'Chat home: /home/me/Work (worked out from your projects)\n'],
+      [{ ok: false, reason: 'none' }, 'Chat home: not set. Set it with: shiki chat-home set <folder>\n'],
+    ] as const) {
+      const h = harness(() => Response.json(reply))
+      expect(await main(['chat-home'], h.deps)).toBe(0)
+      expect(h.out()).toBe(line)
+    }
+    const saved = harness(() => Response.json({ ok: true, path: '/home/me/code' }))
+    expect(await main(['chat-home', 'set', '/home/me/code'], saved.deps)).toBe(0)
+    expect(saved.out()).toBe('Chat home set to /home/me/code.\n')
   })
 
   test('human mode says so when a list is empty', async () => {
