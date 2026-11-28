@@ -232,7 +232,7 @@ describe('Google Drive sign-in', () => {
     const aiko = await admin(team)
     const body = { clientId: 'client-1', clientSecret: 'client-secret-0001', roles: [] }
     const proxied = await team.call('POST', '/api/connectors/drive/start', { cookie: aiko, headers: { host: `127.0.0.1:${PORT}`, 'x-forwarded-for': '100.64.0.2' }, body })
-    expect([403, 409]).toContain(proxied.status)
+    expect(proxied.status).toBe(403)
     const otherPort = await team.call('POST', '/api/connectors/drive/start', { cookie: aiko, headers: { host: '127.0.0.1:9999' }, body })
     expect(otherPort.status).toBe(409)
     expect(await otherPort.json()).toEqual({ error: 'Sign in to Google Drive on the computer running Shikidan.' })
