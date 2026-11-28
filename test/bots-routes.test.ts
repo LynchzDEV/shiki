@@ -969,6 +969,9 @@ describe('bot turn tokens', () => {
       await store.save(storedBot({ id: 'moni', name: 'moni bot', projects: [] }))
       await store.save(storedBot({ id: 'legal-check', name: 'Legal check', botsCanAsk: false, roles: ['biz'], tools: { read: false, edit: false, web: false }, projects: [] }))
       await store.save(storedBot({ id: 'quiet', name: 'Quiet', kind: 'preset', tools: { read: false, edit: false, web: false }, projects: [] }))
+      await store.save(storedBot({ id: 'wide', name: 'All tools', kind: 'preset', tools: { read: true, edit: true, web: true }, projects: [] }))
+      await store.save(storedBot({ id: 'narrow', name: 'Narrow', kind: 'preset', tools: { read: false, edit: false, web: false }, projects: [] }))
+      await store.save(storedBot({ id: 'mine', name: 'Mine', kind: 'personal', presetId: 'narrow', tools: { read: false, edit: false, web: false }, roles: [], projects: [] }))
       manager = createJobManager()
       const created = await manager.createJob({ purpose: 'chat', bot: 'moni', engine: 'claude', cwd: repo, prompt: 'hi', label: 'Chat' }, () => ({ cmd: 'sleep', args: ['30'], env: {} }))
       if (!created.ok) throw new Error(created.error)
@@ -976,17 +979,26 @@ describe('bot turn tokens', () => {
     })
     afterEach(async () => { await manager.killJob(turn).catch(() => {}) })
 
-    const refusedEdits: Array<[string, string, Record<string, unknown>]> = [
+    const longerLimits = { limits: { maxRunMinutes: 30, answersPerDay: 0, generalAsks: 10 } }
+    const refusedEdits: Array<[string, string, Record<string, unknown> | (() => Record<string, unknown>)]> = [
       ['Bots switch', 'legal-check', { botsCanAsk: true }],
       ['Can ask list', 'legal-check', { canAsk: ['moni'] }],
       ['kind', 'quiet', { kind: 'general' }],
       ['role sharing', 'legal-check', { roles: ['biz', 'dev'] }],
       ['tools', 'legal-check', { tools: { read: true, edit: false, web: false } }],
+      ['projects', 'legal-check', () => ({ projects: [repo] })],
+      ['projects', 'quiet', () => ({ projects: [repo] })],
+      ['AI', 'legal-check', { engine: 'glm' }],
+      ['AI', 'quiet', { engine: 'glm' }],
+      ['limits', 'legal-check', longerLimits],
+      ['limits', 'quiet', longerLimits],
+      ['limits', 'mine', longerLimits],
+      ['preset', 'mine', { presetId: 'wide' }],
     ]
     for (const [field, id, change] of refusedEdits) {
-      test(`the ${field} of another bot stays as the owner set it`, async () => {
+      test(`the ${field} of ${id} stays as the owner set it`, async () => {
         const before = await createBotStore().get(id)
-        const response = await sendAs(buildApp(manager), 'PUT', `/api/bots/${id}`, turn, change)
+        const response = await sendAs(buildApp(manager), 'PUT', `/api/bots/${id}`, turn, typeof change === 'function' ? change() : change)
         expect(response.status).toBe(403)
         expect(await response.json()).toEqual({ error: BOT_ACCESS_LOCKED })
         expect(await createBotStore().get(id)).toEqual(before)
