@@ -70,6 +70,14 @@ describe('pickerGroups', () => {
     const fewer = readFeed({ bots: feed.bots.filter(bot => bot.id !== 'g6'), recent: feed.recent, lastBotId: null, removed: [] })!
     expect(pickerGroups(fewer, '').map(group => group.label)).toEqual(['My bots', 'Presets for Admin', 'General bots'])
   })
+  test('an admin never gets other people’s personal bots, only their own and the shared ones', () => {
+    const team = readFeed({ bots: [entry('shikidan', 'preset', { mine: false }), entry('mine', 'personal', { mine: true }), entry('theirs', 'personal', { mine: false }), entry('general', 'general', { mine: false }), ...more], recent: ['theirs', 'mine', 'general', 'shikidan'], lastBotId: 'theirs', removed: [] })!
+    const listed = pickerGroups(team, '').flatMap(group => group.bots.map(bot => bot.id))
+    expect(listed).not.toContain('theirs')
+    expect(pickerGroups(team, '').find(group => group.label === 'Recent')!.bots.map(bot => bot.id)).toEqual(['mine', 'general'])
+    expect(pickerGroups(team, '').find(group => group.label === 'My bots')!.bots.map(bot => bot.id)).toEqual(['mine'])
+    expect(team.bots.find(bot => bot.id === 'theirs')!.name).toBe('theirs')
+  })
   test('search matches the name or the description in every group and drops empty groups', () => {
     expect(pickerGroups(feed, ' MARKET ').map(group => [group.label, group.bots.map(bot => bot.id)])).toEqual([['Recent', ['general']], ['General bots', ['general']]])
     expect(pickerGroups(feed, 'nothing like it')).toEqual([])

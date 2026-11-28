@@ -5,7 +5,7 @@ import { roleLabel } from './viewer'
 export type Power = 'talk' | 'read' | 'full'
 export type BotLook = { kind: string; palette: string }
 export type BotTools = { read: boolean; edit: boolean; web: boolean }
-export type PickerBot = { id: string; name: string; description: string; kind: string; presetId: string | null; look: BotLook; engine: string; model: string | null; allowedModels: string[]; projects: string[]; projectNames: string[]; hasRepos: boolean; missingProjects?: string[]; tools: BotTools; web: boolean; roles: string[]; canAsk: string[]; botsCanAsk: boolean; instructions: string; power: Power; usable: boolean; unavailable: string | null }
+export type PickerBot = { id: string; name: string; description: string; kind: string; presetId: string | null; look: BotLook; engine: string; model: string | null; allowedModels: string[]; projects: string[]; projectNames: string[]; hasRepos: boolean; missingProjects?: string[]; tools: BotTools; web: boolean; roles: string[]; canAsk: string[]; botsCanAsk: boolean; instructions: string; power: Power; usable: boolean; unavailable: string | null; mine: boolean }
 export type RemovedBot = { id: string; name: string; look: BotLook; removedAt?: string }
 export type BotsFeed = { bots: PickerBot[]; recent: string[]; lastBotId: string | null; removed: RemovedBot[] }
 export type BotGroup = { label: string; bots: PickerBot[] }
@@ -43,7 +43,7 @@ export function readFeed(payload: unknown): BotsFeed | null {
     if (typeof bot.id !== 'string' || typeof bot.name !== 'string' || look === null) return []
     const power = bot.power === 'full' || bot.power === 'read' ? bot.power : 'talk'
     const tools = bot.tools as JsonRecord | undefined
-    return [{ id: bot.id, name: bot.name, description: text(bot.description), kind: text(bot.kind), presetId: typeof bot.presetId === 'string' ? bot.presetId : null, look, engine: text(bot.engine), model: typeof bot.model === 'string' ? bot.model : null, allowedModels: strings(bot.allowedModels), projects: strings(bot.projects), projectNames: strings(bot.projectNames), hasRepos: bot.hasRepos === true, missingProjects: strings(bot.missingProjects), tools: { read: tools?.read === true, edit: tools?.edit === true, web: tools?.web === true }, web: tools?.web === true, roles: strings(bot.roles), canAsk: strings(bot.canAsk), botsCanAsk: takesQuestions(text(bot.kind), bot.botsCanAsk), instructions: text(bot.instructions), power, usable: bot.usable === true, unavailable: typeof bot.unavailable === 'string' ? bot.unavailable : null }]
+    return [{ id: bot.id, name: bot.name, description: text(bot.description), kind: text(bot.kind), presetId: typeof bot.presetId === 'string' ? bot.presetId : null, look, engine: text(bot.engine), model: typeof bot.model === 'string' ? bot.model : null, allowedModels: strings(bot.allowedModels), projects: strings(bot.projects), projectNames: strings(bot.projectNames), hasRepos: bot.hasRepos === true, missingProjects: strings(bot.missingProjects), tools: { read: tools?.read === true, edit: tools?.edit === true, web: tools?.web === true }, web: tools?.web === true, roles: strings(bot.roles), canAsk: strings(bot.canAsk), botsCanAsk: takesQuestions(text(bot.kind), bot.botsCanAsk), instructions: text(bot.instructions), power, usable: bot.usable === true, unavailable: typeof bot.unavailable === 'string' ? bot.unavailable : null, mine: bot.mine !== false }]
   })
   const removed = readArray(data.removed).flatMap((bot): RemovedBot[] => {
     const look = lookOf(bot.look)
@@ -52,7 +52,8 @@ export function readFeed(payload: unknown): BotsFeed | null {
   return { bots, recent: strings(data.recent), lastBotId: typeof data.lastBotId === 'string' ? data.lastBotId : null, removed }
 }
 
-const listedOf = (feed: BotsFeed | null): PickerBot[] => feed?.bots.filter(bot => bot.usable) ?? []
+export const isTheirs = (bot: PickerBot): boolean => bot.kind === 'personal' && !bot.mine
+const listedOf = (feed: BotsFeed | null): PickerBot[] => feed?.bots.filter(bot => bot.usable && !isTheirs(bot)) ?? []
 
 export function pickerGroups(feed: BotsFeed, query: string): BotGroup[] {
   const listed = listedOf(feed)

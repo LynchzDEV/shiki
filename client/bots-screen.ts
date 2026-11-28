@@ -1,4 +1,4 @@
-import { POWER, icon, readFeed, readableProjects, spirit, tag, type BotLook, type BotsFeed, type PickerBot } from './bot-picker'
+import { POWER, icon, isTheirs, readFeed, readableProjects, spirit, tag, type BotLook, type BotsFeed, type PickerBot } from './bot-picker'
 import { personalModels } from './bot-fields'
 import { PHONE_QUERY, getJson, providerName, readArray } from './shared'
 import { startChat } from './sidebar'
@@ -37,7 +37,7 @@ let feed: BotsFeed | null = null
 let chats = new Map<string, number>()
 let providers = new Map<string, { name: string; models: string[] }>()
 let removing: { bot: PickerBot; settle: (removed: boolean) => void } | null = null
-let owners = new Map<string, { owner: string | null; mine: boolean }>()
+let owners = new Map<string, string>()
 let viewer: Me = { teamMode: false, role: 'admin', userId: null }
 let names: ReadonlyMap<string, Person> = new Map()
 
@@ -46,7 +46,6 @@ const botById = (id: string | null | undefined): PickerBot | undefined => feed?.
 const engineName = (engine: string): string => providers.get(engine)?.name ?? providerName(engine)
 const chatsOf = (id: string): number => chats.get(id) ?? 0
 const madeFrom = (id: string): PickerBot[] => feed?.bots.filter(bot => bot.kind === 'personal' && bot.presetId === id) ?? []
-const isTheirs = (bot: PickerBot): boolean => bot.kind === 'personal' && owners.get(bot.id)?.mine === false
 const copyable = (): PickerBot[] => listed().filter(bot => bot.kind === 'preset' && bot.id !== SHIKIDAN_BOT_ID)
 
 export function openBotConfig(target: BotConfigTarget, section?: 'roles'): void {
@@ -471,7 +470,7 @@ export function initBotsScreen(): void {
 
   function peopleSection(bots: PickerBot[], query: string): HTMLElement[] {
     if (!seesEveryone(viewer)) return []
-    const ownerOf = (bot: PickerBot): string => owners.get(bot.id)?.owner ?? ''
+    const ownerOf = (bot: PickerBot): string => owners.get(bot.id) ?? ''
     const theirs = bots.filter(isTheirs)
     if (theirs.length === 0) return []
     const allowed = role === null ? theirs : theirs.filter(bot => names.get(ownerOf(bot))?.role === role)
@@ -549,7 +548,7 @@ export function initBotsScreen(): void {
     const next = readFeed(detail)
     if (next === null) return
     feed = next
-    owners = new Map(readArray((detail as { bots?: unknown } | null)?.bots).flatMap(entry => typeof entry.id === 'string' ? [[entry.id, { owner: typeof entry.owner === 'string' ? entry.owner : null, mine: entry.mine !== false }] as const] : []))
+    owners = new Map(readArray((detail as { bots?: unknown } | null)?.bots).flatMap(entry => typeof entry.id === 'string' && typeof entry.owner === 'string' ? [[entry.id, entry.owner] as const] : []))
     repaint()
   })
   addEventListener('quiet:history', (event) => {
