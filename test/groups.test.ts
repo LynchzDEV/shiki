@@ -71,6 +71,16 @@ describe('group store', () => {
     expect((await store.update(id, { bots: ['b', 's'] })).lead).toBe('b')
   })
 
+  test('a group name refuses control, format and line-break characters', async () => {
+    const store = createGroupStore(dir)
+    for (const name of ['evil\u001b]0;pwned\u0007name', 'tab\there', 'zero\u200bwidth', 'line\u2028break', 'para\u2029break', 'new\nline']) {
+      await expect(store.create({ bots: ['m', 'b'], name }, { userId: 'u-2', role: 'biz' }, NAMES)).rejects.toThrow('A group name must be one line, with no control characters.')
+    }
+    const { id } = await store.create({ bots: ['m', 'b'], name: 'Q3 · launch – review 🚀' }, { userId: 'u-2', role: 'biz' }, NAMES)
+    await expect(store.update(id, { name: 'bad\u0007bell' })).rejects.toThrow('A group name must be one line, with no control characters.')
+    expect((await store.get(id))?.name).toBe('Q3 · launch – review 🚀')
+  })
+
   test('remove marks the group deleted and keeps its record', async () => {
     const store = createGroupStore(dir)
     const { id } = await store.create({ bots: ['m', 'b'], people: ['u-5'] }, { userId: 'u-2', role: 'biz' }, NAMES)

@@ -3,6 +3,7 @@ import { mkdir, readFile, readdir } from 'node:fs/promises'
 import { join } from 'node:path'
 import { z, ZodError } from 'zod'
 
+import { isPersonName } from './auth-plugin'
 import { ROLES, ROLE_NAMES, botUsableBy, type ResolvedBot, type Role } from './bots'
 import { configDir } from './secrets'
 import { atomicJson } from './workflows'
@@ -12,6 +13,7 @@ export const GROUP_MAX_BOTS = 8
 export const GROUP_NAME_MAX = 80
 export const GROUP_ID = /^g-[0-9a-f]{12}$/
 export const GROUP_NAME_LENGTH = `A group name is 1-${GROUP_NAME_MAX} characters.`
+const GROUP_NAME_ONE_LINE = 'A group name must be one line, with no control characters.'
 
 const groupSchema = z.object({
   id: z.string().regex(GROUP_ID),
@@ -77,6 +79,7 @@ export function mergeGroup(group: Group, patch: GroupPatch): Group {
 function groupName(name: string): string {
   const trimmed = name.trim()
   if (trimmed === '' || trimmed.length > GROUP_NAME_MAX) throw new GroupError(GROUP_NAME_LENGTH)
+  if (!isPersonName(trimmed)) throw new GroupError(GROUP_NAME_ONE_LINE)
   return trimmed
 }
 

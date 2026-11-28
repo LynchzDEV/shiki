@@ -357,6 +357,14 @@ describe('group routes', () => {
     expect((await t.call('PATCH', `/api/jobs/${chat}`, { cookie: await t.as('lena'), body: { label: 'mine now' } })).status).toBe(409)
   })
 
+  test('a group name with control characters is refused', async () => {
+    const t = await setup()
+    const refused = { status: 400, body: { error: 'A group name must be one line, with no control characters.' } }
+    expect(await json(await t.call('POST', '/api/groups', { cookie: await t.as('mai'), body: { bots: ['m', 'b'], name: 'evil\u001b]0;pwned\u0007name' } }))).toEqual(refused)
+    const id = await makeGroup(t)
+    expect(await json(await t.call('PUT', `/api/groups/${id}`, { cookie: await t.as('mai'), body: { name: 'line\u2028break' } }))).toEqual(refused)
+  })
+
   test('a group message is at most 4000 characters', async () => {
     const t = await setup()
     const id = await makeGroup(t)
