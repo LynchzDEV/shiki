@@ -232,6 +232,20 @@ test('a chat that takes more than 150ms to open shows that it is loading, then i
   expect(promptOf('c-idle')).toBe('Plan the release')
 })
 
+test('the loader survives a bots-feed repaint until the thread has loaded', async () => {
+  const open = gate('c-idle')
+  dispatchEvent(new window.CustomEvent('quiet:open-chat', { detail: 'c-idle' }))
+  await sleep(200)
+  expect(loaders()).toBe(1)
+  dispatchEvent(new window.CustomEvent('quiet:bots', { detail: { ...feed, recent: ['shikidan', 'loader-repaint'] } }))
+  await flush()
+  expect(loaders()).toBe(1)
+  open()
+  await flush(20)
+  expect(loaders()).toBe(0)
+  expect(promptOf('c-idle')).toBe('Plan the release')
+})
+
 test('a chat that opens quickly never flashes the loader', async () => {
   let seen = 0
   const watch = new window.MutationObserver(() => { seen += loaders() })

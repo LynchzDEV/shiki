@@ -1026,6 +1026,7 @@ function paint(turns: Turn[], project: string | null): void {
     ordered.push(reply)
   }
   const painted = new Set(turns.map(turn => turn.id))
+  ordered.push(...messages.querySelectorAll<HTMLElement>(':scope > .chat-loading'))
   ordered.push(...[...messages.querySelectorAll<HTMLElement>(':scope > .pending')].filter(row => !painted.has(row.dataset.awaits ?? '')))
   const reordered = ordered.some((node, index) => messages.children[index] !== node) || messages.children.length !== ordered.length
   if (reordered) messages.replaceChildren(...ordered)
