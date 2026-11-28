@@ -2,6 +2,7 @@ import { mkdir, readFile, rename } from 'node:fs/promises'
 import { join } from 'node:path'
 import { z } from 'zod'
 
+import { auditAuth } from './audit-log'
 import { PLUGIN_ID_PATTERN } from './plugins/manifest'
 import { DIR_MODE, configDir } from './secrets'
 import { atomicJson } from './workflows'
@@ -20,6 +21,16 @@ const fileSchema = z.object({
 })
 
 const LENIENT_FIRST_ADMIN = /"firstAdmin"\s*:\s*"(u-[0-9a-f]{12})"/
+
+const lanes = new Map<string, Promise<unknown>>()
+
+function queued<T>(dir: string, work: () => Promise<T>): Promise<T> {
+  const run = (lanes.get(dir) ?? Promise.resolve()).then(work)
+  const settled = run.catch(() => {})
+  lanes.set(dir, settled)
+  void settled.then(() => { if (lanes.get(dir) === settled) lanes.delete(dir) })
+  return run
+}
 
 const brokenMode = (raw: string): TeamMode => ({ on: true, plugin: null, firstAdmin: LENIENT_FIRST_ADMIN.exec(raw)?.[1] ?? null, broken: true })
 
@@ -42,16 +53,21 @@ export async function readTeamMode(dir = configDir()): Promise<TeamMode> {
   return { on: file.data.on, plugin: file.data.plugin, firstAdmin: file.data.firstAdmin, broken: false }
 }
 
-export async function writeTeamMode(next: { on: boolean; plugin: string; firstAdmin: string | null }, actor: string, dir = configDir()): Promise<TeamMode> {
-  const file = fileSchema.parse({ on: next.on, plugin: next.plugin, firstAdmin: next.firstAdmin, changedAt: new Date().toISOString(), changedBy: actor })
-  await mkdir(dir, { recursive: true, mode: DIR_MODE })
-  await atomicJson(join(dir, AUTH_FILE), file)
-  return { on: file.on, plugin: file.plugin, firstAdmin: file.firstAdmin, broken: false }
+export function writeTeamMode(next: { on: boolean; plugin: string; firstAdmin: string | null }, actor: string, dir = configDir()): Promise<TeamMode> {
+  return queued(dir, async () => {
+    const file = fileSchema.parse({ on: next.on, plugin: next.plugin, firstAdmin: next.firstAdmin, changedAt: new Date().toISOString(), changedBy: actor })
+    await mkdir(dir, { recursive: true, mode: DIR_MODE })
+    await atomicJson(join(dir, AUTH_FILE), file)
+    await auditAuth({ actor, action: file.on ? 'team-mode.on' : 'team-mode.off', result: 'ok', detail: { plugin: file.plugin, firstAdmin: file.firstAdmin } })
+    return { on: file.on, plugin: file.plugin, firstAdmin: file.firstAdmin, broken: false }
+  })
 }
 
-export async function setAsideBrokenTeamMode(dir = configDir(), now = Date.now()): Promise<string | null> {
-  if (!(await readTeamMode(dir)).broken) return null
-  const aside = join(dir, `${AUTH_FILE}.bad-${now}`)
-  await rename(join(dir, AUTH_FILE), aside)
-  return aside
+export function setAsideBrokenTeamMode(dir = configDir(), now = Date.now()): Promise<string | null> {
+  return queued(dir, async () => {
+    if (!(await readTeamMode(dir)).broken) return null
+    const aside = join(dir, `${AUTH_FILE}.bad-${now}`)
+    await rename(join(dir, AUTH_FILE), aside)
+    return aside
+  })
 }

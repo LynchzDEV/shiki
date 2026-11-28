@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test'
 import { createHash } from 'node:crypto'
-import { mkdir, mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises'
+import { link, mkdir, mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { auditAuth } from '../server/audit-log'
@@ -86,6 +86,52 @@ describe('team mode', () => {
     await writeTeamMode({ on: true, plugin: 'auth', firstAdmin: 'u-1' }, 'cli')
     await writeConfig({ chatHome: dir })
     expect(await readTeamMode()).toEqual({ on: true, plugin: 'auth', firstAdmin: 'u-1', broken: false })
+  })
+})
+
+describe('team mode switches', () => {
+  const auditLines = async () => (await readFile(join(dir, 'queue-audit', '_auth.jsonl'), 'utf8')).trimEnd().split('\n').map(line => JSON.parse(line))
+
+  test('turning team mode on and off writes one audit line each', async () => {
+    await writeTeamMode({ on: true, plugin: 'auth', firstAdmin: 'u-0123456789ab' }, 'u-0123456789ab')
+    await writeTeamMode({ on: false, plugin: 'auth', firstAdmin: 'u-0123456789ab' }, 'cli')
+    const lines = await auditLines()
+    expect(lines.map(({ at: _at, prev: _prev, ...line }) => line)).toEqual([
+      { actor: 'u-0123456789ab', action: 'team-mode.on', result: 'ok', detail: { plugin: 'auth', firstAdmin: 'u-0123456789ab' } },
+      { actor: 'cli', action: 'team-mode.off', result: 'ok', detail: { plugin: 'auth', firstAdmin: 'u-0123456789ab' } },
+    ])
+  })
+
+  test('a switch that fails to write is not audited', async () => {
+    await mkdir(authPath())
+    await expect(writeTeamMode({ on: true, plugin: 'auth', firstAdmin: 'u-1' }, 'cli')).rejects.toThrow()
+    expect(await stat(join(dir, 'queue-audit', '_auth.jsonl')).catch(() => null)).toBeNull()
+  })
+
+  test('two switches at once land in the order they were asked for', async () => {
+    await Promise.all([
+      writeTeamMode({ on: true, plugin: 'auth', firstAdmin: 'u-1' }, 'cli'),
+      writeTeamMode({ on: false, plugin: 'auth', firstAdmin: 'u-1' }, 'cli'),
+    ])
+    expect((await readTeamMode()).on).toBe(false)
+    expect((await auditLines()).map(line => line.action)).toEqual(['team-mode.on', 'team-mode.off'])
+  })
+
+  test('a set-aside and a switch at once never move the good file aside', async () => {
+    await writeFile(authPath(), '{ on: tru')
+    const [aside] = await Promise.all([setAsideBrokenTeamMode(dir, 1700000000000), writeTeamMode({ on: false, plugin: 'auth', firstAdmin: null }, 'cli', dir)])
+    expect(aside).toBe(join(dir, 'auth.json.bad-1700000000000'))
+    expect(await readFile(aside!, 'utf8')).toBe('{ on: tru')
+    expect(await readTeamMode(dir)).toEqual({ on: false, plugin: 'auth', firstAdmin: null, broken: false })
+  })
+
+  test('auth.json is replaced by a rename, never rewritten in place', async () => {
+    await writeTeamMode({ on: true, plugin: 'auth', firstAdmin: 'u-1' }, 'cli')
+    const before = await readFile(authPath(), 'utf8')
+    await link(authPath(), `${authPath()}.witness`)
+    await writeTeamMode({ on: false, plugin: 'auth', firstAdmin: 'u-1' }, 'cli')
+    expect(await readFile(`${authPath()}.witness`, 'utf8')).toBe(before)
+    expect(JSON.parse(await readFile(authPath(), 'utf8')).on).toBe(false)
   })
 })
 
