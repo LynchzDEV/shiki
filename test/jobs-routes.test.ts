@@ -1803,6 +1803,43 @@ describe('chats run with a bot', () => {
     expect(calls[0]).toMatchObject({ engine: 'claude', model: 'sonnet', edit: false })
   })
 
+  test('a bot chat starts in the project picked for it when that is one of its projects; the guard keeps the bot\'s own list', async () => {
+    const second = await mkdtemp(join(homedir(), 'mc-jobs-routes-second-'))
+    try {
+      await createBotStore().save(readsBot({ projects: [repo, second] }))
+      const calls: EngineResolverParams[] = []
+      const job = (await (await startChat(buildApp(createJobManager(), capture(calls)), { bot: 'reader', project: second })).json()) as { project?: string | null }
+      expect(job.project).toBe(await realpath(second))
+      expect(calls[0]!.toolGuard).toMatchObject({ projects: [repo, second], cwd: await realpath(second) })
+    } finally {
+      await rm(second, { recursive: true, force: true })
+    }
+  })
+
+  test('a bot chat refuses a project outside the bot\'s projects, and any project for a bot with none', async () => {
+    const outside = await mkdtemp(join(homedir(), 'mc-jobs-routes-outside-'))
+    try {
+      await createBotStore().save(readsBot())
+      await createBotStore().save(readsBot({ id: 'talker', tools: { read: false, edit: false, web: false }, projects: [] }))
+      const calls: EngineResolverParams[] = []
+      const app = buildApp(createJobManager(), capture(calls))
+      for (const body of [{ bot: 'reader', project: outside }, { bot: 'reader', project: `${repo}/..` }, { bot: 'talker', project: repo }]) {
+        const response = await startChat(app, body)
+        expect(response.status).toBe(400)
+        expect(await response.json()).toEqual({ error: 'Pick one of this bot\'s projects.' })
+      }
+      expect(calls).toHaveLength(0)
+    } finally {
+      await rm(outside, { recursive: true, force: true })
+    }
+  })
+
+  test('the built-in Shikidan bot starts in any project folder under home', async () => {
+    const calls: EngineResolverParams[] = []
+    const job = (await (await startChat(buildApp(createJobManager(), capture(calls)), { bot: SHIKIDAN_BOT.id, engine: 'claude', project: repo })).json()) as { project?: string | null; bot?: string }
+    expect(job).toMatchObject({ bot: 'shikidan', project: await realpath(repo) })
+  })
+
   test('body engine, edit and permissionMode are ignored for a bot chat', async () => {
     await createBotStore().save(readsBot())
     const calls: EngineResolverParams[] = []

@@ -68,6 +68,10 @@ const type = (text: string): void => {
 }
 const sendBots = (payload: unknown): void => { dispatchEvent(new window.CustomEvent('quiet:bots', { detail: payload })) }
 const newChat = (): void => byId('new-chat').click()
+const tagChip = (): HTMLButtonElement => byId('project-chip') as HTMLButtonElement
+const tagName = (): string => tagChip().querySelector('.project-chip-name')?.textContent ?? ''
+const projectRow = (label: string): HTMLButtonElement => [...byId('project-menu').querySelectorAll<HTMLButtonElement>('.row')].find(row => row.querySelector('span')?.firstChild?.textContent === label)!
+const projectRows = (): string[] => [...byId('project-menu').querySelectorAll('.row')].map(row => row.querySelector('span')?.firstChild?.textContent ?? '')
 const chipName = (): string => chip().querySelector('.bot-chip-name')?.textContent ?? chip().textContent ?? ''
 const submit = async (text: string): Promise<void> => {
   message().value = text
@@ -78,6 +82,7 @@ const submit = async (text: string): Promise<void> => {
 beforeAll(async () => {
   window.localStorage.setItem('skd.shell.edit', '1')
   window.localStorage.setItem('skd.shell.project', '/work/army')
+  window.localStorage.setItem('skd.term.recentCwd', JSON.stringify(['/work/kchat', '/work/sales']))
   window.localStorage.setItem('skd.shell.mode', 'plan')
   window.localStorage.setItem('skd.shell.engine', 'claude')
   window.localStorage.setItem('skd.shell.model', 'opus')
@@ -106,7 +111,7 @@ beforeAll(async () => {
     if (init?.method === 'POST') {
       const sent = JSON.parse(String(init.body)) as Record<string, unknown>
       posts.push({ url, body: sent })
-      if (url === '/api/jobs') roots['c-new'] = { id: 'c-new', threadRoot: 'c-new', purpose: 'chat', engine: sent.engine, cwd: sent.cwd, label: 'New', status: 'running', bot: sent.bot ?? 'shikidan' }
+      if (url === '/api/jobs') roots['c-new'] = { id: 'c-new', threadRoot: 'c-new', purpose: 'chat', engine: sent.engine, cwd: sent.cwd, label: 'New', status: 'running', bot: sent.bot ?? 'shikidan', project: sent.project ?? null }
       return Response.json({ id: url === '/api/jobs' ? 'c-new' : 'turn-2' })
     }
     const chat = new URL(url, 'http://x').searchParams.get('chat')
@@ -124,12 +129,12 @@ beforeAll(async () => {
   await flush()
 })
 
-test('the composer shows only the bot chip, for the built-in bot too', () => {
-  for (const gone of ['model-chip', 'model-menu', 'mode-chip', 'mode-menu', 'project-chip', 'project-menu', 'edit-chip', 'chip-extra', 'chip-group']) expect(doc.getElementById(gone), gone).toBeNull()
+test('the composer shows the bot chip and, for the built-in bot, its project tag', () => {
+  for (const gone of ['model-chip', 'model-menu', 'mode-chip', 'mode-menu', 'edit-chip', 'chip-extra', 'chip-group']) expect(doc.getElementById(gone), gone).toBeNull()
   chip().click()
   rowOf('Shikidan').click()
   const composer = byId('composer')
-  expect(composer.querySelectorAll('.chip')).toHaveLength(1)
+  expect([...composer.querySelectorAll<HTMLElement>('.chip')].filter(entry => !entry.hidden).map(entry => entry.id)).toEqual(['bot-chip', 'project-chip'])
   expect(chip().dataset.kind).toBe('bot')
   expect(chipName()).toBe('Shikidan')
   expect(chip().querySelector('shiki-spirit')?.getAttribute('kind')).toBe('mochi')
@@ -414,6 +419,69 @@ test('the chip in an open chat does not open', async () => {
   expect(reply.url).toBe('/api/jobs/c-new/reply')
   expect(reply.body).not.toHaveProperty('model')
   expect(reply.body).not.toHaveProperty('permissionMode')
+})
+
+test('the project tag offers Shikidan any recent project or none, a bot with several projects its own, a one-project bot its project fixed, and a talk-only bot nothing', () => {
+  newChat()
+  chip().click()
+  rowOf('Shikidan').click()
+  expect(tagChip().hidden).toBe(false)
+  expect(tagName()).toBe('No project')
+  tagChip().click()
+  expect(byId('project-menu').hidden).toBe(false)
+  expect(tagChip().getAttribute('aria-expanded')).toBe('true')
+  expect(projectRows()).toEqual(['kchat', 'sales', 'No project'])
+  expect(projectRow('No project').classList.contains('current')).toBe(true)
+  projectRow('kchat').click()
+  expect(byId('project-menu').hidden).toBe(true)
+  expect(tagName()).toBe('kchat')
+  expect(tagChip().title).toBe('Project for this chat: /work/kchat')
+  chip().click()
+  rowOf('Dev builder').click()
+  expect(tagName()).toBe('army')
+  tagChip().click()
+  expect(projectRows()).toEqual(['army', 'kchat'])
+  key(doc.activeElement!, 'Escape')
+  expect(byId('project-menu').hidden).toBe(true)
+  chip().click()
+  rowOf('Review buddy').click()
+  expect(tagName()).toBe('kchat')
+  expect(tagChip().hasAttribute('data-fixed')).toBe(true)
+  expect(tagChip().hasAttribute('aria-haspopup')).toBe(false)
+  tagChip().click()
+  expect(byId('project-menu').hidden).toBe(true)
+  chip().click()
+  rowOf('Market research').click()
+  expect(tagChip().hidden).toBe(true)
+  chip().click()
+  rowOf('Shikidan').click()
+  expect(tagName()).toBe('kchat')
+})
+
+test('starting a chat sends the picked project, then the tag shows the chat\'s project fixed; a Shikidan chat with no project sends none and shows no tag', async () => {
+  newChat()
+  chip().click()
+  rowOf('Dev builder').click()
+  tagChip().click()
+  projectRow('kchat').click()
+  const before = posts.length
+  await submit('Fix the kchat build')
+  expect(posts.slice(before).find(post => post.url === '/api/jobs')?.body).toMatchObject({ bot: 'dev-builder', project: '/work/kchat' })
+  expect(tagChip().hidden).toBe(false)
+  expect(tagName()).toBe('kchat')
+  expect(tagChip().hasAttribute('data-fixed')).toBe(true)
+  expect(tagChip().title).toBe('This chat stays in /work/kchat.')
+  tagChip().click()
+  expect(byId('project-menu').hidden).toBe(true)
+  newChat()
+  chip().click()
+  rowOf('Shikidan').click()
+  tagChip().click()
+  projectRow('No project').click()
+  const next = posts.length
+  await submit('What is running?')
+  expect(posts.slice(next).find(post => post.url === '/api/jobs')?.body).not.toHaveProperty('project')
+  expect(tagChip().hidden).toBe(true)
 })
 
 test('an old chat without a bot shows Shikidan locked', async () => {

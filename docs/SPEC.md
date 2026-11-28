@@ -418,7 +418,7 @@ transpiled on the fly by `GET /js/:file`:
 
 | Script | Owns |
 |---|---|
-| `shell.js` (`client/shell.ts`) | Boot: routing between welcome/history/conversation/Studio panels, dialog wiring, the roster, the composer's bot chip and picker (`client/bot-picker.ts`), the Bots screen with its New bot and remove dialogs (`client/bots-screen.ts`), and the bot settings page (`client/bot-config.ts`, its field rules in `client/bot-fields.ts`) with its Test chat (`client/test-chat.ts`) |
+| `shell.js` (`client/shell.ts`) | Boot: routing between welcome/history/conversation/Studio panels, dialog wiring, the roster, the composer's bot chip and picker (`client/bot-picker.ts`) and project tag (`client/project-tag.ts`), the Bots screen with its New bot and remove dialogs (`client/bots-screen.ts`), and the bot settings page (`client/bot-config.ts`, its field rules in `client/bot-fields.ts`) with its Test chat (`client/test-chat.ts`) |
 | `shell-composer.js` | The composer form: attachments, paste and drop |
 | `chat.js` | `openChat`, sending messages, rendering a chat's turns, team cards, streaming activity |
 | `studio.js` (from `client/studio.tsx` + `studio-settings.tsx`, React) | The Studio workflow graph editor, connections manager, run viewer |

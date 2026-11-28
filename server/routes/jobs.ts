@@ -28,7 +28,7 @@ import { readRoles } from './roles'
 import { PHASE1_ROLE, SHIKIDAN_BOT_ID, botUsableBy, createBotStore, resolveBot } from '../bots'
 import { BOT_UNAVAILABLE } from '../bot-turn'
 import { NOT_SHARED_ROLE, isFailure as botInputFailed, testRoleOf, validateBotInput } from '../bot-validation'
-import { firstProject, readPolicy } from '../tool-policy'
+import { effectiveProjects, firstProject, readPolicy } from '../tool-policy'
 import { assembleThread, replySessionId, threadChain, threadIsRunning, threadRootOf } from '../threads'
 import { buildTurnTree, forkPointUuid, nearestSessionId, newestLeaf, type TurnTree } from '../thread-tree'
 import { isLogEvent, mentionsLogEvent } from '../log-events'
@@ -238,14 +238,19 @@ function chatSpawnFields(payload: Record<string, unknown>, manager: JobManager):
   }
 }
 
+const NOT_THIS_BOTS_PROJECT = 'Pick one of this bot\'s projects.'
+
 async function botChatFields(payload: Record<string, unknown>): Promise<Pick<CreateJobParams, 'engine' | 'cwd'> & { project?: string } | Failure> {
   if (typeof payload.bot !== 'string') return { status: 400, error: 'bot must be a bot id' }
   const resolved = await resolveBot(createBotStore(), payload.bot)
   if ('unavailable' in resolved || !botUsableBy(resolved, PHASE1_ROLE)) return { status: 409, error: BOT_UNAVAILABLE }
-  const first = await firstProject(resolved, PHASE1_ROLE, await readPolicy())
+  const policy = await readPolicy()
+  const picked = typeof payload.project === 'string' ? effectiveProjects(resolved, PHASE1_ROLE, policy).find(project => resolve(project) === resolve(payload.project as string)) : undefined
+  if (typeof payload.project === 'string' && picked === undefined) return { status: 400, error: NOT_THIS_BOTS_PROJECT }
+  const start = picked ?? await firstProject(resolved, PHASE1_ROLE, policy)
   const fields = { engine: resolved.engine, cwd: typeof payload.cwd === 'string' ? payload.cwd : '' }
-  if (first === undefined) return { ...fields, project: undefined }
-  const check = await validateWorkspaceCwd(first, await realHome(), { requireGit: false })
+  if (start === undefined) return { ...fields, project: undefined }
+  const check = await validateWorkspaceCwd(start, await realHome(), { requireGit: false })
   if (!check.ok) return { status: 400, error: check.error }
   return { ...fields, cwd: check.path, project: check.path }
 }

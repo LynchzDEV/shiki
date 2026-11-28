@@ -1039,6 +1039,7 @@ async function refresh(): Promise<void> {
   if (rootJob !== undefined) showChatBot(typeof rootJob.bot === 'string' ? rootJob.bot : null)
   rootCwd = rootJob?.cwd ?? null
   const project = rootJob?.project ?? null
+  dispatchEvent(new CustomEvent('quiet:chat-project', { detail: project }))
   threadVersions = (thread.data.versions ?? {}) as Record<string, VersionEntry>
   branchPoints = readArray(thread.data.branchPoints) as unknown as BranchPoint[]
   paint(turnsFrom(readArray(thread.data.messages) as unknown as ThreadMessage[], turnsJobs), project)
@@ -1215,11 +1216,11 @@ async function createChat(start: ChatStart): Promise<void> {
 }
 
 async function startChat(prompt: string, images: string[]): Promise<void> {
-  const { bot } = askBot()
+  const { bot, project } = askBot()
   if (bot === null) { chatError('Pick a bot to start'); return }
   const home = await ensureHome()
   if (!home) return
-  await createChat({ bot: bot.id, engine: bot.engine, cwd: home, prompt, images })
+  await createChat({ bot: bot.id, engine: bot.engine, cwd: home, prompt, images, project })
 }
 
 addEventListener('quiet:start-chat', (event) => {
