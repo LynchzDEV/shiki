@@ -287,6 +287,14 @@ describe('session cookie', () => {
     expect(cookieToken(proxiedWith('skd_session=planted'))).toBeNull()
   })
 
+  test('each request reads only the cookie name of its own transport', () => {
+    const both = 'skd_session=plain-token; __Host-skd_session=tailnet-token'
+    expect(cookieToken(new Request('http://127.0.0.1:7777/', { headers: { cookie: both } }))).toBe('plain-token')
+    expect(cookieToken(proxiedRequest({ cookie: both }))).toBe('tailnet-token')
+    expect(cookieToken(new Request('http://127.0.0.1:7777/', { headers: { cookie: '__Host-skd_session=tailnet-token' } }))).toBeNull()
+    expect(cookieToken(proxiedRequest({ cookie: 'skd_session=plain-token' }))).toBeNull()
+  })
+
   test('loginOf reads the tailnet login only from a proxied request', () => {
     expect(loginOf(proxiedRequest({ 'tailscale-user-login': ' Aiko@Example.com ' }))).toBe('aiko@example.com')
     expect(loginOf(proxiedRequest())).toBeNull()
