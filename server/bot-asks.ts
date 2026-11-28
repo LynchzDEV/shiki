@@ -8,6 +8,7 @@ import { botStartFolder } from './tool-policy'
 import { buildTurnTree, nearestSessionId } from './thread-tree'
 import { hiddenThread, jobMessages, type ThreadMessage, type ThreadMessagePermission } from './threads'
 import { isLogEvent, mentionsLogEvent } from './log-events'
+import { ASK_PAUSE_CAP_MS } from './ask-bot-tool'
 
 export type AskTarget = { id: string; name: string; description: string }
 export type AskDeps = {
@@ -27,7 +28,6 @@ export type StartAskResult = { ok: true; thread: string; turn: string } | { ok: 
 
 const MAX_QUESTION = 4000
 const PERMISSION_RECHECK_MS = 60_000
-const MAX_PAUSE_MS = 30 * 60_000
 const ROLE_NAMES: Record<Role, string> = { admin: 'Admin', biz: 'Biz', po: 'PO', dev: 'Dev' }
 const fail = (status: number, error: string): StartAskResult => ({ ok: false, status, error })
 
@@ -103,7 +103,7 @@ function pausedMs(log: string, at: number): number {
     }
   }
   for (const started of opened.values()) total += at - started
-  return Math.min(Math.max(0, total), MAX_PAUSE_MS)
+  return Math.min(Math.max(0, total), ASK_PAUSE_CAP_MS)
 }
 
 function pendingOf(messages: readonly ThreadMessage[]): ThreadMessagePermission[] {
@@ -135,7 +135,7 @@ export function createBotAsks(deps: AskDeps) {
     const later = (ms: number) => schedule(() => void expire(turnId).catch(reportExpiry), ms)
     const due = job.askDeadline + pausedMs(await deps.readLog(turnId), now())
     if (now() < due) return later(due - now())
-    const cap = job.askDeadline + MAX_PAUSE_MS
+    const cap = job.askDeadline + ASK_PAUSE_CAP_MS
     if (now() < cap && (await pending(job)).length > 0) return later(Math.min(PERMISSION_RECHECK_MS, cap - now()))
     await manager.updateJob(turnId, { askEnded: 'limit' })
     await manager.killJob(turnId)

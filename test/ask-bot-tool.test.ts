@@ -1,6 +1,7 @@
 import { describe, expect, test } from 'bun:test'
 
-import { askBotCall, askToolDescription, type BridgeAsk } from '../server/ask-bot-tool'
+import { ASK_PAUSE_CAP_MS, ASK_TOOL_TIMEOUT_MS, askBotCall, askToolDescription, type BridgeAsk } from '../server/ask-bot-tool'
+import { botSchema } from '../server/bots'
 
 const ASK: BridgeAsk = { url: 'http://127.0.0.1:7812', token: 'skt_token', bots: [] }
 const DONE = { status: 'done', name: 'Super Dev', answer: 'Mostly yes.', error: '', limit: false }
@@ -74,4 +75,9 @@ describe('askToolDescription', () => {
     expect(text).toContain('- super-dev: Super Dev. Answers technical questions')
     expect(text).toEndWith('- ops: Ops')
   })
+})
+
+test("the ask tool waits longer than the longest answer plus the most time spent waiting for a person's OK", () => {
+  const longestAnswerMinutes = botSchema.shape.limits.shape.maxRunMinutes.maxValue!
+  expect(ASK_TOOL_TIMEOUT_MS).toBeGreaterThan(longestAnswerMinutes * 60_000 + ASK_PAUSE_CAP_MS)
 })

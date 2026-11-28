@@ -4,7 +4,9 @@ export const ASK_SERVER = 'shiki'
 export const ASK_TOOL_NAME = 'ask_bot'
 export const ASK_TOOL = `mcp__${ASK_SERVER}__${ASK_TOOL_NAME}`
 export const NOT_ASKED = 'Not asked: '
-export const ASK_TOOL_TIMEOUT_MS = 42 * 60_000
+export const ASK_PAUSE_CAP_MS = 30 * 60_000
+const LONGEST_ANSWER_MS = 30 * 60_000
+export const ASK_TOOL_TIMEOUT_MS = LONGEST_ANSWER_MS + ASK_PAUSE_CAP_MS + 2 * 60_000
 const POLL_MS = 1000
 
 export type BridgeAsk = { url: string; token: string; bots: AskTarget[] }
