@@ -265,6 +265,13 @@ describe('the MCP pool', () => {
     if (!result.ok) expect(result.error).toMatch(/timed out/i)
   })
 
+  test('a tools list keeps at most 200 tools and drops oversized schemas', async () => {
+    const result = await pool.test({ transport: 'stdio', command: process.execPath, args: [join(import.meta.dir, 'fixtures', 'lowlevel-mcp-server.ts')] }, [{ kind: 'env', name: 'LOWLEVEL_MANY', value: '1' }])
+    if (!result.ok) throw new Error(result.error)
+    expect(result.tools).toHaveLength(200)
+    expect(result.tools.some(tool => tool.name === 'huge')).toBe(false)
+  })
+
   test('stdio servers run from the home folder', async () => {
     expect(bodyOf(await pool.call(await addLowLevel(), 'cwd', {}))).toBe(homedir())
   })

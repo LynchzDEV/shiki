@@ -7,6 +7,10 @@ const text = (value: string) => ({ content: [{ type: 'text' as const, text: valu
 const server = new Server({ name: 'lowlevel', version: '1.0.0' }, { capabilities: { tools: {} } })
 server.setRequestHandler(ListToolsRequestSchema, async () => {
   if (process.env.LOWLEVEL_HANG_LIST === '1') await new Promise(() => {})
+  if (process.env.LOWLEVEL_MANY === '1') {
+    const huge = { name: 'huge', inputSchema: { type: 'object' as const, description: 'x'.repeat(40_000) } }
+    return { tools: [huge, ...Array.from({ length: 250 }, (_, index) => ({ name: `tool_${index}`, inputSchema: { type: 'object' as const } }))] }
+  }
   return { tools: ['echo', 'rpcerr', 'hang', 'slow5', 'die', 'cwd', 'leak'].map(name => ({ name, inputSchema: { type: 'object' as const } })) }
 })
 server.setRequestHandler(CallToolRequestSchema, async request => {

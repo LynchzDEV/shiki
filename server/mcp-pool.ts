@@ -15,6 +15,8 @@ const MAX_DESCRIPTION = 1024
 const LOG_LINES = 200
 const MAX_TOOL_PAGES = 20
 const MAX_LOG_LINE = 4096
+const MAX_TOOLS = 200
+const MAX_SCHEMA_CHARS = 32_768
 
 export type McpPoolOptions = { store: McpStore; idleMs?: number; startMs?: number; callMs?: number; port?: number }
 type Redact = (text: string) => string
@@ -113,11 +115,11 @@ export function createMcpPool(opts: McpPoolOptions) {
     let cursor: string | undefined
     for (let page = 0; page < MAX_TOOL_PAGES; page += 1) {
       const result = await client.listTools(cursor === undefined ? undefined : { cursor }, { timeout: startMs })
-      tools.push(...result.tools.map(toolInfo))
+      tools.push(...result.tools.filter(tool => JSON.stringify(tool.inputSchema).length <= MAX_SCHEMA_CHARS).map(toolInfo))
       cursor = result.nextCursor
-      if (cursor === undefined) break
+      if (cursor === undefined || tools.length >= MAX_TOOLS) break
     }
-    return tools
+    return tools.slice(0, MAX_TOOLS)
   }
 
   function keepLine(id: string, line: string): void {
