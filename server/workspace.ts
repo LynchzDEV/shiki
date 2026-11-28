@@ -4,6 +4,15 @@ import { sep } from 'node:path'
 
 import { workspaceRepos } from './repo-workspace'
 
+const PLAIN_FOLDER_ERRORS: Record<string, string> = {
+  'cwd does not exist': 'That folder no longer exists.',
+  'cwd is not a directory': "That isn't a folder.",
+  'cwd could not be resolved': "That folder can't be opened.",
+  'cwd must be under $HOME': 'Pick a folder inside your home folder.',
+}
+
+export const plainFolderError = (error: string): string => PLAIN_FOLDER_ERRORS[error] ?? error
+
 export type CwdCheck = { ok: true; path: string } | { ok: false; error: string }
 
 export async function validateWorkspaceCwd(

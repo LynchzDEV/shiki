@@ -17,7 +17,7 @@ import { chatQueuePath, createChatQueue } from '../chat-queue'
 import { attentionKey, type AttentionStore } from '../attention'
 import { chatHome } from '../chat-home'
 import { returnedOriginals } from '../drops'
-import { validateWorkspaceCwd } from '../workspace'
+import { plainFolderError, validateWorkspaceCwd } from '../workspace'
 import type { BridgeImage, BridgeImageMedia, ChatPermissionMode } from '../chat-bridge-core'
 import type { EngineResolver } from '../jobs-engine-iface'
 import { chatUsesBridge, engineSupportsResume } from '../jobs-engine-iface'
@@ -251,7 +251,7 @@ async function botChatFields(payload: Record<string, unknown>): Promise<Pick<Cre
   const fields = { engine: resolved.engine, cwd: typeof payload.cwd === 'string' ? payload.cwd : '' }
   if (start === undefined) return { ...fields, project: undefined }
   const check = await validateWorkspaceCwd(start, await realHome(), { requireGit: false })
-  if (!check.ok) return { status: 400, error: check.error }
+  if (!check.ok) return { status: 400, error: plainFolderError(check.error) }
   return { ...fields, cwd: check.path, project: check.path }
 }
 
@@ -260,7 +260,7 @@ async function chatRootFields(payload: Record<string, unknown>): Promise<Pick<Cr
   if (!engineSupportsResume(payload.engine as string)) return { status: 400, error: 'chat needs an AI that can resume a conversation' }
   if (typeof payload.project !== 'string') return { purpose: 'chat', edit: payload.edit === true }
   const check = await validateWorkspaceCwd(payload.project, await realHome(), { requireGit: false })
-  if (!check.ok) return { status: 400, error: check.error }
+  if (!check.ok) return { status: 400, error: plainFolderError(check.error) }
   return { purpose: 'chat', edit: payload.edit === true, project: check.path }
 }
 

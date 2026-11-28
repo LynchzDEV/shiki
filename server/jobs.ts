@@ -15,7 +15,7 @@ import { DIR_MODE, FILE_MODE, configDir, listenTarget, readApiToken } from './se
 import { chatRules } from './chat-profile'
 import { isOwnClaudeChild, readProcessInfo, type ProcessInfoReader } from './process-info'
 import { workspaceDiffStat, workspaceRepos } from './repo-workspace'
-import { validateWorkspaceCwd } from './workspace'
+import { plainFolderError, validateWorkspaceCwd } from './workspace'
 import { git, prepareWorktree, worktreeBranch } from './job-worktrees'
 import type { EngineResolver, EngineResolverParams, EngineSpawn } from './jobs-engine-iface'
 import { envNames, exportEnv } from './env'
@@ -758,7 +758,7 @@ export function createJobManager(options: JobManagerOptions = {}): JobManager {
 
   async function createJob(input: CreateJobParams, resolver: EngineResolver): Promise<CreateJobResult> {
     const cwdCheck = await validateWorkspaceCwd(input.cwd, home, { requireGit: input.purpose !== 'chat' })
-    if (!cwdCheck.ok) return { ok: false, status: 400, error: cwdCheck.error }
+    if (!cwdCheck.ok) return { ok: false, status: 400, error: input.purpose === 'chat' ? plainFolderError(cwdCheck.error) : cwdCheck.error }
     let params = input
     let turn: BotTurn | null = null
     if (input.purpose === 'chat') {

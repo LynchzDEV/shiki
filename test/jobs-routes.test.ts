@@ -1856,7 +1856,18 @@ describe('chats run with a bot', () => {
     const calls: EngineResolverParams[] = []
     const response = await startChat(buildApp(createJobManager(), capture(calls)), { bot: SHIKIDAN_BOT.id, engine: 'claude', project: tmpdir() })
     expect(response.status).toBe(400)
+    expect(await response.json()).toEqual({ error: 'Pick a folder inside your home folder.' })
     expect(calls).toHaveLength(0)
+  })
+
+  test('a chat start whose folder is gone says so in plain words', async () => {
+    await createBotStore().save(readsBot({ projects: [join(repo, 'gone')] }))
+    const app = buildApp(createJobManager(), capture([]))
+    for (const body of [{ bot: SHIKIDAN_BOT.id, engine: 'claude', project: join(repo, 'gone') }, { bot: 'reader', cwd: '' }, { bot: SHIKIDAN_BOT.id, engine: 'claude', cwd: join(repo, 'gone') }]) {
+      const response = await startChat(app, body)
+      expect(response.status).toBe(400)
+      expect(await response.json()).toEqual({ error: 'That folder no longer exists.' })
+    }
   })
 
   test('body engine, edit and permissionMode are ignored for a bot chat', async () => {
