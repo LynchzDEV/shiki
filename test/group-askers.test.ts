@@ -5,7 +5,7 @@ import { join } from 'node:path'
 
 import { createAttentionStore, type AttentionStore } from '../server/attention'
 import { createGroupStore } from '../server/groups'
-import { attentionFor } from '../server/ownership'
+import { attentionFor, pingsServerOwner } from '../server/ownership'
 
 import { createBotStore, type Bot } from '../server/bots'
 import { gate, principalOf } from '../server/gate'
@@ -138,6 +138,20 @@ describe('job write routes', () => {
     expect((await t.call('PATCH', `/api/jobs/${chat}`, { cookie: await t.as('mai'), body: { pinned: true, ...forged } })).status).toBe(403)
     expect((await t.call('PATCH', `/api/jobs/${chat}`, { cookie: await t.as('aiko'), body: { pinned: true, ...forged } })).status).toBe(200)
     expect(t.team.getJob(chat)).toMatchObject({ pinned: true, groupAsk: before.groupAsk, queueBots: ['b'] })
+  })
+})
+
+describe('notify ping', () => {
+  test('the ping for a group turn follows the asker, not the root owner', async () => {
+    await setup()
+    const record = (fields: Partial<JobRecord>) => ({ purpose: 'chat', status: 'running', ...fields }) as JobRecord
+    const aikosRoot = record({ id: 'r1', threadRoot: 'r1', owner: 'u-1', group: 'g-000000000001', speaker: 'm', said: { by: 'u-4', text: 'x' }, groupAsk: { by: 'u-4', text: 'x', at: 1 } })
+    const maisRoot = record({ id: 'r2', threadRoot: 'r2', owner: 'u-2', group: 'g-000000000001', speaker: 'm', said: { by: 'u-1', text: 'y' }, groupAsk: { by: 'u-1', text: 'y', at: 1 } })
+    const later = record({ id: 't2', threadRoot: 'r2', speaker: 'b' })
+    const askRoot = record({ id: 'a1', threadRoot: 'a1', askChat: 'r2', askTurn: 'r2' })
+    const jobs = [aikosRoot, maisRoot, later, askRoot]
+    const getJob = (id: string) => jobs.find(job => job.id === id)
+    expect(jobs.map(job => pingsServerOwner(job, getJob))).toEqual([false, true, true, true])
   })
 })
 

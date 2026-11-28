@@ -4,7 +4,7 @@ import { currentTeam, principalOf, type Principal } from './gate'
 import type { Group } from './groups'
 import type { JobRecord } from './jobs'
 import { readRemovedUsers } from './removed-users'
-import { groupAsker, threadRootOf } from './threads'
+import { groupAsker, groupRootOf, threadRootOf } from './threads'
 
 export const LEGACY_BOT_OWNER = 'owner'
 export const LEGACY_RECENTS_KEY = 'admin'
@@ -144,6 +144,8 @@ export function attentionFor(principal: Principal, items: readonly AttentionItem
 export function pingsServerOwner(job: JobRecord, getJob: GetJob): boolean {
   const mode = currentTeam()?.mode()
   if (mode?.on !== true) return true
+  const head = groupRootOf(job, getJob)
+  if (head !== undefined) return groupAsker(job, head, getJob) === mode.firstAdmin
   const { inChat, owner } = jobOwnership(getJob, job, mode.firstAdmin)
   return !inChat || owner === mode.firstAdmin
 }
