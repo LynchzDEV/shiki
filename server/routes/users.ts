@@ -1,7 +1,7 @@
 import { Elysia } from 'elysia'
 
 import { auditAuth, type AuthEvent } from '../audit-log'
-import type { PublicUser } from '../auth-plugin'
+import { ChangeUnconfirmed, Refused, type PublicUser } from '../auth-plugin'
 import type { BotAsks } from '../bot-asks'
 import { ROLES, botUsableBy, createBotStore, type Bot, type Role } from '../bots'
 import { gate, principalOf } from '../gate'
@@ -50,10 +50,50 @@ export function usersRoutes(team: Team, deps: UsersDeps) {
   }
 
   async function signOutEverywhere(userId: string, why: string, actor: string): Promise<void> {
-    const count = await team.sessions.revokeUser(userId)
     team.users.drop(userId)
     closeUser(userId)
+    const count = await team.sessions.revokeUser(userId)
     await audit({ actor, action: 'sessions.revoked', target: userId, result: 'ok', detail: { count, why } })
+  }
+
+  async function afterRoleChange(userId: string, role: Role): Promise<void> {
+    team.users.drop(userId)
+    closeUser(userId)
+    if (!mayOpenTerminal(role, await readPolicy())) endTerminalsOf(userId)
+  }
+
+  async function endEverythingOf(userId: string, actor: string): Promise<string[]> {
+    const steps = [
+      () => signOutEverywhere(userId, 'removed', actor),
+      async () => endTerminalsOf(userId),
+      () => Promise.all(deps.manager.listJobs()
+        .filter(job => job.status === 'running' && jobOwnership(deps.manager.getJob, job, firstAdmin()).owner === userId)
+        .map(job => deps.manager.killJob(job.id))),
+    ]
+    for (const step of steps) await step().catch((error: unknown) => console.error(`Ending ${userId}'s access failed`, error))
+    const removedBots: string[] = []
+    for (const bot of await personalBotsOf(userId).catch(() => [])) {
+      try {
+        await store().remove(bot.id)
+        removedBots.push(bot.id)
+      } catch (error) {
+        console.error(`Removing ${bot.id} failed`, error)
+        continue
+      }
+      await deps.asks?.endAsksTo(bot.id).catch((error: unknown) => console.error(`ending asks to ${bot.id} failed: ${error instanceof Error ? error.message : String(error)}`))
+    }
+    return removedBots
+  }
+
+  async function confirmed<T>(write: () => Promise<T>, applied: () => Promise<T | null>, recheck: (error: unknown) => boolean = error => error instanceof ChangeUnconfirmed): Promise<T> {
+    try {
+      return await write()
+    } catch (error) {
+      if (!recheck(error)) throw error
+      const after = await applied().catch(() => null)
+      if (after === null) throw error
+      return after
+    }
   }
 
   async function guarded<T>(set: Set, work: () => Promise<T>): Promise<T | { error: string; field?: string }> {
@@ -108,17 +148,22 @@ export function usersRoutes(team: Team, deps: UsersDeps) {
       const role = (typeof body === 'object' && body !== null ? (body as Record<string, unknown>).role : undefined) as Role
       if (params.id === firstAdmin() && role !== 'admin') { set.status = 409; return { error: OWNER_STAYS } }
       const before = await team.plugin().get(params.id)
-      const user = await team.plugin().setRole(params.id, role)
-      team.users.drop(params.id)
-      closeUser(params.id)
-      if (!mayOpenTerminal(user.role, await readPolicy())) endTerminalsOf(params.id)
+      const user = await confirmed(() => team.plugin().setRole(params.id, role), async () => {
+        const after = await team.plugin().get(params.id)
+        return after !== null && after.role === role && before?.role !== role ? after : null
+      })
+      await afterRoleChange(params.id, user.role)
       await audit({ actor: actorOf(principalOf(request)), action: 'user.role', target: user.email, result: 'ok', detail: { from: before?.role ?? null, to: user.role } })
       return { user }
     }))
     .post('/api/users/:id/reset', ({ params, body, set, request }) => guarded(set, async () => {
       const chosen = typeof body === 'object' && body !== null ? (body as Record<string, unknown>).password : undefined
       const password = typeof chosen === 'string' ? chosen : await team.plugin().generatePassword()
-      const user = await team.plugin().reset(params.id, password)
+      const before = await team.plugin().get(params.id)
+      const user = await confirmed(() => team.plugin().reset(params.id, password), async () => {
+        const after = await team.plugin().get(params.id)
+        return after !== null && before !== null && after.epoch > before.epoch ? after : null
+      })
       const actor = actorOf(principalOf(request))
       await signOutEverywhere(params.id, 'reset', actor)
       await audit({ actor, action: 'user.reset', target: user.email, result: 'ok' })
@@ -128,20 +173,17 @@ export function usersRoutes(team: Team, deps: UsersDeps) {
       const principal = principalOf(request)
       if (principal.userId === params.id && principal.via === 'session') { set.status = 409; return { error: NOT_YOURSELF } }
       if (params.id === firstAdmin()) { set.status = 409; return { error: OWNER_STAYS } }
-      const user: PublicUser = await team.plugin().remove(params.id)
-      await recordRemovedUser(user.id, { name: user.name, email: user.email, role: user.role, removedAt: new Date(team.clock()).toISOString() }, team.dir)
-      const removedBots: string[] = []
-      for (const bot of await personalBotsOf(user.id)) {
-        await store().remove(bot.id)
-        await deps.asks?.endAsksTo(bot.id).catch((error: unknown) => console.error(`ending asks to ${bot.id} failed: ${error instanceof Error ? error.message : String(error)}`))
-        removedBots.push(bot.id)
-      }
+      const before = await team.plugin().get(params.id)
+      const gone = await confirmed<PublicUser | 'gone'>(
+        () => team.plugin().remove(params.id),
+        async () => (await team.plugin().get(params.id)) === null ? 'gone' : null,
+        error => error instanceof ChangeUnconfirmed || (error instanceof Refused && error.code === 'not-found'),
+      )
+      const removed = gone === 'gone' ? before : gone
       const actor = actorOf(principal)
-      await signOutEverywhere(user.id, 'removed', actor)
-      endTerminalsOf(user.id)
-      const running = deps.manager.listJobs().filter(job => job.status === 'running' && jobOwnership(deps.manager.getJob, job, firstAdmin()).owner === user.id)
-      await Promise.all(running.map(job => deps.manager.killJob(job.id)))
-      await audit({ actor, action: 'user.remove', target: user.email, result: 'ok', detail: { removedBots } })
+      const removedBots = await endEverythingOf(params.id, actor)
+      if (removed !== null) await recordRemovedUser(removed.id, { name: removed.name, email: removed.email, role: removed.role, removedAt: new Date(team.clock()).toISOString() }, team.dir).catch((error: unknown) => console.error('Keeping a removed name failed', error))
+      await audit({ actor, action: 'user.remove', target: removed?.email ?? params.id, result: 'ok', detail: { removedBots } })
       return { ok: true, removedBots }
     }))
 }

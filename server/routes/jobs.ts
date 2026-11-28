@@ -404,14 +404,16 @@ export function createLogStreamResponse(path: string, signal: AbortSignal, secre
         controller.enqueue(encoder.encode(': heartbeat\n\n'))
       }, HEARTBEAT_MS)
 
-      signal.addEventListener('abort', () => {
+      const stop = () => {
         cleanup()
         try {
           controller.close()
         } catch {
           // stream already closed by the client disconnecting first
         }
-      })
+      }
+      if (signal.aborted) stop()
+      else signal.addEventListener('abort', stop, { once: true })
     },
     cancel() {
       cleanup()

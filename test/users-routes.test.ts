@@ -157,6 +157,8 @@ describe('users routes', () => {
     const removed = await team.call('DELETE', '/api/users/u-5', { bearer: team.bearer })
     expect(removed.status).toBe(200)
     expect(((await removed.json()) as { removedBots: string[] }).removedBots.sort()).toEqual(bots.sort())
+    const listed = ((await (await team.call('GET', '/api/bots', { bearer: team.bearer })).json()) as { bots: Array<{ id: string }> }).bots.map(bot => bot.id)
+    for (const bot of bots) expect(listed).not.toContain(bot)
     expect((await team.call('GET', `/api/jobs/${chat.id}/thread`, { bearer: team.bearer })).status).toBe(200)
     expect((await usersOf(team)).removed).toEqual([expect.objectContaining({ id: 'u-5', name: 'Lena Park' })])
     const reply = await team.call('POST', `/api/jobs/${chat.id}/reply`, { bearer: team.bearer, body: { message: 'hi' } })
@@ -235,6 +237,16 @@ describe('removal and role changes end live access', () => {
     return { listening, ravi, terminal, socket }
   }
 
+  async function expectAllEnded(team: TeamApp, live: { ravi: string; terminal: string; socket: Socket; chat: JobRecord; ending: Promise<boolean> }): Promise<void> {
+    expect(await live.ending).toBe(true)
+    expect(await live.socket.closed).toBe(CLOSE_SIGNED_OUT)
+    expect(await terminalIds(team)).not.toContain(live.terminal)
+    const turn = ((await (await team.call('GET', `/api/jobs?chat=${live.chat.id}`, { bearer: team.bearer })).json()) as { jobs: JobRecord[] }).jobs.find(job => job.id === live.chat.id)
+    expect(turn?.status).not.toBe('running')
+    expect((await team.call('GET', '/api/auth/me', { cookie: live.ravi })).status).toBe(401)
+    expect(team.team.sessions.count()).toBe(0)
+  }
+
   const terminalIds = async (team: TeamApp) => ((await (await team.call('GET', '/api/terminals', { bearer: team.bearer })).json()) as { sessions: Array<{ id: string }> }).sessions.map(item => item.id)
 
   test('removing a person ends their stream, socket, terminals and turns', async () => {
@@ -253,6 +265,89 @@ describe('removal and role changes end live access', () => {
     } finally {
       void listening.stop(true)
     }
+  })
+
+  test('a remove that already went through still ends everything when retried', async () => {
+    const team = await teamApp()
+    const { listening, ravi, terminal, socket } = await raviWithTerminal(team)
+    try {
+      const chat = await startChat(team, { cookie: ravi }, 'fixture:slow')
+      const ending = streamEnds(await team.call('GET', `/api/jobs/${chat.id}/stream`, { cookie: ravi }))
+      team.fake.users.delete('u-3')
+      const retried = await team.call('DELETE', '/api/users/u-3', { bearer: team.bearer })
+      expect(retried.status).toBe(200)
+      await expectAllEnded(team, { ravi, terminal, socket, chat, ending })
+    } finally {
+      void listening.stop(true)
+    }
+  })
+
+  test('a remove whose answer is lost still ends everything and keeps the name', async () => {
+    const team = await teamApp()
+    const { listening, ravi, terminal, socket } = await raviWithTerminal(team)
+    try {
+      const chat = await startChat(team, { cookie: ravi }, 'fixture:slow')
+      const ending = streamEnds(await team.call('GET', `/api/jobs/${chat.id}/stream`, { cookie: ravi }))
+      team.fake.loseAnswers(['users.remove'])
+      expect((await team.call('DELETE', '/api/users/u-3', { bearer: team.bearer })).status).toBe(200)
+      await expectAllEnded(team, { ravi, terminal, socket, chat, ending })
+      expect((await usersOf(team)).removed).toEqual([expect.objectContaining({ id: 'u-3', name: 'Ravi Rao' })])
+    } finally {
+      void listening.stop(true)
+    }
+  })
+
+  test('a remove that cannot be confirmed answers so, and the retry ends everything', async () => {
+    const team = await teamApp()
+    const lena = await signInAs(team, 'lena')
+    team.fake.loseAnswers(['users.remove'])
+    team.fake.after('users.remove', () => team.fake.fail(true))
+    const unconfirmed = await team.call('DELETE', '/api/users/u-5', { bearer: team.bearer })
+    expect(unconfirmed.status).toBe(503)
+    expect(await unconfirmed.json()).toEqual({ error: 'The change may still have gone through. Check the list.' })
+    expect(team.team.sessions.count()).toBe(1)
+    team.fake.fail(false)
+    team.fake.loseAnswers([])
+    team.fake.after('users.remove', () => {})
+    expect((await team.call('DELETE', '/api/users/u-5', { bearer: team.bearer })).status).toBe(200)
+    expect((await team.call('GET', '/api/auth/me', { cookie: lena })).status).toBe(401)
+  })
+
+  test('a reset whose answer is lost still signs the person out', async () => {
+    const team = await teamApp()
+    const mai = await signInAs(team, 'mai')
+    const chat = await startChat(team, { cookie: mai })
+    const ending = streamEnds(await team.call('GET', `/api/jobs/${chat.id}/stream`, { cookie: mai }))
+    team.fake.loseAnswers(['users.reset'])
+    const reset = await team.call('POST', '/api/users/u-2/reset', { bearer: team.bearer, body: {} })
+    expect(reset.status).toBe(200)
+    const { password } = await reset.json() as { password: string }
+    expect(await ending).toBe(true)
+    expect((await team.call('GET', '/api/auth/me', { cookie: mai })).status).toBe(401)
+    team.fake.loseAnswers([])
+    expect(await team.signIn('mai@kumo.co', password)).toContain('skd_session=')
+  })
+
+  test('a role change whose answer is lost still ends Dev terminals', async () => {
+    const team = await teamApp()
+    const { listening, terminal, socket } = await raviWithTerminal(team)
+    try {
+      team.fake.loseAnswers(['users.role'])
+      expect((await team.call('PUT', '/api/users/u-3/role', { bearer: team.bearer, body: { role: 'biz' } })).status).toBe(200)
+      expect(await socket.closed).toBe(CLOSE_SIGNED_OUT)
+      expect(await terminalIds(team)).not.toContain(terminal)
+    } finally {
+      void listening.stop(true)
+    }
+  })
+
+  test('a role change ends the person\'s open streams', async () => {
+    const team = await teamApp()
+    const mai = await signInAs(team, 'mai')
+    const chat = await startChat(team, { cookie: mai })
+    const ending = streamEnds(await team.call('GET', `/api/jobs/${chat.id}/stream`, { cookie: mai }))
+    expect((await team.call('PUT', '/api/users/u-2/role', { bearer: team.bearer, body: { role: 'po' } })).status).toBe(200)
+    expect(await ending).toBe(true)
   })
 
   test('a role change away from Dev ends their terminals', async () => {

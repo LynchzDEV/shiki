@@ -12,6 +12,8 @@ export type FakeAuth = {
   calls: Array<{ method: string; params: unknown }>
   fail(on: boolean): void
   hang(on: boolean): void
+  loseAnswers(methods: string[]): void
+  after(method: string, run: () => void): void
   slowVerify(ms: number): void
   maxInFlightVerify(): number
   runtimeKind(kind: InstalledPlugin['runtime']): void
@@ -47,6 +49,8 @@ export function fakeAuthPlugin(seed: FakeSeed[] = [], clock: () => number = Date
   const calls: FakeAuth['calls'] = []
   let failing = false
   let hanging = false
+  let lost = new Set<string>()
+  const afters = new Map<string, () => void>()
   let verifyDelay = 0
   let verifying = 0
   let mostVerifying = 0
@@ -128,12 +132,23 @@ export function fakeAuthPlugin(seed: FakeSeed[] = [], clock: () => number = Date
     if (failing) return { ok: false, status: 500, error: 'The plugin stopped' }
     const handler = methods[method]
     if (handler === undefined) return { ok: false, status: 404, error: `No method ${method}` }
-    if (method !== 'auth.verify') return { ok: true, result: handler(params) }
+    if (lost.has(method)) {
+      handler(params)
+      afters.get(method)?.()
+      return { ok: false, status: 504, error: 'The plugin took too long to answer' }
+    }
+    if (method !== 'auth.verify') {
+      const result = handler(params)
+      afters.get(method)?.()
+      return { ok: true, result }
+    }
     verifying += 1
     mostVerifying = Math.max(mostVerifying, verifying)
     try {
       if (verifyDelay > 0) await pause(verifyDelay)
-      return { ok: true, result: handler(params) }
+      const result = handler(params)
+      afters.get(method)?.()
+      return { ok: true, result }
     } finally {
       verifying -= 1
     }
@@ -159,6 +174,8 @@ export function fakeAuthPlugin(seed: FakeSeed[] = [], clock: () => number = Date
     calls,
     fail: on => { failing = on },
     hang: on => { hanging = on },
+    loseAnswers: methods => { lost = new Set(methods) },
+    after: (method, run) => { afters.set(method, run) },
     slowVerify: ms => { verifyDelay = ms },
     maxInFlightVerify: () => mostVerifying,
     runtimeKind: kind => { runtime = kind },
