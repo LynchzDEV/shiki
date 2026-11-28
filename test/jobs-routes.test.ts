@@ -1896,7 +1896,7 @@ describe('chats run with a bot', () => {
     expect(log).not.toContain('CHAT=[]')
   })
 
-  test('a chat with no bot runs as today', async () => {
+  test('a chat with no bot runs as today, as the built-in Shikidan bot whose name titles its approvals', async () => {
     const calls: EngineResolverParams[] = []
     const manager = createJobManager()
     const app = buildApp(manager, capture(calls))
@@ -1906,7 +1906,7 @@ describe('chats run with a bot', () => {
     expect(calls[0]!.edit).toBe(true)
     expect(calls[0]!.toolGuard ?? null).toBeNull()
     expect(calls[0]!.coreRules).not.toContain('## This bot')
-    expect(calls[0]!.botName).toBeUndefined()
+    expect(calls[0]!.botName).toBe('Shikidan')
     expect(bot).toBe('shikidan')
     expect(await readFile(manager.logPath(id), 'utf8')).toMatch(/URL=\[http:\/\/127\.0\.0\.1:\d+\|http:\/\/127\.0\.0\.1:\d+\] TOKEN=\[[^|\]]+\|[^\]]+\]/)
   })

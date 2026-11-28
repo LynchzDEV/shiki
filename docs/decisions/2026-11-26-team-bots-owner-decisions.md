@@ -60,7 +60,7 @@ On 2026-11-28 the owner answered the first round of owner checks from `docs/desi
 These are build calls on top of the owner's picks, not owner picks.
 - Q3: "limited" means a turn with a tool guard: Talk only, Reads files, or used by a member role. A Full access admin bot with web off (its web-only guard) counts as Full access and keeps `CHAT_RULES`, the project line and project memory (coordinator ruling, 2026-11-28). Its environment still has no `SKD_URL` or token, as for every guarded turn.
 - Q3: two generic parts of `CHAT_RULES` stay for limited bots: the Style section (Markdown subset, no emoji, no tables), always, and "What always needs the owner's click … Never push.", only when the bot can run commands.
-- Q6: the built-in Shikidan bot is left out, so its chats keep today's titles ("Claude wants to run a command"). Passing its name would have changed every admin chat.
+- Q6: the built-in Shikidan bot is named too, for consistency: "Shikidan wants to search the web", "Shikidan wants to use Bash" (coordinator ruling, 2026-11-28). Only a launch with no bot name keeps "Claude wants to …".
 - K6: the line was the bot picker's, not the sidebar's (a sidebar row never shows an AI name). With nothing but "web" left after dropping the AI name, the Shikidan row shows its description, the line a sidebar row shows when a bot has no chat.
 
 Kept as built: K4 (five phone screens follow their desktop frame), K5 (the look while dragging a row), K7 (seven Bots screen details) and K9 (Tools and access details).
