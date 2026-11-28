@@ -126,6 +126,7 @@ export const realEngineResolver: EngineResolver = async ({ engine, prompt, resum
     : ['-p', prompt, '--tools', '', '--strict-mcp-config', '--output-format', 'stream-json', '--verbose', ...modelArgs(name, model)]
     : engineArgs(name, prompt, resumeSessionId, model)
   if (coreRules) args.unshift(...(name === 'codex' ? ['-c', `developer_instructions=${JSON.stringify(coreRules)}`] : ['--append-system-prompt', coreRules]))
+  if (purpose === 'chat' && name === 'codex') args.unshift('-c', `model_auto_compact_token_limit=${BOT_CHAT_COMPACT_TOKENS}`)
   if (purpose === 'chat' && edit === false && name !== 'codex') args.push('--disallowedTools', 'Edit,Write,MultiEdit,NotebookEdit')
   if (disallowedTools?.length) args.push('--disallowedTools', disallowedTools.join(','))
   if (purpose === 'chat' && name !== 'codex') args.push('--include-partial-messages')

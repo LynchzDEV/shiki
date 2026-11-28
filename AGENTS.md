@@ -33,7 +33,7 @@ Optional, only when asked:
 - Roles are Admin, Biz, PO and Dev. Admin uses a bot's own tools. The others get at most what **Tools and access** allows: `shiki access`, `shiki access set <role> <tool> allowed|ask|off`, `shiki access projects <role> <path>...`. A bot with limited tools reads only inside its projects.
 - Projects are set in a bot's settings, never in the message box. A bot's chat starts at the shared parent folder of its projects, or in its one project. Shiki and bots without projects start in Chat home (`shiki chat-home`, `shiki chat-home set <folder>`).
 - Commands: `shiki bots` lists them; `shiki bots show <id>` (`shiki bots show shiki` for Shiki), `add`, `edit`, `duplicate`, `remove --yes`, `test <id> "<message>" [--as <role>]` and `chat <id> "<prompt>"`. `man shiki` has every option.
-- Claude and GLM chats compact themselves at 400k tokens. The chat's visible history stays.
+- Chats compact themselves at 400k tokens, or sooner when the model's window is smaller. The chat's visible history stays.
 
 ## Fixing a stuck card
 

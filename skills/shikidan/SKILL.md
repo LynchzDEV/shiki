@@ -148,4 +148,4 @@ Every chat runs with a bot. The built-in bot is **Shiki** (id `shikidan`): every
 - **Commands.** `shiki bots` lists them. `shiki bots show <id>` shows one (`shiki bots show shiki` for Shiki). `shiki bots add <name> --kind preset|general|personal [--from <preset>] [--tools read,edit,web] [--project <path>]... [--role biz]... [--instructions "<text>"]` makes one; `shiki bots edit <id> ...` changes only what you give; `shiki bots duplicate <id> <name>`; `shiki bots remove <id> --yes`. `shiki bots test <id> "<message>" [--as <role>]` tries a bot without keeping the chat, and `shiki bots chat <id> "<prompt>"` starts a real one. `man shiki` lists every option.
 - **In the app.** Bots in the sidebar lists them by kind; a bot's menu has Configure and test, and Share with roles.
 - **Not available.** A chat whose bot or preset was deleted says "This bot is no longer available" and is read-only.
-- Chats compact themselves at 400k tokens on Claude and GLM; the visible history stays.
+- Chats compact themselves at 400k tokens, or sooner when the model's window is smaller; the visible history stays.

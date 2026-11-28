@@ -156,7 +156,7 @@ describe('resolver for a chat', () => {
     const glmWorker = await realEngineResolver({ engine: 'glm', prompt: 'hi' })
     expect(glmWorker.env.CLAUDE_CONFIG_DIR?.endsWith('worker-claude')).toBe(true)
   })
-  test('Claude and GLM chat turns compact at 400k tokens; Codex and worker jobs keep the engine default', async () => {
+  test('chat turns compact at 400k tokens, worker jobs keep the engine default', async () => {
     const compactWindow = (spawn: { env: Record<string, string> }): string | undefined => spawn.env.CLAUDE_CODE_AUTO_COMPACT_WINDOW
     expect(compactWindow(await realEngineResolver({ engine: 'claude', prompt: 'hi', purpose: 'chat' }))).toBe('400000')
     delete process.env.SKD_FAKE_CHAT_BRIDGE
@@ -167,8 +167,8 @@ describe('resolver for a chat', () => {
     expect(compactWindow(await realEngineResolver({ engine: 'glm', prompt: 'hi' }))).toBe('1000000')
     expect(compactWindow(await realEngineResolver({ engine: 'claude', prompt: 'hi' }))).toBe(process.env.CLAUDE_CODE_AUTO_COMPACT_WINDOW)
     const codexChat = await realEngineResolver({ engine: 'codex', prompt: 'hi', purpose: 'chat', coreRules: 'RULES' })
+    expect(codexChat.args.slice(0, 2)).toEqual(['-c', 'model_auto_compact_token_limit=400000'])
     expect(codexChat.args).toContain('exec')
-    expect(codexChat.args.join(' ')).not.toContain('model_auto_compact_token_limit')
     expect((await realEngineResolver({ engine: 'codex', prompt: 'hi' })).args.join(' ')).not.toContain('model_auto_compact_token_limit')
   })
 })
