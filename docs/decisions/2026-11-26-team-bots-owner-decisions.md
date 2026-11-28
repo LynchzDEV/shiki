@@ -102,3 +102,7 @@ How the build applies it (build calls, not owner picks):
 - Folders in the smaller groups (the owner's `~/SideProject`) sit outside the worked-out Chat home. Setting Chat home in Settings covers them.
 
 Still open after round 2: the other four K8 details (Kind can switch between preset and general, phone bot settings has Back only, Instructions can't show paragraph gaps, the Codex copy).
+
+### Owner requests, 2026-11-28 evening
+
+- No streaming caret: a reply grows without the 2px accent bar after its text. The owner read it as a thick purple line under "Thinking". The chat design may draw a caret; this is an owner decision, not a design match.

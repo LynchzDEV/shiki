@@ -11,6 +11,14 @@ test('bot header, tool cards, Blocked card and the unavailable notice in an open
   expect(run.exitCode).toBe(0)
 }, 120000)
 
+test('live replies, scrolling, sending and loading in an open chat (own process)', () => {
+  const run = Bun.spawnSync([process.execPath, 'test', './test/chat-flow.dom.ts'], { cwd: join(import.meta.dir, '..'), stdout: 'pipe', stderr: 'pipe' })
+  const output = `${run.stdout.toString()}${run.stderr.toString()}`
+  if (run.exitCode !== 0) console.error(output)
+  expect(output).toMatch(/\b0 fail\b/)
+  expect(run.exitCode).toBe(0)
+}, 120000)
+
 const thread = [
   { role: 'user', kind: 'prompt', jobId: 't1', ts: 1000, text: 'Fix login' },
   { role: 'assistant', kind: 'tool', jobId: 't1', title: 'Read', detail: 'a.ts', input: '', result: '', resultIsError: false },

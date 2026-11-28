@@ -1445,7 +1445,6 @@ body:has(#welcome:not([hidden])) :is(.phone-logo, .sb-strip-logo) { display: non
 .chat-resolved svg { color: var(--muted); }
 .chat-resolved small { padding: 1px 7px; border-radius: 999px; background: var(--green-bg); color: var(--green-ink); }
 
-.chat-caret { display: inline-block; width: 2px; height: 1.05em; margin-left: 2px; vertical-align: -2px; background: var(--accent); }
 
 .chat-perm { display: grid; gap: 10px; padding: 14px 16px; border-radius: var(--r-md); corner-shape: var(--corner); background: var(--paper); box-shadow: var(--raised); }
 .chat-perm-head { display: flex; align-items: center; gap: 10px; }

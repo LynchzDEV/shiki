@@ -1108,7 +1108,6 @@ function closeLiveText(): void {
   cancelAnimationFrame(liveFrame)
   liveFeed = null
   for (const node of messages.querySelectorAll<HTMLElement>('[data-live]')) delete node.dataset.live
-  for (const caret of messages.querySelectorAll('.chat-caret')) caret.remove()
 }
 
 function paintLiveFrame(): void {
@@ -1125,12 +1124,6 @@ function paintLiveFrame(): void {
   if (liveRendered.get(md) !== text) {
     growText(md, text)
     liveRendered.set(md, text)
-  }
-  if (md.querySelector('.chat-caret') === null) {
-    const caret = document.createElement('span')
-    caret.className = 'chat-caret'
-    caret.setAttribute('aria-hidden', 'true')
-    md.append(caret)
   }
 }
 
