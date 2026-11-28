@@ -1,0 +1,155 @@
+import { afterEach, beforeEach, describe, expect, test } from 'bun:test'
+import { mkdtemp, rm } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { createMcpPool, serverEnv } from '../server/mcp-pool'
+import { createMcpStore, statusLabel, type McpSecret, type ServerSpec } from '../server/mcp-store'
+
+const FIXTURE = join(import.meta.dir, 'fixtures', 'fake-mcp-server.ts')
+const spec: ServerSpec = { transport: 'stdio', command: process.execPath, args: [FIXTURE] }
+const LINE = `'${process.execPath}' '${FIXTURE}'`
+
+let dir: string
+let store: ReturnType<typeof createMcpStore>
+let pool: ReturnType<typeof createMcpPool>
+const servers: { stop(): void }[] = []
+const savedEnv = { SKD_TOKEN: process.env.SKD_TOKEN, MC_TOKEN: process.env.MC_TOKEN }
+
+beforeEach(async () => {
+  dir = await mkdtemp(join(tmpdir(), 'skd-mcp-pool-'))
+  store = createMcpStore(dir)
+  pool = createMcpPool({ store, port: 7798 })
+})
+afterEach(async () => {
+  await pool.stopAll()
+  servers.splice(0).forEach(server => server.stop())
+  for (const [key, value] of Object.entries(savedEnv)) {
+    if (value === undefined) delete process.env[key]
+    else process.env[key] = value
+  }
+  await rm(dir, { recursive: true, force: true })
+})
+
+const addFake = async (secrets: McpSecret[] = []) => (await store.add({ name: 'Fake', line: LINE, tools: [], by: 'u-1', secrets })).id
+
+function serve(handler: (request: Request) => Response): string {
+  const server = Bun.serve({ port: 0, hostname: '127.0.0.1', fetch: handler })
+  servers.push(server)
+  return `http://127.0.0.1:${server.port}/mcp`
+}
+
+async function eventually(check: () => boolean): Promise<void> {
+  for (let tries = 0; tries < 100 && !check(); tries += 1) await Bun.sleep(20)
+}
+
+describe('the MCP pool', () => {
+  test("test lists a stdio server's tools", async () => {
+    const result = await pool.test(spec, [])
+    if (!result.ok) throw new Error(result.error)
+    expect(result.tools.map(tool => tool.name)).toEqual(['echo', 'fail', 'env'])
+    expect(result.tools.find(tool => tool.name === 'echo')!.readOnly).toBe(true)
+    expect(result.tools.find(tool => tool.name === 'fail')!.readOnly).toBe(false)
+  })
+
+  test('long tool descriptions are cut', async () => {
+    const result = await pool.test(spec, [{ kind: 'env', name: 'FAKE_MCP_LONG', value: '1' }])
+    if (!result.ok) throw new Error(result.error)
+    expect(result.tools.find(tool => tool.name === 'long')!.description).toHaveLength(1024)
+  })
+
+  test("call returns the tool's text and records lastOk", async () => {
+    const id = await addFake()
+    expect(await pool.call(id, 'echo', { text: 'hi' })).toEqual({ text: 'hi', isError: false })
+    expect(await pool.call(id, 'fail', {})).toEqual({ text: 'it broke', isError: true })
+    const server = (await store.get(id))!
+    expect(typeof server.lastOk).toBe('number')
+    expect(server.lastError).toBeNull()
+  })
+
+  test('tools lists and caches the tools on the record', async () => {
+    const id = await addFake()
+    expect((await pool.tools(id)).map(tool => tool.name)).toEqual(['echo', 'fail', 'env'])
+    expect((await store.get(id))!.tools.map(tool => tool.name)).toEqual(['echo', 'fail', 'env'])
+  })
+
+  test("a command that can't start fails with its first line", async () => {
+    const result = await pool.test({ transport: 'stdio', command: 'definitely-not-a-command-xyz', args: [] }, [])
+    expect(result.ok).toBe(false)
+    if (!result.ok) expect(result.error).toMatch(/ENOENT|not found/)
+  })
+
+  test('a saved server that fails records its error', async () => {
+    const id = (await store.add({ name: 'Broken', line: 'definitely-not-a-command-xyz', tools: [], by: 'u-1', secrets: [] })).id
+    const result = await pool.call(id, 'echo', { text: 'hi' })
+    expect(result.isError).toBe(true)
+    expect((await store.get(id))!.lastError).toMatch(/ENOENT|not found/)
+    expect(pool.running(id)).toBe(false)
+  })
+
+  test('secret values never reach the log', async () => {
+    const id = await addFake([{ kind: 'env', name: 'FAKE_MCP_SECRET', value: 's3cr3t' }])
+    await pool.call(id, 'echo', { text: 'hi' })
+    await eventually(() => pool.log(id).length > 0)
+    expect(pool.log(id)).toContain('secret=[secret]')
+    expect(pool.log(id).some(line => line.includes('s3cr3t'))).toBe(false)
+  })
+
+  test('the server env drops Shikidan credentials', async () => {
+    process.env.SKD_TOKEN = 'leak'
+    process.env.MC_TOKEN = 'leak'
+    const id = await addFake()
+    expect((await pool.call(id, 'env', { name: 'SKD_TOKEN' })).text).toBe('none')
+    expect((await pool.call(id, 'env', { name: 'MC_TOKEN' })).text).toBe('none')
+  })
+
+  test('the env is the six-key allowlist plus secrets', () => {
+    expect(serverEnv({ PATH: '/bin', SKD_X: '1', ANTHROPIC_API_KEY: 'k', AWS_SECRET_ACCESS_KEY: 'a' }, [{ kind: 'env', name: 'A', value: 'v' }, { kind: 'header', name: 'Authorization', value: 'h' }])).toEqual({ PATH: '/bin', A: 'v' })
+  })
+
+  test('redirects are refused', async () => {
+    const url = serve(request => request.method === 'POST' ? new Response(null, { status: 307, headers: { location: 'http://127.0.0.1:1/' } }) : new Response(null, { status: 405 }))
+    const result = await pool.test({ transport: 'http', url }, [])
+    expect(result.ok).toBe(false)
+    if (!result.ok) expect(result.error).toMatch(/redirect/)
+  })
+
+  test("Shikidan's own address is refused before any request", async () => {
+    let requests = 0
+    const url = serve(() => { requests += 1; return new Response(null, { status: 500 }) })
+    const own = createMcpPool({ store, port: Number(new URL(url).port) })
+    expect(await own.test({ transport: 'http', url }, [])).toEqual({ ok: false, error: 'That address is Shikidan itself.' })
+    expect(requests).toBe(0)
+  })
+
+  test('header secrets ride the HTTP requests', async () => {
+    const seen: (string | null)[] = []
+    const url = serve(request => { seen.push(request.headers.get('x-api-key')); return new Response(null, { status: 404 }) })
+    const result = await pool.test({ transport: 'http', url }, [{ kind: 'header', name: 'X-Api-Key', value: 'k3y' }])
+    expect(result.ok).toBe(false)
+    expect(seen[0]).toBe('k3y')
+  })
+
+  test('idle servers stop', async () => {
+    const idle = createMcpPool({ store, port: 7798, idleMs: 50 })
+    const id = await addFake()
+    await idle.call(id, 'echo', { text: 'hi' })
+    expect(idle.running(id)).toBe(true)
+    await Bun.sleep(150)
+    expect(idle.running(id)).toBe(false)
+    expect(statusLabel((await store.get(id))!)).toBe('Running')
+  })
+
+  test('status reads Failing with the short error', async () => {
+    const id = await addFake()
+    await store.recordError(id, '401 token expired\nat …')
+    expect(statusLabel((await store.get(id))!)).toBe('Failing · 401 token expired')
+  })
+
+  test('restart brings a server back', async () => {
+    const id = await addFake()
+    await pool.restart(id)
+    expect(pool.running(id)).toBe(true)
+    await pool.stop(id)
+    expect(pool.running(id)).toBe(false)
+  })
+})

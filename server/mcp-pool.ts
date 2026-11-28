@@ -1,0 +1,197 @@
+import { homedir } from 'node:os'
+import { Client } from '@modelcontextprotocol/sdk/client/index.js'
+import { SSEClientTransport } from '@modelcontextprotocol/sdk/client/sse.js'
+import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js'
+import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js'
+import type { Transport } from '@modelcontextprotocol/sdk/shared/transport.js'
+import { checkServerUrl, serverSpec, type McpSecret, type McpStore, type ServerSpec, type ToolInfo } from './mcp-store'
+import { listenTarget } from './secrets'
+
+const INHERITED_ENV = ['HOME', 'LOGNAME', 'PATH', 'SHELL', 'TERM', 'USER'] as const
+const MAX_DESCRIPTION = 1024
+const LOG_LINES = 200
+const MAX_TOOL_PAGES = 20
+
+export type McpPoolOptions = { store: McpStore; idleMs?: number; startMs?: number; callMs?: number; port?: number }
+type Live = { client: Promise<Client>; idle: ReturnType<typeof setTimeout> | null; busy: number }
+
+export function serverEnv(base: NodeJS.ProcessEnv, secrets: readonly McpSecret[]): Record<string, string> {
+  const env: Record<string, string> = {}
+  for (const key of INHERITED_ENV) if (base[key] !== undefined) env[key] = base[key]
+  for (const secret of secrets) if (secret.kind === 'env') env[secret.name] = secret.value
+  return env
+}
+
+const firstLine = (error: unknown): string => (error instanceof Error ? error.message : String(error)).split('\n')[0]!.trim()
+
+const noRedirectFetch = async (url: string | URL, init?: RequestInit): Promise<Response> => {
+  try {
+    return await fetch(url, { ...init, redirect: 'error' })
+  } catch (error) {
+    if (/redirect/i.test(firstLine(error))) throw new Error('The server answered with a redirect, which Shikidan doesn’t follow.')
+    throw error
+  }
+}
+
+function redactor(secrets: readonly McpSecret[]): (line: string) => string {
+  const values = secrets.map(secret => secret.value).filter(value => value !== '').sort((a, b) => b.length - a.length)
+  return line => values.reduce((text, value) => text.replaceAll(value, '[secret]'), line)
+}
+
+function toolInfo(tool: { name: string; description?: string; inputSchema: Record<string, unknown>; annotations?: { readOnlyHint?: boolean } }): ToolInfo {
+  return { name: tool.name, description: (tool.description ?? '').slice(0, MAX_DESCRIPTION), inputSchema: tool.inputSchema, readOnly: tool.annotations?.readOnlyHint === true }
+}
+
+function resultText(content: unknown): string {
+  if (!Array.isArray(content)) return ''
+  return content.map(item => item?.type === 'text' ? String(item.text) : `[${String(item?.type)}]`).join('\n')
+}
+
+export function createMcpPool(opts: McpPoolOptions) {
+  const { store } = opts
+  const idleMs = opts.idleMs ?? 600_000
+  const startMs = opts.startMs ?? 20_000
+  const callMs = opts.callMs ?? 120_000
+  const port = opts.port ?? listenTarget().port
+  const live = new Map<string, Live>()
+  const logs = new Map<string, string[]>()
+
+  async function connect(spec: ServerSpec, secrets: readonly McpSecret[], onLine?: (line: string) => void): Promise<Client> {
+    const refusal = checkServerUrl(spec, port, secrets.some(secret => secret.kind === 'header'))
+    if (refusal !== null) throw new Error(refusal)
+    const headers = Object.fromEntries(secrets.filter(secret => secret.kind === 'header').map(secret => [secret.name, secret.value]))
+    let transport: Transport
+    if (spec.transport === 'stdio') {
+      const stdio = new StdioClientTransport({ command: spec.command, args: spec.args, env: serverEnv(process.env, secrets), cwd: homedir(), stderr: 'pipe' })
+      if (onLine !== undefined) {
+        let partial = ''
+        stdio.stderr?.on('data', (chunk: Buffer) => {
+          const lines = (partial + chunk.toString('utf8')).split('\n')
+          partial = lines.pop()!
+          lines.forEach(onLine)
+        })
+        stdio.stderr?.on('end', () => { if (partial !== '') onLine(partial) })
+      }
+      transport = stdio
+    } else {
+      const options = { requestInit: { headers }, fetch: noRedirectFetch }
+      transport = spec.transport === 'sse' ? new SSEClientTransport(new URL(spec.url), options) : new StreamableHTTPClientTransport(new URL(spec.url), options)
+    }
+    const client = new Client({ name: 'shikidan', version: '1.0.0' })
+    try {
+      await client.connect(transport, { timeout: startMs })
+    } catch (error) {
+      await client.close().catch(() => undefined)
+      throw error
+    }
+    return client
+  }
+
+  async function listTools(client: Client): Promise<ToolInfo[]> {
+    const tools: ToolInfo[] = []
+    let cursor: string | undefined
+    for (let page = 0; page < MAX_TOOL_PAGES; page += 1) {
+      const result = await client.listTools(cursor === undefined ? undefined : { cursor }, { timeout: startMs })
+      tools.push(...result.tools.map(toolInfo))
+      cursor = result.nextCursor
+      if (cursor === undefined) break
+    }
+    return tools
+  }
+
+  function keepLine(id: string, line: string): void {
+    const kept = [...(logs.get(id) ?? []), line]
+    logs.set(id, kept.slice(-LOG_LINES))
+  }
+
+  function touch(id: string, entry: Live): void {
+    if (entry.idle !== null) clearTimeout(entry.idle)
+    entry.idle = setTimeout(() => { if (entry.busy === 0 && live.get(id) === entry) void stop(id) }, idleMs)
+    entry.idle.unref?.()
+  }
+
+  async function start(id: string): Promise<Client> {
+    const server = await store.get(id)
+    if (server === null) throw new Error(`There’s no server called ${id}.`)
+    const secrets = await store.secrets(id)
+    const redact = redactor(secrets)
+    const client = await connect(serverSpec(server), secrets, line => keepLine(id, redact(line)))
+    await store.recordOk(id)
+    return client
+  }
+
+  async function use<T>(id: string, run: (client: Client) => Promise<T>): Promise<T> {
+    let entry = live.get(id)
+    if (entry === undefined) {
+      const created: Live = { client: start(id), idle: null, busy: 0 }
+      entry = created
+      live.set(id, created)
+      created.client.then(client => { client.onclose = () => { if (live.get(id) === created) dropLive(id, created) } }, () => dropLive(id, created))
+    }
+    entry.busy += 1
+    try {
+      return await run(await entry.client)
+    } catch (error) {
+      await store.recordError(id, firstLine(error))
+      await stop(id)
+      throw error
+    } finally {
+      entry.busy -= 1
+      if (live.get(id) === entry) touch(id, entry)
+    }
+  }
+
+  function dropLive(id: string, entry: Live): void {
+    if (entry.idle !== null) clearTimeout(entry.idle)
+    if (live.get(id) === entry) live.delete(id)
+  }
+
+  async function stop(id: string): Promise<void> {
+    const entry = live.get(id)
+    if (entry === undefined) return
+    dropLive(id, entry)
+    await entry.client.then(client => client.close(), () => undefined).catch(() => undefined)
+  }
+
+  return {
+    async test(spec: ServerSpec, secrets: McpSecret[]): Promise<{ ok: true; tools: ToolInfo[] } | { ok: false; error: string }> {
+      let client: Client | null = null
+      try {
+        client = await connect(spec, secrets)
+        return { ok: true, tools: await listTools(client) }
+      } catch (error) {
+        return { ok: false, error: firstLine(error) }
+      } finally {
+        await client?.close().catch(() => undefined)
+      }
+    },
+
+    async tools(id: string): Promise<ToolInfo[]> {
+      const tools = await use(id, listTools)
+      await store.recordOk(id, tools)
+      return tools
+    },
+
+    async call(id: string, tool: string, args: Record<string, unknown>): Promise<{ text: string; isError: boolean }> {
+      try {
+        const result = await use(id, client => client.callTool({ name: tool, arguments: args }, undefined, { timeout: callMs }))
+        await store.recordOk(id)
+        return { text: resultText(result.content), isError: result.isError === true }
+      } catch (error) {
+        return { text: firstLine(error), isError: true }
+      }
+    },
+
+    async restart(id: string): Promise<void> {
+      await stop(id)
+      await use(id, async () => undefined)
+    },
+
+    stop,
+    async stopAll(): Promise<void> { await Promise.all([...live.keys()].map(stop)) },
+    log: (id: string): string[] => [...(logs.get(id) ?? [])],
+    running: (id: string): boolean => live.has(id),
+  }
+}
+
+export type McpPool = ReturnType<typeof createMcpPool>
