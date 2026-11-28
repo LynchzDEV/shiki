@@ -35,6 +35,7 @@ export type SessionStore = {
   create(userId: string, epoch: number, login: string | null): Promise<{ token: string; id: string; session: Session }>
   find(token: string): { id: string; session: Session; state: 'live' | 'expired' } | null
   touch(id: string): Promise<void>
+  reissue(id: string, epoch: number): Promise<{ token: string; id: string; session: Session } | null>
   revoke(id: string): Promise<void>
   revokeUser(userId: string): Promise<number>
   revokeAll(): Promise<number>
@@ -135,6 +136,17 @@ export async function createSessionStore(options: { file?: string; clock?: () =>
         const session = disk.sessions.get(id)
         if (!due(session, at)) return { next: disk, result: undefined }
         return { next: { sessions: new Map([...disk.sessions, [id, { ...session, lastSeenAt: at }]]), active: new Map([...disk.active, [session.userId, at]]) }, result: undefined }
+      })
+    },
+    reissue(id, epoch) {
+      const token = randomBytes(32).toString('base64url')
+      const nextId = sha256Hex(token)
+      return mutate((disk, at) => {
+        const current = disk.sessions.get(id)
+        if (current === undefined || current.expiresAt <= at) return { next: disk, result: null }
+        const session: Session = { ...current, epoch, lastSeenAt: at }
+        const sessions = new Map([...[...disk.sessions].filter(([, other]) => other.userId !== current.userId), [nextId, session]])
+        return { next: { sessions, active: new Map([...disk.active, [current.userId, at]]) }, result: { token, id: nextId, session } }
       })
     },
     async revoke(id) {

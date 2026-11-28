@@ -168,6 +168,37 @@ describe('session store', () => {
     expect(await readFile(file, 'utf8')).not.toBe(before)
   })
 
+  test('reissue swaps the current session for a new token at the new epoch and ends the person\'s other sessions', async () => {
+    const store = await createSessionStore({ file, clock })
+    const current = await store.create('u-1', 0, 'aiko@example.com')
+    const other = await store.create('u-1', 0, null)
+    const someoneElse = await store.create('u-2', 0, null)
+    now = START + 90_000
+    const reissued = await store.reissue(current.id, 1)
+    expect(reissued?.token).toMatch(/^[A-Za-z0-9_-]{43}$/)
+    expect(reissued?.token).not.toBe(current.token)
+    expect(reissued?.id).toBe(sha256Hex(reissued!.token))
+    expect(reissued?.session).toEqual({ userId: 'u-1', epoch: 1, login: 'aiko@example.com', createdAt: 1_700_000_000_000, expiresAt: 1_700_604_800_000, lastSeenAt: 1_700_000_090_000 })
+    expect(store.find(current.token)).toBeNull()
+    expect(store.find(other.token)).toBeNull()
+    expect(store.find(someoneElse.token)?.state).toBe('live')
+    const reloaded = await createSessionStore({ file, clock })
+    expect(reloaded.find(reissued!.token)?.session.epoch).toBe(1)
+    expect(reloaded.find(current.token)).toBeNull()
+    expect(reloaded.count()).toBe(2)
+  })
+
+  test('reissue answers null for a session that is gone or expired, and changes nothing', async () => {
+    const store = await createSessionStore({ file, clock })
+    const other = await store.create('u-1', 0, null)
+    expect(await store.reissue('0'.repeat(64), 1)).toBeNull()
+    const expiring = await store.create('u-1', 0, null)
+    now = START + SESSION_MS
+    expect(await store.reissue(expiring.id, 1)).toBeNull()
+    expect(store.find(other.token)?.state).toBe('expired')
+    expect(store.count()).toBe(2)
+  })
+
   test('sessions expired more than 7 days ago are dropped when the store loads, and when a session is created', async () => {
     const store = await createSessionStore({ file, clock })
     const old = await store.create('u-1', 0, null)
