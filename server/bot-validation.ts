@@ -44,6 +44,7 @@ export async function validateBotInput(input: unknown, identity: BotIdentity, st
   if (!status.signedIn) return bad(`${status.name} isn't signed in on this server.`)
   if (!BRIDGE_ENGINES.includes(bot.engine as EngineName) && !bot.tools.edit) return bad(`${status.name} bots need Full access.`)
   if (bot.tools.edit && bot.roles.some(role => role !== 'admin')) return bad('Full access bots can only be shared with Admin.')
+  if (bot.kind === 'general' && bot.botsCanAsk === false && !bot.tools.edit && bot.roles.every(role => role === 'admin')) return bad('Pick at least one.')
   const home = await realHome()
   const projects: string[] = []
   for (const project of bot.projects) {

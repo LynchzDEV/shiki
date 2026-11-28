@@ -13,6 +13,7 @@ import { createBotStore, recordRecentBot, type Bot } from '../server/bots'
 import { createConnectionStore } from '../server/agent-connections'
 import { decideTool } from '../server/tool-guard'
 import { initScratchGitRepo } from './support/scratch-git-repo'
+import { main } from '../cli/shiki'
 
 type Entry = Bot & { power: 'talk' | 'read' | 'full'; usable: boolean; unavailable: string | null }
 
@@ -372,7 +373,7 @@ describe('bots CRUD', () => {
     await createBotStore().save(storedBot())
     const listed = async (id: string) => ((await (await send(app, 'GET', '/api/bots')).json()) as { bots: Entry[] }).bots.find(bot => bot.id === id)
     expect(await listed('reader')).toMatchObject({ kind: 'general', roles: ['admin'], botsCanAsk: true })
-    expect((await send(app, 'PUT', '/api/bots/reader', { botsCanAsk: false })).status).toBe(200)
+    expect((await send(app, 'PUT', '/api/bots/reader', { botsCanAsk: false, roles: ['admin', 'biz'] })).status).toBe(200)
     expect(await createBotStore().get('reader')).toMatchObject({ botsCanAsk: false })
     expect(await listed('reader')).toMatchObject({ botsCanAsk: false })
     expect((await send(app, 'PUT', '/api/bots/reader', { kind: 'preset', roles: ['admin', 'biz'] })).status).toBe(200)
@@ -380,6 +381,27 @@ describe('bots CRUD', () => {
     expect(await listed('reader')).not.toHaveProperty('botsCanAsk')
     const made = (await (await send(app, 'POST', '/api/bots', botFields({ name: 'Asker', kind: 'preset', roles: ['admin', 'biz'], botsCanAsk: true }))).json()) as { bot: Entry }
     expect(await createBotStore().get(made.bot.id)).not.toHaveProperty('botsCanAsk')
+  })
+
+  test('a general bot with Bots off and no Biz, PO or Dev is refused with "Pick at least one." unless it has Full access; a missing field still passes', async () => {
+    const app = buildApp()
+    await createBotStore().save(storedBot())
+    expect((await send(app, 'PUT', '/api/bots/reader', { name: 'Still fine' })).status).toBe(200)
+    const refused = await send(app, 'PUT', '/api/bots/reader', { botsCanAsk: false })
+    expect(refused.status).toBe(400)
+    expect(await refused.json()).toMatchObject({ error: 'Pick at least one.' })
+    expect((await send(app, 'POST', '/api/bots', botFields({ name: 'Nobody', roles: [], botsCanAsk: false }))).status).toBe(400)
+    expect((await send(app, 'POST', '/api/bots', botFields({ name: 'Full admin', botsCanAsk: false, tools: { read: true, edit: true, web: true } }))).status).toBe(200)
+    expect((await send(app, 'POST', '/api/bots', botFields({ name: 'Preset', kind: 'preset', roles: ['admin', 'biz'], botsCanAsk: false }))).status).toBe(200)
+  })
+
+  test('shiki bots add --kind general --no-bots with no role gets the same refusal from the server', async () => {
+    const app = buildApp()
+    let err = ''
+    const code = await main(['bots', 'add', 'Nobody', '--kind', 'general', '--no-bots'], { fetch: (request) => app.handle(request), stdout: () => {}, stderr: (chunk) => { err += chunk }, env: { SKD_CONFIG_DIR: configDir, SKD_URL: 'http://localhost' }, cwd: repo })
+    expect(code).toBe(1)
+    expect(err).toContain('Pick at least one.')
+    expect((await createBotStore().list()).map(bot => bot.name)).not.toContain('Nobody')
   })
 
   test('a preset with bots made from it stays a preset', async () => {
