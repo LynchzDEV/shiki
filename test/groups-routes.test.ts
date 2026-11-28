@@ -145,6 +145,25 @@ describe('group routes', () => {
     expect((await t.call('POST', `/api/jobs/${chat}/reply`, { cookie: await t.as('mai'), body: { message: 'still there?' } })).status).toBe(202)
   })
 
+  test('only the sender or an admin removes a queued message', async () => {
+    const t = await setup()
+    const id = await makeGroup(t)
+    const started = await json(await t.call('POST', `/api/groups/${id}/chats`, { cookie: await t.as('mai'), body: { message: '@Biz grill bot fixture:hold' } }))
+    const chat = started.body.chat as string
+    const queue = async (who: string, message: string) => ((await json(await t.call('POST', `/api/jobs/${chat}/reply`, { cookie: await t.as(who), body: { message } }))).body.item as { id: string }).id
+    try {
+      const first = await queue('lena', 'one')
+      const second = await queue('lena', 'two')
+      expect(await json(await t.call('DELETE', `/api/jobs/${chat}/queue/${first}`, { cookie: await t.as('mai') }))).toEqual({ status: 403, body: { error: 'Only the person who sent it can remove it.' } })
+      expect((await t.call('DELETE', `/api/jobs/${chat}/queue/${first}`, { cookie: await t.as('ken') })).status).toBe(403)
+      expect((await t.call('DELETE', `/api/jobs/${chat}/queue/${first}`, { cookie: await t.as('lena') })).status).toBe(200)
+      expect((await t.call('DELETE', `/api/jobs/${chat}/queue/${second}`, { cookie: await t.as('aiko') })).status).toBe(200)
+      expect((await json(await t.call('GET', `/api/jobs/${chat}/queue`, { cookie: await t.as('mai') }))).body.items).toEqual([])
+    } finally {
+      await t.call('POST', `/api/jobs/${chat}/kill`, { bearer: t.bearer })
+    }
+  })
+
   test('a reply by an admin outside the group is 403', async () => {
     const t = await setup()
     const chat = await openChat(t, await makeGroup(t))

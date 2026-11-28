@@ -433,6 +433,7 @@ export type JobsRoutesOptions = { attention?: AttentionStore; queue?: ChatQueue;
 
 export const GROUP_NO_EDITS = 'Group chats can’t edit or regenerate messages.'
 export const GROUP_NO_IMAGES = 'Group chats can’t take images yet.'
+export const SENDER_ONLY = 'Only the person who sent it can remove it.'
 
 async function botName(id: string): Promise<string> {
   return (await createBotStore().get(id))?.name ?? (await readRemovedBots())[id]?.name ?? id
@@ -476,6 +477,7 @@ async function groupAccess(principal: Principal, job: JobRecord, head: JobRecord
     set.status = 403
     return { error: asker === null ? GROUP_PEOPLE_ONLY : `Only ${await firstNameOf(asker) ?? 'the person who asked'} can answer this.` }
   }
+  if (key === 'DELETE /api/jobs/:id/queue/:itemId') return
   if (key === 'PATCH /api/jobs/:id' && (body as { deleted?: unknown } | null)?.deleted === true) {
     if (canDeleteGroupChat(principal, group, await groupOwnerGone(group))) return
     set.status = 403
@@ -1093,6 +1095,17 @@ export function jobsRoutes(manager: JobManager, resolver: EngineResolver, option
       if (notOwnChat(await turnOfRequest(request), job, params.id)) {
         set.status = 403
         return { error: OWN_CHAT_ONLY }
+      }
+      const root = job === undefined ? undefined : manager.getJob(threadRootOf(job))
+      if (root?.group !== undefined) {
+        const principal = principalOf(request)
+        const item = queue.list(root.id).find(entry => entry.id === params.itemId)
+        const group = await groups.get(root.group)
+        const sender = item?.by === principal.userId && group !== null && canUseGroup(principal, group)
+        if (item !== undefined && principal.via !== 'open' && (principal.via === 'turn' || (principal.role !== 'admin' && !sender))) {
+          set.status = 403
+          return { error: SENDER_ONLY }
+        }
       }
       if (job === undefined || !(await queue.remove(threadRootOf(job), params.itemId))) {
         set.status = 404
