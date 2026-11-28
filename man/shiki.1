@@ -774,7 +774,7 @@ Make a group for your role.
 .B \-\-bots
 takes 2 to 8 bot ids, comma separated; the first is the lead, which answers a message with no @mention.
 .B \-\-people
-takes emails or ids, comma separated; you are always in. The name is 1 to 80 characters and defaults to the bot names.
+takes emails or ids, comma separated; you are always in. The name is 1 to 80 characters on one line and defaults to the bot names. The CLI token acts as the owner, so in team mode a group made from the CLI is an Admin group and only admins can join it.
 .TP
 .BI "shiki groups edit " id " \fR[\fB\-\-name\fR \fItext\fR] [\fB\-\-bots\fR \fIids\fR] [\fB\-\-lead\fR \fIid\fR] [\fB\-\-people\fR \fIemails\fR]"
 Change a group; only the options you give change. Admins can change or delete any group; its owner can while they hold the group's role. An empty
