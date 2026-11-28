@@ -6,13 +6,11 @@ import './sidebar'
 import { rosterStartsOpen } from './roster'
 import './spirit'
 import { initBotPicker } from './bot-picker'
-import { initProjectTag } from './project-tag'
 import { initBotsScreen } from './bots-screen'
 import { initBotConfig, leaveGuard } from './bot-config'
 import { initToolsAccess } from './tools-access'
 import { initAccountMenu } from './account-menu'
 
-initProjectTag()
 initBotPicker()
 initBotsScreen()
 initBotConfig()

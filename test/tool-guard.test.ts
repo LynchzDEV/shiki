@@ -138,6 +138,17 @@ describe('path confinement', () => {
     expect(await decideTool(guard(), 'Read', { file_path: '../secret/keys.txt' })).toEqual(denied(outside))
   })
 
+  test('a bot started at the shared parent of its projects still opens only its projects', async () => {
+    const second = join(sandbox, 'second')
+    await mkdir(second, { recursive: true })
+    const atParent = guard({}, { projects: [project, second], cwd: sandbox })
+    expect(await decideTool(atParent, 'Read', { file_path: 'project/notes.md' })).toEqual({ decision: 'allow' })
+    expect(await decideTool(atParent, 'Read', { file_path: 'secret/keys.txt' })).toEqual(denied(outside))
+    expect(await decideTool(atParent, 'Read', { file_path: join(secret, 'keys.txt') })).toEqual(denied(outside))
+    expect(await decideTool(atParent, 'Grep', { pattern: 'shh' })).toEqual(denied(outside))
+    expect(await decideTool(atParent, 'Grep', { pattern: 'hi', path: 'project' })).toEqual({ decision: 'allow' })
+  })
+
   test('a ~/ path expands to the home folder before the check', async () => {
     const home = join(sandbox, 'home')
     await mkdir(join(home, 'mine'), { recursive: true })

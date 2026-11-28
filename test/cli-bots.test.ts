@@ -211,10 +211,11 @@ describe('shiki bots', () => {
     expect(h.out()).toBe(`Chat job-4 started with ${id}. Follow it with: shiki job follow job-4\n`)
   })
 
-  test('bots chat --project names the project the chat starts in, resolved from the current folder', async () => {
+  test('bots chat has no --project: the server works out where the chat starts', async () => {
     const h = harness((call) => (call.method === 'GET' ? Response.json({ bot: BOT }) : Response.json({ id: 'job-5', status: 'running' })))
-    expect(await main(['bots', 'chat', 'bot-1', 'hello', '--project', 'army'], { ...h.deps, cwd: '/w' })).toBe(0)
-    expect(h.calls[1]).toEqual({ method: 'POST', path: '/api/jobs', body: { purpose: 'chat', bot: 'bot-1', engine: 'claude', cwd: '/w', prompt: 'hello', project: '/w/army' } })
+    expect(await main(['bots', 'chat', 'bot-1', 'hello', '--project', 'army'], { ...h.deps, cwd: '/w' })).toBe(2)
+    expect(h.err()).toContain('--project')
+    expect(h.calls).toHaveLength(0)
   })
 
   test('bots chat --follow streams the reply and exits 0', async () => {

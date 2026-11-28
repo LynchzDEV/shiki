@@ -1,10 +1,10 @@
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test'
-import { access, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
+import { access, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import type { ResolvedBot } from '../server/bots'
 import {
-  ALL_OFF_POLICY, DEFAULT_POLICY, PolicyError, effectiveProjects, effectiveTools, mayOpenTerminal, powerTag, readPolicy, setAccess, setReadProjects,
+  ALL_OFF_POLICY, DEFAULT_POLICY, PolicyError, autoStart, effectiveProjects, effectiveTools, mayOpenTerminal, powerTag, readPolicy, setAccess, setReadProjects,
   type Policy,
 } from '../server/tool-policy'
 
@@ -200,5 +200,46 @@ describe('mayOpenTerminal', () => {
     expect(mayOpenTerminal('dev', open)).toBe(true)
     expect(mayOpenTerminal('biz', open)).toBe(false)
     expect(mayOpenTerminal('po', open)).toBe(false)
+  })
+})
+
+describe('autoStart', () => {
+  let home: string
+  const at = (...parts: string[]): string => join(home, ...parts)
+  beforeEach(async () => {
+    home = await mkdtemp(join(tmpdir(), 'mc-auto-start-'))
+    for (const folder of ['work/army', 'work/kchat', 'work/eiz', 'side/blog']) await mkdir(at(folder), { recursive: true })
+  })
+  afterEach(() => rm(home, { recursive: true, force: true }))
+  const start = (projects: string[], id = 'reader') => autoStart(bot({ id, projects }), 'admin', DEFAULT_POLICY, home)
+
+  test('a bot with several projects starts at their shared parent', async () => {
+    expect(await start([at('work/army'), at('work/kchat'), at('work/eiz')])).toBe(at('work'))
+  })
+
+  test('a one-project bot starts in that project', async () => {
+    expect(await start([at('work/kchat')])).toBe(at('work/kchat'))
+  })
+
+  test('no projects, or only folders that are gone, start in Chat home', async () => {
+    expect(await start([])).toBeUndefined()
+    expect(await start([at('work/gone')])).toBeUndefined()
+  })
+
+  test('gone folders are dropped before the shared parent is worked out', async () => {
+    expect(await start([at('gone'), at('work/kchat')])).toBe(at('work/kchat'))
+  })
+
+  test('projects that share only the home folder start in Chat home', async () => {
+    expect(await start([at('work/army'), at('side/blog')])).toBeUndefined()
+  })
+
+  test('the built-in Shikidan bot always starts in Chat home', async () => {
+    expect(await start([at('work/army')], 'shikidan')).toBeUndefined()
+  })
+
+  test('a member starts from the projects the role may read', async () => {
+    const granted: Policy = { ...DEFAULT_POLICY, biz: { ...DEFAULT_POLICY.biz, readProjects: [at('work/kchat')] } }
+    expect(await autoStart(bot({ id: 'reader', projects: [at('work/army'), at('work/kchat')] }), 'biz', granted, home)).toBe(at('work/kchat'))
   })
 })

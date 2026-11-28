@@ -16,7 +16,7 @@ export function sharedRoot(paths: readonly string[]): string | null {
   return `/${shared.join('/')}`
 }
 
-function underHome(path: string, home: string): boolean {
+export function underHome(path: string, home: string): boolean {
   const normalized = resolve(path)
   return normalized !== resolve(home) && normalized.startsWith(`${resolve(home)}/`)
 }

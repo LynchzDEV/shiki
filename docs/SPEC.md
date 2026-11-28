@@ -239,8 +239,14 @@ resumable. Product intent is in `docs/decisions/system-chat.md`; this section is
   `label` is required; it defaults to the first line of the prompt, truncated to 60 chars
   (`chatTitle`).
 - **Chat home** (`server/chat-home.ts`): the folder that chats with Shikidan, and with bots that have no
-  project of their own, run in and never leave. A bot with a project starts in that project
-  (`botChatFields`), and the client starts it without reading Chat home. `chatHome` prefers the
+  project of their own, run in and never leave. A bot with projects starts in "Auto": the shared
+  parent folder of its still-existing projects, or its one project (`autoStart` in
+  `server/tool-policy.ts`, used by `botChatFields` and Test chat), recorded as the chat's project;
+  the client starts it without reading Chat home. When the bot has no projects or they share only
+  `$HOME`, it starts in Chat home with no project: the body `cwd` if given, else the server works
+  Chat home out itself (400 "Set your projects folder in Chat home first." when there is none). A
+  bot chat start ignores `project`. The message box has no project picker; projects are set in bot
+  settings only (owner, 2026-11-28 evening, reverses R1 B). `chatHome` prefers the
   configured path (`config.json.chatHome`) if it resolves under real `$HOME`. Otherwise it derives
   the deepest shared ancestor (`sharedRoot`) of every known job/terminal directory under `$HOME`.
   If that ancestor would be `$HOME` itself, it groups the folders by their top folder under `$HOME`
@@ -426,7 +432,7 @@ transpiled on the fly by `GET /js/:file`:
 
 | Script | Owns |
 |---|---|
-| `shell.js` (`client/shell.ts`) | Boot: routing between welcome/history/conversation/Studio panels, dialog wiring, the roster, the composer's bot chip and picker (`client/bot-picker.ts`) and project tag (`client/project-tag.ts`), the Bots screen with its New bot and remove dialogs (`client/bots-screen.ts`), and the bot settings page (`client/bot-config.ts`, its field rules in `client/bot-fields.ts`) with its Test chat (`client/test-chat.ts`) |
+| `shell.js` (`client/shell.ts`) | Boot: routing between welcome/history/conversation/Studio panels, dialog wiring, the roster, the composer's bot chip and picker (`client/bot-picker.ts`), the Bots screen with its New bot and remove dialogs (`client/bots-screen.ts`), and the bot settings page (`client/bot-config.ts`, its field rules in `client/bot-fields.ts`) with its Test chat (`client/test-chat.ts`) |
 | `shell-composer.js` | The composer form: attachments, paste and drop |
 | `chat.js` | `openChat`, sending messages, rendering a chat's turns, team cards, streaming activity |
 | `studio.js` (from `client/studio.tsx` + `studio-settings.tsx`, React) | The Studio workflow graph editor, connections manager, run viewer |
@@ -512,7 +518,6 @@ at all (never returns anything secret).
 |---|---|---|---|---|
 | GET | `/api/chat/home` | — | `ChatHomeStatus` | no |
 | PUT | `/api/chat/home` | `{path}` | `{ok, path}` or `400` | no |
-| POST | `/api/folders/missing` | `{paths}` (up to 100) | `{missing: string[]}`: a path that is relative, outside home, not a folder or gone counts as missing; or `400` | no |
 | GET | `/api/history` | — | `{items: HistoryItem[]}` | no |
 | POST | `/api/terminals` | `{engine, cwd, cols?, rows?, model?, resumeSessionId?, title?, workflowId?, revision?}` | `TerminalRecord` or `400` | no |
 | POST | `/api/terminals/drops` | multipart `{file, lastModified?}` | `{path, original}` or `413` | no |

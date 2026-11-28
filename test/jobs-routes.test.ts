@@ -42,8 +42,8 @@ afterEach(async () => {
   await rm(repo, { recursive: true, force: true })
 })
 
-function buildApp(manager: JobManager, resolver: EngineResolver): Elysia {
-  return new Elysia().use(jobsRoutes(manager, resolver))
+function buildApp(manager: JobManager, resolver: EngineResolver, knownDirectories?: () => string[]): Elysia {
+  return new Elysia().use(jobsRoutes(manager, resolver, knownDirectories === undefined ? {} : { knownDirectories }))
 }
 
 const REBIND = 'http://rebind.example'
@@ -1803,34 +1803,37 @@ describe('chats run with a bot', () => {
     expect(calls[0]).toMatchObject({ engine: 'claude', model: 'sonnet', edit: false })
   })
 
-  test('a bot chat starts in the project picked for it when that is one of its projects; the guard keeps the bot\'s own list', async () => {
+  test('a bot with several projects starts at their shared parent and ignores a project in the body; the guard keeps the bot\'s own list', async () => {
+    const [army, kchat] = [join(repo, 'army'), join(repo, 'kchat')]
+    for (const folder of [army, kchat]) await mkdir(folder, { recursive: true })
+    await createBotStore().save(readsBot({ projects: [army, kchat] }))
+    const calls: EngineResolverParams[] = []
+    const job = (await (await startChat(buildApp(createJobManager(), capture(calls)), { bot: 'reader', project: kchat })).json()) as { project?: string | null; cwd?: string }
+    expect(job).toMatchObject({ project: await realpath(repo), cwd: await realpath(repo) })
+    expect(calls[0]!.toolGuard).toMatchObject({ projects: [army, kchat], cwd: await realpath(repo) })
+  })
+
+  test('gone project folders are dropped before the shared parent is worked out', async () => {
+    const kchat = join(repo, 'nested', 'kchat')
+    await mkdir(kchat, { recursive: true })
+    await createBotStore().save(readsBot({ projects: [join(repo, 'gone'), kchat] }))
+    const job = (await (await startChat(buildApp(createJobManager(), capture([])), { bot: 'reader' })).json()) as { project?: string | null; cwd?: string }
+    expect(job).toMatchObject({ project: await realpath(kchat), cwd: await realpath(kchat) })
+  })
+
+  test('a bot whose projects share only the home folder starts in Chat home with no project', async () => {
     const second = await mkdtemp(join(homedir(), 'mc-jobs-routes-second-'))
     try {
       await createBotStore().save(readsBot({ projects: [repo, second] }))
-      const calls: EngineResolverParams[] = []
-      const job = (await (await startChat(buildApp(createJobManager(), capture(calls)), { bot: 'reader', project: second })).json()) as { project?: string | null }
-      expect(job.project).toBe(await realpath(second))
-      expect(calls[0]!.toolGuard).toMatchObject({ projects: [repo, second], cwd: await realpath(second) })
+      const sent = (await (await startChat(buildApp(createJobManager(), capture([])), { bot: 'reader', cwd: second })).json()) as { project?: string | null; cwd?: string }
+      expect(sent).toMatchObject({ project: null, cwd: await realpath(second) })
+      const worked = (await (await startChat(buildApp(createJobManager(), capture([]), () => [join(repo, 'a'), join(repo, 'b')]), { bot: 'reader', cwd: '' })).json()) as { project?: string | null; cwd?: string }
+      expect(worked).toMatchObject({ project: null, cwd: await realpath(repo) })
+      const none = await startChat(buildApp(createJobManager(), capture([]), () => []), { bot: 'reader', cwd: '' })
+      expect(none.status).toBe(400)
+      expect(await none.json()).toEqual({ error: 'Set your projects folder in Chat home first.' })
     } finally {
       await rm(second, { recursive: true, force: true })
-    }
-  })
-
-  test('a bot chat refuses a project outside the bot\'s projects, and any project for a bot with none', async () => {
-    const outside = await mkdtemp(join(homedir(), 'mc-jobs-routes-outside-'))
-    try {
-      await createBotStore().save(readsBot())
-      await createBotStore().save(readsBot({ id: 'talker', tools: { read: false, edit: false, web: false }, projects: [] }))
-      const calls: EngineResolverParams[] = []
-      const app = buildApp(createJobManager(), capture(calls))
-      for (const body of [{ bot: 'reader', project: outside }, { bot: 'reader', project: `${repo}/..` }, { bot: 'talker', project: repo }]) {
-        const response = await startChat(app, body)
-        expect(response.status).toBe(400)
-        expect(await response.json()).toEqual({ error: 'Pick one of this bot\'s projects.' })
-      }
-      expect(calls).toHaveLength(0)
-    } finally {
-      await rm(outside, { recursive: true, force: true })
     }
   })
 
@@ -1838,18 +1841,6 @@ describe('chats run with a bot', () => {
     const calls: EngineResolverParams[] = []
     const job = (await (await startChat(buildApp(createJobManager(), capture(calls)), { bot: SHIKIDAN_BOT.id, engine: 'claude', project: repo })).json()) as { project?: string | null; bot?: string }
     expect(job).toMatchObject({ bot: 'shikidan', project: await realpath(repo) })
-  })
-
-  test('a bot with several projects started without a project starts in its first folder that still exists', async () => {
-    const second = await mkdtemp(join(homedir(), 'mc-jobs-routes-second-'))
-    try {
-      await createBotStore().save(readsBot({ projects: [join(repo, 'gone'), second, repo] }))
-      const calls: EngineResolverParams[] = []
-      const job = (await (await startChat(buildApp(createJobManager(), capture(calls)), { bot: 'reader' })).json()) as { project?: string | null; cwd?: string }
-      expect(job).toMatchObject({ project: await realpath(second), cwd: await realpath(second) })
-    } finally {
-      await rm(second, { recursive: true, force: true })
-    }
   })
 
   test('the built-in Shikidan bot refuses a project outside home', async () => {
@@ -1863,7 +1854,7 @@ describe('chats run with a bot', () => {
   test('a chat start whose folder is gone says so in plain words', async () => {
     await createBotStore().save(readsBot({ projects: [join(repo, 'gone')] }))
     const app = buildApp(createJobManager(), capture([]))
-    for (const body of [{ bot: SHIKIDAN_BOT.id, engine: 'claude', project: join(repo, 'gone') }, { bot: 'reader', cwd: '' }, { bot: SHIKIDAN_BOT.id, engine: 'claude', cwd: join(repo, 'gone') }]) {
+    for (const body of [{ bot: SHIKIDAN_BOT.id, engine: 'claude', project: join(repo, 'gone') }, { bot: 'reader', cwd: join(repo, 'gone') }, { bot: SHIKIDAN_BOT.id, engine: 'claude', cwd: join(repo, 'gone') }]) {
       const response = await startChat(app, body)
       expect(response.status).toBe(400)
       expect(await response.json()).toEqual({ error: 'That folder no longer exists.' })

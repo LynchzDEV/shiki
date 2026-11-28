@@ -72,10 +72,6 @@ const type = (text: string): void => {
 }
 const sendBots = (payload: unknown): void => { dispatchEvent(new window.CustomEvent('quiet:bots', { detail: payload })) }
 const newChat = (): void => byId('new-chat').click()
-const tagChip = (): HTMLButtonElement => byId('project-chip') as HTMLButtonElement
-const tagName = (): string => tagChip().querySelector('.project-chip-name')?.textContent ?? ''
-const projectRow = (label: string): HTMLButtonElement => [...byId('project-menu').querySelectorAll<HTMLButtonElement>('.row')].find(row => row.querySelector('span')?.firstChild?.textContent === label)!
-const projectRows = (): string[] => [...byId('project-menu').querySelectorAll('.row')].map(row => row.querySelector('span')?.firstChild?.textContent ?? '')
 const chipName = (): string => chip().querySelector('.bot-chip-name')?.textContent ?? chip().textContent ?? ''
 const submit = async (text: string): Promise<void> => {
   message().value = text
@@ -114,9 +110,8 @@ beforeAll(async () => {
     if (url === '/api/chat/home') return chatHome()
     if (init?.method === 'POST') {
       const sent = JSON.parse(String(init.body)) as Record<string, unknown>
-      if (url === '/api/folders/missing') return Response.json({ missing: (sent.paths as string[]).filter(path => path.endsWith('/gone')) })
       posts.push({ url, body: sent })
-      if (url === '/api/jobs' && sent.prompt === 'Refuse me') return Response.json({ error: 'Pick one of this bot\'s projects.' }, { status: 400 })
+      if (url === '/api/jobs' && sent.prompt === 'Refuse me') return Response.json({ error: 'That folder no longer exists.' }, { status: 400 })
       const firstProject = sent.bot === undefined || sent.bot === 'shikidan' ? undefined : served.bots.find(entry => entry.id === sent.bot)?.projects[0]
       if (url === '/api/jobs') roots['c-new'] = { id: 'c-new', threadRoot: 'c-new', purpose: 'chat', engine: sent.engine, cwd: sent.cwd, label: 'New', status: 'running', bot: sent.bot ?? 'shikidan', project: sent.project ?? firstProject ?? null }
       return Response.json({ id: url === '/api/jobs' ? 'c-new' : 'turn-2' })
@@ -136,12 +131,12 @@ beforeAll(async () => {
   await flush()
 })
 
-test('the composer shows the bot chip and, for the built-in bot, its project tag', () => {
-  for (const gone of ['model-chip', 'model-menu', 'mode-chip', 'mode-menu', 'edit-chip', 'chip-extra', 'chip-group']) expect(doc.getElementById(gone), gone).toBeNull()
+test('the composer shows the bot chip and nothing else', () => {
+  for (const gone of ['model-chip', 'model-menu', 'mode-chip', 'mode-menu', 'edit-chip', 'chip-extra', 'chip-group', 'project-chip', 'project-menu']) expect(doc.getElementById(gone), gone).toBeNull()
   chip().click()
   rowOf('Shikidan').click()
   const composer = byId('composer')
-  expect([...composer.querySelectorAll<HTMLElement>('.chip')].filter(entry => !entry.hidden).map(entry => entry.id)).toEqual(['bot-chip', 'project-chip'])
+  expect([...composer.querySelectorAll<HTMLElement>('.chip')].map(entry => entry.id)).toEqual(['bot-chip'])
   expect(chip().dataset.kind).toBe('bot')
   expect(chipName()).toBe('Shikidan')
   expect(chip().querySelector('shiki-spirit')?.getAttribute('kind')).toBe('mochi')
@@ -443,43 +438,6 @@ test('the chip in an open chat does not open', async () => {
   expect(reply.body).not.toHaveProperty('permissionMode')
 })
 
-test('the project tag offers Shikidan any recent project or none, a bot with several projects its own, a one-project bot its project fixed, and a talk-only bot nothing', () => {
-  newChat()
-  chip().click()
-  rowOf('Shikidan').click()
-  expect(tagChip().hidden).toBe(false)
-  expect(tagName()).toBe('No project')
-  tagChip().click()
-  expect(byId('project-menu').hidden).toBe(false)
-  expect(tagChip().getAttribute('aria-expanded')).toBe('true')
-  expect(projectRows()).toEqual(['kchat', 'sales', 'No project'])
-  expect(projectRow('No project').classList.contains('current')).toBe(true)
-  projectRow('kchat').click()
-  expect(byId('project-menu').hidden).toBe(true)
-  expect(tagName()).toBe('kchat')
-  expect(tagChip().title).toBe('Project for this chat: /work/kchat')
-  chip().click()
-  rowOf('Dev builder').click()
-  expect(tagName()).toBe('army')
-  tagChip().click()
-  expect(projectRows()).toEqual(['army', 'kchat'])
-  key(doc.activeElement!, 'Escape')
-  expect(byId('project-menu').hidden).toBe(true)
-  chip().click()
-  rowOf('Review buddy').click()
-  expect(tagName()).toBe('kchat')
-  expect(tagChip().hasAttribute('data-fixed')).toBe(true)
-  expect(tagChip().hasAttribute('aria-haspopup')).toBe(false)
-  tagChip().click()
-  expect(byId('project-menu').hidden).toBe(true)
-  chip().click()
-  rowOf('Market research').click()
-  expect(tagChip().hidden).toBe(true)
-  chip().click()
-  rowOf('Shikidan').click()
-  expect(tagName()).toBe('kchat')
-})
-
 test('Bots doesn\'t change who sees a bot: a Bots-only general bot and an old CLI general bot with no roles stay in the admin picker', () => {
   const changed = (id: string, extra: Record<string, unknown>) => bots.map(entry => entry.id === id ? { ...entry, ...extra } : entry)
   sendBots({ ...feed, bots: changed('market', { botsCanAsk: true, roles: ['admin'] }) })
@@ -491,41 +449,6 @@ test('Bots doesn\'t change who sees a bot: a Bots-only general bot and an old CL
   expect(groups()['General bots']).toContain('Market research')
   key(doc.activeElement!, 'Escape')
   sendBots(feed)
-})
-
-test('the project tag leaves out a bot\'s missing project folders', () => {
-  sendBots({ ...feed, bots: bots.map(entry => entry.id === 'dev-builder' ? { ...entry, missingProjects: ['/work/army'] } : entry) })
-  chip().click()
-  rowOf('Dev builder').click()
-  expect(tagName()).toBe('kchat')
-  expect(tagChip().hasAttribute('data-fixed')).toBe(true)
-  sendBots(feed)
-})
-
-test('starting a chat sends the picked project, then the tag shows the chat\'s project fixed; a Shikidan chat with no project sends none and shows no tag', async () => {
-  newChat()
-  chip().click()
-  rowOf('Dev builder').click()
-  tagChip().click()
-  projectRow('kchat').click()
-  const before = posts.length
-  await submit('Fix the kchat build')
-  expect(posts.slice(before).find(post => post.url === '/api/jobs')?.body).toMatchObject({ bot: 'dev-builder', project: '/work/kchat' })
-  expect(tagChip().hidden).toBe(false)
-  expect(tagName()).toBe('kchat')
-  expect(tagChip().hasAttribute('data-fixed')).toBe(true)
-  expect(tagChip().title).toBe('This chat stays in /work/kchat.')
-  tagChip().click()
-  expect(byId('project-menu').hidden).toBe(true)
-  newChat()
-  chip().click()
-  rowOf('Shikidan').click()
-  tagChip().click()
-  projectRow('No project').click()
-  const next = posts.length
-  await submit('What is running?')
-  expect(posts.slice(next).find(post => post.url === '/api/jobs')?.body).not.toHaveProperty('project')
-  expect(tagChip().hidden).toBe(true)
 })
 
 test('an old chat without a bot shows Shikidan locked', async () => {
@@ -611,37 +534,23 @@ test('a start the server refuses keeps its error in the chat and gives the text 
   rowOf('Dev builder').click()
   await submit('Refuse me')
   expect(views.at(-1)).toBe('conversation')
-  expect([...doc.querySelectorAll('#messages > *')].map(line => [line.className, line.textContent])).toEqual([['chat-error', 'Pick one of this bot\'s projects.']])
+  expect([...doc.querySelectorAll('#messages > *')].map(line => [line.className, line.textContent])).toEqual([['chat-error', 'That folder no longer exists.']])
   expect(message().value).toBe('Refuse me')
 })
 
-test('the Shikidan tag drops a saved or recent folder that no longer exists, so the chat starts with no project', async () => {
-  window.localStorage.setItem('skd.term.recentCwd', JSON.stringify(['/work/gone', '/work/kchat']))
-  window.localStorage.setItem('skd.chat.shikidanProject', '/work/gone')
-  newChat()
-  chip().click()
-  rowOf('Shikidan').click()
-  await flush()
-  expect(tagName()).toBe('No project')
-  tagChip().click()
-  expect(projectRows()).toEqual(['kchat', 'No project'])
-  tagChip().click()
-  const before = posts.length
-  await submit('Hello stale')
-  expect(posts.slice(before).find(post => post.url === '/api/jobs')?.body).not.toHaveProperty('project')
-  expect(window.localStorage.getItem('skd.chat.shikidanProject')).toBeNull()
-})
-
-test('a Talk only bot with projects shows no project tag, before or after its chat starts', async () => {
+test('no bot gets a project tag, and no chat start sends a project', async () => {
   served = { ...feed, bots: [...bots, armyTalk] }
   sendBots(served)
-  newChat()
-  chip().click()
-  rowOf('Army talk').click()
-  expect(tagChip().hidden).toBe(true)
-  await submit('Talk about the army')
-  expect(roots['c-new']).toMatchObject({ bot: 'army-talk', project: '/work/army' })
-  expect(tagChip().hidden).toBe(true)
+  for (const name of ['Shikidan', 'Dev builder', 'Review buddy', 'Army talk', 'Market research']) {
+    newChat()
+    chip().click()
+    rowOf(name).click()
+    expect([...byId('composer').querySelectorAll('[id*="project"], [class*="project"]')], name).toHaveLength(0)
+    const before = posts.length
+    await submit(`Hello ${name}`)
+    expect(posts.slice(before).find(post => post.url === '/api/jobs')?.body, name).not.toHaveProperty('project')
+    expect([...byId('composer').querySelectorAll('[id*="project"], [class*="project"]')], name).toHaveLength(0)
+  }
   served = feed
   sendBots(feed)
 })

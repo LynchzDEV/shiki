@@ -6,7 +6,7 @@ import { NOT_SHARED_ROLE, duplicateName, engineStatus, failureBody, isFailure, t
 import { PHASE1_ROLE, RECENT_BOTS_MAX, SHIKIDAN_BOT, createBotStore, readBotRecents, readRemovedBots, readRoster, recordRecentBot, resolveBot, resolveDraftBot, updateRoster, toolSwitches, missingProjects, engineTools, type Bot, type Roster } from '../bots'
 import type { JobManager } from '../jobs'
 import { engineSupportsResume, type EngineResolver } from '../jobs-engine-iface'
-import { PolicyError, firstProject, effectiveTools, powerTag, readPolicy, setAccess, setReadProjects, type Access, type Policy } from '../tool-policy'
+import { PolicyError, autoStart, effectiveTools, powerTag, readPolicy, setAccess, setReadProjects, type Access, type Policy } from '../tool-policy'
 import { MAX_TERMINAL_PINS, TERMINAL_PIN_KEY, TOO_MANY_TERMINALS } from '../terminal-pin-key'
 import { realHome } from './jobs'
 
@@ -149,7 +149,7 @@ export function botsRoutes(manager: JobManager, resolver: EngineResolver): Elysi
       if (role === null) { set.status = 400; return { error: NOT_SHARED_ROLE } }
       const resolved = await resolveDraftBot(store(), draft)
       if ('unavailable' in resolved) { set.status = 409; return { error: resolved.unavailable } }
-      const project = await firstProject(resolved, role, await readPolicy())
+      const project = await autoStart(resolved, role, await readPolicy(), await realHome())
       const result = await manager.createJob({
         purpose: 'chat',
         engine: draft.engine,

@@ -238,8 +238,7 @@ async function chatWithBot(ctx: Context): Promise<number> {
   const id = arg(ctx, 'id')
   const prompt = await textArg(ctx, 'prompt')
   const bot = await savedBot(ctx, id)
-  const project = stringOpt(ctx, 'project')
-  const job = await ctx.client.post('/api/jobs', { purpose: 'chat', bot: id, engine: bot.engine, cwd: stringOpt(ctx, 'cwd') ?? ctx.cwd, prompt, ...(project === undefined ? {} : { project: resolve(ctx.cwd, expandHome(project)) }) })
+  const job = await ctx.client.post('/api/jobs', { purpose: 'chat', bot: id, engine: bot.engine, cwd: stringOpt(ctx, 'cwd') ?? ctx.cwd, prompt })
   const chatId = String(isRecord(job) ? job.id : '')
   if (!flag(ctx, 'follow')) {
     emit(ctx, job, () => `Chat ${chatId} started with ${id}. Follow it with: shiki job follow ${chatId}\n`)
@@ -329,7 +328,7 @@ export const botCommands: Command[] = [
   { path: ['bots', 'remove'], args: ['id'], summary: 'Delete a bot (needs --yes)', options: YES_OPTION, run: removeBot },
   {
     path: ['bots', 'chat'], args: ['id', 'prompt'], summary: 'Start a chat with a bot (- reads stdin)',
-    options: { ...CWD_OPTION, project: { type: 'string', description: 'project the chat starts in: one of the bot\'s projects, or any folder for shikidan', placeholder: 'DIR' }, follow: { type: 'boolean', description: 'stream the reply until the chat ends' } },
+    options: { ...CWD_OPTION, follow: { type: 'boolean', description: 'stream the reply until the chat ends' } },
     run: chatWithBot,
   },
   {

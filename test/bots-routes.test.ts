@@ -606,6 +606,16 @@ describe('POST /api/bots/test', () => {
     expect(jobs.find(job => job.id === id)).toBeUndefined()
   })
 
+  test('a test chat starts where a real chat would: at the shared parent of the draft\'s projects', async () => {
+    const [army, kchat] = [join(repo, 'army'), join(repo, 'kchat')]
+    for (const folder of [army, kchat]) await mkdir(folder, { recursive: true })
+    const calls: EngineResolverParams[] = []
+    const manager = createJobManager()
+    const { id } = (await (await send(buildApp(manager, capture(calls)), 'POST', '/api/bots/test', { draft: botFields({ projects: [army, kchat] }), message: 'hello' })).json()) as { id: string }
+    expect(manager.getJob(id)).toMatchObject({ cwd: await realpath(repo), project: await realpath(repo) })
+    expect(calls[0]!.toolGuard).toMatchObject({ projects: [await realpath(army), await realpath(kchat)], cwd: await realpath(repo) })
+  })
+
   test('a test chat is recorded under the draft id, so a reply without the draft is refused', async () => {
     const manager = createJobManager()
     const app = buildApp(manager, capture([]))

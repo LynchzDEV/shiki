@@ -3,7 +3,8 @@ import { join, resolve } from 'node:path'
 import { z, ZodError } from 'zod'
 import { atomicJson } from './workflows'
 import { configDir } from './secrets'
-import { BOT_TOOLS, ROLES, missingProjects, type BotTool, type ResolvedBot, type Role } from './bots'
+import { BOT_TOOLS, ROLES, SHIKIDAN_BOT_ID, missingProjects, type BotTool, type ResolvedBot, type Role } from './bots'
+import { sharedRoot, underHome } from './chat-home'
 
 export { BOT_TOOLS, ROLES }
 export type Access = 'allowed' | 'ask' | 'off'
@@ -120,10 +121,12 @@ export function effectiveProjects(bot: ResolvedBot, role: Role, policy: Policy):
   return bot.projects.filter(project => roots.some(root => withSlash(project).startsWith(root)))
 }
 
-export async function firstProject(bot: ResolvedBot, role: Role, policy: Policy): Promise<string | undefined> {
+export async function autoStart(bot: ResolvedBot, role: Role, policy: Policy, home: string): Promise<string | undefined> {
+  if (bot.id === SHIKIDAN_BOT_ID) return undefined
   const projects = effectiveProjects(bot, role, policy)
   const gone = await missingProjects(projects)
-  return projects.find(project => !gone.includes(project))
+  const shared = sharedRoot(projects.filter(project => !gone.includes(project)))
+  return shared !== null && underHome(shared, home) ? shared : undefined
 }
 
 export function powerTag(tools: EffectiveTools): 'talk' | 'read' | 'full' {

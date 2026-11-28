@@ -1,6 +1,6 @@
 import { realpath } from 'node:fs/promises'
 import { homedir } from 'node:os'
-import { basename, isAbsolute } from 'node:path'
+import { basename } from 'node:path'
 import { Elysia } from 'elysia'
 import { requireLocal } from '../auth'
 import { chatHome } from '../chat-home'
@@ -8,8 +8,6 @@ import { rankFiles, listProjectFiles } from '../chat-files'
 import type { JobManager } from '../jobs'
 import { readConfig, writeConfig } from '../secrets'
 import { validateWorkspaceCwd } from '../workspace'
-
-const MAX_FOLDER_CHECKS = 100
 
 export type ChatDeps = { knownDirectories: () => string[]; home?: string; manager?: Pick<JobManager, 'getJob'> }
 
@@ -34,13 +32,6 @@ export function chatRoutes(deps: ChatDeps): Elysia {
       if (check.path === realHomeDir) { set.status = 400; return { error: 'Chat home cannot be your home folder' } }
       await writeConfig({ chatHome: check.path })
       return { ok: true, path: check.path }
-    })
-    .post('/api/folders/missing', async ({ body, set }) => {
-      const paths = (body as { paths?: unknown } | null)?.paths
-      if (!Array.isArray(paths) || paths.length > MAX_FOLDER_CHECKS || !paths.every(path => typeof path === 'string')) { set.status = 400; return { error: `paths must be a list of up to ${MAX_FOLDER_CHECKS} folders` } }
-      const realHomeDir = await home()
-      const present = await Promise.all(paths.map(async path => isAbsolute(path) && (await validateWorkspaceCwd(path, realHomeDir, { requireGit: false })).ok))
-      return { missing: paths.filter((_, index) => !present[index]) }
     })
     .get('/api/chat/files', async ({ query }) => {
       const rootId = typeof query.root === 'string' ? query.root : ''

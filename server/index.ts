@@ -369,7 +369,7 @@ export async function createApp(): Promise<Elysia> {
     .use(healthApi())
     .use(quotaRoutes({ externalSessions: () => externalSessionsCache.get() }))
     .use(metaRoutes(jobManager))
-    .use(jobsRoutes(jobManager, realEngineResolver, { queue: chatQueue, terminals: terminalRegistry, attention }))
+    .use(jobsRoutes(jobManager, realEngineResolver, { queue: chatQueue, terminals: terminalRegistry, attention, knownDirectories }))
     .use(botsRoutes(jobManager, realEngineResolver))
     .use(chatRoutes({ knownDirectories, manager: jobManager }))
     .use(historyRoutes({ manager: jobManager, registry: terminalRegistry, attention }))

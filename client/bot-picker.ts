@@ -9,7 +9,7 @@ export type RemovedBot = { id: string; name: string; look: BotLook; removedAt?: 
 export type BotsFeed = { bots: PickerBot[]; recent: string[]; lastBotId: string | null; removed: RemovedBot[] }
 export type BotGroup = { label: string; bots: PickerBot[] }
 export type PickedBot = { id: string; engine: string; ownProject: boolean }
-export type BotAsk = { bot: PickedBot | null; pending: boolean; project?: string }
+export type BotAsk = { bot: PickedBot | null; pending: boolean }
 type Chip = { kind: 'pending' } | { kind: 'pick' } | { kind: 'bot'; bot: PickerBot } | { kind: 'locked'; name: string; look: BotLook; power: Power | null; asleep: boolean }
 
 export const POWER: Record<Power, { label: string; icon: string; rule: string; long: string }> = {
@@ -179,7 +179,6 @@ export function initBotPicker(): void {
     const choosing = state.kind === 'pick'
     send.disabled = choosing
     message.placeholder = choosing ? 'Pick a bot to start' : typedPlaceholder
-    dispatchEvent(new CustomEvent('quiet:composer-bot', { detail: state.kind === 'bot' ? state.bot : null }))
   }
 
   function paintPills(): void {

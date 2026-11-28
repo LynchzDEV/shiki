@@ -28,7 +28,7 @@ import { readRoles } from './roles'
 import { PHASE1_ROLE, SHIKIDAN_BOT_ID, botUsableBy, createBotStore, resolveBot } from '../bots'
 import { BOT_UNAVAILABLE } from '../bot-turn'
 import { NOT_SHARED_ROLE, isFailure as botInputFailed, testRoleOf, validateBotInput } from '../bot-validation'
-import { effectiveProjects, firstProject, readPolicy } from '../tool-policy'
+import { autoStart, readPolicy } from '../tool-policy'
 import { assembleThread, replySessionId, threadChain, threadIsRunning, threadRootOf } from '../threads'
 import { buildTurnTree, forkPointUuid, nearestSessionId, newestLeaf, type TurnTree } from '../thread-tree'
 import { isLogEvent, mentionsLogEvent } from '../log-events'
@@ -238,21 +238,23 @@ function chatSpawnFields(payload: Record<string, unknown>, manager: JobManager):
   }
 }
 
-const NOT_THIS_BOTS_PROJECT = 'Pick one of this bot\'s projects.'
+const NO_CHAT_HOME = 'Set your projects folder in Chat home first.'
 
-async function botChatFields(payload: Record<string, unknown>): Promise<Pick<CreateJobParams, 'engine' | 'cwd'> & { project?: string } | Failure> {
+async function botChatFields(payload: Record<string, unknown>, knownDirectories: () => string[]): Promise<Pick<CreateJobParams, 'engine' | 'cwd'> & { project?: string } | Failure> {
   if (typeof payload.bot !== 'string') return { status: 400, error: 'bot must be a bot id' }
   const resolved = await resolveBot(createBotStore(), payload.bot)
   if ('unavailable' in resolved || !botUsableBy(resolved, PHASE1_ROLE)) return { status: 409, error: BOT_UNAVAILABLE }
-  const policy = await readPolicy()
-  const picked = typeof payload.project === 'string' ? effectiveProjects(resolved, PHASE1_ROLE, policy).find(project => resolve(project) === resolve(payload.project as string)) : undefined
-  if (typeof payload.project === 'string' && picked === undefined) return { status: 400, error: NOT_THIS_BOTS_PROJECT }
-  const start = picked ?? await firstProject(resolved, PHASE1_ROLE, policy)
-  const fields = { engine: resolved.engine, cwd: typeof payload.cwd === 'string' ? payload.cwd : '' }
-  if (start === undefined) return { ...fields, project: undefined }
-  const check = await validateWorkspaceCwd(start, await realHome(), { requireGit: false })
+  const home = await realHome()
+  const start = await autoStart(resolved, PHASE1_ROLE, await readPolicy(), home)
+  const engine = resolved.engine
+  if (start === undefined) {
+    if (typeof payload.cwd === 'string' && payload.cwd !== '') return { engine, cwd: payload.cwd, project: undefined }
+    const chat = chatHome(await readConfig(), knownDirectories(), home)
+    return chat.ok ? { engine, cwd: chat.path, project: undefined } : { status: 400, error: NO_CHAT_HOME }
+  }
+  const check = await validateWorkspaceCwd(start, home, { requireGit: false })
   if (!check.ok) return { status: 400, error: plainFolderError(check.error) }
-  return { ...fields, cwd: check.path, project: check.path }
+  return { engine, cwd: check.path, project: check.path }
 }
 
 async function chatRootFields(payload: Record<string, unknown>): Promise<Pick<CreateJobParams, 'purpose' | 'edit' | 'project'> | Failure> {
@@ -413,7 +415,7 @@ export function createLogStreamResponse(path: string, signal: AbortSignal, secre
 }
 
 type TerminalSessions = { list(): Array<{ id: string; sessionId: string | null }>; ended(): Array<{ id: string; sessionId: string | null }> }
-export type JobsRoutesOptions = { attention?: AttentionStore; queue?: ChatQueue; terminals?: TerminalSessions; readLogBytes?: LogBytesReader }
+export type JobsRoutesOptions = { attention?: AttentionStore; queue?: ChatQueue; terminals?: TerminalSessions; readLogBytes?: LogBytesReader; knownDirectories?: () => string[] }
 
 function terminalSessionIds(terminals: TerminalSessions | undefined): Map<string, string> {
   if (!terminals) return new Map()
@@ -423,13 +425,14 @@ function terminalSessionIds(terminals: TerminalSessions | undefined): Map<string
 export function jobsRoutes(manager: JobManager, resolver: EngineResolver, options: JobsRoutesOptions = {}): Elysia {
   const queue = options.queue ?? createChatQueue(chatQueuePath())
   const readLogBytes = options.readLogBytes ?? readWholeLog
+  const knownDirectories = options.knownDirectories ?? (() => [])
   return new Elysia()
     .onBeforeHandle(requireLocal)
     .post('/api/jobs', async ({ body, set }) => {
       const payload = body as (Partial<CreateJobParams> & Record<string, unknown>) | null
       const isChat = payload?.purpose === 'chat'
       if (isChat && payload.bot !== undefined && payload.bot !== SHIKIDAN_BOT_ID) {
-        const botFields = await botChatFields(payload)
+        const botFields = await botChatFields(payload, knownDirectories)
         if (isFailure(botFields)) {
           set.status = botFields.status
           return { error: botFields.error }

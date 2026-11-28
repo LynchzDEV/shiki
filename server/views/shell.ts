@@ -266,12 +266,10 @@ const BODY = `
         <button type="button" class="bot-foot" id="bot-terminal"><svg aria-hidden="true"><use href="#terminal-icon"/></svg><span>New terminal instead</span><small id="bot-terminal-ais"></small></button>
       </div>
       <div class="bot-card" id="bot-card" hidden></div>
-      <div class="popover chip-menu" id="project-menu" role="menu" aria-label="Project for this chat" hidden></div>
       <form id="composer" class="composer nui-neuromorphic-inset">
         <div class="composer-banner" id="composer-banner" hidden><span id="composer-banner-text"></span><button type="button" class="text-button" id="composer-banner-cancel">Cancel</button></div>
         <div id="attach-tray" class="attach-tray" hidden></div>
         <button type="button" class="chip bot-chip" id="bot-chip" data-kind="pending"></button>
-        <button type="button" class="chip project-chip" id="project-chip" hidden></button>
         <textarea id="message" rows="1" placeholder="Write a message here…" aria-label="Message" required></textarea>
         <span class="ctx-meter" id="ctx-meter" hidden title="Excludes stopped replies"><svg viewBox="0 0 20 20" aria-hidden="true"><circle class="track" cx="10" cy="10" r="7.5"></circle><circle class="fill" cx="10" cy="10" r="7.5"></circle></svg><span id="ctx-text"></span></span>
         <button type="button" id="attach-files" class="round touch-only" aria-label="Attach files" title="Attach files"><svg><use href="#clip-icon"/></svg></button><input type="file" multiple id="attach-input" hidden>
