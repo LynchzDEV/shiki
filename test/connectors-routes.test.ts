@@ -251,8 +251,9 @@ describe('connecting', () => {
 })
 
 describe('Google Drive sign-in', () => {
-  async function started(team: TeamApp, cookie: string, roles: string[] = []): Promise<URL> {
-    const response = await team.call('POST', '/api/connectors/drive/start', { cookie, headers: { host: `localhost:${PORT}` }, body: { clientId: 'client-1', clientSecret: 'client-secret-0001', roles } })
+  async function started(team: TeamApp, cookie: string | null, roles: string[] = []): Promise<URL> {
+    const who = cookie === null ? { bearer: team.bearer } : { cookie }
+    const response = await team.call('POST', '/api/connectors/drive/start', { ...who, headers: { host: `localhost:${PORT}` }, body: { clientId: 'client-1', clientSecret: 'client-secret-0001', roles } })
     expect(response.status).toBe(200)
     return new URL((await bodyOf(response)).url as string)
   }
@@ -323,9 +324,23 @@ describe('Google Drive sign-in', () => {
       expect(fake.seen[0]!.body).toContain('code_verifier=')
       expect((await readConnectorTokens()).drive).toMatchObject({ as: 'aiko@kumo.co', by: 'u-1', drives: [{ id: 'd1', name: 'Sales' }, { id: 'd2', name: 'Product' }] })
       expect((await readPolicy()).biz.apps).toEqual({ drive: 'allowed' })
+      expect(JSON.parse(await lastAudit())).toMatchObject({ actor: 'u-1', action: 'connector-connect', why: 'app' })
       const replay = await server.get(`code=c&state=${state}`)
       expect(replay.status).toBe(400)
       expect(await replay.text()).toContain(NO_LONGER_VALID)
+    } finally {
+      await server.stop()
+    }
+  })
+
+  test('a sign-in the CLI started is audited as the CLI', async () => {
+    const team = await teamApp({ fetch: fakeFetch(GOOGLE_OK).fetch })
+    process.env.SKD_PORT = String(PORT)
+    const state = (await started(team, null)).searchParams.get('state')!
+    const server = await listening(team)
+    try {
+      expect((await server.get(`code=c&state=${state}`)).status).toBe(200)
+      expect(JSON.parse(await lastAudit())).toMatchObject({ actor: 'u-1', action: 'connector-connect', why: 'cli' })
     } finally {
       await server.stop()
     }

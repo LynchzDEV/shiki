@@ -151,7 +151,8 @@ export function connectorsRoutes(deps: ConnectorDeps) {
       const parsed = driveBody.safeParse(body)
       if (!parsed.success) return failed(set, 400, DRIVE_SHAPE)
       const { verifier, challenge } = pkcePair()
-      const state = pending.put({ verifier, clientId: parsed.data.clientId, clientSecret: parsed.data.clientSecret, by: principalOf(request).userId, roles: parsed.data.roles })
+      const { userId, via } = principalOf(request)
+      const state = pending.put({ verifier, clientId: parsed.data.clientId, clientSecret: parsed.data.clientSecret, by: userId, via, roles: parsed.data.roles })
       return { url: driveSignInUrl({ clientId: parsed.data.clientId, port: deps.port(), state, challenge }) }
     })
     .put('/api/connectors/drive/drives', async ({ body, request, set }) => {
@@ -191,7 +192,7 @@ export function connectorsRoutes(deps: ConnectorDeps) {
     if ('error' in record) return callbackPage(400, PAGES.refused)
     await writeConnector('drive', record)
     await pickRoles('drive', entry.roles)
-    await audit({ userId: entry.by, via: 'session' }, 'connector-connect', { connector: 'Google Drive', roles: entry.roles, drives: record.drives.map(drive => drive.name) })
+    await audit({ userId: entry.by, via: entry.via }, 'connector-connect', { connector: 'Google Drive', roles: entry.roles, drives: record.drives.map(drive => drive.name) })
     return callbackPage(200, PAGES.connected)
   })
 

@@ -1,6 +1,6 @@
 import { createHash, randomBytes } from 'node:crypto'
 
-export type PendingSignIn = { verifier: string; clientId: string; clientSecret: string; by: string | null; roles: ('biz' | 'po' | 'dev')[]; expiresAt: number }
+export type PendingSignIn = { verifier: string; clientId: string; clientSecret: string; by: string | null; via: string; roles: ('biz' | 'po' | 'dev')[]; expiresAt: number }
 
 const PENDING_MS = 10 * 60_000
 const stateKey = (state: string) => createHash('sha256').update(state).digest('hex')

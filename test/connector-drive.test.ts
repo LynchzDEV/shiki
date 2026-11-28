@@ -14,7 +14,7 @@ const record: DriveRecord = {
   clientId: 'cid', clientSecret: 'csecret', refreshToken: 'rt', accessToken: 'at', expiresAt: NOW + 3_600_000, as: 'aiko@kumo.co',
   drives: [{ id: 'd1', name: 'Sales' }, { id: 'd2', name: 'Product' }], by: 'u-1', connectedAt: 1,
 }
-const pending: PendingSignIn = { verifier: 'v'.repeat(43), clientId: 'cid', clientSecret: 'csecret', by: 'u-1', roles: ['biz'], expiresAt: NOW + 600_000 }
+const pending: PendingSignIn = { verifier: 'v'.repeat(43), clientId: 'cid', clientSecret: 'csecret', by: 'u-1', via: 'session', roles: ['biz'], expiresAt: NOW + 600_000 }
 const where = (request: SeenRequest) => { const url = new URL(request.url); return `${request.method} ${url.host}${url.pathname}` }
 const query = (request: SeenRequest) => new URL(request.url).searchParams
 
@@ -52,7 +52,7 @@ describe('the loopback sign-in', () => {
   test('pending sign-ins are single use and expire', () => {
     let now = NOW
     const signIns = createPendingSignIns(() => now)
-    const entry = { verifier: 'v', clientId: 'cid', clientSecret: 'cs', by: 'u-1', roles: [] }
+    const entry = { verifier: 'v', clientId: 'cid', clientSecret: 'cs', by: 'u-1', via: 'session', roles: [] }
     const state = signIns.put(entry)
     expect(state).toMatch(/^[A-Za-z0-9_-]{43}$/)
     expect(signIns.take(state)).toMatchObject(entry)
