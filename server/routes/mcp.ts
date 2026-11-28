@@ -25,7 +25,7 @@ class Refused extends Error {
 
 const hasHeader = (secrets: readonly McpSecret[]) => secrets.some(entry => entry.kind === 'header')
 
-export function mcpRoutes(deps: McpDeps): Elysia {
+export function mcpRoutes(deps: McpDeps) {
   const { store, pool } = deps
 
   function checkedSpec(line: string, secrets: readonly McpSecret[]): ServerSpec {

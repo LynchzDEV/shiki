@@ -77,7 +77,7 @@ const failed = (set: Status, status: number, error: string) => {
   return { error }
 }
 
-export function connectorsRoutes(deps: ConnectorDeps): Elysia {
+export function connectorsRoutes(deps: ConnectorDeps) {
   const pending = createPendingSignIns()
   const views = async (): Promise<ConnectorView[]> => connectorViews(undefined, await clickupStatus(await deps.plugins()))
   const viewOf = async (id: ConnectorId) => (await views()).find(view => view.id === id)!
