@@ -238,7 +238,7 @@ async function chatWithBot(ctx: Context): Promise<number> {
   const id = arg(ctx, 'id')
   const prompt = await textArg(ctx, 'prompt')
   const bot = await savedBot(ctx, id)
-  const job = await ctx.client.post('/api/jobs', { purpose: 'chat', bot: id, engine: bot.engine, cwd: stringOpt(ctx, 'cwd') ?? ctx.cwd, prompt })
+  const job = await ctx.client.post('/api/jobs', { purpose: 'chat', bot: id, engine: bot.engine, prompt })
   const chatId = String(isRecord(job) ? job.id : '')
   if (!flag(ctx, 'follow')) {
     emit(ctx, job, () => `Chat ${chatId} started with ${id}. Follow it with: shiki job follow ${chatId}\n`)
@@ -264,7 +264,7 @@ async function testBot(ctx: Context): Promise<void> {
       : `Reply ${replyId} started in test chat ${thread}. Follow it with: shiki job follow ${replyId}\n`)
     return
   }
-  const started = await ctx.client.post('/api/bots/test', { draft, message, cwd: stringOpt(ctx, 'cwd') ?? ctx.cwd, ...role })
+  const started = await ctx.client.post('/api/bots/test', { draft, message, ...role })
   const chatId = cell(isRecord(started) ? started.id : undefined)
   emit(ctx, started, () => `Test chat ${chatId} started (not saved to history). Follow it with: shiki job follow ${chatId}\n`)
 }
@@ -308,7 +308,6 @@ async function setReadProjects(ctx: Context): Promise<void> {
   emit(ctx, result, policyText)
 }
 
-const CWD_OPTION: Record<string, OptionSpec> = { cwd: { type: 'string', description: 'folder to chat in (default: current folder)', placeholder: 'DIR' } }
 const YES_OPTION: Record<string, OptionSpec> = { yes: { type: 'boolean', description: 'confirm' } }
 
 export const botCommands: Command[] = [
@@ -328,13 +327,12 @@ export const botCommands: Command[] = [
   { path: ['bots', 'remove'], args: ['id'], summary: 'Delete a bot (needs --yes)', options: YES_OPTION, run: removeBot },
   {
     path: ['bots', 'chat'], args: ['id', 'prompt'], summary: 'Start a chat with a bot (- reads stdin)',
-    options: { ...CWD_OPTION, follow: { type: 'boolean', description: 'stream the reply until the chat ends' } },
+    options: { follow: { type: 'boolean', description: 'stream the reply until the chat ends' } },
     run: chatWithBot,
   },
   {
     path: ['bots', 'test'], args: ['id', 'message'], summary: 'Try the saved bot in a chat that is not kept in history',
     options: {
-      ...CWD_OPTION,
       as: { type: 'string', description: 'role to test as: admin, or a role the bot is shared with (default: admin)', placeholder: 'ROLE' },
       chat: { type: 'string', description: 'test chat to continue, with the bot as saved now', placeholder: 'ID' },
     },

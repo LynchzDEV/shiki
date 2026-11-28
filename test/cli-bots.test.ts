@@ -204,18 +204,20 @@ describe('shiki bots', () => {
     expect(h.out()).toBe('Bot bot-1 removed.\n')
   })
 
-  test.each(['bot-1', 'shikidan'])('bots chat with %s sends purpose chat, the bot and its engine', async (id) => {
+  test.each(['bot-1', 'shikidan'])('bots chat with %s sends purpose chat, the bot and its engine, never the shell\'s folder', async (id) => {
     const h = harness((call) => (call.method === 'GET' ? Response.json({ bot: { ...BOT, id } }) : Response.json({ id: 'job-4', status: 'running' })))
-    expect(await main(['bots', 'chat', id, 'hello', '--cwd', '/w'], h.deps)).toBe(0)
-    expect(h.calls[1]).toEqual({ method: 'POST', path: '/api/jobs', body: { purpose: 'chat', bot: id, engine: 'claude', cwd: '/w', prompt: 'hello' } })
+    expect(await main(['bots', 'chat', id, 'hello'], { ...h.deps, cwd: '/w' })).toBe(0)
+    expect(h.calls[1]).toEqual({ method: 'POST', path: '/api/jobs', body: { purpose: 'chat', bot: id, engine: 'claude', prompt: 'hello' } })
     expect(h.out()).toBe(`Chat job-4 started with ${id}. Follow it with: shiki job follow job-4\n`)
   })
 
-  test('bots chat has no --project: the server works out where the chat starts', async () => {
-    const h = harness((call) => (call.method === 'GET' ? Response.json({ bot: BOT }) : Response.json({ id: 'job-5', status: 'running' })))
-    expect(await main(['bots', 'chat', 'bot-1', 'hello', '--project', 'army'], { ...h.deps, cwd: '/w' })).toBe(2)
-    expect(h.err()).toContain('--project')
-    expect(h.calls).toHaveLength(0)
+  test.each(['chat', 'test'])('bots %s has no --project or --cwd: the server works out where the chat starts', async (command) => {
+    for (const option of ['--project', '--cwd']) {
+      const h = harness((call) => (call.method === 'GET' ? Response.json({ bot: BOT }) : Response.json({ id: 'job-5', status: 'running' })))
+      expect(await main(['bots', command, 'bot-1', 'hello', option, 'army'], { ...h.deps, cwd: '/w' })).toBe(2)
+      expect(h.err()).toContain(option)
+      expect(h.calls).toHaveLength(0)
+    }
   })
 
   test('bots chat --follow streams the reply and exits 0', async () => {
@@ -349,7 +351,8 @@ describe('shiki bots', () => {
     const h = harness((call) => (call.method === 'GET' ? Response.json({ bot: BOT }) : Response.json({ id: 'job-5' })))
     expect(await main(['bots', 'test', 'bot-1', 'hi'], h.deps)).toBe(0)
     expect(h.calls[1]!.path).toBe('/api/bots/test')
-    expect(h.calls[1]!.body).toMatchObject({ message: 'hi', cwd: '/work/here', draft: { id: 'bot-1', name: 'Grill' } })
+    expect(h.calls[1]!.body).toMatchObject({ message: 'hi', draft: { id: 'bot-1', name: 'Grill' } })
+    expect(h.calls[1]!.body).not.toHaveProperty('cwd')
     expect(h.out()).toBe('Test chat job-5 started (not saved to history). Follow it with: shiki job follow job-5\n')
   })
 })

@@ -6,9 +6,9 @@ import { NOT_SHARED_ROLE, duplicateName, engineStatus, failureBody, isFailure, t
 import { PHASE1_ROLE, RECENT_BOTS_MAX, SHIKIDAN_BOT, createBotStore, readBotRecents, readRemovedBots, readRoster, recordRecentBot, resolveBot, resolveDraftBot, updateRoster, toolSwitches, missingProjects, engineTools, type Bot, type Roster } from '../bots'
 import type { JobManager } from '../jobs'
 import { engineSupportsResume, type EngineResolver } from '../jobs-engine-iface'
-import { PolicyError, autoStart, effectiveTools, powerTag, readPolicy, setAccess, setReadProjects, type Access, type Policy } from '../tool-policy'
+import { PolicyError, effectiveTools, powerTag, readPolicy, setAccess, setReadProjects, type Access, type Policy } from '../tool-policy'
 import { MAX_TERMINAL_PINS, TERMINAL_PIN_KEY, TOO_MANY_TERMINALS } from '../terminal-pin-key'
-import { realHome } from './jobs'
+import { botChatStart, realHome } from './jobs'
 
 const OWNER = 'owner'
 const NOT_FOUND = 'bot not found'
@@ -51,7 +51,7 @@ function newBotId(): string {
   return `bot-${crypto.randomUUID().slice(0, 8)}`
 }
 
-export function botsRoutes(manager: JobManager, resolver: EngineResolver): Elysia {
+export function botsRoutes(manager: JobManager, resolver: EngineResolver, knownDirectories: () => string[] = () => []): Elysia {
   const store = () => createBotStore()
   const shownRoster = async ({ pinned, terminals }: Roster): Promise<Roster> => {
     const [bots, removed] = await Promise.all([store().list(), readRemovedBots()])
@@ -149,12 +149,13 @@ export function botsRoutes(manager: JobManager, resolver: EngineResolver): Elysi
       if (role === null) { set.status = 400; return { error: NOT_SHARED_ROLE } }
       const resolved = await resolveDraftBot(store(), draft)
       if ('unavailable' in resolved) { set.status = 409; return { error: resolved.unavailable } }
-      const project = await autoStart(resolved, role, await readPolicy(), await realHome())
+      const start = await botChatStart(resolved, role, payload.cwd, knownDirectories)
+      if ('error' in start) { set.status = start.status; return { error: start.error } }
       const result = await manager.createJob({
         purpose: 'chat',
         engine: draft.engine,
-        cwd: project ?? (typeof payload.cwd === 'string' ? payload.cwd : ''),
-        ...(project === undefined ? {} : { project }),
+        cwd: start.cwd,
+        ...(start.project === undefined ? {} : { project: start.project }),
         prompt: payload.message,
         label: 'Test chat',
         ephemeral: true,

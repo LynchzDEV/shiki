@@ -25,7 +25,7 @@ import { MAX_MODEL_LENGTH } from '../engines'
 import { lintSpec } from '../spec-lint'
 import { findEditCall, serializeTurnUndo, UNDO_ALREADY, UNDO_CHANGED, UNDO_UNSUPPORTED, undoEditContent } from '../chat-undo'
 import { readRoles } from './roles'
-import { PHASE1_ROLE, SHIKIDAN_BOT_ID, botUsableBy, createBotStore, resolveBot } from '../bots'
+import { PHASE1_ROLE, SHIKIDAN_BOT_ID, botUsableBy, createBotStore, resolveBot, type ResolvedBot, type Role } from '../bots'
 import { BOT_UNAVAILABLE } from '../bot-turn'
 import { NOT_SHARED_ROLE, isFailure as botInputFailed, testRoleOf, validateBotInput } from '../bot-validation'
 import { autoStart, readPolicy } from '../tool-policy'
@@ -244,17 +244,21 @@ async function botChatFields(payload: Record<string, unknown>, knownDirectories:
   if (typeof payload.bot !== 'string') return { status: 400, error: 'bot must be a bot id' }
   const resolved = await resolveBot(createBotStore(), payload.bot)
   if ('unavailable' in resolved || !botUsableBy(resolved, PHASE1_ROLE)) return { status: 409, error: BOT_UNAVAILABLE }
+  const start = await botChatStart(resolved, PHASE1_ROLE, payload.cwd, knownDirectories)
+  return 'error' in start ? start : { engine: resolved.engine, ...start }
+}
+
+export async function botChatStart(bot: ResolvedBot, role: Role, sentCwd: unknown, knownDirectories: () => string[]): Promise<{ cwd: string; project?: string } | Failure> {
   const home = await realHome()
-  const start = await autoStart(resolved, PHASE1_ROLE, await readPolicy(), home)
-  const engine = resolved.engine
+  const start = await autoStart(bot, role, await readPolicy(), home)
   if (start === undefined) {
-    if (typeof payload.cwd === 'string' && payload.cwd !== '') return { engine, cwd: payload.cwd, project: undefined }
+    if (typeof sentCwd === 'string' && sentCwd !== '') return { cwd: sentCwd }
     const chat = chatHome(await readConfig(), knownDirectories(), home)
-    return chat.ok ? { engine, cwd: chat.path, project: undefined } : { status: 400, error: NO_CHAT_HOME }
+    return chat.ok ? { cwd: chat.path } : { status: 400, error: NO_CHAT_HOME }
   }
   const check = await validateWorkspaceCwd(start, home, { requireGit: false })
   if (!check.ok) return { status: 400, error: plainFolderError(check.error) }
-  return { engine, cwd: check.path, project: check.path }
+  return { cwd: check.path, project: check.path }
 }
 
 async function chatRootFields(payload: Record<string, unknown>): Promise<Pick<CreateJobParams, 'purpose' | 'edit' | 'project'> | Failure> {

@@ -50,8 +50,8 @@ const capture = (calls: EngineResolverParams[]): EngineResolver => (params) => {
   return { cmd: '/bin/sh', args: ['-c', `echo '${sessionLine}'`], env: process.env as Record<string, string> }
 }
 
-function buildApp(manager: JobManager = createJobManager(), resolver: EngineResolver = noopResolver): Elysia {
-  return new Elysia().use(botsRoutes(manager, resolver)).use(jobsRoutes(manager, resolver))
+function buildApp(manager: JobManager = createJobManager(), resolver: EngineResolver = noopResolver, knownDirectories?: () => string[]): Elysia {
+  return new Elysia().use(botsRoutes(manager, resolver, knownDirectories)).use(jobsRoutes(manager, resolver, { knownDirectories }))
 }
 
 const send = (app: Elysia, method: string, path: string, body?: unknown) =>
@@ -625,6 +625,18 @@ describe('POST /api/bots/test', () => {
     const { id } = (await (await send(buildApp(manager, capture(calls)), 'POST', '/api/bots/test', { draft: botFields({ projects: [army, kchat] }), message: 'hello' })).json()) as { id: string }
     expect(manager.getJob(id)).toMatchObject({ cwd: await realpath(repo), project: await realpath(repo) })
     expect(calls[0]!.toolGuard).toMatchObject({ projects: [await realpath(army), await realpath(kchat)], cwd: await realpath(repo) })
+  })
+
+  test('a test chat for a bot with no projects starts in Chat home, the same fallback as a real chat', async () => {
+    const manager = createJobManager()
+    const app = buildApp(manager, capture([]), () => [join(repo, 'a'), join(repo, 'b')])
+    const started = await send(app, 'POST', '/api/bots/test', { draft: botFields({ projects: [], tools: { read: false, edit: false, web: false } }), message: 'hello', cwd: '' })
+    expect(started.status).toBe(200)
+    const { id } = (await started.json()) as { id: string }
+    expect(manager.getJob(id)).toMatchObject({ cwd: await realpath(repo), project: null })
+    const none = await send(buildApp(createJobManager(), capture([]), () => []), 'POST', '/api/bots/test', { draft: botFields({ projects: [], tools: { read: false, edit: false, web: false } }), message: 'hello' })
+    expect(none.status).toBe(400)
+    expect(await none.json()).toEqual({ error: 'Set your projects folder in Chat home first.' })
   })
 
   test('a test chat is recorded under the draft id, so a reply without the draft is refused', async () => {

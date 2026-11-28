@@ -671,17 +671,15 @@ a copy of a preset or general bot keeps all its settings.
 .BI "shiki bots remove " id " \fB\-\-yes\fR"
 Delete a bot; chats with it become read\-only and keep its name and look.
 .TP
-.BI "shiki bots chat " "id prompt" " \fR[\fB\-\-cwd\fR \fIdir\fR] [\fB\-\-follow\fR]"
+.BI "shiki bots chat " "id prompt" " \fR[\fB\-\-follow\fR]"
 Start a chat with a bot
 .RB ( \- " reads stdin)."
-A bot starts at the shared parent folder of its projects, or in its project if it has one.
-.B \-\-cwd
-is the folder the chat runs in when the bot has no projects or its projects share only your home folder, and always for
-.B shikidan
-(Chat home; default: the current folder).
+The server picks the folder, never the current one: the shared parent folder of the bot's projects, or its project if it has one.
+Shiki, bots with no projects and bots whose projects share only your home folder start in Chat home
+.RB ( "shiki chat\-home" ).
 .TP
-.BI "shiki bots test " "id message" " \fR[\fB\-\-cwd\fR \fIdir\fR] [\fB\-\-as\fR \fIrole\fR] [\fB\-\-chat\fR \fIid\fR]"
-Try the saved bot in a chat that is not kept in history.
+.BI "shiki bots test " "id message" " \fR[\fB\-\-as\fR \fIrole\fR] [\fB\-\-chat\fR \fIid\fR]"
+Try the saved bot in a chat that is not kept in history; it starts in the same folder a real chat would.
 .B \-\-as
 runs it with that role's tools and projects: admin (the default) or a role the bot is shared with.
 .B \-\-chat
