@@ -311,6 +311,21 @@ if (VIEWER !== 'admin') {
       await flush()
     })
 
+    test('with storage blocked, Everyone stays on through the next polls', async () => {
+      const real = globalThis.localStorage
+      const blocked = () => { throw new Error('blocked') }
+      Object.assign(globalThis, { localStorage: { getItem: blocked, setItem: blocked, removeItem: blocked } })
+      try {
+        await showEveryone()
+        await repoll()
+        await repoll()
+        expect(scopeButton('everyone').getAttribute('aria-pressed')).toBe('true')
+        expect(groupNames().length).toBeGreaterThan(0)
+      } finally {
+        Object.assign(globalThis, { localStorage: real })
+      }
+    })
+
     test('Mine comes back and is remembered', async () => {
       await showMine()
       expect(mineBotKeys()).toEqual(['bot:release', 'bot:shikidan'])

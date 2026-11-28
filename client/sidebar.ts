@@ -645,7 +645,8 @@ async function poll(): Promise<void> {
   if (document.visibilityState === 'visible') {
     const seen = pinVersion
     const [feed, botFeed, rosterFeed, who] = await Promise.all([getJson('/api/history'), getJson('/api/bots'), getJson('/api/roster'), me()])
-    if (viewer !== who) { viewer = who; scope = readScope(who) }
+    if (viewer.userId !== who.userId) scope = readScope(who)
+    viewer = who
     if (seesEveryone(who)) {
       names = await people()
       if (feed.ok) knowOwners((readArray(feed.data.items) as unknown as HistoryItem[]).map(ownerOfItem), names)
