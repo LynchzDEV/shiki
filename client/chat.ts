@@ -1258,10 +1258,13 @@ function pendingRow(prompt: string, images: string[]): HTMLElement {
 }
 
 function unanswered(arrived: { id: string; text: string }[]): HTMLElement[] {
-  const claimed = new Set<string>()
-  return [...messages.querySelectorAll<HTMLElement>(':scope > .pending')].filter(row => {
+  const rows = [...messages.querySelectorAll<HTMLElement>(':scope > .pending')]
+  const byId = new Set(rows.flatMap(row => arrived.some(item => item.id === row.dataset.awaits) ? [row] : []))
+  const claimed = new Set([...byId].map(row => row.dataset.awaits))
+  return rows.filter(row => {
+    if (byId.has(row)) return false
     const known = JSON.parse(row.dataset.known ?? '[]') as string[]
-    const answer = arrived.find(item => !claimed.has(item.id) && (row.dataset.awaits === undefined ? item.text === row.dataset.prompt && !known.includes(item.id) : item.id === row.dataset.awaits))
+    const answer = arrived.find(item => !claimed.has(item.id) && item.text === row.dataset.prompt && !known.includes(item.id))
     if (answer !== undefined) claimed.add(answer.id)
     return answer === undefined
   })

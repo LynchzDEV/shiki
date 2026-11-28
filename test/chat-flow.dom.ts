@@ -224,6 +224,22 @@ test('a refresh that paints the sent turn or its queued row before the send answ
   }
 })
 
+test('a message queued and drained into a turn before the send answers shows once, as that turn', async () => {
+  await openChat('c-idle')
+  answerReply = async () => {
+    addTurn('c-idle', 'turn-drained', 'Then summarise it')
+    chats['c-idle']!.queue = []
+    return Response.json({ queued: true, item: { id: 'q-drained', text: 'Then summarise it', queuedAt: 3 } }, { status: 202 })
+  }
+  await send('Then summarise it')
+  await flush(30)
+  expect(promptOf('turn-drained')).toBe('Then summarise it')
+  expect(pendingRows()).toHaveLength(0)
+  chats['c-idle']!.thread.pop()
+  chats['c-idle']!.jobs.pop()
+  delete chats['c-idle']!.queue
+})
+
 test('a send refused because the bot is gone drops the pending row', async () => {
   await openChat('c-gone')
   answerReply = async () => Response.json({ error: 'This bot is no longer available' }, { status: 409 })
