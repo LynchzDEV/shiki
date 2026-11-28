@@ -52,3 +52,23 @@ test('releasing removes only our own lock', async () => {
   lock.release()
   expect(await stat(lockPath()).catch(() => null)).not.toBeNull()
 })
+
+test('when starters race to take over a dead lock, exactly one wins', async () => {
+  const dead = deadPid()
+  const contenders = Array.from({ length: 8 }, (_, index) => 50_000 + index)
+  const alive = (pid: number) => contenders.includes(pid)
+  for (let round = 0; round < 40; round++) {
+    await rm(dir, { recursive: true, force: true })
+    await Bun.write(lockPath(), JSON.stringify({ pid: dead, startedAt: '2026-11-01T00:00:00.000Z' }))
+    const locks = await Promise.all(contenders.map(pid => takeInstanceLock(dir, pid, alive)))
+    const winners = locks.flatMap((lock, index) => lock.ok ? [contenders[index]] : [])
+    expect(winners).toHaveLength(1)
+    expect(JSON.parse(await readFile(lockPath(), 'utf8')).pid).toBe(winners[0])
+  }
+})
+
+test('a takeover left half done by a crash does not block the next start', async () => {
+  await writeFile(lockPath(), JSON.stringify({ pid: deadPid(), startedAt: '2026-11-01T00:00:00.000Z' }))
+  await writeFile(`${lockPath()}.takeover`, JSON.stringify({ pid: deadPid() }))
+  expect((await takeInstanceLock(dir, process.pid)).ok).toBe(true)
+})
