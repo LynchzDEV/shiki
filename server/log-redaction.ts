@@ -1,4 +1,4 @@
-import { createLogRedactor, readLogFile, readLogTail } from './jobs'
+import { MIN_REDACTED_SECRET_LENGTH, createLogRedactor, readLogFile, readLogTail } from './jobs'
 import type { LogRedactor } from './jobs'
 import { configDir, readSecrets } from './secrets'
 import { TURN_TOKEN_PATTERN } from './turn-tokens'
@@ -9,7 +9,6 @@ import { rememberSecrets, rememberedSecrets } from './remembered-secrets'
 export const LOG_TAIL_READ_BYTES = 65_536
 const ELLIPSIS = '…'
 const REDACTED = '[REDACTED]'
-const MIN_CLIPPED_PREFIX = 8
 
 export async function logSecrets(): Promise<Array<string | null>> {
   const dir = configDir()
@@ -28,6 +27,9 @@ function unredactedOnError(what: string, values: Promise<string[]>): Promise<str
 }
 
 const withoutTurnTokens = (text: string): string => text.replace(TURN_TOKEN_PATTERN, REDACTED)
+
+export const shortSecretWarning = (value: string): string | null =>
+  value.length < MIN_REDACTED_SECRET_LENGTH ? `Values shorter than ${MIN_REDACTED_SECRET_LENGTH} characters aren’t hidden in logs.` : null
 
 export function createSecretsRedactor(secrets: ReadonlyArray<string | null>): LogRedactor {
   const redactors = secrets.map((secret) => createLogRedactor(secret))
@@ -54,7 +56,7 @@ export async function redactedTailReader(bytes = LOG_TAIL_READ_BYTES): Promise<(
 }
 
 function clippedSecretPrefix(line: string, secret: string): number {
-  for (let length = Math.min(secret.length - 1, line.length); length >= MIN_CLIPPED_PREFIX; length -= 1) {
+  for (let length = Math.min(secret.length - 1, line.length); length >= MIN_REDACTED_SECRET_LENGTH; length -= 1) {
     if (line.endsWith(secret.slice(0, length))) return length
   }
   return 0
@@ -65,7 +67,7 @@ export function redactLine(line: string, secrets: ReadonlyArray<string | null>):
   if (!full.endsWith(ELLIPSIS)) return full
   const body = full.slice(0, -ELLIPSIS.length)
   for (const secret of secrets) {
-    if (secret === null || secret.length < MIN_CLIPPED_PREFIX) continue
+    if (secret === null || secret.length < MIN_REDACTED_SECRET_LENGTH) continue
     const clipped = clippedSecretPrefix(body, secret)
     if (clipped > 0) return `${body.slice(0, body.length - clipped)}${REDACTED}${ELLIPSIS}`
   }

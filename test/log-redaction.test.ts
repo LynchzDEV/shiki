@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
 import { clearConnector, updateConnector, writeConnector } from '../server/connectors/token-store'
-import { logSecrets, redactAll, redactLine } from '../server/log-redaction'
+import { logSecrets, redactAll, redactLine, shortSecretWarning } from '../server/log-redaction'
 import { createMcpStore } from '../server/mcp-store'
 
 const TOKEN = 'mct_0123456789abcdef0123456789abcdef'
@@ -34,14 +34,19 @@ describe('logSecrets', () => {
     await rm(dir, { recursive: true, force: true })
   })
 
-  test('a short MCP secret is redacted', async () => {
+  test('a short env value leaves a log line valid JSON, and an 8-character secret is redacted', async () => {
     const dir = await mkdtemp(join(tmpdir(), 'mc-logsecrets-'))
     process.env.SKD_CONFIG_DIR = dir
-    await createMcpStore(dir).add({ name: 'Pins', line: 'pins-mcp', tools: [], by: 'u-1', secrets: [{ kind: 'env', name: 'PIN', value: '4821' }] })
-    expect(redactAll('pin 4821 sent', await logSecrets())).toBe('pin [REDACTED] sent')
-    await createMcpStore(dir).add({ name: 'Wide', line: 'wide-mcp', tools: [], by: 'u-1', secrets: [{ kind: 'env', name: 'WIDE', value: 'xx4821yy' }] })
-    expect(redactAll('key xx4821yy', await logSecrets())).toBe('key [REDACTED]')
+    await createMcpStore(dir).add({ name: 'Debug', line: 'debug-mcp', tools: [], by: 'u-1', secrets: [{ kind: 'env', name: 'DEBUG', value: 'true' }] })
+    expect(JSON.parse(redactAll('{"type":"result","is_error":true}', await logSecrets()))).toEqual({ type: 'result', is_error: true })
+    await createMcpStore(dir).add({ name: 'Pins', line: 'pins-mcp', tools: [], by: 'u-1', secrets: [{ kind: 'env', name: 'PIN', value: '48213579' }, { kind: 'env', name: 'WIDE', value: 'xx48213579yy' }] })
+    expect(redactAll('pin 48213579 key xx48213579yy', await logSecrets())).toBe('pin [REDACTED] key [REDACTED]')
     await rm(dir, { recursive: true, force: true })
+  })
+
+  test('a value shorter than 8 characters gets a warning', () => {
+    expect(shortSecretWarning('4f2a9')).toBe('Values shorter than 8 characters aren’t hidden in logs.')
+    expect(shortSecretWarning('48213579')).toBeNull()
   })
 
   test('a removed, rotated or disconnected value stays redacted', async () => {
