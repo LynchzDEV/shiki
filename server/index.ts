@@ -89,6 +89,11 @@ import { createBotStore } from './bots'
 import type { GroupFlushDeps } from './group-flush'
 import { firstNameOf, ownerOf, pingsServerOwner, recentsKey } from './ownership'
 import { revokeTerminal } from './live-connections'
+import { clickupCaller } from './connectors/clickup'
+import { createMcpPool } from './mcp-pool'
+import { createMcpStore } from './mcp-store'
+import { connectorsRoutes } from './routes/connectors'
+import { mcpRoutes } from './routes/mcp'
 
 const ROOT = resolve(import.meta.dir, '..')
 const CLIENT_DIR = join(ROOT, 'client')
@@ -200,7 +205,7 @@ function healthApi() {
   return new Elysia().get('/api/health', () => ({ ok: true }))
 }
 
-export type AppOptions = { team?: { plugin?: AuthPluginDeps; clock?: () => number }; resolver?: EngineResolver; attention?: AttentionStore }
+export type AppOptions = { team?: { plugin?: AuthPluginDeps; clock?: () => number }; resolver?: EngineResolver; attention?: AttentionStore; fetch?: typeof fetch }
 
 export async function createApp(options: AppOptions = {}): Promise<Elysia> {
   const migrated = await migrateFolderProjects().catch((error: unknown) => { throw new Error(`projects: migration failed: ${error instanceof Error ? error.message : String(error)}`) })
@@ -399,6 +404,11 @@ export async function createApp(options: AppOptions = {}): Promise<Elysia> {
   asks = botAsks
   botAsks.rearm()
   const externalSessionsCache = createExternalSessionsCache(() => ownedPids(jobManager.listJobs(), terminalRegistry.list()))
+  const mcpStore = createMcpStore()
+  const mcpPool = createMcpPool({ store: mcpStore })
+  const shikidanPort = () => listenTarget().port
+  const connectorFetch = options.fetch ?? fetch
+  const plugins = () => clickupCaller({ installed: getInstalled, runtimes: defaultRuntimes })
   const outcomeLedger = createOutcomeLedger({ resolve: createSessionResolver({ terminals: terminalRegistry, jobs: jobManager, runs: workflowRunner }) })
   void outcomeLedger.prune(OUTCOME_RETENTION_MS).catch(error => console.error('Outcome prune failed', error))
 
@@ -460,6 +470,9 @@ export async function createApp(options: AppOptions = {}): Promise<Elysia> {
     .use(pluginsRoutes())
     .use(humanSettingsRoutes())
     .use(queueRoutes(queueStore, queueEngine, () => queueTree(queueStore.list()), { get: id => workflowRunner.get(id), subscribe: runEvents.subscribe }, settings => sweepRepliesEvery(settings.replyPollMinutes), toolbox, doctor))
+    .use(connectorsRoutes({ fetch: connectorFetch, plugins, port: shikidanPort, getJob: jobManager.getJob }))
+    .use(mcpRoutes({ store: mcpStore, pool: mcpPool, port: shikidanPort, getJob: jobManager.getJob }))
+    .onStop(() => mcpPool.stopAll())
 
   await defaultRuntimes()
 

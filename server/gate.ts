@@ -1,7 +1,7 @@
 import { allowToken, requireLocal, verifyBearerToken, type GuardContext } from './auth'
 import { SIGN_IN_UNAVAILABLE, type PublicUser } from './auth-plugin'
 import type { Role } from './bots'
-import { localRequestAllowed, peerAddress, proxied, type PeerServer } from './local-access'
+import { localRequestAllowed, loopbackPeer, peerAddress, proxied, type PeerServer } from './local-access'
 import { clearedCookie, cookieToken, loginOf, TOUCH_MS, type Session } from './sessions'
 import type { Team } from './team'
 import { turnPrincipal, type TurnPrincipal } from './turn-tokens'
@@ -59,8 +59,17 @@ const MEMBER_ROUTES: readonly MemberRow[] = [
 
 const MEMBER_TURN_ROUTES: ReadonlyArray<readonly [string, string]> = [['POST', '/api/bots/ask'], ['GET', '/api/bots/asks'], ['GET', '/api/bots/asks/:turn']]
 
+const APP_MEMBER_ROUTES: typeof MEMBER_ROUTES = [
+  { methods: ['GET'], routes: ['/api/connectors'], roles: MEMBERS },
+]
+
 export function allowMember(route: string, method: string, role: MemberRole): boolean {
-  return MEMBER_ROUTES.some(row => row.roles.includes(role) && row.methods.includes(method) && row.routes.includes(route))
+  return [...MEMBER_ROUTES, ...APP_MEMBER_ROUTES].some(row => row.roles.includes(role) && row.methods.includes(method) && row.routes.includes(route))
+}
+
+export function loopbackPageAllowed(request: Request, server: PeerServer | null | undefined): boolean {
+  const peer = peerAddress(server, request)
+  return request.method === 'GET' && !proxied(request) && loopbackPeer(peer) && localRequestAllowed(request, peer)
 }
 
 export function allowMemberTurn(route: string, method: string): boolean {

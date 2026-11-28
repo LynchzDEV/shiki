@@ -9,6 +9,8 @@ const LOOPBACK_PEER_PATTERN = /^(127\.\d{1,3}\.\d{1,3}\.\d{1,3}|::1|::ffff:127\.
 
 export type PeerServer = { requestIP(request: Request): { address: string } | null }
 
+export const loopbackPeer = (peer: string | null | undefined): boolean => peer !== null && peer !== undefined && LOOPBACK_PEER_PATTERN.test(peer)
+
 export function peerAddress(server: PeerServer | null | undefined, request: Request): string | null {
   return server?.requestIP(request)?.address ?? null
 }
@@ -47,7 +49,7 @@ export function proxied(request: Request): boolean {
 
 function remoteRequestAllowed(request: Request, name: string, peer: string | null | undefined): boolean {
   return allowedRemoteHosts().includes(name.toLowerCase())
-    && peer !== null && peer !== undefined && LOOPBACK_PEER_PATTERN.test(peer)
+    && loopbackPeer(peer)
     && allowedRemoteUser(request)
 }
 

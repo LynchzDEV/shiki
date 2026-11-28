@@ -15,7 +15,7 @@ import { closeTeamApps, teamApp, type TeamApp } from './support/team-app'
 
 afterEach(closeTeamApps)
 
-const PUBLIC_ROUTES = ['GET /api/health', 'GET /js/:file', 'GET /sw.js', 'GET /', 'GET /lanes', 'GET /dispatch', 'GET /terminals', 'GET /review', 'GET /settings', 'GET /studio', 'POST /api/auth/login', 'GET /*']
+const PUBLIC_ROUTES = ['GET /api/health', 'GET /js/:file', 'GET /sw.js', 'GET /', 'GET /lanes', 'GET /dispatch', 'GET /terminals', 'GET /review', 'GET /settings', 'GET /studio', 'POST /api/auth/login', 'GET /connect/drive/callback', 'GET /*']
 
 const routeKey = (route: { method: string; path: string }) => `${route.method} ${route.path}`
 const filled = (path: string) => path.replaceAll(/:[a-zA-Z]+/g, 'x').replace('*', 'x')
@@ -40,6 +40,14 @@ describe('team mode on: every entry point is gated', () => {
       if (response.status !== 401 || response.headers.get('x-skd-auth') !== 'signin') leaks.push(`${routeKey(route)} → ${response.status}`)
     }
     expect(leaks).toEqual([])
+    const listening = team.app.listen({ hostname: '127.0.0.1', port: 0 })
+    try {
+      const callback = await fetch(`http://127.0.0.1:${listening.server!.port}/connect/drive/callback`)
+      expect(callback.status).toBe(400)
+      expect(await callback.text()).toContain('Sign-in failed: this sign-in link is no longer valid. Close this tab and try again from Shikidan.')
+    } finally {
+      await listening.stop(true)
+    }
   })
 
   test('a member reaches only the allowlisted routes', async () => {
@@ -78,6 +86,7 @@ describe('team mode on: every entry point is gated', () => {
     'GET /api/bots/asks biz,dev,po,turn',
     'GET /api/bots biz,dev,po',
     'GET /api/chat/files biz,dev,po',
+    'GET /api/connectors biz,dev,po',
     'GET /api/history biz,dev,po',
     'GET /api/jobs/:id/activity biz,dev,po',
     'GET /api/jobs/:id/commands biz,dev,po',

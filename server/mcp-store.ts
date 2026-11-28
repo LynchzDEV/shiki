@@ -131,7 +131,7 @@ function specFields(line: string): Pick<McpServer, 'transport' | 'command' | 'ar
   return spec.transport === 'stdio' ? { transport: 'stdio', command: spec.command, args: spec.args } : { transport: spec.transport, url: spec.url }
 }
 
-function checkSecret(secret: McpSecret): void {
+export function checkSecret(secret: McpSecret): void {
   if (secret.kind === 'env' && !ENV_NAME.test(secret.name)) throw new McpError('Secret names for commands use A-Z, 0-9 and _.')
   if (secret.kind === 'header' && !HEADER_NAME.test(secret.name)) throw new McpError('Header names use letters, digits and -.')
 }

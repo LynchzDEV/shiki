@@ -15,6 +15,14 @@ export const CATALOG: readonly CatalogEntry[] = [
   { id: 'github', name: 'GitHub', mono: 'G', tone: 'paper', rows: ['github'], verb: 'use' },
 ]
 
+export const ROW_LABELS: Record<ConnectorRow, { label: string; sub: string }> = {
+  'slack-read': { label: 'Slack · read', sub: 'Channels you’re in' },
+  'slack-post': { label: 'Slack · post', sub: 'Send messages' },
+  drive: { label: 'Google Drive', sub: 'Shared drives' },
+  clickup: { label: 'ClickUp', sub: 'Tasks and docs' },
+  github: { label: 'GitHub', sub: 'Issues and PRs' },
+}
+
 const MAX_RESULT = 30_000
 const SLACK_TS = /^\d{1,12}\.\d{1,8}$/
 const REPO = /^[A-Za-z0-9-]{1,39}\/(?!\.\.?$)[A-Za-z0-9._-]{1,100}$/

@@ -17,6 +17,8 @@ export const PEOPLE_LOCKED = "Bots can't add, change or remove people, or turn t
 export const PROJECT_REPOS_LOCKED = "Bots can't change which repos a project covers or remove a project. Ask the owner to change it in Projects."
 export const ASKED_NO_JOBS = "A bot answering another bot can't start jobs."
 export const TERMINALS_PEOPLE_ONLY = 'Only a person can use terminals.'
+export const APPS_PEOPLE_ONLY = "Bots can't connect apps or change MCP servers. Ask an admin to do it in Tools and access."
+
 
 export const sentTurnToken = (request: Request): boolean => (request.headers.get('authorization') ?? '').startsWith('Bearer skt_')
 
