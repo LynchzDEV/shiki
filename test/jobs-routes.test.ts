@@ -18,6 +18,7 @@ import { attentionKey, createAttentionStore } from '../server/attention'
 import { attentionEvents } from '../server/attention-events'
 import { readApiToken } from '../server/secrets'
 import { botUsableBy, createBotStore, readBotRecents, resolveBot, SHIKIDAN_BOT, type Bot } from '../server/bots'
+import { CHAT_RULES, CHAT_STYLE_RULES } from '../server/chat-profile'
 import { initScratchGitRepo, runGit } from './support/scratch-git-repo'
 import { executionPlan } from './support/execution-plan'
 
@@ -1812,7 +1813,24 @@ describe('chats run with a bot', () => {
     expect(calls[0]!.edit).toBe(false)
     expect(calls[0]!.permissionMode).toBe('ask')
     expect(calls[0]!.toolGuard).toMatchObject({ botName: 'Reader', projects: [repo], cwd: await realpath(repo) })
-    expect(calls[0]!.coreRules).toContain('## This bot\nBe brief.')
+    expect(calls[0]!.coreRules).toStartWith('Be brief.')
+  })
+
+  test('a guarded bot is told only its instructions, its tools and the chat style, never the Shikidan chat rules', async () => {
+    await createBotStore().save(readsBot())
+    const calls: EngineResolverParams[] = []
+    await startChat(buildApp(createJobManager(), capture(calls)), { bot: 'reader' })
+    expect(calls[0]!.coreRules).toBe(`Be brief.\n\nYour only tool is project files.\n\n${CHAT_STYLE_RULES}`)
+    for (const cockpit of ['$SKD_URL', 'system chat', 'spawn agents', '## This chat', 'Never push']) expect(calls[0]!.coreRules).not.toContain(cockpit)
+  })
+
+  test('a Full access admin bot keeps the Shikidan chat rules with its instructions after them', async () => {
+    await createBotStore().save(readsBot({ tools: { read: true, edit: true, web: true }, projects: [] }))
+    const calls: EngineResolverParams[] = []
+    await startChat(buildApp(createJobManager(), capture(calls)), { bot: 'reader' })
+    expect(calls[0]!.toolGuard ?? null).toBeNull()
+    expect(calls[0]!.coreRules).toStartWith(CHAT_RULES)
+    expect(calls[0]!.coreRules).toEndWith('## This bot\nBe brief.')
   })
 
   test('a bot chat does not need an engine in the body but a non-string bot is refused', async () => {

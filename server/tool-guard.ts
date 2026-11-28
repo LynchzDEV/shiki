@@ -49,11 +49,12 @@ function offReason(botName: string, capability: Capability): string {
   return `Blocked: ${botName} can’t search the web.`
 }
 
-function toolsSentence(tools: EffectiveTools): string {
+export function toolsSentence(tools: EffectiveTools, voice: 'it' | 'you' = 'it'): string {
   const labels = TOOL_LABELS.filter(([capability]) => tools[capability] !== 'off').map(([, label]) => label)
-  if (labels.length === 0) return 'It can only talk.'
-  if (labels.length === 1) return `Its only tool is ${labels[0]}.`
-  return `Its tools are ${labels.slice(0, -1).join(', ')} and ${labels[labels.length - 1]}.`
+  const [subject, whose] = voice === 'you' ? ['You', 'Your'] : ['It', 'Its']
+  if (labels.length === 0) return `${subject} can only talk.`
+  if (labels.length === 1) return `${whose} only tool is ${labels[0]}.`
+  return `${whose} tools are ${labels.slice(0, -1).join(', ')} and ${labels[labels.length - 1]}.`
 }
 
 const hasDotDot = (value: string) => value.split(/[\\/]/).includes('..')

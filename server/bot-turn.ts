@@ -1,6 +1,7 @@
 import { PHASE1_ROLE, SHIKIDAN_BOT_ID, botUsableBy, createBotStore, resolveBot, resolveDraftBot, type Bot, type ResolvedBot, type Role } from './bots'
-import { effectiveTools, readPolicy } from './tool-policy'
-import { toolGuardFor, type ToolGuard } from './tool-guard'
+import { CHAT_SAFETY_RULES, CHAT_STYLE_RULES } from './chat-profile'
+import { effectiveTools, readPolicy, type EffectiveTools } from './tool-policy'
+import { toolGuardFor, toolsSentence, type ToolGuard } from './tool-guard'
 
 export const BOT_UNAVAILABLE = 'This bot is no longer available'
 
@@ -25,5 +26,11 @@ export async function resolveBotTurn(dir: string, botId: string, cwd: string, dr
 export function botRules(rules: string, turn: BotTurn | null): string {
   if (turn === null || turn.builtIn) return rules
   const instructions = turn.bot.instructions.trim()
+  if (turn.guard !== null) return guardedRules(instructions, turn.guard.tools)
   return instructions === '' ? rules : `${rules}\n\n## This bot\n${turn.bot.instructions}`
+}
+
+function guardedRules(instructions: string, tools: EffectiveTools): string {
+  const safety = tools.edit === 'off' ? '' : CHAT_SAFETY_RULES
+  return [instructions, toolsSentence(tools, 'you'), safety, CHAT_STYLE_RULES].filter(part => part !== '').join('\n\n')
 }
