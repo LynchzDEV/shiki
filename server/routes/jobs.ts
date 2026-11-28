@@ -5,8 +5,9 @@ import { basename, join, resolve } from 'node:path'
 
 import { Elysia } from 'elysia'
 
-import { ADMINS_ONLY, gate, principalOf } from '../gate'
-import { canRead, canWrite, firstAdminNow, isMember, onlyOwnerCanReply, ownerOf, recentsKey } from '../ownership'
+import { ADMINS_ONLY, gate, principalOf, type Principal } from '../gate'
+import { botOwnerOf, canRead, canWrite, firstAdminNow, isMember, jobOwnership, onlyOwnerCanReply, ownerOf, recentsKey, type JobOwnership } from '../ownership'
+import { personalBotRefusal } from './bots'
 import { liveSignal } from '../live-connections'
 import { oneLine, parseActivity, parseThread } from '../activity'
 import type { ChatJobPatch, CreateJobParams, JobManager, JobRecord } from '../jobs'
@@ -241,10 +242,12 @@ function chatSpawnFields(payload: Record<string, unknown>, manager: JobManager):
   }
 }
 
-async function botChatFields(payload: Record<string, unknown>, knownDirectories: () => string[], role: Role): Promise<Pick<CreateJobParams, 'engine' | 'cwd'> & { project?: string } | Failure> {
+async function botChatFields(payload: Record<string, unknown>, knownDirectories: () => string[], principal: Principal): Promise<Pick<CreateJobParams, 'engine' | 'cwd'> & { project?: string } | Failure> {
   if (typeof payload.bot !== 'string') return { status: 400, error: 'bot must be a bot id' }
+  const { role } = principal
   const resolved = await resolveBot(createBotStore(), payload.bot)
   if ('unavailable' in resolved || !botUsableBy(resolved, role)) return { status: 409, error: BOT_UNAVAILABLE }
+  if (resolved.kind === 'personal' && principal.via !== 'open' && botOwnerOf(resolved, firstAdminNow()) !== principal.userId) return { status: 409, error: BOT_UNAVAILABLE }
   const start = await botChatStart(resolved, role, payload.cwd, knownDirectories)
   return 'error' in start ? start : { engine: resolved.engine, ...start }
 }
@@ -440,15 +443,10 @@ function terminalSessionIds(terminals: TerminalSessions | undefined): Map<string
 
 const CHAT_WRITES = new Set(['PATCH /api/jobs/:id', 'POST /api/jobs/:id/reply', 'POST /api/jobs/:id/permission', 'POST /api/jobs/:id/undo', 'DELETE /api/jobs/:id/queue/:itemId'])
 const MEMBER_REFUSED_KEYS = ['chat', 'reviewOf', 'workflowRunId', 'parentJobId', 'terminalId']
-const MEMBER_IGNORED_KEYS = ['engine', 'edit', 'worktree', 'cwd', 'project', 'chatTurn', 'reason', 'owner']
+const MEMBER_IGNORED_KEYS = ['engine', 'edit', 'worktree', 'cwd', 'project', 'chatTurn', 'reason', 'owner', 'permissionMode']
 const MEMBER_PATCH_KEYS = ['label', 'titleLocked', 'pinned', 'deleted']
 
-type ChatOwnership = { isChat: boolean; owner: string | null }
-
-function chatOwnership(manager: JobManager, job: JobRecord): ChatOwnership {
-  const head = manager.getJob(threadRootOf(job)) ?? job
-  return { isChat: job.purpose === 'chat' || head.purpose === 'chat', owner: ownerOf(head, firstAdminNow()) }
-}
+const chatOwnership = (manager: JobManager, job: JobRecord): JobOwnership => jobOwnership(manager.getJob, job)
 
 type AccessContext = { params?: Record<string, string | undefined>; request: Request; route: string; set: { status?: number | string } }
 
@@ -524,7 +522,7 @@ export function jobsRoutes(manager: JobManager, resolver: EngineResolver, option
         }
         payload.cwd = start.cwd
       } else if (isChat && payload.bot !== undefined) {
-        const botFields = await botChatFields(payload, knownDirectories, principalOf(request).role)
+        const botFields = await botChatFields(payload, knownDirectories, principalOf(request))
         if (isFailure(botFields)) {
           set.status = botFields.status
           return { error: botFields.error }
@@ -800,16 +798,24 @@ export function jobsRoutes(manager: JobManager, resolver: EngineResolver, option
         set.status = 400
         return { error: 'permissionMode must be one of settings, ask, acceptEdits, plan or bypass' }
       }
-      const model = payloadModel !== '' ? payloadModel : newest?.model ?? parent.model
-      const permissionMode = isChat ? ((payloadMode as ChatPermissionMode | undefined) ?? newest?.permissionMode ?? 'settings') : (payloadMode as ChatPermissionMode | undefined)
+      const viewer = principalOf(request)
+      const member = isMember(viewer)
+      const model = payloadModel !== '' && !member ? payloadModel : newest?.model ?? parent.model
+      const askedMode = member ? undefined : payloadMode as ChatPermissionMode | undefined
+      const permissionMode = isChat ? (askedMode ?? newest?.permissionMode ?? 'settings') : askedMode
       const memory = isChat ? await chatMemory(manager, chatRoot?.project, rootId, chatRoot?.bot ?? SHIKIDAN_BOT_ID, chatRoot?.owner) : {}
       const draftInput = (body as { draft?: unknown } | null)?.draft
-      const draftBot = isChat && draftInput !== undefined ? await validateBotInput(draftInput, { id: 'draft', ownerId: 'owner', role: principalOf(request).role }, createBotStore()) : undefined
+      const draftRefused = isChat && draftInput !== undefined ? await personalBotRefusal(viewer, draftInput, createBotStore()) : null
+      if (draftRefused !== null) {
+        set.status = draftRefused.status
+        return { error: draftRefused.error }
+      }
+      const draftBot = isChat && draftInput !== undefined ? await validateBotInput(draftInput, { id: 'draft', ownerId: viewer.userId ?? 'owner', role: viewer.role }, createBotStore()) : undefined
       if (draftBot !== undefined && botInputFailed(draftBot)) {
         set.status = draftBot.status
         return { error: draftBot.error }
       }
-      const testRole = draftBot === undefined ? undefined : testRoleOf((body as { role?: unknown } | null)?.role, draftBot)
+      const testRole = draftBot === undefined ? undefined : member ? viewer.role : testRoleOf((body as { role?: unknown } | null)?.role, draftBot)
       if (testRole === null) {
         set.status = 400
         return { error: NOT_SHARED_ROLE }

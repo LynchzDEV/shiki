@@ -53,7 +53,7 @@ import { prepareRepoWorkspace, registerQueueWorkspaces } from './repo-workspace'
 import { terminalsRoutes } from './routes/terminals'
 import { outcomesRoutes } from './routes/outcomes'
 import { attentionRoutes } from './routes/attention'
-import { attentionKey, createAttentionStore } from './attention'
+import { attentionKey, createAttentionStore, type AttentionStore } from './attention'
 import { queueNeedsYou, raiseLimitAlert, raiseQueueAlert, raiseSyncAlert, sweepQueueAlerts, watchQueueAlerts } from './queue-attention'
 import { cardDoctor, DOCTOR, type CardDoctor } from './card-doctor'
 import { ownerReplies } from './queue-pick-ask'
@@ -81,7 +81,8 @@ import { pageViewer, useTeam } from './gate'
 import { authRoutes } from './routes/auth'
 import { SignInPage, type SignInBanner } from './views/sign-in'
 import { createTeam } from './team'
-import { recentsKey } from './ownership'
+import { ownerOf, pingsServerOwner, recentsKey } from './ownership'
+import { revokeTerminal } from './live-connections'
 
 const ROOT = resolve(import.meta.dir, '..')
 const CLIENT_DIR = join(ROOT, 'client')
@@ -186,7 +187,7 @@ function healthApi() {
   return new Elysia().get('/api/health', () => ({ ok: true }))
 }
 
-export type AppOptions = { team?: { plugin?: AuthPluginDeps; clock?: () => number }; resolver?: EngineResolver }
+export type AppOptions = { team?: { plugin?: AuthPluginDeps; clock?: () => number }; resolver?: EngineResolver; attention?: AttentionStore }
 
 export async function createApp(options: AppOptions = {}): Promise<Elysia> {
   const migrated = await migrateFolderProjects().catch((error: unknown) => { throw new Error(`projects: migration failed: ${error instanceof Error ? error.message : String(error)}`) })
@@ -202,7 +203,7 @@ export async function createApp(options: AppOptions = {}): Promise<Elysia> {
   }
   const workflowStore = createWorkflowStore(undefined, { pluginFlows: listedPluginFlows })
   const runEvents = createRunEvents()
-  const attention = createAttentionStore()
+  const attention = options.attention ?? createAttentionStore()
   const attentionOn = attentionEvents(attention)
   const notifier = createNotifier({ config: async () => { const secrets = await readSecrets(); return { url: secrets.notifyWebhookUrl, key: secrets.notifyWebhookKey } } })
   void notifier.resume()
@@ -217,7 +218,7 @@ export async function createApp(options: AppOptions = {}): Promise<Elysia> {
     ownerRole,
     recentsKey: owner => recentsKey(owner ?? null, team.mode().firstAdmin),
     onJobSlow: (record) => { notifyOn.slow(record); void attentionOn.slow(record).catch(error => console.error('Attention raise failed', error)) },
-    onPermissionRequest: (record, request) => { notifyOn.permission(record, request); void attentionOn.permission(record, request).catch(error => console.error('Attention raise failed', error)) },
+    onPermissionRequest: (record, request) => { if (pingsServerOwner(record, jobManager.getJob)) notifyOn.permission(record, request); void attentionOn.permission(record, request).catch(error => console.error('Attention raise failed', error)) },
     onJobStarted: (record) => { log(jobLine('started', record)); runEvents.changed(); void attentionOn.started(record).catch(() => {}) },
     onJobProgress: () => runEvents.changed(),
     onJobSettled: (record) => {
@@ -242,6 +243,13 @@ export async function createApp(options: AppOptions = {}): Promise<Elysia> {
     },
   })
   const terminalRegistry = createTerminalRegistry({ log: createTerminalLog() })
+  const endDevTerminals = async (): Promise<void> => {
+    for (const terminal of terminalRegistry.list()) {
+      if (await ownerRole(ownerOf(terminal, team.mode().firstAdmin) ?? undefined) !== 'dev') continue
+      revokeTerminal(terminal.id)
+      terminalRegistry.remove(terminal.id)
+    }
+  }
   let queueEngine: QueueEngine | undefined
   let doctor: CardDoctor | undefined
   let statusSync: StatusSync | undefined
@@ -405,14 +413,14 @@ export async function createApp(options: AppOptions = {}): Promise<Elysia> {
     .use(quotaRoutes({ externalSessions: () => externalSessionsCache.get() }))
     .use(metaRoutes(jobManager))
     .use(jobsRoutes(jobManager, resolver, { queue: chatQueue, terminals: terminalRegistry, attention, knownDirectories, asks: botAsks }))
-    .use(botsRoutes(jobManager, resolver, knownDirectories, botAsks))
+    .use(botsRoutes(jobManager, resolver, knownDirectories, botAsks, endDevTerminals))
     .use(botAsksRoutes(jobManager, botAsks))
     .use(chatRoutes({ knownDirectories, manager: jobManager }))
     .use(projectsRoutes({ knownDirectories, getJob: jobManager.getJob }))
     .use(historyRoutes({ manager: jobManager, registry: terminalRegistry, attention }))
     .use(terminalsRoutes(terminalRegistry))
     .use(outcomesRoutes(outcomeLedger))
-    .use(attentionRoutes(attention))
+    .use(attentionRoutes(attention, jobManager.getJob))
     .use(studioRoutes(workflowStore, workflowRunner, workflowBuilder, runEvents, () => jobManager.listJobs()))
     .use(secretsRoutes(() => notifier.clear(), jobManager.getJob))
     .use(notifyRoutes(notifier, () => queueStore.list()))

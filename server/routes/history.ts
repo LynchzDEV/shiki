@@ -1,19 +1,21 @@
 import { Elysia } from 'elysia'
 
 import type { AttentionStore } from '../attention'
-import { gate } from '../gate'
+import { gate, principalOf } from '../gate'
 import { buildHistory } from '../history'
 import { hiddenThread, type JobManager } from '../jobs'
 import { askingByChat } from '../bot-asks'
 import { createQuotaCache } from '../quota'
 import type { TerminalRegistry } from '../terminals'
 import { listUserSessions } from '../transcripts'
+import { firstAdminNow, isMember, jobOwnership, ownerOf } from '../ownership'
+import { mayOpenTerminal, readPolicy } from '../tool-policy'
 
 const SESSION_WINDOW_MS = 30 * 24 * 60 * 60 * 1000
 const SESSION_LIMIT = 60
 
 export type HistoryDeps = {
-  manager: Pick<JobManager, 'listJobs'>
+  manager: Pick<JobManager, 'listJobs'> & Partial<Pick<JobManager, 'getJob'>>
   registry: Pick<TerminalRegistry, 'list' | 'ended'>
   attention?: Pick<AttentionStore, 'list'>
   projectsDir?: string
@@ -26,10 +28,24 @@ export function historyRoutes(deps: HistoryDeps) {
   const scan = createQuotaCache(() => listUserSessions({ projectsDir: deps.projectsDir, since: now() - SESSION_WINDOW_MS, limit: SESSION_LIMIT }), deps.scanTtlMs ?? 10_000)
   return new Elysia()
     .onBeforeHandle(gate)
-    .get('/api/history', async () => {
-      const sessions = await scan.get().catch(() => [])
+    .get('/api/history', async ({ request }) => {
+      const principal = principalOf(request)
       const waiting = new Set((deps.attention?.list() ?? []).flatMap(item => item.kind === 'permission' && item.chatId !== null ? [item.chatId] : []))
       const jobs = deps.manager.listJobs()
-      return { items: buildHistory({ jobs: jobs.filter((job) => !hiddenThread(job)), terminals: deps.registry.list(), ended: deps.registry.ended(), sessions, waiting, asking: askingByChat(jobs) }) }
+      if (!isMember(principal)) {
+        const sessions = await scan.get().catch(() => [])
+        return { items: buildHistory({ jobs: jobs.filter((job) => !hiddenThread(job)), terminals: deps.registry.list(), ended: deps.registry.ended(), sessions, waiting, asking: askingByChat(jobs) }) }
+      }
+      const firstAdmin = firstAdminNow()
+      const getJob = deps.manager.getJob ?? (() => undefined)
+      const mine = (record: { owner?: string }) => ownerOf(record, firstAdmin) === principal.userId
+      const ownChats = jobs.filter((job) => {
+        const { isChat, owner } = jobOwnership(getJob, job, firstAdmin)
+        return !hiddenThread(job) && isChat && owner === principal.userId
+      })
+      const terminalsAllowed = mayOpenTerminal(principal.role, await readPolicy())
+      const terminals = terminalsAllowed ? deps.registry.list().filter(mine) : []
+      const ended = terminalsAllowed ? deps.registry.ended().filter(mine) : []
+      return { items: buildHistory({ jobs: ownChats, terminals, ended, sessions: [], waiting, asking: askingByChat(jobs) }) }
     })
 }

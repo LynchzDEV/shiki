@@ -38,3 +38,20 @@ export function closeUser(userId: string): void {
 export function closeAllUsers(): void {
   for (const userId of new Set([...controllers.keys(), ...closers.keys()])) closeUser(userId)
 }
+
+const terminalClosers = new Map<string, Set<() => void>>()
+
+export function onTerminalRevoked(terminalId: string, close: () => void): () => void {
+  const set = terminalClosers.get(terminalId) ?? new Set()
+  set.add(close)
+  terminalClosers.set(terminalId, set)
+  return () => { set.delete(close) }
+}
+
+export function revokeTerminal(terminalId: string): void {
+  const set = terminalClosers.get(terminalId)
+  terminalClosers.delete(terminalId)
+  for (const close of set ?? []) {
+    try { close() } catch (error) { console.error('Closing a terminal socket failed', error) }
+  }
+}

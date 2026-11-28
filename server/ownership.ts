@@ -1,5 +1,8 @@
-import type { Bot } from './bots'
+import type { AttentionItem } from './attention'
+import { botUsableBy, type Bot } from './bots'
 import { currentTeam, principalOf, type Principal } from './gate'
+import type { JobRecord } from './jobs'
+import { threadRootOf } from './threads'
 
 export const LEGACY_BOT_OWNER = 'owner'
 export const LEGACY_RECENTS_KEY = 'admin'
@@ -39,4 +42,38 @@ export function isMember(principal: Principal): boolean {
 export async function onlyOwnerCanReply(owner: string | null): Promise<string> {
   const name = owner === null ? null : await currentTeam()?.userName(owner)
   return `Only ${name?.split(' ')[0] ?? 'its owner'} can reply.`
+}
+
+export type JobOwnership = { isChat: boolean; owner: string | null }
+type GetJob = (id: string) => JobRecord | undefined
+
+export function jobOwnership(getJob: GetJob, job: JobRecord, firstAdmin = firstAdminNow()): JobOwnership {
+  const head = getJob(threadRootOf(job)) ?? job
+  return { isChat: job.purpose === 'chat' || head.purpose === 'chat', owner: ownerOf(head, firstAdmin) }
+}
+
+export function seesBot(principal: Principal, bot: Bot, firstAdmin = firstAdminNow()): boolean {
+  if (!isMember(principal)) return true
+  if (bot.kind === 'personal') return botOwnerOf(bot, firstAdmin) === principal.userId
+  return botUsableBy({ ...bot, preset: null, projectDetails: [] }, principal.role)
+}
+
+export function ownsBot(principal: Principal, bot: Bot, firstAdmin = firstAdminNow()): boolean {
+  return principal.via === 'open' || botOwnerOf(bot, firstAdmin) === principal.userId
+}
+
+export function attentionFor(principal: Principal, items: readonly AttentionItem[], getJob: GetJob, firstAdmin = firstAdminNow()): AttentionItem[] {
+  if (principal.via === 'open') return [...items]
+  return items.filter(item => {
+    const chat = item.chatId === null ? undefined : getJob(item.chatId)
+    if (chat === undefined || chat.purpose !== 'chat') return !isMember(principal)
+    return ownerOf(chat, firstAdmin) === principal.userId
+  })
+}
+
+export function pingsServerOwner(job: JobRecord, getJob: GetJob): boolean {
+  const mode = currentTeam()?.mode()
+  if (mode?.on !== true) return true
+  const { isChat, owner } = jobOwnership(getJob, job, mode.firstAdmin)
+  return !isChat || owner === mode.firstAdmin
 }

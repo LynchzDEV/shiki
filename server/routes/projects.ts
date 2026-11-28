@@ -1,7 +1,8 @@
 import { realpath } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { Elysia } from 'elysia'
-import { gate } from '../gate'
+import { gate, principalOf } from '../gate'
+import { isMember, seesBot } from '../ownership'
 import { SHIKIDAN_BOT_ID, createBotStore, type Bot } from '../bots'
 import { chatHome } from '../chat-home'
 import type { JobRecord } from '../jobs'
@@ -80,8 +81,14 @@ export function projectsRoutes(deps: ProjectsDeps): Elysia {
 
   return new Elysia()
     .onBeforeHandle(gate)
-    .get('/api/projects', async () => {
+    .get('/api/projects', async ({ request }) => {
       const [projects, bots, policy, realHome] = await Promise.all([store().list(), createBotStore().list(), readPolicy(), home()])
+      const principal = principalOf(request)
+      if (isMember(principal)) {
+        const presets = new Map(bots.map(bot => [bot.id, bot]))
+        const used = new Set(bots.filter(bot => seesBot(principal, bot)).flatMap(bot => bot.kind === 'personal' ? presets.get(bot.presetId ?? '')?.projects ?? [] : bot.projects))
+        return { projects: projects.filter(project => used.has(project.id)).map(({ id, name, description }) => ({ id, name, description })) }
+      }
       const stored = bots.filter(bot => bot.id !== SHIKIDAN_BOT_ID)
       return { projects: await Promise.all(projects.map(async project => ({ ...project, missing: await missingRepos(project, configDir(), realHome), ...users(project.id, stored, policy) }))) }
     })

@@ -132,10 +132,10 @@ describe('the terminal socket in team mode', () => {
     return { opened, closed }
   }
 
-  async function withTerminal(team: TeamApp, work: (port: number, id: string) => Promise<void>): Promise<void> {
+  async function withTerminal(team: TeamApp, owner: { cookie: string }, work: (port: number, id: string) => Promise<void>): Promise<void> {
     const listening = team.app.listen({ hostname: '127.0.0.1', port: 0 })
     const port = listening.server!.port!
-    const created = await (await team.call('POST', '/api/terminals', { bearer: team.bearer, body: { engine: 'claude', cwd: team.home } })).json() as { terminal?: { id: string }; id?: string }
+    const created = await (await team.call('POST', '/api/terminals', { ...owner, body: { engine: 'claude', cwd: team.home } })).json() as { terminal?: { id: string }; id?: string }
     const id = created.terminal?.id ?? created.id!
     try {
       await work(port, id)
@@ -148,18 +148,20 @@ describe('the terminal socket in team mode', () => {
   test('the terminal socket refuses biz and lets an allowed dev in', async () => {
     const team = await teamApp()
     await team.call('PUT', '/api/policy', { bearer: team.bearer, body: { role: 'dev', tool: 'terminal', access: 'allowed' } })
-    await withTerminal(team, async (port, id) => {
+    const ravi = await team.signIn('ravi@kumo.co', 'long-password-3')
+    await withTerminal(team, { cookie: ravi }, async (port, id) => {
       await expect(openSocket(port, id, await team.signIn('mai@kumo.co', 'long-password-2')).opened).rejects.toBeDefined()
       await expect(openSocket(port, id, '').opened).rejects.toBeDefined()
-      await openSocket(port, id, await team.signIn('ravi@kumo.co', 'long-password-3')).opened
+      await openSocket(port, id, ravi).opened
     })
   })
 
   test("a dev's socket closes with 4401 when they are closed", async () => {
     const team = await teamApp()
     await team.call('PUT', '/api/policy', { bearer: team.bearer, body: { role: 'dev', tool: 'terminal', access: 'allowed' } })
-    await withTerminal(team, async (port, id) => {
-      const socket = openSocket(port, id, await team.signIn('ravi@kumo.co', 'long-password-3'))
+    const ravi = await team.signIn('ravi@kumo.co', 'long-password-3')
+    await withTerminal(team, { cookie: ravi }, async (port, id) => {
+      const socket = openSocket(port, id, ravi)
       await socket.opened
       closeUser('u-3')
       expect(await socket.closed).toBe(CLOSE_SIGNED_OUT)

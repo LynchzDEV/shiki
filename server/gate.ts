@@ -34,7 +34,7 @@ const MEMBER_ROUTES: ReadonlyArray<{ methods: readonly string[]; routes: readonl
   { methods: ['GET', 'POST'], routes: ['/api/bots'], roles: MEMBERS },
   { methods: ['GET', 'PUT', 'DELETE'], routes: ['/api/bots/:id'], roles: MEMBERS },
   { methods: ['POST'], routes: ['/api/bots/test'], roles: MEMBERS },
-  { methods: ['GET'], routes: ['/api/policy', '/api/providers', '/api/models', '/api/history', '/api/chat/files', '/api/bots/asks', '/api/bots/asks/:turn'], roles: MEMBERS },
+  { methods: ['GET'], routes: ['/api/policy', '/api/providers', '/api/models', '/api/history', '/api/chat/files', '/api/bots/asks', '/api/bots/asks/:turn', '/api/projects'], roles: MEMBERS },
   { methods: ['GET', 'PUT'], routes: ['/api/roster'], roles: MEMBERS },
   { methods: ['GET', 'POST'], routes: ['/api/jobs'], roles: MEMBERS },
   { methods: ['PATCH'], routes: ['/api/jobs/:id'], roles: MEMBERS },

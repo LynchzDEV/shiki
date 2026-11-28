@@ -6,6 +6,7 @@ import type { Elysia } from 'elysia'
 
 import { currentTeam, useTeam } from '../../server/gate'
 import { closeAllUsers } from '../../server/live-connections'
+import type { AttentionStore } from '../../server/attention'
 import { createApp } from '../../server/index'
 import { realEngineResolver, type EngineResolver, type EngineResolverParams } from '../../server/jobs-engine-iface'
 import { readApiToken, writeConfig } from '../../server/secrets'
@@ -44,7 +45,7 @@ function launchOf(stdin: string | undefined): Record<string, unknown> | null {
 
 export const cookieOf = (response: Response): string => (response.headers.get('set-cookie') ?? '').split(';')[0]!
 
-export async function teamApp(options: { seed?: FakeSeed[]; on?: boolean; authJson?: string } = {}): Promise<TeamApp> {
+export async function teamApp(options: { seed?: FakeSeed[]; on?: boolean; authJson?: string; attention?: AttentionStore } = {}): Promise<TeamApp> {
   const previous = process.env.SKD_CONFIG_DIR
   const dir = await mkdtemp(join(tmpdir(), 'skd-team-app-'))
   const scratch = await realpath(await mkdtemp(join(homedir(), 'skd-team-app-')))
@@ -71,7 +72,7 @@ export async function teamApp(options: { seed?: FakeSeed[]; on?: boolean; authJs
     resolved.push({ params, launch: launchOf(spawn.stdin) })
     return spawn
   }
-  const app = await createApp({ team: { plugin: fake.deps, clock: () => clock.now }, resolver })
+  const app = await createApp({ team: { plugin: fake.deps, clock: () => clock.now }, resolver, ...(options.attention === undefined ? {} : { attention: options.attention }) })
   const team = currentTeam()!
   const bearer = await readApiToken()
   const call: TeamApp['call'] = (method, path, init = {}) => app.handle(new Request(`http://127.0.0.1:7777${path}`, {

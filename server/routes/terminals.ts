@@ -6,7 +6,8 @@ const transcriptCache = new Map<string, { key: string; messages: TranscriptMessa
 
 import type { GuardContext } from '../auth'
 import { gate, gateSocket, principalOf } from '../gate'
-import { onUserClosed } from '../live-connections'
+import { firstAdminNow, isMember, ownerOf } from '../ownership'
+import { onTerminalRevoked, onUserClosed } from '../live-connections'
 import { sameOrigin } from '../local-access'
 import { checkDropSize, findOriginalFile, returnedOriginals, saveDroppedCopy } from '../drops'
 import { MAX_MODEL_LENGTH } from '../engines'
@@ -60,6 +61,12 @@ type TerminalHelpers = {
 }
 
 const defaultRoleOf = (request: Request): Role => principalOf(request).role
+const NOT_FOUND = 'terminal not found'
+
+function seesTerminal(request: Request, terminal: { owner?: string } | undefined): boolean {
+  const principal = principalOf(request)
+  return terminal !== undefined && (!isMember(principal) || ownerOf(terminal, firstAdminNow()) === principal.userId)
+}
 const TERMINALS_OFF = 'Terminals are off for your role.'
 const terminalAllowed = async (roleOf: (request: Request) => Role, request: Request) => mayOpenTerminal(roleOf(request), await readPolicy())
 
@@ -122,6 +129,7 @@ function terminalApi(registry: TerminalRegistry, helpers: TerminalHelpers): Elys
         ...(resumeSessionId === undefined ? {} : { resumeSessionId }),
         ...(initialPrompt === undefined ? {} : { initialPrompt }),
         ...(title === undefined ? {} : { title }),
+        ...(principalOf(request).userId === null ? {} : { owner: principalOf(request).userId! }),
       })
       if (!result.ok) {
         set.status = result.status
@@ -162,9 +170,15 @@ function terminalApi(registry: TerminalRegistry, helpers: TerminalHelpers): Elys
       }
       return { sessions: await sessionsFor(check.path) }
     })
-    .get('/api/terminals', async () => {
+    .get('/api/terminals', async ({ request }) => {
       await registry.refreshTitles()
-      return { sessions: registry.list() }
+      return { sessions: registry.list().filter(terminal => seesTerminal(request, terminal)) }
+    })
+    .onBeforeHandle(({ params, request, set }) => {
+      const id = (params as Record<string, string | undefined> | undefined)?.id
+      if (id === undefined || !isMember(principalOf(request)) || seesTerminal(request, registry.get(id) ?? registry.ended().find(terminal => terminal.id === id))) return
+      set.status = 404
+      return { error: NOT_FOUND }
     })
     .get('/api/terminals/:id/thread', async ({ params, set }) => {
       const record = registry.get(params.id)
@@ -238,12 +252,14 @@ function terminalSocket(registry: TerminalRegistry, roleOf: (request: Request) =
     },
     open(ws) {
       const id = ws.data.params.id
-      if (registry.get(id) === undefined) {
-        ws.close(CLOSE_TERMINAL_NOT_FOUND, 'terminal not found')
+      if (!seesTerminal(ws.data.request, registry.get(id))) {
+        ws.close(CLOSE_TERMINAL_NOT_FOUND, NOT_FOUND)
         return
       }
       const { userId, via } = principalOf(ws.data.request)
-      const stopWatching = via === 'session' && userId !== null ? onUserClosed(userId, () => ws.close(CLOSE_SIGNED_OUT, 'signed out')) : () => {}
+      const stopUser = via === 'session' && userId !== null ? onUserClosed(userId, () => ws.close(CLOSE_SIGNED_OUT, 'signed out')) : () => {}
+      const stopTerminal = onTerminalRevoked(id, () => ws.close(CLOSE_SIGNED_OUT, 'access ended'))
+      const stopWatching = (): void => { stopUser(); stopTerminal() }
       const replay = registry.replay(id)
       if (replay !== '') ws.send(replay)
       detach(ws.id)

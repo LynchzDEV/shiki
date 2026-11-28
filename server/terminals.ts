@@ -48,6 +48,7 @@ export type TerminalRecord = {
   inSessionAware?: true
   firstMessageDropped?: true
   workflow?: { id: string; revision: string; name: string; selectedDefault: boolean; design?: boolean }
+  owner?: string
 }
 
 export type CreateTerminalParams = {
@@ -62,6 +63,7 @@ export type CreateTerminalParams = {
   workflowId?: string
   revision?: string
   design?: boolean
+  owner?: string
 }
 
 export type CreateTerminalResult =
@@ -185,7 +187,7 @@ export function createTerminalRegistry(options: TerminalRegistryOptions = {}): T
   const sessions = new Map<string, Session>()
   const home = options.home
   const log = options.log
-  const remember = (record: TerminalRecord, endedAt: number | null): void => log?.record({ id: record.id, engine: record.engine, cwd: record.cwd, title: record.title, sessionId: record.sessionId, createdAt: record.createdAt, endedAt })
+  const remember = (record: TerminalRecord, endedAt: number | null): void => log?.record({ id: record.id, engine: record.engine, cwd: record.cwd, title: record.title, sessionId: record.sessionId, createdAt: record.createdAt, endedAt, ...(record.owner === undefined ? {} : { owner: record.owner }) })
 
   function forget(id: string): void {
     const session = sessions.get(id)
@@ -283,6 +285,7 @@ export function createTerminalRegistry(options: TerminalRegistryOptions = {}): T
       inSessionAware: true,
       ...(firstMessageDropped ? { firstMessageDropped: true as const } : {}),
       workflow,
+      ...(params.owner === undefined ? {} : { owner: params.owner }),
     }
     const session: Session = { record, pty, buffer: createRingBuffer(), listeners: new Set(), transcript: sessionId === null ? null : claudeTranscriptPath(env.CLAUDE_CONFIG_DIR, cwdCheck.path, sessionId) }
     sessions.set(id, session)
