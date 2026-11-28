@@ -3,22 +3,26 @@ import { Elysia } from 'elysia'
 import { gate, principalOf } from '../gate'
 import type { BotAsks } from '../bot-asks'
 import { hiddenThread, type JobManager } from '../jobs'
-import { canWrite, firstAdminNow, isMember, onlyOwnerCanReply, ownerOf } from '../ownership'
+import type { GroupStore } from '../groups'
+import { canReadChat, canWrite, firstAdminNow, isMember, onlyOwnerCanReply, ownerOf } from '../ownership'
 import { turnPrincipal } from '../turn-tokens'
 
 const TURN_CANT_ASK = "This turn can't ask other bots."
 const ASK_NOT_FOUND = 'ask not found'
 
-export function botAsksRoutes(manager: JobManager, asks: BotAsks): Elysia {
+export function botAsksRoutes(manager: JobManager, asks: BotAsks, groups?: Pick<GroupStore, 'get'>): Elysia {
   const chatOwner = (chatId: string): string | null => {
     const root = manager.getJob(chatId)
     return root === undefined ? null : ownerOf(root, firstAdminNow())
   }
-  const mayReadAsksOf = (request: Request, chatId: string | undefined): boolean => {
+  const mayReadAsksOf = async (request: Request, chatId: string | undefined): Promise<boolean> => {
     const principal = principalOf(request)
     if (!isMember(principal)) return true
     if (chatId === undefined) return false
-    return principal.via === 'turn' ? principal.chatId === chatId : manager.getJob(chatId) !== undefined && chatOwner(chatId) === principal.userId
+    if (principal.via === 'turn') return principal.chatId === chatId
+    const root = manager.getJob(chatId)
+    const group = root?.group === undefined ? null : await groups?.get(root.group) ?? null
+    return root !== undefined && canReadChat(principal, root, group)
   }
   return new Elysia()
     .onBeforeHandle(gate)
@@ -47,11 +51,11 @@ export function botAsksRoutes(manager: JobManager, asks: BotAsks): Elysia {
     .get('/api/bots/asks', async ({ query, set, request }) => {
       const chat = typeof query.chat === 'string' ? query.chat : ''
       if (chat === '') { set.status = 400; return { error: 'Send chat with the chat id.' } }
-      if (!mayReadAsksOf(request, chat)) { set.status = 404; return { error: 'chat not found' } }
+      if (!(await mayReadAsksOf(request, chat))) { set.status = 404; return { error: 'chat not found' } }
       return { asks: await asks.asksOfChat(chat) }
     })
     .get('/api/bots/asks/:turn', async ({ params, set, request }) => {
-      if (!mayReadAsksOf(request, manager.getJob(params.turn)?.askChat)) { set.status = 404; return { error: ASK_NOT_FOUND } }
+      if (!(await mayReadAsksOf(request, manager.getJob(params.turn)?.askChat))) { set.status = 404; return { error: ASK_NOT_FOUND } }
       const status = await asks.askStatus(params.turn)
       if (status === null) { set.status = 404; return { error: ASK_NOT_FOUND } }
       return status

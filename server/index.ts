@@ -443,7 +443,7 @@ export async function createApp(options: AppOptions = {}): Promise<Elysia> {
     .use(jobsRoutes(jobManager, resolver, { queue: chatQueue, terminals: terminalRegistry, attention, knownDirectories, asks: botAsks, groups, onQueued: chatId => { void chatFlusher.kick(chatId).catch(error => console.error('Chat queue failed', error)) } }))
     .use(groupsRoutes({ groups, bots: groupParts.bots, flush: groupFlush, team: () => team }))
     .use(botsRoutes(jobManager, resolver, knownDirectories, botAsks, endDevTerminals))
-    .use(botAsksRoutes(jobManager, botAsks))
+    .use(botAsksRoutes(jobManager, botAsks, groups))
     .use(chatRoutes({ knownDirectories, manager: jobManager, groups }))
     .use(projectsRoutes({ knownDirectories, getJob: jobManager.getJob }))
     .use(historyRoutes({ manager: jobManager, registry: terminalRegistry, attention, groups }))

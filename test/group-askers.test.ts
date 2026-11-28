@@ -155,6 +155,27 @@ describe('notify ping', () => {
   })
 })
 
+describe('asks', () => {
+  test("group people read the asks made in the group's thread", async () => {
+    const t = await setup()
+    await createBotStore().save(botFixture({ id: 'b', name: 'Biz grill bot', canAsk: ['s'] }))
+    const chat = await startGroupChat(t, 'mai', '@Biz grill bot fixture:hold')
+    const asked = await t.call('POST', '/api/bots/ask', { headers: { authorization: `Bearer ${turnToken(chat, await readApiToken())}` }, body: { bot: 's', question: 'fixture:hold' } })
+    expect(asked.status).toBe(200)
+    const { turn } = (await asked.json()) as { turn: string }
+    const list = async (who: string) => t.call('GET', `/api/bots/asks?chat=${chat}`, { cookie: await t.as(who) })
+    const lenas = await list('lena')
+    expect(lenas.status).toBe(200)
+    expect(((await lenas.json()) as { asks: unknown[] }).asks).toHaveLength(1)
+    expect((await list('ravi')).status).toBe(404)
+    expect((await t.call('PUT', `/api/groups/${t.group}`, { cookie: await t.as('mai'), body: { people: ['u-5'] } })).status).toBe(200)
+    expect((await list('ken')).status).toBe(404)
+    expect((await t.call('GET', `/api/bots/asks/${turn}`, { cookie: await t.as('ken') })).status).toBe(404)
+    expect((await t.call('GET', `/api/bots/asks/${turn}`, { cookie: await t.as('lena') })).status).toBe(200)
+    expect((await t.call('GET', `/api/bots/asks/${turn}`, { cookie: await t.as('ravi') })).status).toBe(404)
+  })
+})
+
 describe('stop', () => {
   test('stop is open to group people and admins', async () => {
     const t = await setup()
