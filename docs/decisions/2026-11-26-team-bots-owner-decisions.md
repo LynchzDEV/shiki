@@ -187,3 +187,20 @@ Coordinator rulings after the build review, 2026-11-29:
 - I2: the Blocked card (in chat and in Test chat) names only the file or folder the bot tried, never its path, in the text and in the tooltip. A Glob pattern that starts with `/` or `~` is cut to its last part too. Bash commands still show as typed.
 - I3: the migration never widens a role. A role's folder grant that is a link isn't turned into projects; the server log names the role and the folder, and the admin grants the projects by name in Tools and access. Likewise, a bot folder written through a link is never granted to a role through a root that holds only its real path.
 - I1: one bot file the migration can't read (a broken link, a folder named like a bot file, a file it may not open) is left alone with one log line, and the server still starts.
+
+## Phase 3 owner answers, 2026-11-28
+
+The owner answered "yes" to the phase 3 questions, so the defaults for OQ1–OQ9 stand. OQ10 follows the coordinator addition of the same day: build Change password.
+
+| # | Question | Answer |
+|---|---|---|
+| OQ1 | No frame draws the sign-in page while the sign-in plugin isn't answering. | Reuse the "Can’t reach Shikidan" state (red banner, alert icon, "Try again") with "Sign-in isn’t available right now. Ask your admin to check Shikidan." Also used when `auth.json` can't be read. |
+| OQ2 | The Users card is drawn only with team mode on. | Same card with the switch off, title "Team mode is off", line "Anyone who can reach this address gets full access. Turn it on to make people sign in." Phone line: "No sign-in". |
+| OQ3 | Turning team mode back on when admins exist. | Same dialog and fields; body "People will need to sign in. Sign in with an admin account to turn it on." |
+| OQ4 | Gendered words in the Users copy. | "their/them": "Their 6 chats stay.", "Share this with them; it won’t be shown again.", "their 2 bots are removed. Their 6 chats stay readable…" |
+| OQ5 | The role menu note when no bot stops working. | "Moving Tom to Dev: no bots stop working. Their 6 chats stay." |
+| OQ6 | Caps Lock warning copy. | "Caps Lock is on." 12px `--muted`, in the error line's place. |
+| OQ7 | The server's Claude connection must be a Console API key before teammates sign in. | No code check; an owner step before the first Biz, PO or Dev account. |
+| OQ8 | Add user "regenerate" has no drawn control. | Not built; the Copy chip only, as drawn. |
+| OQ9 | Can another admin demote or remove the account that turned team mode on? | No: "The owner stays admin." Turning team mode off and on keeps the same owner. |
+| OQ10 | A person can't change their own password, so a generated password stays theirs. | Build "Change password" (coordinator addition, owner default): an account menu item with a dialog for the current password, a new one (10–200 characters) and a confirm. `POST /api/auth/password` takes the session only, checks the current password under the sign-in rate limit, and ends the person's other sessions. |

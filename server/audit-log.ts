@@ -46,3 +46,11 @@ export type SettingsChange = { actor: string; action: string; why: string; param
 export async function auditSettings(change: SettingsChange): Promise<void> {
   await appendAuditLine(join(auditDirOf(), `${SETTINGS_AUDIT}.jsonl`), change, await logSecrets(), Date.now())
 }
+
+export const AUTH_AUDIT = '_auth'
+
+export type AuthEvent = { actor: string; action: string; target?: string; result: 'ok' | 'refused'; error?: string; detail?: Record<string, unknown> }
+
+export async function auditAuth(event: AuthEvent, at = Date.now()): Promise<void> {
+  await appendAuditLine(join(auditDirOf(), `${AUTH_AUDIT}.jsonl`), event, await logSecrets(), at)
+}
