@@ -33,6 +33,7 @@ import { botsRoutes } from './routes/bots'
 import { migrateFolderProjects, migrationLog } from './projects-migration'
 import { jobsRoutes } from './routes/jobs'
 import { chatRoutes } from './routes/chat'
+import { projectsRoutes } from './routes/projects'
 import { metaRoutes } from './routes/meta'
 import { modelsRoutes } from './routes/models'
 import { providersRoutes } from './routes/providers'
@@ -386,6 +387,7 @@ export async function createApp(): Promise<Elysia> {
     .use(botsRoutes(jobManager, realEngineResolver, knownDirectories, botAsks))
     .use(botAsksRoutes(jobManager, botAsks))
     .use(chatRoutes({ knownDirectories, manager: jobManager }))
+    .use(projectsRoutes({ knownDirectories }))
     .use(historyRoutes({ manager: jobManager, registry: terminalRegistry, attention }))
     .use(terminalsRoutes(terminalRegistry))
     .use(outcomesRoutes(outcomeLedger))

@@ -581,6 +581,11 @@ at all (never returns anything secret).
 |---|---|---|---|---|
 | GET | `/api/chat/home` | — | `ChatHomeStatus` | no |
 | PUT | `/api/chat/home` | `{path}` | `{ok, path}` or `400` | no |
+| GET | `/api/projects` | — | `{projects}` each with `missing`, `bots`, `roles` | no |
+| GET | `/api/projects/repos` | — | `{home, repos: {name, path}[], truncated}` | no |
+| POST | `/api/projects` | `{name, description?, repos}` | `{project}` or `400` | no |
+| PUT | `/api/projects/:id` | `{name?, description?, repos?}` | `{project}` or `400`/`404` | no |
+| DELETE | `/api/projects/:id` | — | `{ok, removedFrom}` or `404` | no |
 | GET | `/api/history` | — | `{items: HistoryItem[]}` | no |
 | POST | `/api/terminals` | `{engine, cwd, cols?, rows?, model?, resumeSessionId?, title?, workflowId?, revision?}` | `TerminalRecord` or `400` | no |
 | POST | `/api/terminals/drops` | multipart `{file, lastModified?}` | `{path, original}` or `413` | no |
