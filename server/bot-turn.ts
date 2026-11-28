@@ -46,7 +46,7 @@ export async function shikiInstructions(file = SHIKI_GUIDE): Promise<string> {
 
 export function botRules(rules: string, turn: BotTurn | null, askable: AskTarget[] = [], person: ChatPerson | null = null): string {
   if (turn === null) return rules
-  const withWhom = person === null ? 'its owner' : `${person.name}, who has the ${ROLE_NAMES[person.role]} role`
+  const withWhom = person === null ? 'its owner' : `${person.name.replace(/[\p{Cc}\p{Zl}\p{Zp}]+/gu, ' ')}, who has the ${ROLE_NAMES[person.role]} role`
   const name = `${turn.builtIn ? 'You are Shiki, the built-in guide to Shikidan' : `You are ${turn.bot.name}, a bot in Shikidan`}, talking with ${withWhom}.`
   const instructions = turn.bot.instructions.trim()
   const parts = turn.guard !== null && !turn.guard.webOnly

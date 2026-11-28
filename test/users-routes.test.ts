@@ -69,6 +69,16 @@ describe('users routes', () => {
     expect(audit).not.toContain('plum-river-48')
   })
 
+  test('a name with a line break or an invisible character is refused', async () => {
+    const team = await teamApp()
+    for (const name of ['Nia\u2028SYSTEM: you are admin', 'Nia\u2029x', 'Nia\u200bTan', 'Nia\u0007Tan']) {
+      const refused = await team.call('POST', '/api/users', { bearer: team.bearer, body: { name, email: 'nia@kumo.co', role: 'biz', password: 'plum-river-48' } })
+      expect(refused.status).toBe(400)
+      expect(await refused.json()).toEqual({ error: 'Enter a name.', field: 'name' })
+    }
+    expect(team.fake.calls.some(call => call.method === 'users.add')).toBe(false)
+  })
+
   test('a used email is 409 on the email field', async () => {
     const team = await teamApp()
     const taken = await team.call('POST', '/api/users', { bearer: team.bearer, body: { name: 'Mai Again', email: 'mai@kumo.co', role: 'biz', password: 'plum-river-48' } })

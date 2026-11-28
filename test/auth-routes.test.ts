@@ -171,6 +171,9 @@ describe('sign in and sign out', () => {
 describe('the team mode switch', () => {
   test('turning on with no admins creates the first admin and signs the browser in', async () => {
     const team = await teamApp({ seed: [], on: false })
+    const odd = await team.call('POST', '/api/auth/on', { body: { email: 'aiko@kumo.co', password: 'long-password-1', name: 'Aiko\u2028Sato' } })
+    expect(odd.status).toBe(400)
+    expect(await odd.json()).toEqual({ error: 'Enter a name.', field: 'name' })
     const response = await team.call('POST', '/api/auth/on', { body: { email: 'aiko@kumo.co', password: 'long-password-1' } })
     expect(response.status).toBe(200)
     expect(await authFile(team)).toMatchObject({ on: true, firstAdmin: 'u-1' })

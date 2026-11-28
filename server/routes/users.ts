@@ -1,7 +1,7 @@
 import { Elysia } from 'elysia'
 
 import { auditAuth, type AuthEvent } from '../audit-log'
-import { ChangeUnconfirmed, Refused, type PublicUser } from '../auth-plugin'
+import { ChangeUnconfirmed, ENTER_A_NAME, Refused, fitsOnOneLine, type PublicUser } from '../auth-plugin'
 import type { BotAsks } from '../bot-asks'
 import { ROLES, botUsableBy, createBotStore, type Bot, type Role } from '../bots'
 import { gate, principalOf } from '../gate'
@@ -129,6 +129,7 @@ export function usersRoutes(team: Team, deps: UsersDeps) {
     .post('/api/users', ({ body, set, request }) => guarded(set, async () => {
       const payload = (typeof body === 'object' && body !== null ? body : {}) as Record<string, unknown>
       const fields = { name: String(payload.name ?? ''), email: String(payload.email ?? ''), role: payload.role as Role, password: String(payload.password ?? '') }
+      if (!fitsOnOneLine(fields.name)) { set.status = 400; return { error: ENTER_A_NAME, field: 'name' } }
       const user = await team.plugin().add(fields)
       await audit({ actor: actorOf(principalOf(request)), action: 'user.add', target: user.email, result: 'ok', detail: { role: user.role } })
       return { user }
