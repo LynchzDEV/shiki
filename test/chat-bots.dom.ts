@@ -45,7 +45,7 @@ const blockedTool = (jobId: string) => ({ role: 'assistant', kind: 'tool', jobId
 threads['c-fold'] = [prompt('c-fold', 'Read my notes.'), ...[1, 2, 3, 4, 5].map(index => ranTool('c-fold', index)), blockedTool('c-fold'), { role: 'assistant', kind: 'text', jobId: 'c-fold', text: 'Read them all.' }]
 roots['c-wait'] = { ...root('c-wait', 'grill'), status: 'running', endedAt: null }
 threads['c-wait'] = [prompt('c-wait', 'Search the web for rival pricing.'), { role: 'assistant', kind: 'permission', jobId: 'c-wait', requestId: 'r1', toolName: 'WebSearch', title: 'Biz grill bot wants to search the web', description: '', command: null, target: null, plan: null, suppressAlways: false, state: 'pending' }]
-threads['c-three'] =[prompt('c-three', 'Read three notes.'), ...[1, 2, 3].map(index => ranTool('c-three', index)), blockedTool('c-three'), { role: 'assistant', kind: 'text', jobId: 'c-three', text: 'Done.' }]
+threads['c-three'] = [prompt('c-three', 'Read three notes.'), ...[1, 2, 3].map(index => ranTool('c-three', index)), blockedTool('c-three'), { role: 'assistant', kind: 'text', jobId: 'c-three', text: 'Done.' }]
 const chatItem = (id: string, title: string, botId: string, updatedAt: number) => ({ kind: 'chat', id, title, updatedAt, project: null, bot: botId, running: false, agents: [] })
 const historyItems = [chatItem('c-grill', 'Pricing page objections', 'grill', Date.now() - 60_000), chatItem('c-grill-2', 'Grill the Q3 pitch', 'grill', Date.now() - 3_600_000), chatItem('c-old', 'Old chat', 'shikidan', Date.now() - 7_200_000), chatItem('c-churn', 'Churn reasons', 'churn', Date.now() - 9_000_000)]
 const requests: Array<{ url: string; method: string; body: Record<string, unknown> }> = []

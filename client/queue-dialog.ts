@@ -1,12 +1,11 @@
 import { errorText, postJson, readRecord, type JsonRecord } from './shared'
-import { readRecentDirectories } from './shell-launch'
+import { RECENT_CWD_KEY, readRecentDirectories } from './shell-launch'
 import { createFolderPicker, NOT_A_REPO, plainFolderError, type FolderState } from './queue-repos'
 import { el, icon, lineText, type QueueFlow, type QueueItemView, type QueuePlugin } from './queue-view'
 
 export type AddDialogSource = { plugins: QueuePlugin[]; flows: QueueFlow[]; items: QueueItemView[] }
 export type AddDialog = { open(): void }
 
-const RECENT_CWD_KEY = 'skd.term.recentCwd'
 type Position = 'end' | 'next'
 
 export function parseItemRef(text: string): string {

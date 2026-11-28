@@ -1,23 +1,20 @@
 import { basename, icon, readFeed, readableProjects, type BotAsk, type BotsFeed, type PickerBot } from './bot-picker'
 import { reveal } from './morph'
-import { postJson } from './shared'
-import { readRecentDirectories } from './shell-launch'
+import { SHIKIDAN_BOT_ID } from './chat-view'
+import { postJson, store, stored } from './shared'
+import { RECENT_CWD_KEY, readRecentDirectories } from './shell-launch'
 
 type Tag = { kind: 'hidden' } | { kind: 'fixed'; path: string; why: string } | { kind: 'pick'; options: string[]; current: string | null; noProject: boolean }
 
-const SHIKIDAN_BOT_ID = 'shikidan'
-const RECENT_KEY = 'skd.term.recentCwd'
 const SHIKIDAN_PROJECT_KEY = 'skd.chat.shikidanProject'
 const NO_PROJECT = 'No project'
 const HIDDEN: Tag = { kind: 'hidden' }
 
-const read = (key: string): string | null => { try { return localStorage.getItem(key) } catch { return null } }
-const write = (key: string, value: string | null): void => { try { if (value === null) localStorage.removeItem(key); else localStorage.setItem(key, value) } catch {} }
 
 function tagFor(bot: PickerBot | null, chosen: string | null, gone: ReadonlySet<string>): Tag {
   if (bot === null) return HIDDEN
   if (bot.id === SHIKIDAN_BOT_ID) {
-    const recents = readRecentDirectories(read(RECENT_KEY)).filter(path => !gone.has(path))
+    const recents = readRecentDirectories(stored(RECENT_CWD_KEY)).filter(path => !gone.has(path))
     const current = chosen !== null && gone.has(chosen) ? null : chosen
     return { kind: 'pick', options: current === null || recents.includes(current) ? recents : [current, ...recents], current, noProject: true }
   }
@@ -41,7 +38,7 @@ export function initProjectTag(): void {
   const chosen = (): string | null => {
     if (bot === null) return null
     if (picks.has(bot.id)) return picks.get(bot.id) ?? null
-    return bot.id === SHIKIDAN_BOT_ID ? read(SHIKIDAN_PROJECT_KEY) : null
+    return bot.id === SHIKIDAN_BOT_ID ? stored(SHIKIDAN_PROJECT_KEY) : null
   }
   const state = (): Tag => {
     if (!inChat) return tagFor(bot, chosen(), gone)
@@ -93,21 +90,21 @@ export function initProjectTag(): void {
   }
 
   async function dropGoneFolders(): Promise<void> {
-    const saved = read(SHIKIDAN_PROJECT_KEY)
-    const paths = [...new Set([...(saved === null ? [] : [saved]), ...readRecentDirectories(read(RECENT_KEY))])]
+    const saved = stored(SHIKIDAN_PROJECT_KEY)
+    const paths = [...new Set([...(saved === null ? [] : [saved]), ...readRecentDirectories(stored(RECENT_CWD_KEY))])]
     if (paths.join('\n') === checked) return
     checked = paths.join('\n')
     const result = await postJson('/api/folders/missing', { paths })
     if (!result.ok || !Array.isArray(result.data.missing)) return
     gone = new Set(result.data.missing.map(String))
-    if (saved !== null && gone.has(saved) && read(SHIKIDAN_PROJECT_KEY) === saved) write(SHIKIDAN_PROJECT_KEY, null)
+    if (saved !== null && gone.has(saved) && stored(SHIKIDAN_PROJECT_KEY) === saved) store(SHIKIDAN_PROJECT_KEY, null)
     paint()
   }
 
   function choose(path: string | null): void {
     if (bot === null) return
     picks.set(bot.id, path)
-    if (bot.id === SHIKIDAN_BOT_ID) write(SHIKIDAN_PROJECT_KEY, path)
+    if (bot.id === SHIKIDAN_BOT_ID) store(SHIKIDAN_PROJECT_KEY, path)
     close(true)
     paint()
   }

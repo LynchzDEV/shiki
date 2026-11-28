@@ -1,6 +1,6 @@
 import { renderMarkdown } from './markdown'
 import { blendColor, morph, reveal, rollText } from './morph'
-import { PHONE_QUERY, copyButton, enterIntent, errorText, getJson, postJson, readArray, showInBackground } from './shared'
+import { PHONE_QUERY, copyButton, enterIntent, errorText, getJson, postJson, readArray, showInBackground, stored } from './shared'
 import { type LaunchProvider } from './shell-launch'
 import { POWER, botCardParts, readFeed, type BotAsk, type BotLook, type BotsFeed } from './bot-picker'
 import { createOutcomeStrip } from './outcome-strip'
@@ -25,7 +25,6 @@ messages.after(easterEgg)
 const stage = document.querySelector('.stage') as HTMLElement
 const outcomes = createOutcomeStrip()
 composer.before(outcomes.element)
-const stored = (key: string): string | null => { try { return localStorage.getItem(key) } catch { return null } }
 const toast = (detail: string): void => { dispatchEvent(new CustomEvent('quiet:toast', { detail })) }
 const NO_CHAT_HOME = 'Set your projects folder in Chat home first.'
 

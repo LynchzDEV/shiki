@@ -1,3 +1,5 @@
+export const RECENT_CWD_KEY = 'skd.term.recentCwd'
+
 export type LaunchProvider = { id: string; name: string; models: string[] }
 export type LaunchChoice = { engine: string; model: string }
 

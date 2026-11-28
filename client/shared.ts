@@ -38,6 +38,8 @@ async function sendJson(method: 'POST' | 'PUT', url: string, body: JsonRecord): 
   }
 }
 
+export const stored = (key: string): string | null => { try { return localStorage.getItem(key) } catch { return null } }
+export const store = (key: string, value: string | null): void => { try { if (value) localStorage.setItem(key, value); else localStorage.removeItem(key) } catch {} }
 export const postJson = (url: string, body: JsonRecord): Promise<ApiResult> => sendJson('POST', url, body)
 export const putJson = (url: string, body: JsonRecord): Promise<ApiResult> => sendJson('PUT', url, body)
 

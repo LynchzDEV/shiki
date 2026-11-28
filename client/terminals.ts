@@ -3,8 +3,8 @@ import { FitAddon } from '@xterm/addon-fit'
 import { SearchAddon } from '@xterm/addon-search'
 import { WebLinksAddon } from '@xterm/addon-web-links'
 import { ClipboardAddon } from '@xterm/addon-clipboard'
-import { errorText, getJson, pathsFromUriList, postJson, providerName, readArray, readRecord, terminalEngineName } from './shared'
-import { launchChoice, readRecentDirectories, restoreRequested } from './shell-launch'
+import { errorText, getJson, pathsFromUriList, postJson, providerName, readArray, readRecord, store, stored, terminalEngineName } from './shared'
+import { RECENT_CWD_KEY, launchChoice, readRecentDirectories, restoreRequested } from './shell-launch'
 import { launchWorkflowOptions, launchWorkflowRequest } from './workflow-options'
 import { writeOnlyClipboard, dragKind, dropCopy, findCount, findKeys, restoreTarget, nextActive, sessionSlot, sessionState, splitPlan, statusPill, terminalKeys, type Session, type TerminalKey, type SessionState } from './terminal-state'
 import { createPanes, type PaneHeader } from './terminal-panes'
@@ -20,7 +20,7 @@ type Provider = { id: string; name: string; models: string[] }
 
 const $ = (id: string): HTMLElement => document.getElementById(id) as HTMLElement
 const canvas = document.querySelector('.canvas') as HTMLElement
-const savedKey = 'skd.quiet.terminal', recentKey = 'skd.term.recentCwd', engineKey = 'skd.shell.engine', modelKey = 'skd.shell.model'
+const savedKey = 'skd.quiet.terminal', recentKey = RECENT_CWD_KEY, engineKey = 'skd.shell.engine', modelKey = 'skd.shell.model'
 const POLL_MS = 5000, BUFFER_CHARS = 4000
 const launch = $('live-launch') as HTMLDialogElement
 const engineSelect = $('live-engine') as HTMLSelectElement
@@ -51,8 +51,6 @@ const findPart = (id: string): HTMLElement => findBar.querySelector(`#${id}`) as
 const findInput = findPart('find-input') as HTMLInputElement
 const TERMINAL_BYTES: Record<Exclude<TerminalKey, 'clear' | null>, string> = { newline: '\x1b\r', 'send-now': '\x1b[13;5u', 'kill-line': '\x15', 'line-start': '\x01', 'line-end': '\x05' }
 
-const stored = (key: string): string | null => { try { return localStorage.getItem(key) } catch { return null } }
-const store = (key: string, value: string | null): void => { try { if (value) localStorage.setItem(key, value); else localStorage.removeItem(key) } catch {} }
 
 export class TerminalView {
   readonly host = document.createElement('div')
