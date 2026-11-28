@@ -3,7 +3,7 @@ import { Elysia } from 'elysia'
 import type { AttentionStore } from '../attention'
 import { requireLocal } from '../auth'
 import { buildHistory } from '../history'
-import type { JobManager } from '../jobs'
+import { hiddenThread, type JobManager } from '../jobs'
 import { createQuotaCache } from '../quota'
 import type { TerminalRegistry } from '../terminals'
 import { listUserSessions } from '../transcripts'
@@ -28,6 +28,6 @@ export function historyRoutes(deps: HistoryDeps) {
     .get('/api/history', async () => {
       const sessions = await scan.get().catch(() => [])
       const waiting = new Set((deps.attention?.list() ?? []).flatMap(item => item.kind === 'permission' && item.chatId !== null ? [item.chatId] : []))
-      return { items: buildHistory({ jobs: deps.manager.listJobs().filter((job) => job.ephemeral !== true), terminals: deps.registry.list(), ended: deps.registry.ended(), sessions, waiting }) }
+      return { items: buildHistory({ jobs: deps.manager.listJobs().filter((job) => !hiddenThread(job)), terminals: deps.registry.list(), ended: deps.registry.ended(), sessions, waiting }) }
     })
 }

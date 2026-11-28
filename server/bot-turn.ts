@@ -52,6 +52,13 @@ export function botRules(rules: string, turn: BotTurn | null): string {
   return parts.filter(part => part !== '').join('\n\n')
 }
 
+export function askRules(turn: BotTurn, askerName: string): string {
+  const name = turn.builtIn ? 'You are Shiki, the built-in guide to Shikidan.' : `You are ${turn.bot.name}, a bot in Shikidan.`
+  const who = `${name} ${askerName}, another bot in Shikidan, is asking you on behalf of its owner. You can't see that chat; answer what you are asked.`
+  const tools = turn.guard !== null && !turn.guard.webOnly ? toolsLine(turn.guard) : toolsSentence(turn.tools, 'you')
+  return [who, turn.bot.instructions.trim(), tools, CHAT_STYLE_RULES].filter(part => part !== '').join('\n\n')
+}
+
 function toolsLine(guard: ToolGuard): string {
   const tools = toolsSentence(guard.tools, 'you')
   if (guard.tools.read === 'off' || guard.projects.length === 0) return tools

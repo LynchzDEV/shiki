@@ -241,3 +241,10 @@ describe('buildReviewPrompt', () => {
     expect(prompt.indexOf('Output: first line exactly SHIP')).toBeLessThan(prompt.indexOf('Review rubric'))
   })
 })
+
+describe('bot-to-bot turns', () => {
+  test('a bot-to-bot turn is never auto-reviewed', () => {
+    const asked = job({ askChat: 'c1' })
+    expect(shouldAutoReview(asked, [asked], DEFAULT_ROLES)).toBe(false)
+  })
+})

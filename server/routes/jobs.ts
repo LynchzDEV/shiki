@@ -8,7 +8,7 @@ import { Elysia } from 'elysia'
 import { requireLocal } from '../auth'
 import { oneLine, parseActivity, parseThread } from '../activity'
 import type { ChatJobPatch, CreateJobParams, JobManager, JobRecord } from '../jobs'
-import { completeLinesPrefix, readCompleteLinesSince, readLogSince, readLogTail } from '../jobs'
+import { hiddenThread, completeLinesPrefix, readCompleteLinesSince, readLogSince, readLogTail } from '../jobs'
 import { configDir, readConfig } from '../secrets'
 import { activityRedactor, createSecretsRedactor, logSecrets, readRedactedLog, redactAll, redactedTailReader } from '../log-redaction'
 import { projectMemory } from '../chat-reports'
@@ -32,7 +32,7 @@ import { autoStart, readPolicy } from '../tool-policy'
 import { assembleThread, replySessionId, threadChain, threadIsRunning, threadRootOf } from '../threads'
 import { buildTurnTree, forkPointUuid, nearestSessionId, newestLeaf, type TurnTree } from '../thread-tree'
 import { isLogEvent, mentionsLogEvent } from '../log-events'
-import { BOTS_ASK_ONLY, OWN_CHAT_ONLY, PEOPLE_ONLY, turnPrincipal, type TurnPrincipal } from '../turn-tokens'
+import { ASKED_NO_JOBS, BOTS_ASK_ONLY, OWN_CHAT_ONLY, PEOPLE_ONLY, turnPrincipal, type TurnPrincipal } from '../turn-tokens'
 
 export const SSE_TAIL_BYTES = 4096
 export const HEARTBEAT_MS = 15_000
@@ -444,7 +444,12 @@ export function jobsRoutes(manager: JobManager, resolver: EngineResolver, option
     .post('/api/jobs', async ({ body, set, request }) => {
       const payload = body as (Partial<CreateJobParams> & Record<string, unknown>) | null
       const isChat = payload?.purpose === 'chat'
-      if ((isChat || payload?.bot !== undefined) && (await principalOf(request)) !== null) {
+      const principal = await principalOf(request)
+      if (principal !== null && principal !== 'invalid' && manager.getJob(principal.turn)?.askChat !== undefined) {
+        set.status = 403
+        return { error: ASKED_NO_JOBS }
+      }
+      if ((isChat || payload?.bot !== undefined) && principal !== null) {
         set.status = 403
         return { error: BOTS_ASK_ONLY }
       }
@@ -537,7 +542,7 @@ export function jobsRoutes(manager: JobManager, resolver: EngineResolver, option
     })
     .get('/api/jobs', async ({ query }) => {
       const chat = typeof query.chat === 'string' && query.chat !== '' ? query.chat : null
-      const visible = manager.listJobs().filter((job) => job.ephemeral !== true || job.threadRoot === chat || job.chatId === chat)
+      const visible = manager.listJobs().filter((job) => !hiddenThread(job) || job.threadRoot === chat || job.chatId === chat)
       const jobs = chat === null ? visible : visible.filter((job) => job.chatId === chat || job.threadRoot === chat)
       const redact = await activityRedactor()
       const sessions = terminalSessionIds(options.terminals)
@@ -631,7 +636,7 @@ export function jobsRoutes(manager: JobManager, resolver: EngineResolver, option
         engine: job.engine,
         running: threadIsRunning(chain),
         sessionId: pathSession,
-        canReply: !job.workflowRunId && job.purpose !== 'workflow-design' && (job.resumeSupported ?? engineSupportsResume(job.engine)) && pathSession !== null,
+        canReply: !job.workflowRunId && job.purpose !== 'workflow-design' && threadHead?.askChat === undefined && (job.resumeSupported ?? engineSupportsResume(job.engine)) && pathSession !== null,
         messages,
         logSize,
         ...(tree !== null ? { versions: tree.versions, branchPoints: tree.branchPoints, leaf: leaf === null ? null : leaf } : {}),
@@ -669,6 +674,10 @@ export function jobsRoutes(manager: JobManager, resolver: EngineResolver, option
       if (isChat && (await principalOf(request)) !== null) {
         set.status = 403
         return { error: BOTS_ASK_ONLY }
+      }
+      if (threadHead?.askChat !== undefined) {
+        set.status = 409
+        return { error: 'Only the bot that asked writes in this thread.' }
       }
       if (isChat && threadIsRunning(chain)) {
         const branching = (body as { from?: unknown } | null)?.from

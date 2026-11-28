@@ -40,7 +40,8 @@ export const attentionKey = {
   queueLimit: (itemId: string) => `queue-limit:${itemId}`,
 }
 
-export function chatOfJob(record: Pick<JobRecord, 'purpose' | 'threadRoot' | 'chatId'>): string | null {
+export function chatOfJob(record: Pick<JobRecord, 'purpose' | 'threadRoot' | 'chatId' | 'askChat'>): string | null {
+  if (record.askChat !== undefined) return record.askChat
   if (record.purpose === 'chat') return record.threadRoot
   return record.chatId ?? null
 }

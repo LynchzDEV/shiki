@@ -20,7 +20,7 @@ import { git, prepareWorktree, worktreeBranch } from './job-worktrees'
 import type { EngineResolver, EngineResolverParams, EngineSpawn } from './jobs-engine-iface'
 import { envNames, exportEnv } from './env'
 import { PHASE1_ROLE, SHIKIDAN_BOT_ID, recordRecentBot, type Role } from './bots'
-import { BOT_UNAVAILABLE, botRules, resolveBotTurn, type BotTurn } from './bot-turn'
+import { BOT_UNAVAILABLE, askRules, botRules, resolveBotTurn, type BotTurn } from './bot-turn'
 import { isLogEvent, mentionsLogEvent } from './log-events'
 import { turnToken } from './turn-tokens'
 
@@ -92,11 +92,20 @@ export type JobRecord = {
   ephemeral?: true
   owner?: string
   chatRole?: Role
+  askChat?: string
+  askedBy?: string
+  askTurn?: string
+  askDeadline?: number
+  askEnded?: string
 }
 
 export type JobPurpose = 'workflow-design' | 'chat'
 
-export type ChatJobPatch = Partial<Pick<JobRecord, 'label' | 'project' | 'titleLocked' | 'landedAt' | 'stoppedAt' | 'reportedAt' | 'allowRules' | 'pinned' | 'deletedAt' | 'undone'>>
+export function hiddenThread(job: Pick<JobRecord, 'ephemeral' | 'askChat'>): boolean {
+  return job.ephemeral === true || job.askChat !== undefined
+}
+
+export type ChatJobPatch = Partial<Pick<JobRecord, 'label' | 'project' | 'titleLocked' | 'landedAt' | 'stoppedAt' | 'reportedAt' | 'allowRules' | 'pinned' | 'deletedAt' | 'undone' | 'askEnded'>>
 
 export type CreateJobParams = {
   worktree?: boolean
@@ -139,6 +148,11 @@ export type CreateJobParams = {
   testRole?: import('./bots').Role
   ephemeral?: true
   owner?: string
+  askChat?: string
+  askedBy?: string
+  askTurn?: string
+  askDeadline?: number
+  askerName?: string
 }
 
 export const CHAT_STEP_ATTEMPTS = 3
@@ -336,8 +350,8 @@ export type OwnerRole = (owner: string | undefined) => Promise<Role | { refused:
 
 const SERVER_CREDENTIAL_ENV = [...envNames('TOKEN'), ...envNames('URL'), ...envNames('CONFIG_DIR')]
 
-function withoutServerCredentials(env: Record<string, string | undefined>): Record<string, string | undefined> {
-  return Object.fromEntries(Object.entries(env).filter(([name]) => !SERVER_CREDENTIAL_ENV.includes(name)))
+function withoutServerCredentials(env: Record<string, string | undefined>, also: readonly string[] = []): Record<string, string | undefined> {
+  return Object.fromEntries(Object.entries(env).filter(([name]) => !SERVER_CREDENTIAL_ENV.includes(name) && !also.includes(name)))
 }
 
 export function createJobManager(options: JobManagerOptions = {}): JobManager {
@@ -723,6 +737,10 @@ export function createJobManager(options: JobManagerOptions = {}): JobManager {
     return [...jobs.values()].filter(job => job.chatId === chatId && job.label === label && !job.reviewOf && !job.workflowRunId && job.threadRoot === job.id).length
   }
 
+  function askChatOf(params: CreateJobParams): string | undefined {
+    return params.askChat ?? jobs.get(params.threadRoot ?? '')?.askChat
+  }
+
   function chatSpawnContext(params: CreateJobParams, id: string, chatHomePath: string, turn: BotTurn | null): Partial<EngineResolverParams> {
     if (params.purpose !== 'chat') return {}
     const root = params.threadRoot === undefined ? undefined : jobs.get(params.threadRoot)
@@ -731,7 +749,7 @@ export function createJobManager(options: JobManagerOptions = {}): JobManager {
     return {
       purpose: 'chat',
       edit,
-      coreRules: botRules(chatRules({ chatId: params.threadRoot ?? id, home: chatHomePath, project, projects: turn?.guard?.projects ?? turn?.bot.projects ?? [], edit, memory: params.memory ?? '', engine: params.engine, model: typeof params.model === 'string' && params.model !== '' ? params.model : null }), turn),
+      coreRules: turn !== null && askChatOf(params) !== undefined ? askRules(turn, params.askerName ?? '') : botRules(chatRules({ chatId: params.threadRoot ?? id, home: chatHomePath, project, projects: turn?.guard?.projects ?? turn?.bot.projects ?? [], edit, memory: params.memory ?? '', engine: params.engine, model: typeof params.model === 'string' && params.model !== '' ? params.model : null }), turn),
       ...(turn?.guard ? { toolGuard: turn.guard } : {}),
       ...(turn === null ? {} : { botName: turn.bot.name }),
       ...(params.permissionMode === undefined ? {} : { permissionMode: params.permissionMode }),
@@ -743,6 +761,7 @@ export function createJobManager(options: JobManagerOptions = {}): JobManager {
 
   async function chatSpawnEnv(params: CreateJobParams, id: string, turn: BotTurn | null): Promise<Record<string, string>> {
     if (params.purpose !== 'chat') return {}
+    if (askChatOf(params) !== undefined) return exportEnv({ URL: `http://127.0.0.1:${listenTarget().port}`, TOKEN: turnToken(id, await readApiToken()) })
     if (turn?.guard && !turn.guard.webOnly) return exportEnv({ CHAT_ID: params.threadRoot ?? id })
     return exportEnv({
       URL: `http://127.0.0.1:${listenTarget().port}`,
@@ -757,6 +776,10 @@ export function createJobManager(options: JobManagerOptions = {}): JobManager {
     return {
       ...(isChat && params.owner !== undefined ? { owner: params.owner } : {}),
       ...(isChat && role !== null ? { chatRole: role } : {}),
+      ...(isChat && askChatOf(params) !== undefined ? { askChat: askChatOf(params) } : {}),
+      ...(isChat && params.askTurn !== undefined ? { askTurn: params.askTurn } : {}),
+      ...(isChat && params.askDeadline !== undefined ? { askDeadline: params.askDeadline } : {}),
+      ...(isChat && params.threadRoot === undefined && params.askedBy !== undefined ? { askedBy: params.askedBy } : {}),
       ...(params.chatId ? { chatId: params.chatId } : {}),
       ...(params.chatId && !params.workflowRunId ? { reportedAt: null } : {}),
       ...(params.chatTurn ? { chatTurn: params.chatTurn } : {}),
@@ -785,9 +808,10 @@ export function createJobManager(options: JobManagerOptions = {}): JobManager {
       turn = await resolveBotTurn(dir, root === undefined ? input.bot ?? SHIKIDAN_BOT_ID : root.bot ?? SHIKIDAN_BOT_ID, cwdCheck.path, input.draftBot, role)
       if (turn === null) return { ok: false, status: 409, error: BOT_UNAVAILABLE }
       const guarded = turn.guard !== null && !turn.guard.webOnly
-      if (!turn.builtIn || guarded) {
+      const asking = (root?.askChat ?? input.askChat) !== undefined
+      if (!turn.builtIn || guarded || asking) {
         const { permissionMode: _mode, model: _model, ...rest } = input
-        params = { ...rest, ...turn.overrides, ...(guarded ? { permissionMode: 'ask' as const } : {}) }
+        params = { ...rest, ...turn.overrides, ...(guarded || asking ? { permissionMode: 'ask' as const } : {}) }
       }
       params = { ...params, ...(chatOwner === undefined ? {} : { owner: chatOwner }) }
     }
@@ -840,7 +864,7 @@ export function createJobManager(options: JobManagerOptions = {}): JobManager {
       try {
         proc = Bun.spawn([spawnSpec.cmd, ...spawnSpec.args], {
           cwd,
-          env: { ...(turn?.guard ? withoutServerCredentials({ ...process.env, ...spawnSpec.env }) : { ...process.env, ...spawnSpec.env }), ...exportEnv({ JOB_ID: id }), ...chatEnv },
+          env: { ...(askChatOf(params) !== undefined ? withoutServerCredentials({ ...process.env, ...spawnSpec.env }, envNames('CHAT_ID')) : turn?.guard ? withoutServerCredentials({ ...process.env, ...spawnSpec.env }) : { ...process.env, ...spawnSpec.env }), ...exportEnv({ JOB_ID: id }), ...chatEnv },
           stdin: spawnSpec.control === true || spawnSpec.stdin !== undefined ? 'pipe' : 'ignore',
           stdout: logFd,
           stderr: logFd,
@@ -906,7 +930,7 @@ export function createJobManager(options: JobManagerOptions = {}): JobManager {
 
     void finalizeJob(id, proc, record).catch(() => settleFailed(id, record).catch(() => {}))
 
-    if (turn !== null && params.threadRoot === undefined && !params.ephemeral) {
+    if (turn !== null && params.threadRoot === undefined && !params.ephemeral && params.askChat === undefined) {
       await recordRecentBot(role ?? PHASE1_ROLE, turn.id, dir).catch((error: unknown) => console.error(`recent bots not saved: ${error instanceof Error ? error.message : String(error)}`))
     }
     return { ok: true, job: record }

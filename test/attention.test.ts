@@ -82,3 +82,7 @@ test('chatOfJob points chat turns at their thread root and agent jobs at their c
   expect(chatOfJob({ purpose: undefined, threadRoot: 'j1', chatId: 'root2' })).toBe('root2')
   expect(chatOfJob({ purpose: undefined, threadRoot: 'j1', chatId: undefined })).toBeNull()
 })
+
+test('chatOfJob keys a bot-to-bot turn to the asking chat', () => {
+  expect(chatOfJob({ purpose: 'chat', threadRoot: 'ask-1', chatId: undefined, askChat: 'chat-1' })).toBe('chat-1')
+})

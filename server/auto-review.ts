@@ -23,7 +23,7 @@ export function buildReviewPrompt(source: JobRecord): string {
 }
 
 export function shouldAutoReview(record: JobRecord, allJobs: readonly JobRecord[], roles: EngineRoles): boolean {
-  if (record.workflowRunId || record.purpose === 'workflow-design') return false
+  if (record.workflowRunId || record.purpose === 'workflow-design' || record.askChat !== undefined) return false
   const { execute } = roles
   if (record.status !== 'done' || record.engine !== execute.engine || record.reviewOf !== null) return false
   if (record.diffStat === null || record.diffStat.trim() === '') return false

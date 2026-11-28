@@ -594,3 +594,11 @@ describe('createChatFlusher', () => {
     await settled(manager, turns[0]!.id)
   })
 })
+
+test('project memory skips bot-to-bot threads', async () => {
+  const chat = (id: string, extra: Partial<JobRecord>): JobRecord => ({ ...base, id, purpose: 'chat', project: '/p', label: `Chat ${id}`, threadRoot: id, chatId: undefined, startedAt: 10, ...extra })
+  const jobs = [chat('root', { bot: 'super-dev' }), chat('ask', { bot: 'super-dev', label: 'Asked Super Dev', askChat: 'root' })]
+  const memory = await projectMemory(jobs, '/p', 'x', async () => '', 'super-dev')
+  expect(memory).toContain('Chat root')
+  expect(memory).not.toContain('Asked Super Dev')
+})

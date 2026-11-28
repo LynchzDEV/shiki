@@ -15,6 +15,7 @@ export function attentionEvents(store: AttentionStore) {
       await store.raise({ key: attentionKey.needs(root.id), kind: 'needs', title: root.label, detail, command: null, chatId: root.id, jobId: null, requestId: null })
     },
     started: async (record: JobRecord): Promise<void> => {
+      if (record.askChat !== undefined) return
       const chat = chatOfJob(record)
       if (chat === null || (record.purpose === 'chat' && record.source === 'agent')) return
       await store.resolve(attentionKey.needs(chat))

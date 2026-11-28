@@ -1,7 +1,7 @@
 import { Elysia } from 'elysia'
 
 import { requireLocal } from '../auth'
-import type { JobManager, JobRecord } from '../jobs'
+import { hiddenThread, type JobManager, type JobRecord } from '../jobs'
 import { blockClock, type BlockClock, type TokenSampler } from '../meta'
 import type { QuotaComposite } from '../quota'
 import { quotaCache, tokenSampler } from './quota'
@@ -32,7 +32,7 @@ export function metaSnapshot(manager: JobManager, deps: MetaDeps): Promise<MetaR
     source: 'live' as const,
     blockClock: blockClock(composite.claude.available ? composite.claude.resetsAt : null, deps.now()),
     tokPerMin: deps.sampler.tokensPerMin(),
-    reviewCount: countPendingReviews(manager.listJobs().filter((job) => job.ephemeral !== true)),
+    reviewCount: countPendingReviews(manager.listJobs().filter((job) => !hiddenThread(job))),
   }))
 }
 

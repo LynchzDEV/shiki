@@ -2306,4 +2306,108 @@ describe('bot turn tokens', () => {
     expect(dequeue.status).toBe(403)
     expect(await dequeue.json()).toEqual({ error: OWN_CHAT_ONLY })
   })
+
+  const superDev = (overrides: Partial<Bot> = {}): Bot => bizGrill({ id: 'super-dev', name: 'Super Dev', description: 'Answers technical questions', kind: 'general', roles: ['biz'], ...overrides })
+  const askThread = async (manager: JobManager, resolver: EngineResolver, rootId: string, extra: Record<string, unknown> = {}) =>
+    startChat(manager, resolver, { bot: 'super-dev', prompt: 'q', label: 'Asked Super Dev', askChat: rootId, askedBy: 'biz-grill', askTurn: rootId, askerName: 'Biz grill', permissionMode: 'ask', ...extra })
+
+  test('a bot-to-bot thread is listed only when asked for by its id', async () => {
+    await createBotStore().save(superDev())
+    const manager = createJobManager({ home: homedir() })
+    const app = buildApp(manager, echoResolver)
+    const root = await startChat(manager, echoResolver)
+    const ask = await askThread(manager, echoResolver, root.id)
+    const ids = async (path: string) => ((await (await app.handle(get(path))).json()) as { jobs: Array<{ id: string }> }).jobs.map(job => job.id)
+    expect(await ids('/api/jobs')).not.toContain(ask.id)
+    expect(await ids(`/api/jobs?chat=${ask.id}`)).toContain(ask.id)
+    expect(await ids(`/api/jobs?chat=${root.id}`)).not.toContain(ask.id)
+  })
+
+  test('a bot-to-bot turn carries only its own turn token', async () => {
+    await createBotStore().save(superDev())
+    const saved = { url: process.env.SKD_URL, token: process.env.SKD_TOKEN, chat: process.env.SKD_CHAT_ID }
+    Object.assign(process.env, { SKD_URL: 'http://x', SKD_TOKEN: 'leak', SKD_CHAT_ID: 'ambient-chat' })
+    try {
+      const manager = createJobManager({ home: homedir() })
+      const root = await startChat(manager, slowChats())
+      const resolver: EngineResolver = () => ({ cmd: '/bin/sh', args: ['-c', 'case "$SKD_TOKEN" in skt_*) echo kind=turn;; esac; echo "chat=${SKD_CHAT_ID:-none} url=$SKD_URL"; sleep 30'], env: {} })
+      const ask = await askThread(manager, resolver, root.id)
+      const principal = await turnPrincipal(new Request('http://x', { headers: await auth(ask.id) }), manager.getJob)
+      expect(principal !== null && principal !== 'invalid' && principal.chatId).toBe(ask.id)
+      await waitFor(async () => (await readFile(manager.logPath(ask.id), 'utf8')).includes('url='))
+      const log = await readFile(manager.logPath(ask.id), 'utf8')
+      expect(log).toContain('kind=turn')
+      expect(log).toContain('chat=none')
+      expect(log).toMatch(/url=http:\/\/127\.0\.0\.1:\d+/)
+      expect(log).not.toContain('leak')
+    } finally {
+      for (const [name, value] of [['SKD_URL', saved.url], ['SKD_TOKEN', saved.token], ['SKD_CHAT_ID', saved.chat]] as const) {
+        if (value === undefined) delete process.env[name]
+        else process.env[name] = value
+      }
+    }
+  })
+
+  test('a Full access asked bot runs in ask mode', async () => {
+    await createBotStore().save(superDev({ id: 'ops', name: 'Ops', tools: { read: true, edit: true, web: true } }))
+    const calls: EngineResolverParams[] = []
+    const manager = createJobManager({ home: homedir() })
+    const root = await startChat(manager, echoResolver)
+    await askThread(manager, capturingResolver(calls), root.id, { bot: 'ops', permissionMode: undefined })
+    expect(calls[0]!.permissionMode).toBe('ask')
+    expect(calls[0]!.toolGuard).toBeUndefined()
+  })
+
+  test("a bot-to-bot turn's token cannot start jobs", async () => {
+    await createBotStore().save(superDev())
+    const manager = createJobManager({ home: homedir() })
+    const app = buildApp(manager, slowChats())
+    const root = await startChat(manager, slowChats())
+    const ask = await askThread(manager, slowChats(), root.id)
+    const refused = await send(app, 'POST', '/api/jobs', await auth(ask.id), { engine: 'codex', cwd: repo, prompt: executionPlan('Build it'), label: 'Build it' })
+    expect(refused.status).toBe(403)
+    expect(await refused.json()).toEqual({ error: "A bot answering another bot can't start jobs." })
+  })
+
+  test('a bot-to-bot turn is told who asks, never the chat rules', async () => {
+    await createBotStore().save(superDev())
+    const calls: EngineResolverParams[] = []
+    const manager = createJobManager({ home: homedir() })
+    const root = await startChat(manager, echoResolver)
+    await askThread(manager, capturingResolver(calls), root.id)
+    expect(calls[0]!.coreRules).toStartWith('You are Super Dev, a bot in Shikidan.')
+    expect(calls[0]!.coreRules).toContain('Biz grill, another bot in Shikidan, is asking you')
+    expect(calls[0]!.coreRules).not.toContain('# Shikidan chat')
+  })
+
+  test("a bot-to-bot thread's next turn keeps its askChat and owner", async () => {
+    await createBotStore().save(superDev())
+    const manager = createJobManager({ home: homedir(), ownerRole: memberRole })
+    const root = await startChat(manager, echoResolver, { owner: 'u-2' })
+    const ask = await askThread(manager, capturingResolver([]), root.id, { owner: 'u-2' })
+    await waitFor(async () => manager.getJob(ask.id)?.status !== 'running')
+    const next = await manager.createJob({ purpose: 'chat', engine: 'claude', cwd: repo, prompt: 'q2', label: 'Asked Super Dev', threadRoot: ask.id, parentJobId: ask.id, resumeSessionId: 'sess-1' }, echoResolver)
+    expect(next.ok && next.job).toMatchObject({ askChat: root.id, owner: 'u-2' })
+  })
+
+  test("a person can't reply in a bot-to-bot thread", async () => {
+    await createBotStore().save(superDev())
+    const manager = createJobManager({ home: homedir() })
+    const app = buildApp(manager, capturingResolver([]))
+    const root = await startChat(manager, echoResolver)
+    const ask = await askThread(manager, capturingResolver([]), root.id)
+    await waitFor(async () => manager.getJob(ask.id)?.status !== 'running')
+    const reply = await send(app, 'POST', `/api/jobs/${ask.id}/reply`, {}, { message: 'hi' })
+    expect(reply.status).toBe(409)
+    expect(await reply.json()).toEqual({ error: 'Only the bot that asked writes in this thread.' })
+    expect((await (await app.handle(get(`/api/jobs/${ask.id}/thread`))).json()).canReply).toBe(false)
+  })
 })
+
+async function waitFor(condition: () => Promise<boolean>, timeoutMs = 3000): Promise<void> {
+  const deadline = Date.now() + timeoutMs
+  while (!(await condition())) {
+    if (Date.now() > deadline) throw new Error('condition not met in time')
+    await Bun.sleep(20)
+  }
+}

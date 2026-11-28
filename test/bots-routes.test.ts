@@ -929,3 +929,18 @@ describe('bot turn tokens', () => {
     }
   })
 })
+
+test("a bot-to-bot thread doesn't keep a removed bot pinned", async () => {
+  const store = createBotStore()
+  await store.save(storedBot({ id: 'super-dev', name: 'Super Dev', projects: [] }))
+  const manager = createJobManager()
+  const app = buildApp(manager)
+  expect((await send(app, 'PUT', '/api/roster', { pinned: ['super-dev'] })).status).toBe(200)
+  const root = await manager.createJob({ purpose: 'chat', engine: 'claude', cwd: repo, prompt: 'hi', label: 'Chat' }, noopResolver)
+  if (!root.ok) throw new Error(root.error)
+  const ask = await manager.createJob({ purpose: 'chat', bot: 'super-dev', engine: 'claude', cwd: repo, prompt: 'q', label: 'Asked Super Dev', askChat: root.job.id, askedBy: 'biz-grill', askTurn: root.job.id, askerName: 'Biz grill' }, noopResolver)
+  if (!ask.ok) throw new Error(ask.error)
+  expect((await send(app, 'DELETE', '/api/bots/super-dev')).status).toBe(200)
+  const roster = (await (await send(app, 'GET', '/api/roster')).json()) as { pinned: string[] }
+  expect(roster.pinned).not.toContain('super-dev')
+})

@@ -1,9 +1,10 @@
 import { describe, expect, spyOn, test } from 'bun:test'
 import { join } from 'node:path'
 
-import { botRules, shikiInstructions, type BotTurn } from '../server/bot-turn'
+import { askRules, botRules, shikiInstructions, type BotTurn } from '../server/bot-turn'
 import { CHAT_RULES, CHAT_STYLE_RULES, chatRules } from '../server/chat-profile'
 import type { EffectiveTools } from '../server/tool-policy'
+import { toolsSentence } from '../server/tool-guard'
 
 const RULES = '# Shikidan chat\nAnswer directly.'
 const NAME = 'You are Bot, a bot in Shikidan, talking with its owner.'
@@ -84,5 +85,32 @@ describe('shikiInstructions', () => {
     } finally {
       warn.mockRestore()
     }
+  })
+})
+
+describe('askRules', () => {
+  const allTools: EffectiveTools = { read: 'allowed', edit: 'allowed', web: 'allowed' }
+  const withTools = (base: BotTurn, effective: EffectiveTools): BotTurn => ({ ...base, tools: effective })
+
+  test('askRules names Shiki as the built-in guide', () => {
+    const rules = askRules(withTools(turn('The guide.\nMore of it.', null, true), allTools), 'Biz grill')
+    expect(rules).toStartWith('You are Shiki, the built-in guide to Shikidan.')
+    expect(rules).toContain('The guide.')
+    expect(rules).toContain('Biz grill, another bot in Shikidan, is asking you on behalf of its owner.')
+  })
+
+  test('askRules tells a guarded bot its project folders', () => {
+    const [p1, p2] = ['/work/api', '/work/web']
+    const guarded = withTools(turn('Read my notes.', tools(true, false, false), false, false, [p1, p2]), tools(true, false, false))
+    expect(askRules(guarded, 'Biz grill')).toContain(`Your project folders: ${p1}, ${p2}`)
+  })
+
+  test('askRules tells a Full access bot its tools', () => {
+    const full = withTools(turn('Be brief.', null), allTools)
+    const rules = askRules(full, 'Biz grill')
+    expect(rules).toContain(toolsSentence(allTools, 'you'))
+    expect(rules).not.toContain('Your project folders')
+    expect(rules).toContain(CHAT_STYLE_RULES)
+    expect(rules).not.toContain('# Shikidan chat')
   })
 })

@@ -1,7 +1,7 @@
 import { oneLine, parseThread, reportedJobOutcome } from './activity'
 import { SHIKIDAN_BOT_ID } from './bots'
 import type { ChatQueue, ChatQueueItem } from './chat-queue'
-import type { JobManager, JobRecord } from './jobs'
+import { hiddenThread, type JobManager, type JobRecord } from './jobs'
 import type { EngineResolver } from './jobs-engine-iface'
 import { replySessionId, threadChain, threadIsRunning, threadRootOf } from './threads'
 import { buildTurnTree, nearestSessionId } from './thread-tree'
@@ -113,7 +113,7 @@ const newestFirst = (left: JobRecord, right: JobRecord): number => right.started
 export async function projectMemory(jobs: readonly JobRecord[], project: string, exceptRoot: string, readLog: (id: string) => Promise<string>, bot: string): Promise<string> {
   const now = Date.now()
   const roots = jobs
-    .filter((job) => job.purpose === 'chat' && threadRootOf(job) === job.id && job.project === project && job.id !== exceptRoot && job.ephemeral !== true && (job.bot ?? SHIKIDAN_BOT_ID) === bot)
+    .filter((job) => job.purpose === 'chat' && threadRootOf(job) === job.id && job.project === project && job.id !== exceptRoot && !hiddenThread(job) && (job.bot ?? SHIKIDAN_BOT_ID) === bot)
     .sort(newestFirst)
     .slice(0, MEMORY_ITEMS)
   const lines: string[] = []

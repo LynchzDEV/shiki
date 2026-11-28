@@ -58,3 +58,11 @@ test('a permission request raises one item with the command, linked to its chat 
     { key: attentionKey.permission('t9', 'r2'), command: null },
   ])
 })
+
+test("a bot-to-bot turn starting keeps the chat's needs-you item", async () => {
+  const items = store()
+  const events = attentionEvents(items)
+  await events.needsYou(chatRoot, 'Needs you: Build it')
+  await events.started(job({ id: 'ask-turn', purpose: 'chat', threadRoot: 'ask-1', askChat: 'root1', source: 'user' }))
+  expect(items.list()).toMatchObject([{ key: attentionKey.needs('root1') }])
+})

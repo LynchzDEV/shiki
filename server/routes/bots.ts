@@ -4,7 +4,7 @@ import { z, ZodError } from 'zod'
 import { requireLocal } from '../auth'
 import { NOT_SHARED_ROLE, duplicateName, engineStatus, failureBody, isFailure, testRoleOf, toolNotInPreset, usableNow, validateBotInput, type EngineStatus } from '../bot-validation'
 import { PHASE1_ROLE, RECENT_BOTS_MAX, SHIKIDAN_BOT, createBotStore, readBotRecents, readRemovedBots, readRoster, recordRecentBot, resolveBot, resolveDraftBot, updateRoster, toolSwitches, missingProjects, engineTools, type Bot, type Roster } from '../bots'
-import type { JobManager } from '../jobs'
+import { hiddenThread, type JobManager } from '../jobs'
 import { engineSupportsResume, type EngineResolver } from '../jobs-engine-iface'
 import { PolicyError, effectiveTools, powerTag, readPolicy, setAccess, setReadProjects, type Access, type Policy } from '../tool-policy'
 import { MAX_TERMINAL_PINS, TERMINAL_PIN_KEY, TOO_MANY_TERMINALS } from '../terminal-pin-key'
@@ -44,7 +44,7 @@ async function entryFor(bot: Bot, store: ReturnType<typeof createBotStore>, poli
 }
 
 function botsWithChats(manager: JobManager): Set<string> {
-  const roots = manager.listJobs().filter(job => job.purpose === 'chat' && job.threadRoot === job.id && job.deletedAt === undefined && job.ephemeral !== true)
+  const roots = manager.listJobs().filter(job => job.purpose === 'chat' && job.threadRoot === job.id && job.deletedAt === undefined && !hiddenThread(job))
   return new Set(roots.map(root => root.bot ?? SHIKIDAN_BOT.id))
 }
 

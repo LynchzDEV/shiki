@@ -84,4 +84,14 @@ describe('GET /api/history', () => {
     const fresh = await (await app(0).handle(local())).json() as { items: HistoryItem[] }
     expect(fresh.items.some(item => item.kind === 'claude-history' && item.id === 'sess-late')).toBe(true)
   })
+  test('bot-to-bot threads are not in history', async () => {
+    const instance = new Elysia().use(historyRoutes({
+      manager: { listJobs: () => [chatRoot, { ...chatRoot, id: 'ask-1', threadRoot: 'ask-1', label: 'Asked Super Dev', askChat: 'c1' }] },
+      registry: { list: () => [], ended: () => [] },
+      projectsDir,
+      now: () => NOW,
+    }))
+    const { items } = await (await instance.handle(local())).json() as { items: HistoryItem[] }
+    expect(items.filter(item => item.kind === 'chat').map(item => item.id)).toEqual(['c1'])
+  })
 })
