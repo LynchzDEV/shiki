@@ -3,6 +3,7 @@ const MAX = 200
 const AT_LEAST = 'At least 10 characters.'
 const MISMATCH = 'The passwords don’t match.'
 const UNAVAILABLE = 'Sign-in isn’t available right now. Ask your admin to check Shikidan.'
+const WRONG_CURRENT = 'That isn’t your current password.'
 const unreachable = (host: string): string => `Can’t reach Shikidan at ${host}. Check it’s running, then try again.`
 const waitFor = (seconds: number): string => `Too many tries. Try again in ${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}.`
 
@@ -107,7 +108,7 @@ function build(): HTMLDialogElement {
       return
     }
     const message = typeof payload.error === 'string' ? payload.error : response.statusText
-    if (response.status === 401) { current.input.value = ''; fail(message, current) }
+    if (response.status === 401) { current.input.value = ''; fail(WRONG_CURRENT, current) }
     else if (response.status === 429) fail(waitFor(typeof payload.retryAfter === 'number' ? Math.ceil(payload.retryAfter) : 60))
     else if (response.status === 503) fail(UNAVAILABLE)
     else if (response.status === 400 && message === AT_LEAST) fail(message, next)

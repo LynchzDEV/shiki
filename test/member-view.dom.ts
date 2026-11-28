@@ -194,7 +194,7 @@ test.if(isBiz)('Dark theme flips the theme and remembers it', () => {
   closeMenu()
 })
 
-test.if(isBiz)('Change password checks the fields, keeps you signed in and gives the generic error for a wrong current password', async () => {
+test.if(isBiz)('Change password checks the fields, keeps you signed in and says when the current password is wrong', async () => {
   openMenu()
   item('Change password').click()
   const dialog = byId<HTMLDialogElement>('change-password')
@@ -226,7 +226,7 @@ test.if(isBiz)('Change password checks the fields, keeps you signed in and gives
   save.click()
   await flush()
   expect(requests.filter(request => request === 'POST /api/auth/password')).toHaveLength(1)
-  expect(byId('pw-current-help').textContent).toBe('That email and password don’t match.')
+  expect(byId('pw-current-help').textContent).toBe('That isn’t your current password.')
   expect(byId<HTMLInputElement>('pw-current').value).toBe('')
   expect(byId('pw-current').getAttribute('aria-invalid')).toBe('true')
   expect(doc.activeElement).toBe(byId('pw-current'))
