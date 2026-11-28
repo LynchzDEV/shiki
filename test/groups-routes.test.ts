@@ -357,6 +357,17 @@ describe('group routes', () => {
     expect((await t.call('PATCH', `/api/jobs/${chat}`, { cookie: await t.as('lena'), body: { label: 'mine now' } })).status).toBe(409)
   })
 
+  test('a group message is at most 4000 characters', async () => {
+    const t = await setup()
+    const id = await makeGroup(t)
+    const tooLong = `@Biz grill bot ${'x'.repeat(4000)}`
+    expect(await json(await t.call('POST', `/api/groups/${id}/chats`, { cookie: await t.as('mai'), body: { message: tooLong } }))).toEqual({ status: 400, body: { error: 'A group message is at most 4000 characters.' } })
+    const chat = await openChat(t, id, 'mai', `@Biz grill bot ${'x'.repeat(4000 - 15)}`)
+    expect(await json(await t.call('POST', `/api/jobs/${chat}/reply`, { cookie: await t.as('lena'), body: { message: tooLong } }))).toEqual({ status: 400, body: { error: 'A group message is at most 4000 characters.' } })
+    expect((await t.call('POST', `/api/jobs/${chat}/reply`, { cookie: await t.as('lena'), body: { message: 'x'.repeat(4000) } })).status).toBe(202)
+    await idle(t, chat)
+  })
+
   test('a group chat refuses agents and workflows', async () => {
     const t = await setup()
     const chat = await openChat(t, await makeGroup(t))

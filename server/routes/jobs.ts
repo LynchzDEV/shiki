@@ -9,7 +9,7 @@ import { ADMINS_ONLY, gate, principalOf, type Principal } from '../gate'
 import { CHAT_OWNER_ONLY, GROUP_NO_AGENTS, GROUP_PEOPLE_ONLY, botOwnerOf, canDeleteGroupChat, canRead, canReadChat, canStopGroupChat, canUseGroup, canWrite, canWriteChat, firstAdminNow, firstNameOf, groupPeople, isMember, jobOwnership, memberReadsJob, onlyOwnerCanReply, onlyOwnerChangesGroup, ownerOf, recentsKey, type JobOwnership } from '../ownership'
 import { createGroupStore, type Group, type GroupStore } from '../groups'
 import { groupCast, lastSpeaker, NO_BOT_AWAKE } from '../group-flush'
-import { speakersFor } from '../group-route'
+import { GROUP_MESSAGE_TOO_LONG, ITEM_MAX, speakersFor } from '../group-route'
 import { threadGroup } from '../group-view'
 import { personalBotRefusal } from './bots'
 import { liveSignal } from '../live-connections'
@@ -815,6 +815,10 @@ export function jobsRoutes(manager: JobManager, resolver: EngineResolver, option
         return { error: 'Only the bot that asked writes in this thread.' }
       }
       if (threadHead?.group !== undefined) {
+        if (message.length > ITEM_MAX) {
+          set.status = 400
+          return { error: GROUP_MESSAGE_TOO_LONG }
+        }
         const payload = body as { from?: unknown; images?: unknown } | null
         const refusal = payload?.from !== undefined ? GROUP_NO_EDITS : Array.isArray(payload?.images) && payload.images.length > 0 ? GROUP_NO_IMAGES : null
         const group = refusal === null ? await groups.get(threadHead.group) : null

@@ -4,6 +4,7 @@ import type { PublicUser } from '../auth-plugin'
 import { botUsableBy, readRemovedBots, resolveBot, type createBotStore } from '../bots'
 import { gate, principalOf, type Principal } from '../gate'
 import { startGroupChat, type GroupFlushDeps } from '../group-flush'
+import { GROUP_MESSAGE_TOO_LONG, ITEM_MAX } from '../group-route'
 import { groupBotViews, groupChatCount, type BotView } from '../group-view'
 import { checkGroup, GroupError, mergeGroup, type Group, type GroupPatch, type GroupStore } from '../groups'
 import { canEditGroup, canSeeGroup, canUseGroup, GROUP_PEOPLE_ONLY, groupPeople, onlyOwnerChangesGroup } from '../ownership'
@@ -152,6 +153,7 @@ export function groupsRoutes(deps: GroupsDeps) {
     .post('/api/groups/:id/chats', async ({ params, body, request, set }) => {
       const message = typeof (body as { message?: unknown } | null)?.message === 'string' ? (body as { message: string }).message.trim() : ''
       if (message === '') return refused(set, 400, 'message is required')
+      if (message.length > ITEM_MAX) return refused(set, 400, GROUP_MESSAGE_TOO_LONG)
       const principal = principalOf(request)
       const group = await deps.groups.get(params.id)
       if (group === null || !canSeeGroup(principal, group)) return refused(set, 404, NOT_FOUND)

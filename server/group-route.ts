@@ -5,6 +5,7 @@ export { joinNames }
 
 export const GROUP_RULE = 'Answer only what you are asked. The other bots in this group answer for themselves. You can’t start agents or workflows from a group chat.'
 export const ITEM_MAX = 4000
+export const GROUP_MESSAGE_TOO_LONG = `A group message is at most ${ITEM_MAX} characters.`
 export const ITEMS_MAX = 24_000
 
 export type GroupBot = { id: string; name: string; awake: boolean }
