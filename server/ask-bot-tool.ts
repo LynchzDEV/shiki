@@ -43,7 +43,8 @@ export async function askBotCall(ask: BridgeAsk, args: AskArgs, deps: AskCallDep
     method: 'POST',
     headers: { authorization: `Bearer ${ask.token}`, 'content-type': 'application/json' },
     body: JSON.stringify(args),
-  })
+  }).catch(() => null)
+  if (started === null) return { text: `${NOT_ASKED}Shikidan didn't answer. Try again in a moment.`, isError: true }
   if (!started.ok) return { text: `${NOT_ASKED}${await errorOf(started)}`, isError: true }
   const { turn } = await started.json() as { turn: string }
   for (;;) {

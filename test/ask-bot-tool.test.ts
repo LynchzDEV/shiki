@@ -55,6 +55,12 @@ describe('askBotCall', () => {
     expect(await call([Response.json({ ...DONE, answer: '' })]).result).toEqual({ text: 'Super Dev answered without any text.', isError: false })
   })
 
+  test("a server that can't be reached when asking comes back as a Not asked error, so the owner still sees the call", async () => {
+    const fake = fakeFetch([new Error('connection refused')])
+    expect(await askBotCall(ASK, { bot: 'super-dev', question: 'q' }, { fetch: fake.fetch, waitMs: async () => {} }))
+      .toEqual({ text: "Not asked: Shikidan didn't answer. Try again in a moment.", isError: true })
+  })
+
   test('a server restart mid-wait is retried', async () => {
     const { result } = call([new Error('connection refused'), new Response('down', { status: 503 }), Response.json(DONE)])
     expect(await result).toEqual({ text: 'Mostly yes.', isError: false })

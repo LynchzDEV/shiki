@@ -192,7 +192,9 @@ export function createBotAsks(deps: AskDeps) {
     const refused = await askRefusal(deps.dir, asker, role, input.targetId)
     if (refused !== null) return fail(403, refused)
     const run = (chains.get(input.chatId) ?? Promise.resolve()).then(() => startInChain(root, asker, role, question, input))
-    chains.set(input.chatId, run.catch(() => {}))
+    const queued = run.then(() => {}, () => {})
+    chains.set(input.chatId, queued)
+    void queued.then(() => { if (chains.get(input.chatId) === queued) chains.delete(input.chatId) })
     return run
   }
 
