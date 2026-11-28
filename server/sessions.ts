@@ -8,6 +8,7 @@ import { DIR_MODE, configDir } from './secrets'
 import { atomicJson } from './workflows'
 
 export const SESSION_COOKIE = 'skd_session'
+export const TAILNET_SESSION_COOKIE = `__Host-${SESSION_COOKIE}`
 export const SESSION_MS = 604_800_000
 export const TOUCH_MS = 60_000
 export const MAX_SESSIONS_PER_USER = 20
@@ -159,20 +160,22 @@ export async function createSessionStore(options: { file?: string; clock?: () =>
   }
 }
 
+const cookieName = (request: Request): string => proxied(request) ? TAILNET_SESSION_COOKIE : SESSION_COOKIE
 const secureFlag = (request: Request): string => proxied(request) ? '; Secure' : ''
 
 export function sessionCookie(token: string, request: Request): string {
-  return `${SESSION_COOKIE}=${token}; ${COOKIE_FLAGS}; Max-Age=${SESSION_MS / 1000}${secureFlag(request)}`
+  return `${cookieName(request)}=${token}; ${COOKIE_FLAGS}; Max-Age=${SESSION_MS / 1000}${secureFlag(request)}`
 }
 
 export function clearedCookie(request: Request): string {
-  return `${SESSION_COOKIE}=; ${COOKIE_FLAGS}; Max-Age=0${secureFlag(request)}`
+  return `${cookieName(request)}=; ${COOKIE_FLAGS}; Max-Age=0${secureFlag(request)}`
 }
 
 export function cookieToken(request: Request): string | null {
+  const name = cookieName(request)
   for (const part of (request.headers.get('cookie') ?? '').split(';')) {
     const at = part.indexOf('=')
-    if (at !== -1 && part.slice(0, at).trim() === SESSION_COOKIE) return part.slice(at + 1).trim() || null
+    if (at !== -1 && part.slice(0, at).trim() === name) return part.slice(at + 1).trim() || null
   }
   return null
 }

@@ -261,14 +261,14 @@ describe('session cookie', () => {
     expect(sessionCookie('t', new Request('http://127.0.0.1:7777/'))).toBe('skd_session=t; Path=/; HttpOnly; SameSite=Strict; Max-Age=604800')
   })
 
-  test('a proxied sign-in sets Secure', () => {
-    expect(sessionCookie('t', proxiedRequest())).toBe('skd_session=t; Path=/; HttpOnly; SameSite=Strict; Max-Age=604800; Secure')
-    expect(sessionCookie('t', new Request('http://127.0.0.1:7777/', { headers: { 'tailscale-user-login': 'aiko@example.com' } }))).toBe('skd_session=t; Path=/; HttpOnly; SameSite=Strict; Max-Age=604800; Secure')
+  test('a proxied sign-in sets Secure under the __Host- name', () => {
+    expect(sessionCookie('t', proxiedRequest())).toBe('__Host-skd_session=t; Path=/; HttpOnly; SameSite=Strict; Max-Age=604800; Secure')
+    expect(sessionCookie('t', new Request('http://127.0.0.1:7777/', { headers: { 'tailscale-user-login': 'aiko@example.com' } }))).toBe('__Host-skd_session=t; Path=/; HttpOnly; SameSite=Strict; Max-Age=604800; Secure')
   })
 
   test('the cleared cookie has the same flags and no age', () => {
     expect(clearedCookie(new Request('http://127.0.0.1:7777/'))).toBe('skd_session=; Path=/; HttpOnly; SameSite=Strict; Max-Age=0')
-    expect(clearedCookie(proxiedRequest())).toBe('skd_session=; Path=/; HttpOnly; SameSite=Strict; Max-Age=0; Secure')
+    expect(clearedCookie(proxiedRequest())).toBe('__Host-skd_session=; Path=/; HttpOnly; SameSite=Strict; Max-Age=0; Secure')
   })
 
   test('cookieToken reads skd_session among other cookies', () => {
@@ -278,6 +278,13 @@ describe('session cookie', () => {
     expect(cookieToken(withCookie('not_skd_session=abc; a=1'))).toBeNull()
     expect(cookieToken(withCookie('skd_session='))).toBeNull()
     expect(cookieToken(new Request('http://127.0.0.1:7777/'))).toBeNull()
+    expect(cookieToken(withCookie('__Host-skd_session=abc'))).toBeNull()
+  })
+
+  test('a proxied request reads only the __Host- cookie, so a sibling tailnet host cannot plant one', () => {
+    const proxiedWith = (cookie: string) => proxiedRequest({ cookie })
+    expect(cookieToken(proxiedWith('skd_session=planted; __Host-skd_session=abc'))).toBe('abc')
+    expect(cookieToken(proxiedWith('skd_session=planted'))).toBeNull()
   })
 
   test('loginOf reads the tailnet login only from a proxied request', () => {
