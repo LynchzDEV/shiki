@@ -2,7 +2,7 @@ import { realpath } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { basename } from 'node:path'
 import { Elysia } from 'elysia'
-import { requireLocal } from '../auth'
+import { gate } from '../gate'
 import { chatHome } from '../chat-home'
 import { rankFiles, listProjectFiles } from '../chat-files'
 import type { JobManager } from '../jobs'
@@ -22,7 +22,7 @@ async function realHome(home: string): Promise<string> {
 export function chatRoutes(deps: ChatDeps): Elysia {
   const home = () => realHome(deps.home ?? homedir())
   return new Elysia()
-    .onBeforeHandle(requireLocal)
+    .onBeforeHandle(gate)
     .get('/api/chat/home', async () => chatHome(await readConfig(), deps.knownDirectories(), await home()))
     .put('/api/chat/home', async ({ body, set }) => {
       const path = typeof (body as { path?: unknown } | null)?.path === 'string' ? (body as { path: string }).path.trim() : ''

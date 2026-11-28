@@ -1,6 +1,7 @@
 import { Elysia } from 'elysia'
 import { z } from 'zod'
-import { requireLocal } from '../auth'
+import { gate } from '../gate'
+import { liveSignal } from '../live-connections'
 import { fromBrowser } from '../local-access'
 import { BUILTIN_AGENTS, CONNECTION_PRESETS, connectionSchema, createConnectionStore, type AgentConnection } from '../agent-connections'
 import { modelDiscovery, spawnBridge, type ModelDiscovery } from '../model-discovery'
@@ -60,7 +61,7 @@ async function saveConnection(connections: ReturnType<typeof createConnectionSto
 export function studioRoutes(store: WorkflowStore, runner: WorkflowRunner, builder?: WorkflowBuilder, events?: RunEvents, jobs?: () => JobRecord[], discovery: ModelDiscovery = modelDiscovery()) {
   const connections = createConnectionStore()
   return new Elysia()
-    .onBeforeHandle(requireLocal)
+    .onBeforeHandle(gate)
     .onError(({ error, set }) => {
       set.status = error instanceof RunActionError ? error.status : 400
       return { error: error instanceof Error ? error.message : 'Studio request failed' }
@@ -122,7 +123,7 @@ export function studioRoutes(store: WorkflowStore, runner: WorkflowRunner, build
     .get('/api/studio/events', ({ query, request }) => {
       if (!events || !jobs) throw new Error('Live updates unavailable')
       const scope = { chat: query.chat || undefined, terminal: query.terminal || undefined, run: query.run || undefined }
-      return eventStreamResponse(events, () => scopeSnapshot(runner.list(), jobs(), scope), request.signal)
+      return eventStreamResponse(events, () => scopeSnapshot(runner.list(), jobs(), scope), liveSignal(request))
     })
     .get('/api/studio/runs', ({ query }) => ({ runs: runner.list()
       .filter(run => (!query.chat || run.chatId === query.chat) && (!query.terminal || run.terminalId === query.terminal))

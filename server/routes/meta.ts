@@ -1,6 +1,6 @@
 import { Elysia } from 'elysia'
 
-import { requireLocal } from '../auth'
+import { gate } from '../gate'
 import { hiddenThread, type JobManager, type JobRecord } from '../jobs'
 import { blockClock, type BlockClock, type TokenSampler } from '../meta'
 import type { QuotaComposite } from '../quota'
@@ -42,5 +42,5 @@ export function metaRoutes(manager: JobManager, deps: Partial<MetaDeps> = {}): E
     sampler: deps.sampler ?? tokenSampler,
     now: deps.now ?? Date.now,
   }
-  return new Elysia().onBeforeHandle(requireLocal).get('/api/meta', () => metaSnapshot(manager, resolved))
+  return new Elysia().onBeforeHandle(gate).get('/api/meta', () => metaSnapshot(manager, resolved))
 }

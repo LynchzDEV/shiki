@@ -2,7 +2,7 @@ import { Elysia } from 'elysia'
 import { z } from 'zod'
 
 import { auditSettings } from '../audit-log'
-import { requireLocal } from '../auth'
+import { gate } from '../gate'
 import { actorSchema, HUMAN } from '../card-toolbox'
 import { isMessageName, listMessages, MAX_MESSAGE, resetMessage, setMessage } from '../messages'
 import { clearOverlay, FLOW_ID, overlayNodeOf, readFlowOverlay, setOverlayNode } from '../plugins/flow-overlays'
@@ -45,7 +45,7 @@ const MESSAGE_RULE = `Send { actor, text }: actor is a short lowercase name such
 
 export function humanSettingsRoutes() {
   return new Elysia()
-    .onBeforeHandle(requireLocal)
+    .onBeforeHandle(gate)
     .get('/api/messages', () => ({ messages: listMessages() }))
     .put('/api/messages/:name', ({ params, body, set }) => {
       if (!isMessageName(params.name)) { set.status = 404; return { error: `No message ${params.name}` } }

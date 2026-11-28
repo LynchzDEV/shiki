@@ -1,6 +1,6 @@
 import { Elysia } from 'elysia'
 
-import { requireLocal } from '../auth'
+import { gate } from '../gate'
 import { ENGINE_NAMES, MAX_MODEL_LENGTH } from '../engines'
 import { type AppConfig, type EngineRoles, isRoleName, MAX_ROLES, RESERVED_ROLE_NAMES, type RoleAssignment, readConfig, writeConfig } from '../secrets'
 import { createConnectionStore } from '../agent-connections'
@@ -71,7 +71,7 @@ export async function rolesView(): Promise<RolesView> {
 }
 
 export const rolesRoutes = new Elysia()
-  .onBeforeHandle(requireLocal)
+  .onBeforeHandle(gate)
   .get('/api/roles', () => rolesView())
   .post('/api/roles', async ({ body, set }) => {
     const parsed = parseRoles(body, [...ENGINE_NAMES, ...(await createConnectionStore().list()).map(connection => connection.id)])
@@ -88,7 +88,7 @@ export const rolesRoutes = new Elysia()
   })
 
 export const flowApprovalRoutes = new Elysia()
-  .onBeforeHandle(requireLocal)
+  .onBeforeHandle(gate)
   .get('/api/flow-approval', async () => ({ flowApproval: (await readConfig()).flowApproval }))
   .put('/api/flow-approval', async ({ body, set }) => {
     const value = (body as { flowApproval?: unknown } | null)?.flowApproval

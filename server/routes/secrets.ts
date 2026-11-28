@@ -1,6 +1,6 @@
 import { Elysia } from 'elysia'
 
-import { requireLocal } from '../auth'
+import { gate } from '../gate'
 import type { JobRecord } from '../jobs'
 import { SECRETS_PEOPLE_ONLY, turnPrincipal } from '../turn-tokens'
 import {
@@ -89,7 +89,7 @@ export async function applyPatch(
 
 export function secretsRoutes(webhookCleared: () => Promise<void>, getJob: (id: string) => JobRecord | undefined = () => undefined): Elysia {
   return new Elysia()
-    .onBeforeHandle(requireLocal)
+    .onBeforeHandle(gate)
     .onBeforeHandle(async ({ request, set }) => {
       if (request.method === 'GET' || (await turnPrincipal(request, getJob)) === null) return
       set.status = 403

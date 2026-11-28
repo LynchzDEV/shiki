@@ -1,7 +1,7 @@
 import { Elysia } from 'elysia'
 import { z, ZodError } from 'zod'
 
-import { requireLocal } from '../auth'
+import { gate } from '../gate'
 import { NOT_SHARED_ROLE, duplicateName, engineStatus, failureBody, isFailure, testRoleOf, toolNotInPreset, usableNow, validateBotInput, type EngineStatus } from '../bot-validation'
 import { DEFAULT_LIMITS, PHASE1_ROLE, RECENT_BOTS_MAX, SHIKIDAN_BOT, createBotStore, readBotRecents, readRemovedBots, readRoster, recordRecentBot, resolveBot, resolveDraftBot, takesBotQuestions, updateRoster, toolSwitches, engineTools, type Bot, type Roster } from '../bots'
 import { hiddenThread, type JobManager } from '../jobs'
@@ -83,7 +83,7 @@ export function botsRoutes(manager: JobManager, resolver: EngineResolver, knownD
     return Promise.all(bots.map(bot => entryFor(bot, store(), policy, status, known)))
   }
   return new Elysia()
-    .onBeforeHandle(requireLocal)
+    .onBeforeHandle(gate)
     .get('/api/bots', async () => {
       const all = await entries(await store().list())
       const usable = new Set(all.filter(bot => bot.usable).map(bot => bot.id))

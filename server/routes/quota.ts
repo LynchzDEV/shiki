@@ -1,6 +1,6 @@
 import { Elysia } from 'elysia'
 
-import { requireLocal } from '../auth'
+import { gate } from '../gate'
 import { createTokenSampler, type TokenSampler } from '../meta'
 import { createQuotaCache, type ExternalSession, fetchQuotaComposite, type QuotaComposite } from '../quota'
 import { readSecrets } from '../secrets'
@@ -18,7 +18,7 @@ export const quotaCache = createQuotaCache<QuotaComposite>(async () => {
 
 export function quotaRoutes(deps: { externalSessions: () => Promise<ExternalSession[]> }) {
   return new Elysia()
-    .onBeforeHandle(requireLocal)
+    .onBeforeHandle(gate)
     .get('/api/quota', () => quotaCache.get())
     .get('/api/sessions/external', async () => ({ sessions: await deps.externalSessions() }))
 }

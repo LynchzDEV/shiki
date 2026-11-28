@@ -1,0 +1,188 @@
+import { afterEach, describe, expect, test } from 'bun:test'
+import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+
+import { Elysia } from 'elysia'
+
+import { allowMember } from '../server/gate'
+import { closeUser } from '../server/live-connections'
+import { createQueueStore } from '../server/queue-store'
+import { queueRoutes } from '../server/routes/queue'
+import { CLOSE_SIGNED_OUT } from '../server/routes/terminals'
+import { closeTeamApps, teamApp, type TeamApp } from './support/team-app'
+
+afterEach(closeTeamApps)
+
+const PUBLIC_ROUTES = ['GET /api/health', 'GET /js/:file', 'GET /sw.js', 'GET /', 'GET /lanes', 'GET /dispatch', 'GET /terminals', 'GET /review', 'GET /settings', 'GET /studio', 'POST /api/auth/login', 'GET /*']
+
+const routeKey = (route: { method: string; path: string }) => `${route.method} ${route.path}`
+const filled = (path: string) => path.replaceAll(/:[a-zA-Z]+/g, 'x').replace('*', 'x')
+const httpRoutes = (team: TeamApp) => team.app.routes.filter(route => route.method !== 'WS')
+
+describe('team mode on: every entry point is gated', () => {
+  test('team on: no session gives 401 on GET /api/jobs', async () => {
+    const team = await teamApp()
+    const response = await team.call('GET', '/api/jobs')
+    expect(response.status).toBe(401)
+    expect(await response.json()).toEqual({ error: 'Sign in first.' })
+  })
+
+  test('every route answers 401 without credentials', async () => {
+    const team = await teamApp()
+    const keys = new Set(httpRoutes(team).map(routeKey))
+    expect(PUBLIC_ROUTES.filter(key => !keys.has(key))).toEqual(['POST /api/auth/login'])
+    const leaks: string[] = []
+    for (const route of httpRoutes(team)) {
+      if (PUBLIC_ROUTES.includes(routeKey(route))) continue
+      const response = await team.call(route.method, filled(route.path))
+      if (response.status !== 401 || response.headers.get('x-skd-auth') !== 'signin') leaks.push(`${routeKey(route)} → ${response.status}`)
+    }
+    expect(leaks).toEqual([])
+  })
+
+  test('a member reaches only the allowlisted routes', async () => {
+    const team = await teamApp()
+    const cookie = await team.signIn('mai@kumo.co', 'long-password-2')
+    const leaks: string[] = []
+    for (const route of httpRoutes(team)) {
+      if (PUBLIC_ROUTES.includes(routeKey(route)) || allowMember(route.path, route.method, 'biz')) continue
+      const response = await team.call(route.method, filled(route.path), { cookie })
+      const body = await response.json().catch(() => null)
+      if (response.status !== 403 || response.headers.get('x-skd-auth') !== 'role' || (body as { error?: string } | null)?.error !== 'Admins only.') leaks.push(`${routeKey(route)} → ${response.status}`)
+    }
+    expect(leaks).toEqual([])
+  })
+
+  test('a biz user cannot call /api/plugins', async () => {
+    const team = await teamApp()
+    const response = await team.call('POST', '/api/plugins/clickup-board/call', { cookie: await team.signIn('mai@kumo.co', 'long-password-2'), body: { method: 'x' } })
+    expect(response.status).toBe(403)
+  })
+
+  test('a dev user opens a terminal only after the switch is on', async () => {
+    const team = await teamApp()
+    const cookie = await team.signIn('ravi@kumo.co', 'long-password-3')
+    const refused = await team.call('POST', '/api/terminals', { cookie, body: {} })
+    expect(refused.status).toBe(403)
+    expect(await refused.json()).toEqual({ error: 'Terminals are off for your role.' })
+    expect((await team.call('PUT', '/api/policy', { bearer: team.bearer, body: { role: 'dev', tool: 'terminal', access: 'allowed' } })).status).toBe(200)
+    expect((await team.call('POST', '/api/terminals', { cookie, body: {} })).status).not.toBe(403)
+  })
+
+  test('a failing plugin refuses browser requests once the cache expires, while the CLI token works', async () => {
+    const team = await teamApp()
+    const cookie = await team.signIn('mai@kumo.co', 'long-password-2')
+    expect((await team.call('GET', '/api/jobs', { cookie })).status).toBe(200)
+    team.fake.fail(true)
+    expect((await team.call('GET', '/api/jobs', { cookie })).status).toBe(200)
+    team.clock.now += 31_000
+    const refused = await team.call('GET', '/api/jobs', { cookie })
+    expect(refused.status).toBe(503)
+    expect(await refused.json()).toEqual({ error: 'Sign-in is unavailable.' })
+    expect(refused.headers.get('set-cookie')).toBeNull()
+    expect((await team.call('GET', '/api/jobs', { bearer: team.bearer })).status).toBe(200)
+  })
+
+  test('a disabled plugin shuts the gate on the next request', async () => {
+    const team = await teamApp()
+    const cookie = await team.signIn('mai@kumo.co', 'long-password-2')
+    expect((await team.call('GET', '/api/jobs', { cookie })).status).toBe(200)
+    team.fake.disable()
+    expect((await team.call('GET', '/api/jobs', { cookie })).status).toBe(503)
+  })
+
+  test('a session request with a foreign Origin is refused', async () => {
+    const team = await teamApp()
+    const response = await team.call('GET', '/api/jobs', { cookie: await team.signIn('aiko@kumo.co', 'long-password-1'), headers: { origin: 'http://evil.example' } })
+    expect(response.status).toBe(403)
+    expect(await response.json()).toEqual({ error: 'local access only' })
+  })
+
+  test('team mode off keeps today’s open access', async () => {
+    const team = await teamApp({ on: false })
+    expect((await team.call('GET', '/api/jobs')).status).toBe(200)
+    expect((await team.call('GET', '/api/secrets')).status).toBe(200)
+  })
+
+  test('an open stream ends when its person is closed', async () => {
+    const team = await teamApp()
+    const response = await team.call('GET', '/api/attention/stream', { cookie: await team.signIn('aiko@kumo.co', 'long-password-1') })
+    expect(response.status).toBe(200)
+    const reader = response.body!.getReader()
+    await reader.read()
+    closeUser('u-1')
+    const ended = await Promise.race([(async () => { while (!(await reader.read()).done) {} return true })(), Bun.sleep(2000).then(() => false)])
+    expect(ended).toBe(true)
+  })
+})
+
+describe('the terminal socket in team mode', () => {
+  type Socket = { opened: Promise<void>; closed: Promise<number> }
+
+  function openSocket(port: number, id: string, cookie: string): Socket {
+    const socket = new WebSocket(`ws://127.0.0.1:${port}/ws/terminal/${id}`, { headers: { host: `127.0.0.1:${port}`, origin: `http://127.0.0.1:${port}`, cookie } } as unknown as string[])
+    let resolveClosed: (code: number) => void = () => {}
+    const closed = new Promise<number>(resolve => { resolveClosed = resolve })
+    const opened = new Promise<void>((resolve, reject) => {
+      socket.addEventListener('open', () => resolve())
+      socket.addEventListener('error', () => reject(new Error('socket errored before open')))
+    })
+    socket.addEventListener('close', event => resolveClosed(event.code))
+    return { opened, closed }
+  }
+
+  async function withTerminal(team: TeamApp, work: (port: number, id: string) => Promise<void>): Promise<void> {
+    const listening = team.app.listen({ hostname: '127.0.0.1', port: 0 })
+    const port = listening.server!.port!
+    const created = await (await team.call('POST', '/api/terminals', { bearer: team.bearer, body: { engine: 'claude', cwd: team.home } })).json() as { terminal?: { id: string }; id?: string }
+    const id = created.terminal?.id ?? created.id!
+    try {
+      await work(port, id)
+    } finally {
+      await team.call('DELETE', `/api/terminals/${id}`, { bearer: team.bearer })
+      void listening.stop(true)
+    }
+  }
+
+  test('the terminal socket refuses biz and lets an allowed dev in', async () => {
+    const team = await teamApp()
+    await team.call('PUT', '/api/policy', { bearer: team.bearer, body: { role: 'dev', tool: 'terminal', access: 'allowed' } })
+    await withTerminal(team, async (port, id) => {
+      await expect(openSocket(port, id, await team.signIn('mai@kumo.co', 'long-password-2')).opened).rejects.toBeDefined()
+      await expect(openSocket(port, id, '').opened).rejects.toBeDefined()
+      await openSocket(port, id, await team.signIn('ravi@kumo.co', 'long-password-3')).opened
+    })
+  })
+
+  test("a dev's socket closes with 4401 when they are closed", async () => {
+    const team = await teamApp()
+    await team.call('PUT', '/api/policy', { bearer: team.bearer, body: { role: 'dev', tool: 'terminal', access: 'allowed' } })
+    await withTerminal(team, async (port, id) => {
+      const socket = openSocket(port, id, await team.signIn('ravi@kumo.co', 'long-password-3'))
+      await socket.opened
+      closeUser('u-3')
+      expect(await socket.closed).toBe(CLOSE_SIGNED_OUT)
+    })
+  })
+})
+
+describe('sandboxed mockup files in team mode', () => {
+  test('a mockup file by id prefix needs a session in team mode', async () => {
+    await teamApp()
+    const folder = await mkdtemp(join(tmpdir(), 'skd-team-mockup-'))
+    try {
+      await mkdir(join(folder, 'visualizer'))
+      await writeFile(join(folder, 'visualizer', 'index.html'), '<p>mock</p>')
+      const store = createQueueStore(join(folder, 'queue.json'))
+      const item = await store.add({ source: 'clickup-board', externalId: '1', title: 'Task 1', url: 'u', repo: '/repo', flowId: null }, 'end')
+      await store.update(item.id, { worktree: folder })
+      const app = new Elysia().use(queueRoutes(store, {} as Parameters<typeof queueRoutes>[1]))
+      const get = (path: string) => app.handle(new Request(`http://127.0.0.1:7777${path}`))
+      expect((await get(`/queue/${item.id.slice(0, 8)}/files/index.html`)).status).toBe(401)
+      expect((await get(`/queue/${item.id}/files/index.html`)).status).toBe(200)
+    } finally {
+      await rm(folder, { recursive: true, force: true })
+    }
+  })
+})

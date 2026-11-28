@@ -5,7 +5,8 @@ import { basename, join, resolve } from 'node:path'
 
 import { Elysia } from 'elysia'
 
-import { requireLocal } from '../auth'
+import { gate } from '../gate'
+import { liveSignal } from '../live-connections'
 import { oneLine, parseActivity, parseThread } from '../activity'
 import type { ChatJobPatch, CreateJobParams, JobManager, JobRecord } from '../jobs'
 import { hiddenThread, completeLinesPrefix, readCompleteLinesSince, readLogSince, readLogTail } from '../jobs'
@@ -439,13 +440,13 @@ export function jobsRoutes(manager: JobManager, resolver: EngineResolver, option
   const queue = options.queue ?? createChatQueue(chatQueuePath())
   const readLogBytes = options.readLogBytes ?? readWholeLog
   const knownDirectories = options.knownDirectories ?? (() => [])
-  const principalOf = (request: Request) => turnPrincipal(request, manager.getJob)
+  const turnOfRequest = (request: Request) => turnPrincipal(request, manager.getJob)
   return new Elysia()
-    .onBeforeHandle(requireLocal)
+    .onBeforeHandle(gate)
     .post('/api/jobs', async ({ body, set, request }) => {
       const payload = body as (Partial<CreateJobParams> & Record<string, unknown>) | null
       const isChat = payload?.purpose === 'chat'
-      const principal = await principalOf(request)
+      const principal = await turnOfRequest(request)
       if (principal !== null && principal !== 'invalid' && manager.getJob(principal.turn)?.askChat !== undefined) {
         set.status = 403
         return { error: ASKED_NO_JOBS }
@@ -555,7 +556,7 @@ export function jobsRoutes(manager: JobManager, resolver: EngineResolver, option
     })
     .patch('/api/jobs/:id', async ({ params, body, set, request }) => {
       const root = manager.getJob(params.id)
-      if (notOwnChat(await principalOf(request), root, params.id)) {
+      if (notOwnChat(await turnOfRequest(request), root, params.id)) {
         set.status = 403
         return { error: OWN_CHAT_ONLY }
       }
@@ -616,9 +617,9 @@ export function jobsRoutes(manager: JobManager, resolver: EngineResolver, option
           set.status = 400
           return { error: 'offset must be an integer within the log' }
         }
-        return createLogStreamResponse(path, request.signal, await logSecrets(), offset)
+        return createLogStreamResponse(path, liveSignal(request), await logSecrets(), offset)
       }
-      return createLogStreamResponse(path, request.signal, await logSecrets())
+      return createLogStreamResponse(path, liveSignal(request), await logSecrets())
     })
     .get('/api/jobs/:id/thread', async ({ params, query, set }) => {
       const job = manager.getJob(params.id)
@@ -678,7 +679,7 @@ export function jobsRoutes(manager: JobManager, resolver: EngineResolver, option
 
       const threadHead = manager.getJob(rootId)
       const isChat = parent.purpose === 'chat' || threadHead?.purpose === 'chat'
-      if (isChat && (await principalOf(request)) !== null) {
+      if (isChat && (await turnOfRequest(request)) !== null) {
         set.status = 403
         return { error: BOTS_ASK_ONLY }
       }
@@ -869,7 +870,7 @@ export function jobsRoutes(manager: JobManager, resolver: EngineResolver, option
       })
     })
     .post('/api/jobs/:id/undo', async ({ params, body, set, request }) => {
-      if (notOwnChat(await principalOf(request), manager.getJob(params.id), params.id)) {
+      if (notOwnChat(await turnOfRequest(request), manager.getJob(params.id), params.id)) {
         set.status = 403
         return { error: OWN_CHAT_ONLY }
       }
@@ -942,7 +943,7 @@ export function jobsRoutes(manager: JobManager, resolver: EngineResolver, option
     })
     .delete('/api/jobs/:id/queue/:itemId', async ({ params, set, request }) => {
       const job = manager.getJob(params.id)
-      if (notOwnChat(await principalOf(request), job, params.id)) {
+      if (notOwnChat(await turnOfRequest(request), job, params.id)) {
         set.status = 403
         return { error: OWN_CHAT_ONLY }
       }
@@ -971,7 +972,7 @@ export function jobsRoutes(manager: JobManager, resolver: EngineResolver, option
       return result.job
     })
     .post('/api/jobs/:id/permission', async ({ params, body, set, request }) => {
-      if ((await principalOf(request)) !== null) {
+      if ((await turnOfRequest(request)) !== null) {
         set.status = 403
         return { error: PEOPLE_ONLY }
       }

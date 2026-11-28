@@ -1,7 +1,7 @@
 import { realpath } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { Elysia } from 'elysia'
-import { requireLocal } from '../auth'
+import { gate } from '../gate'
 import { SHIKIDAN_BOT_ID, createBotStore, type Bot } from '../bots'
 import { chatHome } from '../chat-home'
 import type { JobRecord } from '../jobs'
@@ -79,7 +79,7 @@ export function projectsRoutes(deps: ProjectsDeps): Elysia {
   }
 
   return new Elysia()
-    .onBeforeHandle(requireLocal)
+    .onBeforeHandle(gate)
     .get('/api/projects', async () => {
       const [projects, bots, policy, realHome] = await Promise.all([store().list(), createBotStore().list(), readPolicy(), home()])
       const stored = bots.filter(bot => bot.id !== SHIKIDAN_BOT_ID)

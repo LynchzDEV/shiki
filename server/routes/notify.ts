@@ -1,6 +1,6 @@
 import { Elysia } from 'elysia'
 
-import { requireLocal } from '../auth'
+import { gate } from '../gate'
 import type { Notifier } from '../notify'
 import { sampleEvent } from '../notify-events'
 import type { QueueItem } from '../queue-store'
@@ -8,7 +8,7 @@ import { readSecrets } from '../secrets'
 
 export function notifyRoutes(notifier: Notifier, items: () => QueueItem[]): Elysia {
   return new Elysia()
-    .onBeforeHandle(requireLocal)
+    .onBeforeHandle(gate)
     .get('/api/notify', async () => {
       const secrets = await readSecrets()
       return { configured: secrets.notifyWebhookUrl !== null, url: secrets.notifyWebhookUrl, keyConfigured: secrets.notifyWebhookKey !== null, pending: notifier.pending(), dropped: notifier.dropped() }

@@ -1,7 +1,9 @@
 import { Elysia } from 'elysia'
 import { z } from 'zod'
 
-import { requireLocal, type GuardContext } from '../auth'
+import type { GuardContext } from '../auth'
+import { currentTeam, gate } from '../gate'
+import { liveSignal } from '../live-connections'
 import { peerAddress, trustedHostRequest } from '../local-access'
 import { actorSchema, cardToolbox, DEFAULT_CARD_LIMITS, HUMAN, type ActionMeta, type ActionName, type CardShow, type CardToolbox } from '../card-toolbox'
 import { DOCTOR_AUTO, type CardDoctor, type DiagnoseMeta } from '../card-doctor'
@@ -138,15 +140,18 @@ function withStep(item: QueueItem, runs: QueueRunLookup, preparing: string | nul
   return step === null ? item : { ...item, step }
 }
 
-// The Pick panel iframe is sandboxed (opaque origin), so its own assets look cross-site to requireLocal.
-const MOCKUP_ASSET_PATH = /^\/queue\/[^/]+\/files\//
+// The Pick panel iframe is sandboxed (opaque origin), so its own assets look cross-site to the gate.
+const MOCKUP_ASSET_PATH = /^\/queue\/([^/]+)\/files\//
 
-async function requireLocalExceptMockupAssets(context: GuardContext): Promise<void | { error: string }> {
-  const request = context.request
-  if (request.method === 'GET'
-    && MOCKUP_ASSET_PATH.test(new URL(request.url).pathname)
-    && trustedHostRequest(request, peerAddress(context.server, request))) return
-  return requireLocal(context)
+function gateExceptMockupAssets(store: QueueStore) {
+  return async (context: GuardContext): Promise<void | { error: string }> => {
+    const request = context.request
+    const id = MOCKUP_ASSET_PATH.exec(new URL(request.url).pathname)?.[1]
+    const exactInTeamMode = currentTeam()?.mode().on !== true || (id !== undefined && store.get(id) !== undefined)
+    if (request.method === 'GET' && id !== undefined && exactInTeamMode
+      && trustedHostRequest(request, peerAddress(context.server, request))) return
+    return gate(context)
+  }
 }
 
 export function queueRoutes(store: QueueStore, engine: QueueEngineRoutes, tree: () => Promise<QueueTree> = () => queueTree(store.list()), runs: QueueRunLookup = NO_RUNS, onSettings: (settings: QueueSettings) => void = () => {}, toolbox: CardToolbox = cardToolbox({ store, engine }), doctor?: CardDoctor) {
@@ -168,7 +173,7 @@ export function queueRoutes(store: QueueStore, engine: QueueEngineRoutes, tree: 
   void readSettings().catch(() => {})
   const snapshot = () => ({ items: store.list().map(item => withStep(cleaned(item), runs, engine.preparing?.() ?? null)), checkedAt: engine.checkedAt(), paused: engine.paused?.() ?? null, ...settings })
   return new Elysia()
-    .onBeforeHandle(requireLocalExceptMockupAssets)
+    .onBeforeHandle(gateExceptMockupAssets(store))
     .onBeforeHandle(({ body, set }) => {
       if ((body as { actor?: unknown } | null | undefined)?.actor !== DOCTOR_AUTO) return
       set.status = 403
@@ -204,7 +209,7 @@ export function queueRoutes(store: QueueStore, engine: QueueEngineRoutes, tree: 
     })
     .get('/api/queue/tree', () => tree())
     .get('/api/queue/folder', ({ query, set }) => folderRepos(query.path, set))
-    .get('/api/queue/stream', ({ request }) => eventStreamResponse(itemsChecksAndRuns(store, engine, runs, settingsListeners), snapshot, request.signal))
+    .get('/api/queue/stream', ({ request }) => eventStreamResponse(itemsChecksAndRuns(store, engine, runs, settingsListeners), snapshot, liveSignal(request)))
     .post('/api/queue', ({ body, set }) => addItem(engine, body, set))
     .post('/api/queue/check', () => engine.checkReplies())
     .post('/api/queue/:id/move', async ({ params, body, set }) => {

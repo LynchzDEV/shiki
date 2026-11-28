@@ -2,7 +2,8 @@ import { join, resolve } from 'node:path'
 
 import { Elysia } from 'elysia'
 
-import { requireLocal, type GuardContext } from '../auth'
+import type { GuardContext } from '../auth'
+import { gate } from '../gate'
 import { peerAddress, trustedHostRequest } from '../local-access'
 import { validateWorkspaceCwd } from '../workspace'
 import { ContextTooLarge, writeContextFile } from '../plugins/context-files'
@@ -58,22 +59,22 @@ async function isolatedScreenPlugin(id: string): Promise<boolean> {
   return installed !== null && installed.enabled && installed.runtime === 'isolated'
 }
 
-// A sandboxed plugin frame has an opaque origin, so its asset requests look cross-site to requireLocal; the handlers still 404 anything but an enabled isolated plugin's own assets.
+// A sandboxed plugin frame has an opaque origin, so its asset requests look cross-site to the gate; the handlers still 404 anything but an enabled isolated plugin's own assets.
 const FRAME_ASSET_PATH = /^\/plugin-frame\/[a-z0-9](?:[a-z0-9-]{1,38}[a-z0-9])\/(?:screen\.js|ui\.css)?$/
 
-async function requireLocalExceptFrameAssets(context: GuardContext): Promise<void | { error: string }> {
+async function gateExceptFrameAssets(context: GuardContext): Promise<void | { error: string }> {
   const request = context.request
   if (request.method === 'GET'
     && FRAME_ASSET_PATH.test(new URL(request.url).pathname)
     && trustedHostRequest(request, peerAddress(context.server, request))) return
-  return requireLocal(context)
+  return gate(context)
 }
 
 export function pluginsRoutes(deps: { installer?: Installer; runtimes?: Runtimes } = {}) {
   const installer = deps.installer ?? createInstaller()
   const runtimesPromise = deps.runtimes === undefined ? defaultRuntimes() : Promise.resolve(deps.runtimes)
   return new Elysia()
-    .onBeforeHandle(requireLocalExceptFrameAssets)
+    .onBeforeHandle(gateExceptFrameAssets)
     .get('/api/plugins', async () => {
       const pool = await runtimesPromise
       const plugins = await listInstalled()

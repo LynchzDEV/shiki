@@ -1,0 +1,83 @@
+import { mkdir, mkdtemp, realpath, rm } from 'node:fs/promises'
+import { homedir, tmpdir } from 'node:os'
+import { join } from 'node:path'
+
+import type { Elysia } from 'elysia'
+
+import { currentTeam, useTeam } from '../../server/gate'
+import { closeAllUsers } from '../../server/live-connections'
+import { createApp } from '../../server/index'
+import { readApiToken, writeConfig } from '../../server/secrets'
+import type { Team } from '../../server/team'
+import { writeTeamMode } from '../../server/team-mode'
+import { fakeAuthPlugin, type FakeAuth, type FakeSeed } from './fake-auth-plugin'
+
+export const TEAM_SEED: FakeSeed[] = [
+  { name: 'Aiko Sato', email: 'aiko@kumo.co', role: 'admin', password: 'long-password-1' },
+  { name: 'Mai Tan', email: 'mai@kumo.co', role: 'biz', password: 'long-password-2' },
+  { name: 'Ravi Rao', email: 'ravi@kumo.co', role: 'dev', password: 'long-password-3' },
+  { name: 'Kenji Ito', email: 'kenji@kumo.co', role: 'admin', password: 'long-password-4' },
+  { name: 'Lena Park', email: 'lena@kumo.co', role: 'po', password: 'long-password-5' },
+]
+
+const ENV = { SKD_FAKE_ENGINES: '1', SKD_FAKE_CHAT_BRIDGE: '1', SKD_PORT: '1' }
+
+export type TeamApp = {
+  app: Elysia
+  fake: FakeAuth
+  team: Team
+  dir: string
+  home: string
+  clock: { now: number }
+  bearer: string
+  signIn(email: string, password: string): Promise<string>
+  call(method: string, path: string, init?: { cookie?: string; bearer?: string; body?: unknown; headers?: Record<string, string> }): Promise<Response>
+}
+
+const cleanups: Array<() => Promise<void>> = []
+
+export async function teamApp(options: { seed?: FakeSeed[]; on?: boolean } = {}): Promise<TeamApp> {
+  const previous = process.env.SKD_CONFIG_DIR
+  const dir = await mkdtemp(join(tmpdir(), 'skd-team-app-'))
+  const scratch = await realpath(await mkdtemp(join(homedir(), 'skd-team-app-')))
+  const home = join(scratch, 'home')
+  await mkdir(home)
+  Object.assign(process.env, { SKD_CONFIG_DIR: dir, ...ENV })
+  cleanups.push(async () => {
+    useTeam(null)
+    closeAllUsers()
+    if (previous === undefined) delete process.env.SKD_CONFIG_DIR
+    else process.env.SKD_CONFIG_DIR = previous
+    for (const name of Object.keys(ENV)) delete process.env[name]
+    await rm(dir, { recursive: true, force: true })
+    await rm(scratch, { recursive: true, force: true })
+  })
+  await writeConfig({ chatHome: home })
+  const clock = { now: Date.now() }
+  const fake = fakeAuthPlugin(options.seed ?? TEAM_SEED, () => clock.now)
+  if (options.on !== false) await writeTeamMode({ on: true, plugin: 'auth', firstAdmin: 'u-1' }, 'cli', dir)
+  const app = await createApp({ team: { plugin: fake.deps, clock: () => clock.now } })
+  const team = currentTeam()!
+  const bearer = await readApiToken()
+  const call: TeamApp['call'] = (method, path, init = {}) => app.handle(new Request(`http://127.0.0.1:7777${path}`, {
+    method,
+    headers: {
+      ...(init.body === undefined ? {} : { 'content-type': 'application/json' }),
+      ...(init.cookie === undefined ? {} : { cookie: init.cookie }),
+      ...(init.bearer === undefined ? {} : { authorization: `Bearer ${init.bearer}` }),
+      ...init.headers,
+    },
+    body: init.body === undefined ? undefined : JSON.stringify(init.body),
+  }))
+  const signIn = async (email: string, password: string): Promise<string> => {
+    const user = [...fake.users.values()].find(entry => entry.email === email && entry.password === password)
+    if (user === undefined) throw new Error(`no such user ${email}`)
+    const { token } = await team.sessions.create(user.id, user.epoch, null)
+    return `skd_session=${token}`
+  }
+  return { app, fake, team, dir, home, clock, bearer, signIn, call }
+}
+
+export async function closeTeamApps(): Promise<void> {
+  for (const cleanup of cleanups.splice(0)) await cleanup()
+}

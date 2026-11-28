@@ -1,7 +1,7 @@
 import { Elysia } from 'elysia'
 
 import { createConnectionStore } from '../agent-connections'
-import { requireLocal } from '../auth'
+import { gate } from '../gate'
 import { engineSignedIn } from '../engine-availability'
 import { modelDiscovery } from '../model-discovery'
 import { listProviders } from '../providers'
@@ -16,7 +16,7 @@ async function effectiveConnections() {
 }
 
 export const providersRoutes = new Elysia()
-  .onBeforeHandle(requireLocal)
+  .onBeforeHandle(gate)
   .get('/api/providers', async () => {
     const secrets = await readSecrets()
     return { providers: await listProviders({ models: () => modelsCache.get(), connections: effectiveConnections, signedIn: (engine, connection) => engineSignedIn(engine, connection, secrets) }) }

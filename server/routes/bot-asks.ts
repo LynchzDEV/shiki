@@ -1,6 +1,6 @@
 import { Elysia } from 'elysia'
 
-import { requireLocal } from '../auth'
+import { gate } from '../gate'
 import type { BotAsks } from '../bot-asks'
 import { hiddenThread, type JobManager } from '../jobs'
 import { turnPrincipal } from '../turn-tokens'
@@ -9,7 +9,7 @@ const TURN_CANT_ASK = "This turn can't ask other bots."
 
 export function botAsksRoutes(manager: JobManager, asks: BotAsks): Elysia {
   return new Elysia()
-    .onBeforeHandle(requireLocal)
+    .onBeforeHandle(gate)
     .post('/api/bots/ask', async ({ body, set, request }) => {
       const payload = (typeof body === 'object' && body !== null ? body : {}) as Record<string, unknown>
       if (typeof payload.bot !== 'string' || typeof payload.question !== 'string') { set.status = 400; return { error: 'Send bot and question.' } }

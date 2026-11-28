@@ -77,6 +77,9 @@ import { ShellPage } from './views/shell'
 import { jobLine, log, requestLine, shouldLogRequest } from './server-log'
 import { readEnv } from './env'
 import { takeInstanceLock } from './instance-lock'
+import type { AuthPluginDeps } from './auth-plugin'
+import { useTeam } from './gate'
+import { createTeam } from './team'
 
 const ROOT = resolve(import.meta.dir, '..')
 const CLIENT_DIR = join(ROOT, 'client')
@@ -174,7 +177,9 @@ function healthApi() {
   return new Elysia().get('/api/health', () => ({ ok: true }))
 }
 
-export async function createApp(): Promise<Elysia> {
+export type AppOptions = { team?: { plugin?: AuthPluginDeps; clock?: () => number } }
+
+export async function createApp(options: AppOptions = {}): Promise<Elysia> {
   const migrated = await migrateFolderProjects().catch((error: unknown) => { throw new Error(`projects: migration failed: ${error instanceof Error ? error.message : String(error)}`) })
   for (const line of migrationLog(migrated)) console.error(line)
   const skills = await installSkills()
@@ -194,6 +199,8 @@ export async function createApp(): Promise<Elysia> {
   void notifier.resume()
   let queueItems: () => QueueItem[] = () => []
   const notifyOn = createNotifyEvents({ notifier, items: () => queueItems(), run: id => workflowRunner.get(id) })
+  const team = await createTeam({ ...options.team, getJob: id => jobManager.getJob(id) })
+  useTeam(team)
   const ownerRole: OwnerRole = async () => PHASE1_ROLE
   let asks: BotAsks | undefined
   const jobManager = createJobManager({

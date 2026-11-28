@@ -4,11 +4,13 @@ import { TERMINALS_PEOPLE_ONLY, sentTurnToken } from '../turn-tokens'
 
 const transcriptCache = new Map<string, { key: string; messages: TranscriptMessage[] }>()
 
-import { requireLocal } from '../auth'
-import { localRequestAllowed, peerAddress, sameOrigin } from '../local-access'
+import type { GuardContext } from '../auth'
+import { gate, gateSocket, principalOf } from '../gate'
+import { onUserClosed } from '../live-connections'
+import { sameOrigin } from '../local-access'
 import { checkDropSize, findOriginalFile, returnedOriginals, saveDroppedCopy } from '../drops'
 import { MAX_MODEL_LENGTH } from '../engines'
-import { PHASE1_ROLE, type Role } from '../bots'
+import type { Role } from '../bots'
 import { mayOpenTerminal, readPolicy } from '../tool-policy'
 import { MAX_TITLE_LENGTH, normalizeTitle, type TerminalRegistry } from '../terminals'
 import { listSessions } from '../transcripts'
@@ -16,6 +18,7 @@ import { validateWorkspaceCwd } from '../workspace'
 
 export const CLOSE_TERMINAL_NOT_FOUND = 4404
 export const CLOSE_TERMINAL_ENDED = 4410
+export const CLOSE_SIGNED_OUT = 4401
 export const MAX_INITIAL_PROMPT_LENGTH = 8000
 const RESUME_ID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
 
@@ -56,7 +59,7 @@ type TerminalHelpers = {
   roleOf?: (request: Request) => Role
 }
 
-const defaultRoleOf = () => PHASE1_ROLE
+const defaultRoleOf = (request: Request): Role => principalOf(request).role
 const TERMINALS_OFF = 'Terminals are off for your role.'
 const terminalAllowed = async (roleOf: (request: Request) => Role, request: Request) => mayOpenTerminal(roleOf(request), await readPolicy())
 
@@ -66,17 +69,18 @@ function terminalApi(registry: TerminalRegistry, helpers: TerminalHelpers): Elys
   const sessionsFor = helpers.listSessions ?? listSessions
   const roleOf = helpers.roleOf ?? defaultRoleOf
   return new Elysia()
-    .onBeforeHandle(requireLocal)
+    .onBeforeHandle(gate)
     .onBeforeHandle(({ request, set }) => {
       if (!sentTurnToken(request)) return
       set.status = 403
       return { error: TERMINALS_PEOPLE_ONLY }
     })
+    .onBeforeHandle(async ({ request, set }) => {
+      if (await terminalAllowed(roleOf, request)) return
+      set.status = 403
+      return { error: TERMINALS_OFF }
+    })
     .post('/api/terminals', async ({ body, request, set }) => {
-      if (!(await terminalAllowed(roleOf, request))) {
-        set.status = 403
-        return { error: TERMINALS_OFF }
-      }
       const payload = body as Record<string, unknown> | null
       if (typeof payload?.engine !== 'string' || typeof payload.cwd !== 'string') {
         set.status = 400
@@ -220,8 +224,11 @@ function terminalSocket(registry: TerminalRegistry, roleOf: (request: Request) =
   }
 
   return new Elysia().ws('/ws/terminal/:id', {
-    async beforeHandle({ request, server, set }) {
-      if (!(localRequestAllowed(request, peerAddress(server, request)) && sameOrigin(request))) {
+    async beforeHandle(context) {
+      const { request, set } = context
+      const refused = await gateSocket(context as unknown as GuardContext)
+      if (refused !== undefined) return refused
+      if (!sameOrigin(request)) {
         set.status = 403
         return 'local access only'
       }
@@ -235,6 +242,8 @@ function terminalSocket(registry: TerminalRegistry, roleOf: (request: Request) =
         ws.close(CLOSE_TERMINAL_NOT_FOUND, 'terminal not found')
         return
       }
+      const { userId, via } = principalOf(ws.data.request)
+      const stopWatching = via === 'session' && userId !== null ? onUserClosed(userId, () => ws.close(CLOSE_SIGNED_OUT, 'signed out')) : () => {}
       const replay = registry.replay(id)
       if (replay !== '') ws.send(replay)
       detach(ws.id)
@@ -250,6 +259,8 @@ function terminalSocket(registry: TerminalRegistry, roleOf: (request: Request) =
           },
         ),
       )
+      const unsubscribe = detachers.get(ws.id)!
+      detachers.set(ws.id, () => { unsubscribe(); stopWatching() })
     },
     message(ws, message) {
       const id = ws.data.params.id
