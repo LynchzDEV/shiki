@@ -39,7 +39,10 @@ export async function validateBotInput(input: unknown, identity: BotIdentity, st
     if (!botUsableBy({ ...preset, preset: null, projectDetails: [] }, role)) return bad("This preset isn't shared with your role.")
     const presetTools = engineTools(preset).tools
     const toolsOff = BOT_TOOLS.filter(tool => presetTools[tool] ? !bot.tools[tool] : bot.toolsOff?.includes(tool))
-    bot = { ...bot, model: personalModel(bot.model, preset), tools: toolsWithout(presetTools, toolsOff), toolsOff, projects: preset.projects.filter(id => known.has(id)), engine: preset.engine, roles: [] }
+    const sent = bot.apps
+    const appsOff = Array.isArray((body as { apps?: unknown }).apps) ? preset.apps.filter(id => !sent.includes(id)) : bot.appsOff ?? []
+    const apps = preset.apps.filter(id => !appsOff.includes(id))
+    bot = { ...bot, model: personalModel(bot.model, preset), tools: toolsWithout(presetTools, toolsOff), toolsOff, apps, appsOff, projects: preset.projects.filter(id => known.has(id)), engine: preset.engine, roles: [] }
   }
   const status = (await engineStatus())(bot.engine)
   if (!status.signedIn) return bad(`${status.name} isn't signed in on this server.`)

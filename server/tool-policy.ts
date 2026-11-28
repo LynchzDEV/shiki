@@ -5,31 +5,31 @@ import { atomicJson } from './workflows'
 import { configDir, readConfig } from './secrets'
 import { BOT_TOOLS, ROLES, SHIKIDAN_BOT_ID, type BotTool, type ResolvedBot, type Role } from './bots'
 import { chatHome, realHome, sharedRoot, underHome } from './chat-home'
+import type { ConnectorRow } from './connectors/catalog'
+import { createMcpStore } from './mcp-store'
 import { plainFolderError, validateWorkspaceCwd } from './workspace'
 
 export { BOT_TOOLS, ROLES }
 export type Access = 'allowed' | 'ask' | 'off'
-export const LATER_TOOLS = ['slack', 'drive', 'clickup', 'github', 'mcp'] as const
+export const APP_ROW = /^(slack-read|slack-post|drive|clickup|github|mcp:[a-z][a-z0-9-]{0,19})$/
+export type AppRow = ConnectorRow | `mcp:${string}`
 
 type MemberRole = 'biz' | 'po' | 'dev'
-export type Policy = Record<MemberRole, { read: Access; edit: Access; web: Access; readProjects: string[] }> & { dev: { terminal: Access } }
+export type Policy = Record<MemberRole, { read: Access; edit: Access; web: Access; readProjects: string[]; apps: Partial<Record<AppRow, Access>> }> & { dev: { terminal: Access } }
 export type EffectiveTools = Record<BotTool, Access>
 
 const MEMBER_ROLES: readonly MemberRole[] = ['biz', 'po', 'dev']
-const LATER_TOOL_LABELS: Record<typeof LATER_TOOLS[number], string> = {
-  slack: 'Slack', drive: 'Drive', clickup: 'ClickUp', github: 'GitHub', mcp: 'MCP servers',
-}
 
 export const DEFAULT_POLICY: Policy = {
-  biz: { read: 'allowed', edit: 'off', web: 'allowed', readProjects: [] },
-  po: { read: 'allowed', edit: 'off', web: 'allowed', readProjects: [] },
-  dev: { read: 'allowed', edit: 'off', web: 'allowed', readProjects: [], terminal: 'off' },
+  biz: { read: 'allowed', edit: 'off', web: 'allowed', readProjects: [], apps: {} },
+  po: { read: 'allowed', edit: 'off', web: 'allowed', readProjects: [], apps: {} },
+  dev: { read: 'allowed', edit: 'off', web: 'allowed', readProjects: [], apps: {}, terminal: 'off' },
 }
 
 export const ALL_OFF_POLICY: Policy = {
-  biz: { read: 'off', edit: 'off', web: 'off', readProjects: [] },
-  po: { read: 'off', edit: 'off', web: 'off', readProjects: [] },
-  dev: { read: 'off', edit: 'off', web: 'off', readProjects: [], terminal: 'off' },
+  biz: { read: 'off', edit: 'off', web: 'off', readProjects: [], apps: {} },
+  po: { read: 'off', edit: 'off', web: 'off', readProjects: [], apps: {} },
+  dev: { read: 'off', edit: 'off', web: 'off', readProjects: [], apps: {}, terminal: 'off' },
 }
 
 export class PolicyError extends Error {}
@@ -38,6 +38,7 @@ const access = z.enum(['allowed', 'ask', 'off'])
 export const readProjectsSchema = z.array(z.string().min(1).max(1024)).max(100)
 const memberSchema = z.object({
   read: access.default('allowed'), edit: z.literal('off').default('off'), web: access.default('allowed'), readProjects: readProjectsSchema.default([]),
+  apps: z.record(z.string().regex(APP_ROW), access).default({}),
 })
 const storedSchema = z.object({
   biz: memberSchema.prefault({}),
@@ -84,13 +85,22 @@ async function changeAccess(role: Role, tool: string, level: Access, base: strin
     if (role !== 'dev') throw new PolicyError('Terminals are for Dev only.')
     return save({ ...policy, dev: { ...policy.dev, terminal: level } }, base)
   }
-  if ((LATER_TOOLS as readonly string[]).includes(tool)) {
-    if (level !== 'off') throw new PolicyError(`${LATER_TOOL_LABELS[tool as keyof typeof LATER_TOOL_LABELS]} isn't available yet.`)
-    return policy
+  if (APP_ROW.test(tool)) {
+    if (tool === 'slack-post' && level === 'allowed') throw new PolicyError('Posting always asks first.')
+    if (tool.startsWith('mcp:') && (await createMcpStore(base).get(tool.slice(4))) === null) throw new PolicyError('Unknown role or tool.')
+    return save({ ...policy, [role]: { ...policy[role], apps: { ...policy[role].apps, [tool]: level } } }, base)
   }
   if (!(BOT_TOOLS as readonly string[]).includes(tool)) throw new PolicyError('Unknown role or tool.')
   if (tool === 'edit' && level !== 'off') throw new PolicyError('Edit projects and run commands is admin only.')
   return save({ ...policy, [role]: { ...policy[role], [tool]: level } }, base)
+}
+
+export function removeAppRows(rows: readonly string[], base = configDir()): Promise<Policy> {
+  return queued(async () => {
+    const policy = await readPolicy(base)
+    const without = (role: MemberRole) => ({ ...policy[role], apps: Object.fromEntries(Object.entries(policy[role].apps).filter(([row]) => !rows.includes(row))) })
+    return save({ biz: without('biz'), po: without('po'), dev: { ...without('dev'), terminal: policy.dev.terminal } }, base)
+  })
 }
 
 export function setReadProjects(role: Role, projects: string[], base = configDir()): Promise<Policy> {

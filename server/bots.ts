@@ -14,6 +14,9 @@ export type Role = typeof ROLES[number]
 export const BOT_TOOLS = ['read', 'edit', 'web'] as const
 export type BotTool = typeof BOT_TOOLS[number]
 type Tools = Record<BotTool, boolean>
+export const APP_ID = /^(slack|drive|clickup|github|mcp:[a-z][a-z0-9-]{0,19})$/
+export type AppId = 'slack' | 'drive' | 'clickup' | 'github' | `mcp:${string}`
+const appIds = z.array(z.string().regex(APP_ID)).max(40)
 
 const MISSING_BOT = 'This bot is no longer available'
 
@@ -35,6 +38,8 @@ export const botSchema = z.object({
   starters: z.array(z.string().max(200)).max(4),
   tools: z.object({ read: z.boolean(), edit: z.boolean(), web: z.boolean() }),
   toolsOff: z.array(z.enum(BOT_TOOLS)).max(BOT_TOOLS.length).optional(),
+  apps: appIds.default([]),
+  appsOff: appIds.optional(),
   projects: z.array(z.string().min(1).max(1024)).max(100),
   roles: z.array(z.enum(ROLES)),
   canAsk: z.array(identifier).max(100),
@@ -65,7 +70,7 @@ export const SHIKI_ALIAS = 'shiki'
 export const SHIKIDAN_BOT: Bot = {
   id: SHIKIDAN_BOT_ID, name: 'Shiki', description: 'Knows all of Shikidan. Makes bots, finds problems, explains anything.', kind: 'general', ownerId: 'system', presetId: null,
   look: { kind: 'mochi', palette: 'lilac' }, engine: 'claude', model: null, allowedModels: [], instructions: '', starters: [],
-  tools: { read: true, edit: true, web: true }, projects: [], roles: [...ROLES], canAsk: [], botsCanAsk: true,
+  tools: { read: true, edit: true, web: true }, apps: [], projects: [], roles: [...ROLES], canAsk: [], botsCanAsk: true,
   limits: DEFAULT_LIMITS,
 }
 
@@ -194,7 +199,8 @@ export async function resolveDraftBot(store: ReturnType<typeof createBotStore>, 
   if (!preset || preset.kind !== 'preset') return { unavailable: MISSING_BOT }
   const instructions = bot.instructions.trim() === '' ? preset.instructions : bot.instructions
   const projectDetails = await resolveProjects(preset.projects, store.base)
-  return engineTools({ ...bot, tools: toolsWithout(preset.tools, bot.toolsOff), projects: preset.projects, projectDetails, engine: preset.engine, model: personalModel(bot.model, preset) ?? preset.model, instructions, preset })
+  const apps = preset.apps.filter(id => !(bot.appsOff ?? []).includes(id))
+  return engineTools({ ...bot, tools: toolsWithout(preset.tools, bot.toolsOff), apps, projects: preset.projects, projectDetails, engine: preset.engine, model: personalModel(bot.model, preset) ?? preset.model, instructions, preset })
 }
 
 export async function resolveBot(store: ReturnType<typeof createBotStore>, id: string): Promise<ResolvedBot | { unavailable: string }> {

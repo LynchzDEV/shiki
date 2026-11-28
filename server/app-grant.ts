@@ -1,4 +1,11 @@
 import { createHash } from 'node:crypto'
+import { SHIKIDAN_BOT_ID, createBotStore, type ResolvedBot, type Role } from './bots'
+import { CATALOG } from './connectors/catalog'
+import type { ConnectorView } from './connectors/token-store'
+import type { EngineName } from './engines'
+import { BRIDGE_ENGINES } from './jobs-engine-iface'
+import { configDir } from './secrets'
+import { removeAppRows, type Access, type AppRow, type Policy } from './tool-policy'
 
 export const APPS_SERVER = 'shiki_apps'
 const FULL_PREFIX = `mcp__${APPS_SERVER}__`
@@ -29,4 +36,40 @@ export function mcpToolNames(serverId: string, tools: readonly string[]): Record
     names[tool] = name
   }
   return names
+}
+
+export type AppAccess = { read: Access; write: Access }
+export type AppsAvailable = { connectors: ConnectorView[]; mcp: string[] }
+
+const OFF: AppAccess = { read: 'off', write: 'off' }
+const asks = (row: Access): Access => row === 'off' ? 'off' : 'ask'
+
+function memberAccess(id: string, rows: Policy['biz']['apps']): AppAccess {
+  const row = (name: AppRow): Access => rows[name] ?? 'off'
+  if (id === 'slack') return { read: row('slack-read'), write: asks(row('slack-post')) }
+  if (id === 'drive') return { read: row('drive'), write: 'off' }
+  if (id === 'clickup' || id === 'github') return { read: row(id), write: asks(row(id)) }
+  return { read: row(id as AppRow), write: row(id as AppRow) }
+}
+
+export function effectiveApps(bot: ResolvedBot, role: Role, policy: Policy, available: AppsAvailable): Record<string, AppAccess> {
+  const servers = available.mcp.map(id => `mcp:${id}`)
+  const usable = new Set([...available.connectors.filter(view => view.status === 'connected').map(view => view.id), ...servers])
+  const bridged = BRIDGE_ENGINES.includes(bot.engine as EngineName)
+  const ids = [...new Set([...CATALOG.map(entry => entry.id), ...servers, ...bot.apps])]
+  const accessOf = (id: string): AppAccess => {
+    if (!bridged || !bot.apps.includes(id) || !usable.has(id)) return OFF
+    if (role !== 'admin') return memberAccess(id, policy[role].apps)
+    return id.startsWith('mcp:') ? { read: 'allowed', write: 'allowed' } : { read: 'allowed', write: 'ask' }
+  }
+  return Object.fromEntries(ids.map(id => [id, accessOf(id)]))
+}
+
+export async function removeAppEverywhere(id: string, dir = configDir()): Promise<void> {
+  await removeAppRows(CATALOG.find(entry => entry.id === id)?.rows ?? [id], dir)
+  const store = createBotStore(dir)
+  for (const bot of await store.list()) {
+    if (bot.id === SHIKIDAN_BOT_ID || (!bot.apps.includes(id) && !bot.appsOff?.includes(id))) continue
+    await store.save({ ...bot, apps: bot.apps.filter(app => app !== id), ...(bot.appsOff === undefined ? {} : { appsOff: bot.appsOff.filter(app => app !== id) }) })
+  }
 }

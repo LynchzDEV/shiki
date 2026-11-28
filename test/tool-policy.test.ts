@@ -84,11 +84,12 @@ describe('setAccess', () => {
     expect((await setAccess('dev', 'terminal', 'allowed')).dev.terminal).toBe('allowed')
   })
 
-  test('later tools stay off', async () => {
-    await expect(setAccess('po', 'slack', 'allowed')).rejects.toThrow("Slack isn't available yet.")
-    await expect(setAccess('po', 'mcp', 'ask')).rejects.toThrow("MCP servers isn't available yet.")
-    expect((await setAccess('po', 'slack', 'off')).po.read).toBe('allowed')
+  test('connector rows follow the posting rule, and unknown rows write nothing', async () => {
+    await expect(setAccess('po', 'slack-post', 'allowed')).rejects.toThrow('Posting always asks first.')
+    await expect(setAccess('po', 'mcp:nope', 'ask')).rejects.toThrow('Unknown role or tool.')
+    await expect(setAccess('po', 'slack', 'off')).rejects.toThrow('Unknown role or tool.')
     await expect(access(join(configDir, 'tool-policy.json'))).rejects.toThrow()
+    expect((await setAccess('po', 'slack-read', 'allowed')).po.apps).toEqual({ 'slack-read': 'allowed' })
   })
 
   test('an unknown access level is rejected and nothing is written', async () => {

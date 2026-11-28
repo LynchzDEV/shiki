@@ -44,7 +44,7 @@ async function entryFor(bot: Bot, store: ReturnType<typeof createBotStore>, poli
     ? effectiveTools({ ...bot, preset: null, projectDetails: [] }, role, policy)
     : effectiveTools(resolved, role, policy)
   const usable = usableNow(resolved, status, role)
-  const { botsCanAsk, ...shown } = 'unavailable' in resolved ? bot : { ...bot, engine: resolved.engine, model: resolved.model, tools: resolved.tools, projects: resolved.projects }
+  const { botsCanAsk, ...shown } = 'unavailable' in resolved ? bot : { ...bot, engine: resolved.engine, model: resolved.model, tools: resolved.tools, apps: resolved.apps, projects: resolved.projects }
   const canAsk = bot.id === SHIKIDAN_BOT.id && !('unavailable' in resolved) ? { canAsk: (await askableBots(configDir(), resolved, role)).map(target => target.id).sort() } : {}
   const details = 'unavailable' in resolved ? [] : resolved.projectDetails
   return {
@@ -62,10 +62,10 @@ function botsWithChats(manager: JobManager): Set<string> {
 
 const sorted = (items: readonly string[]): string[] => [...items].sort()
 const accessOf = (bot: Bot): string => JSON.stringify(bot.kind === 'personal'
-  ? [bot.kind, bot.presetId, sorted(bot.toolsOff ?? []), sorted(bot.canAsk), bot.limits]
-  : [bot.kind, takesBotQuestions(bot), sorted(bot.canAsk), sorted(bot.roles), engineTools(bot).tools, sorted(bot.projects), bot.engine, bot.limits])
-const NO_ACCESS = { tools: { read: false, edit: false, web: false }, toolsOff: undefined, roles: [], canAsk: [], botsCanAsk: false, projects: [], limits: DEFAULT_LIMITS }
-const PERSONAL_DEFAULTS = { tools: { read: true, edit: true, web: true }, toolsOff: undefined, roles: [], canAsk: [], projects: [], limits: DEFAULT_LIMITS }
+  ? [bot.kind, bot.presetId, sorted(bot.toolsOff ?? []), sorted(bot.appsOff ?? []), sorted(bot.canAsk), bot.limits]
+  : [bot.kind, takesBotQuestions(bot), sorted(bot.canAsk), sorted(bot.roles), engineTools(bot).tools, sorted(bot.apps), sorted(bot.projects), bot.engine, bot.limits])
+const NO_ACCESS = { tools: { read: false, edit: false, web: false }, toolsOff: undefined, apps: [], appsOff: undefined, roles: [], canAsk: [], botsCanAsk: false, projects: [], limits: DEFAULT_LIMITS }
+const PERSONAL_DEFAULTS = { tools: { read: true, edit: true, web: true }, toolsOff: undefined, apps: undefined, appsOff: undefined, roles: [], canAsk: [], projects: [], limits: DEFAULT_LIMITS }
 
 function newBotId(): string {
   return `bot-${crypto.randomUUID().slice(0, 8)}`
@@ -141,7 +141,7 @@ export function botsRoutes(manager: JobManager, resolver: EngineResolver, knownD
       const stored = await visibleBot(request, params.id)
       if (stored === null) { set.status = 404; return { error: NOT_FOUND } }
       if (isMember(principalOf(request)) && !ownsBot(principalOf(request), stored)) { set.status = 403; return { error: ADMINS_ONLY } }
-      const merged: Record<string, unknown> = { ...stored, ...(stored.kind === 'personal' ? { tools: toolSwitches(stored) } : {}), ...(typeof body === 'object' && body !== null ? body : {}) }
+      const merged: Record<string, unknown> = { ...stored, ...(stored.kind === 'personal' ? { tools: toolSwitches(stored), apps: undefined } : {}), ...(typeof body === 'object' && body !== null ? body : {}) }
       const kind = stored.kind !== 'personal' && (merged.kind === 'preset' || merged.kind === 'general') ? merged.kind : stored.kind
       if (stored.kind === 'preset' && kind === 'general' && (await store().list()).some(other => other.kind === 'personal' && other.presetId === stored.id)) { set.status = 400; return { error: STAYS_PRESET } }
       const { role } = principalOf(request)
