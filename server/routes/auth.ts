@@ -140,6 +140,7 @@ async function turnOn(team: Team, set: Set, request: Request, payload: Body): Pr
       if (!fitsOnOneLine(name)) return answer(set, 400, ENTER_A_NAME, { field: 'name' })
       try {
         const added = await team.plugin().add({ name, email, role: 'admin', password })
+        await audit({ actor: fromCli ? 'cli' : 'local', action: 'user.add', target: added.email, result: 'ok', detail: { role: 'admin' } })
         browserAdmin = (await team.users.verifyFresh(email, password).catch(() => null)) ?? added
       } catch (error) {
         return writeFailure(set, error)
@@ -181,14 +182,21 @@ async function changePassword(team: Team, set: Set, request: Request, principal:
   const next = text(payload.next)
   if (current === null || next === null) return answer(set, 400, ENTER_PASSWORDS)
   const attempt = team.limiter.reserve(user.email, loginOf(request))
-  if (!attempt.ok) return tooManyTries(set, Math.ceil(attempt.waitMs / 1000))
+  if (!attempt.ok) {
+    await audit({ actor: user.id, action: 'sign-in.refused', target: user.email, result: 'refused', detail: { why: 'locked' } })
+    return tooManyTries(set, Math.ceil(attempt.waitMs / 1000))
+  }
   try {
     const verified = await checkPassword(team, attempt, async () => {
       const found = await team.plugin().verify(user.email, current)
       return found?.id === user.id ? found : null
     })
     if ('failure' in verified) return verified.failure === 'busy' ? tooManyTries(set, BUSY_RETRY_SECONDS) : answer(set, 503, SIGN_IN_UNAVAILABLE)
-    if (verified.user === null) return answer(set, 401, NO_MATCH)
+    if (verified.user === null) {
+      await audit({ actor: user.id, action: 'sign-in.refused', target: user.email, result: 'refused', detail: { why: 'no-match' } })
+      if (verified.locked) await audit({ actor: user.id, action: 'sign-in.locked', target: user.email, result: 'refused' })
+      return answer(set, 401, NO_MATCH)
+    }
   } finally {
     attempt.cancel()
   }

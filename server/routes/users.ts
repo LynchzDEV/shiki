@@ -96,11 +96,19 @@ export function usersRoutes(team: Team, deps: UsersDeps) {
     }
   }
 
-  async function guarded<T>(set: Set, work: () => Promise<T>): Promise<T | { error: string; field?: string }> {
+  type Change = { request: Request; action: string; target: string }
+  const auditRefused = (change: Change, error: unknown) =>
+    audit({ actor: actorOf(principalOf(change.request)), action: change.action, target: change.target, result: 'refused', error: String(error) })
+
+  async function guarded<T>(set: Set, work: () => Promise<T>, change?: Change): Promise<T | { error: string; field?: string }> {
     try {
-      return await work()
+      const result = await work()
+      if (change !== undefined && Number(set.status ?? 200) >= 400) await auditRefused(change, (result as { error?: unknown }).error)
+      return result
     } catch (error) {
-      return writeFailure(set as Parameters<typeof writeFailure>[0], error)
+      const refused = writeFailure(set as Parameters<typeof writeFailure>[0], error)
+      if (change !== undefined) await auditRefused(change, refused.error)
+      return refused
     }
   }
 
@@ -133,7 +141,7 @@ export function usersRoutes(team: Team, deps: UsersDeps) {
       const user = await team.plugin().add(fields)
       await audit({ actor: actorOf(principalOf(request)), action: 'user.add', target: user.email, result: 'ok', detail: { role: user.role } })
       return { user }
-    }))
+    }, { request, action: 'user.add', target: String((body as Record<string, unknown> | null)?.email ?? '') }))
     .get('/api/users/:id/impact', async ({ params, query, set }) => {
       if (!isRole(query.role)) { set.status = 400; return { error: 'Pick a role.' } }
       const role = query.role
@@ -156,7 +164,7 @@ export function usersRoutes(team: Team, deps: UsersDeps) {
       await afterRoleChange(params.id, user.role)
       await audit({ actor: actorOf(principalOf(request)), action: 'user.role', target: user.email, result: 'ok', detail: { from: before?.role ?? null, to: user.role } })
       return { user }
-    }))
+    }, { request, action: 'user.role', target: params.id }))
     .post('/api/users/:id/reset', ({ params, body, set, request }) => guarded(set, async () => {
       const chosen = typeof body === 'object' && body !== null ? (body as Record<string, unknown>).password : undefined
       const password = typeof chosen === 'string' ? chosen : await team.plugin().generatePassword()
@@ -169,7 +177,7 @@ export function usersRoutes(team: Team, deps: UsersDeps) {
       await signOutEverywhere(params.id, 'reset', actor)
       await audit({ actor, action: 'user.reset', target: user.email, result: 'ok' })
       return typeof chosen === 'string' ? { user } : { user, password }
-    }))
+    }, { request, action: 'user.reset', target: params.id }))
     .delete('/api/users/:id', ({ params, set, request }) => guarded(set, async () => {
       const principal = principalOf(request)
       if (principal.userId === params.id && principal.via === 'session') { set.status = 409; return { error: NOT_YOURSELF } }
@@ -186,5 +194,5 @@ export function usersRoutes(team: Team, deps: UsersDeps) {
       if (removed !== null) await recordRemovedUser(removed.id, { name: removed.name, email: removed.email, role: removed.role, removedAt: new Date(team.clock()).toISOString() }, team.dir).catch((error: unknown) => console.error('Keeping a removed name failed', error))
       await audit({ actor, action: 'user.remove', target: removed?.email ?? params.id, result: 'ok', detail: { removedBots } })
       return { ok: true, removedBots }
-    }))
+    }, { request, action: 'user.remove', target: params.id }))
 }

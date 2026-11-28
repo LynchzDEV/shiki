@@ -202,6 +202,21 @@ describe('the team mode switch', () => {
     expect((await authFile(team)).firstAdmin).toBe('u-1')
   })
 
+  test('the first admin made by turning team mode on is audited as user.add', async () => {
+    const team = await teamApp({ seed: [], on: false })
+    expect((await team.call('POST', '/api/auth/on', { body: { email: 'aiko@kumo.co', password: 'long-password-1' } })).status).toBe(200)
+    const added = (await auditLines(team)).find(line => line.action === 'user.add') as { target?: string; detail?: unknown } | undefined
+    expect(added).toMatchObject({ target: 'aiko@kumo.co', detail: { role: 'admin' } })
+  })
+
+  test('a wrong current password on Change password is audited as a refused sign-in', async () => {
+    const team = await teamApp()
+    const cookie = await team.signIn('mai@kumo.co', 'long-password-2')
+    expect((await team.call('POST', '/api/auth/password', { cookie, body: { current: 'not-my-password', next: 'a-much-longer-password' } })).status).toBe(401)
+    const refused = (await auditLines(team)).filter(line => line.action === 'sign-in.refused') as Array<{ target?: string; detail?: unknown }>
+    expect(refused).toEqual([expect.objectContaining({ target: 'mai@kumo.co', detail: { why: 'no-match' } })])
+  })
+
   test('only the real API token counts as the CLI when turning team mode on', async () => {
     const team = await teamApp({ on: false })
     const forged = await team.call('POST', '/api/auth/on', { bearer: 'not-the-token', body: { owner: 'aiko@kumo.co' } })

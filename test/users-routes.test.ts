@@ -79,6 +79,21 @@ describe('users routes', () => {
     expect(team.fake.calls.some(call => call.method === 'users.add')).toBe(false)
   })
 
+  test('refused changes to people are audited', async () => {
+    const team = await teamApp()
+    await team.call('POST', '/api/users', { bearer: team.bearer, body: { name: 'Mai Again', email: 'mai@kumo.co', role: 'biz', password: 'plum-river-48' } })
+    await team.call('PUT', '/api/users/u-1/role', { bearer: team.bearer, body: { role: 'biz' } })
+    await team.call('POST', '/api/users/u-404/reset', { bearer: team.bearer, body: {} })
+    await team.call('DELETE', '/api/users/u-1', { cookie: await signInAs(team, 'aiko') })
+    const lines = (await readFile(join(team.dir, 'queue-audit', '_auth.jsonl'), 'utf8')).split('\n').filter(Boolean).map(entry => JSON.parse(entry) as { actor: string; action: string; target?: string; result: string; error?: string })
+    expect(lines.filter(line => line.result === 'refused' && line.action.startsWith('user.')).map(({ actor, action, target, error }) => ({ actor, action, target, error }))).toEqual([
+      { actor: 'cli', action: 'user.add', target: 'mai@kumo.co', error: 'mai@kumo.co already has an account.' },
+      { actor: 'cli', action: 'user.role', target: 'u-1', error: 'The owner stays admin.' },
+      { actor: 'cli', action: 'user.reset', target: 'u-404', error: 'That person isn’t in the list.' },
+      { actor: 'u-1', action: 'user.remove', target: 'u-1', error: 'You can’t remove yourself.' },
+    ])
+  })
+
   test('a used email is 409 on the email field', async () => {
     const team = await teamApp()
     const taken = await team.call('POST', '/api/users', { bearer: team.bearer, body: { name: 'Mai Again', email: 'mai@kumo.co', role: 'biz', password: 'plum-river-48' } })
