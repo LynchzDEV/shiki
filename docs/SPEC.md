@@ -367,7 +367,9 @@ resumable. Product intent is in `docs/decisions/system-chat.md`; this section is
   the tool.
   - **Who may be asked**, in order, first failure 403: the id names a bot; it isn't personal; it takes
     questions (`takesBotQuestions`: a general bot unless `botsCanAsk === false`, a preset only when
-    `botsCanAsk === true`); it is shared with the chat owner's role; it is on the asker's `canAsk`
+    `botsCanAsk === true`); it runs on an engine that can limit its tools (Claude, GLM), or it is a Full
+    access bot on another engine and the owner is admin, the same rule as a direct chat with it; it is
+    shared with the chat owner's role; it is on the asker's `canAsk`
     (Shiki: every bot passing the first four, except itself).
   - **One thread per owner chat and asked bot.** The ask is a hidden chat thread (`purpose: 'chat'`,
     `bot`, `askedBy`, `askChat`, `owner`, `chatRole`, label `Asked <name>`); asking the same bot from

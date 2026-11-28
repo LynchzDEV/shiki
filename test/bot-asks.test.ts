@@ -153,6 +153,33 @@ describe('allowed and refused', () => {
     expect(await asks.startAsk({ chatId: root.id, askTurn: root.id, targetId: 'mo-mine', question: 'q' })).toEqual({ ok: false, status: 403, error: "Mo mine is a personal bot, so other bots can't ask it." })
   })
 
+  test("a Codex bot that isn't Full access can't be asked, because Codex can't limit its tools", async () => {
+    const store = createBotStore()
+    await store.save(botFixture({ id: 'codex-reader', name: 'Codex reader', engine: 'codex', tools: { read: true, edit: false, web: false }, roles: ['biz'] }))
+    await store.save(botFixture({ ...fixtures()[0]!, canAsk: ['codex-reader'] }))
+    const { manager, asks } = setup(answering())
+    const root = await chatRoot(manager)
+    expect(await asks.startAsk({ chatId: root.id, askTurn: root.id, targetId: 'codex-reader', question: 'q' }))
+      .toEqual({ ok: false, status: 403, error: "Codex reader runs on Codex, which can't limit its tools, so other bots can't ask it." })
+    expect(askRoots(manager, root.id)).toHaveLength(0)
+  })
+
+  test("a Full access Codex bot can be asked from an admin's chat only", async () => {
+    const store = createBotStore()
+    await store.save(botFixture({ id: 'codex-ops', name: 'Codex ops', engine: 'codex', tools: { read: true, edit: true, web: true } }))
+    await store.save(botFixture({ ...fixtures()[0]!, canAsk: ['codex-ops'] }))
+    const { manager, asks } = setup(answering(), {}, memberRole)
+    const adminChat = await chatRoot(manager)
+    const asked = await asks.startAsk({ chatId: adminChat.id, askTurn: adminChat.id, targetId: 'codex-ops', question: 'q' })
+    if (!asked.ok) throw new Error(asked.error)
+    const memberChat = await chatRoot(manager, { owner: 'u-2' })
+    expect(await asks.startAsk({ chatId: memberChat.id, askTurn: memberChat.id, targetId: 'codex-ops', question: 'q' }))
+      .toEqual({ ok: false, status: 403, error: "Codex ops runs on Codex, which can't limit its tools, so other bots can't ask it." })
+    const asker = { ...(await store.get('biz-grill'))!, preset: null }
+    expect((await askableBots(configDir, asker, 'admin')).map(bot => bot.id)).toEqual(['codex-ops'])
+    expect(await askableBots(configDir, asker, 'biz')).toEqual([])
+  })
+
   test('an unknown bot is refused', async () => {
     const { manager, asks } = setup(answering())
     const root = await chatRoot(manager)
