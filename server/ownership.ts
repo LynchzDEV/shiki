@@ -50,8 +50,8 @@ export function canSeeGroup(principal: Principal, group: Group): boolean {
   return principal.via === 'open' || (roleFits(principal, group) && (principal.role === 'admin' || groupOwner(group) === principal.userId || inGroup(principal, group)))
 }
 
-export function canEditGroup(principal: Principal, group: Group, ownerGone: boolean): boolean {
-  return principal.via === 'open' || (roleFits(principal, group) && (groupOwner(group) === principal.userId || (principal.role === 'admin' && ownerGone)))
+export function canEditGroup(principal: Principal, group: Group): boolean {
+  return principal.via === 'open' || principal.role === 'admin' || (principal.role === group.role && groupOwner(group) === principal.userId)
 }
 
 export const canDeleteGroupChat = canEditGroup
@@ -76,13 +76,6 @@ export function memberReadsJob(principal: Principal, job: JobRecord, getJob: Get
 
 export function canStopGroupChat(principal: Principal, group: Group): boolean {
   return canUseGroup(principal, group) || principal.role === 'admin'
-}
-
-export async function groupOwnerGone(group: Group): Promise<boolean> {
-  const team = currentTeam()
-  const owner = groupOwner(group, team?.mode().firstAdmin ?? null)
-  if (team === null || !team.mode().on || owner === null) return false
-  return (await team.users.get(owner).catch(() => undefined)) === null
 }
 
 export function recentsKey(userId: string | null, firstAdmin: string | null): string {

@@ -6,7 +6,7 @@ import { join, resolve } from 'node:path'
 import { Elysia } from 'elysia'
 
 import { ADMINS_ONLY, gate, principalOf, type Principal } from '../gate'
-import { CHAT_OWNER_ONLY, GROUP_NO_AGENTS, GROUP_PEOPLE_ONLY, botOwnerOf, canDeleteGroupChat, canRead, canReadChat, canStopGroupChat, canUseGroup, canWrite, canWriteChat, firstAdminNow, firstNameOf, groupOwnerGone, groupPeople, isMember, jobOwnership, memberReadsJob, onlyOwnerCanReply, onlyOwnerChangesGroup, ownerOf, recentsKey, type JobOwnership } from '../ownership'
+import { CHAT_OWNER_ONLY, GROUP_NO_AGENTS, GROUP_PEOPLE_ONLY, botOwnerOf, canDeleteGroupChat, canRead, canReadChat, canStopGroupChat, canUseGroup, canWrite, canWriteChat, firstAdminNow, firstNameOf, groupPeople, isMember, jobOwnership, memberReadsJob, onlyOwnerCanReply, onlyOwnerChangesGroup, ownerOf, recentsKey, type JobOwnership } from '../ownership'
 import { createGroupStore, type Group, type GroupStore } from '../groups'
 import { groupCast, lastSpeaker, NO_BOT_AWAKE } from '../group-flush'
 import { speakersFor } from '../group-route'
@@ -485,7 +485,7 @@ async function groupAccess(principal: Principal, job: JobRecord, head: JobRecord
   }
   if (key === 'DELETE /api/jobs/:id/queue/:itemId') return
   if (key === 'PATCH /api/jobs/:id' && (body as { deleted?: unknown } | null)?.deleted === true) {
-    if (canDeleteGroupChat(principal, group, await groupOwnerGone(group))) return
+    if (canDeleteGroupChat(principal, group)) return
     set.status = 403
     return { error: await onlyOwnerChangesGroup(group) }
   }

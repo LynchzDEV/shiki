@@ -112,7 +112,7 @@ export const groupCommands: Command[] = [
   { path: ['groups', 'show'], args: ['id'], summary: 'Show one group', run: async ctx => emit(ctx, await ctx.client.get(groupPath(arg(ctx, 'id'))), value => keyValue(readable(isRecord(value) ? value : {}))) },
   { path: ['groups', 'add'], summary: 'Make a group of bots for your role', options: GROUP_OPTIONS, run: addGroup },
   {
-    path: ['groups', 'edit'], args: ['id'], summary: 'Change a group; only the options you give change (owner only)',
+    path: ['groups', 'edit'], args: ['id'], summary: 'Change a group; only the options you give change (its owner or an admin)',
     options: { ...GROUP_OPTIONS, lead: { type: 'string', description: 'bot that answers a message with no @mention', placeholder: 'ID' } },
     run: editGroup,
   },

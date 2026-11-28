@@ -6,7 +6,7 @@ import { gate, principalOf, type Principal } from '../gate'
 import { startGroupChat, type GroupFlushDeps } from '../group-flush'
 import { groupBotViews, groupChatCount, type BotView } from '../group-view'
 import { checkGroup, GroupError, mergeGroup, type Group, type GroupPatch, type GroupStore } from '../groups'
-import { canEditGroup, canSeeGroup, canUseGroup, GROUP_PEOPLE_ONLY, groupOwnerGone, groupPeople, onlyOwnerChangesGroup } from '../ownership'
+import { canEditGroup, canSeeGroup, canUseGroup, GROUP_PEOPLE_ONLY, groupPeople, onlyOwnerChangesGroup } from '../ownership'
 import { closeGroup, closeGroupPerson } from '../live-connections'
 import type { Team } from '../team'
 import { turnPrincipal } from '../turn-tokens'
@@ -61,7 +61,7 @@ export function groupsRoutes(deps: GroupsDeps) {
   async function view(principal: Principal, group: Group): Promise<GroupView> {
     const team = deps.team()
     const peopleNames = Object.fromEntries(await Promise.all(groupPeople(group).map(async id => [id, await team?.userName(id) ?? id] as const)))
-    const canEdit = group.deletedAt === undefined && canEditGroup(principal, group, await groupOwnerGone(group))
+    const canEdit = group.deletedAt === undefined && canEditGroup(principal, group)
     return {
       ...group,
       botViews: await groupBotViews(group, deps.bots),
@@ -75,7 +75,7 @@ export function groupsRoutes(deps: GroupsDeps) {
   async function editable(id: string, principal: Principal, set: Set): Promise<Group | { error: string }> {
     const group = await deps.groups.get(id)
     if (group === null || !canSeeGroup(principal, group)) { set.status = 404; return { error: NOT_FOUND } }
-    if (!canEditGroup(principal, group, await groupOwnerGone(group))) { set.status = 403; return { error: await onlyOwnerChangesGroup(group) } }
+    if (!canEditGroup(principal, group)) { set.status = 403; return { error: await onlyOwnerChangesGroup(group) } }
     return group
   }
 
@@ -133,7 +133,7 @@ export function groupsRoutes(deps: GroupsDeps) {
       const patch: GroupPatch = { ...(fields.name === undefined ? {} : { name: fields.name }), ...(fields.bots === undefined ? {} : { bots: fields.bots }), ...(fields.lead === undefined ? {} : { lead: fields.lead }), ...(people === undefined ? {} : { people }) }
       try {
         const merged = mergeGroup(group, patch)
-        const error = await check({ ...merged, people: people === undefined ? [] : group.owner === null ? people : merged.people })
+        const error = await check({ ...merged, people: people === undefined ? [] : group.owner === null ? people : merged.people.filter(id => id !== group.owner) })
         if (error !== null) return refused(set, 400, error)
         const updated = await deps.groups.update(group.id, patch)
         for (const person of groupPeople(group)) if (!groupPeople(updated).includes(person)) closeGroupPerson(group.id, person)

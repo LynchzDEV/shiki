@@ -91,7 +91,7 @@ describe('group routes', () => {
     expect((mai.body.peopleChoices as Array<{ id: string }>).map(person => person.id).sort()).toEqual(['u-1', 'u-4', 'u-5'])
     expect((await json(await t.call('GET', '/api/groups', { cookie: await t.as('ravi') }))).body.groups).toEqual([])
     const aiko = await json(await t.call('GET', '/api/groups', { cookie: await t.as('aiko') }))
-    expect(aiko.body.groups).toMatchObject([{ id, canEdit: false }])
+    expect(aiko.body.groups).toMatchObject([{ id, canEdit: true }])
   })
 
   test("PUT /api/groups/:id by a person who isn't the owner is 403", async () => {
@@ -264,11 +264,23 @@ describe('group routes', () => {
     expect((await t.call('PATCH', `/api/jobs/${chat}`, { cookie: await t.as('mai'), body: { deleted: true } })).status).toBe(200)
   })
 
+  test('admins edit any group, and an owner edits only while holding its role', async () => {
+    const t = await setup()
+    const id = await makeGroup(t, 'mai', { bots: ['m', 'b', 's'], people: ['lena@kumo.co', 'ken@kumo.co'], name: 'Q3 launch review' })
+    const aiko = await t.as('aiko')
+    expect((await t.call('PUT', `/api/groups/${id}`, { cookie: aiko, body: { name: 'Q3' } })).status).toBe(200)
+    expect((await t.call('PUT', `/api/groups/${id}`, { cookie: await t.as('ken'), body: { name: 'Mine' } })).status).toBe(403)
+    expect((await t.call('PUT', '/api/users/u-2/role', { bearer: t.bearer, body: { role: 'dev' } })).status).toBe(200)
+    expect((await t.call('PUT', `/api/groups/${id}`, { cookie: await t.as('mai'), body: { name: 'Back' } })).status).toBe(404)
+    expect((await t.call('PUT', `/api/groups/${id}`, { cookie: aiko, body: { name: 'Q3 again' } })).status).toBe(200)
+    expect(await json(await t.call('PUT', `/api/groups/${id}`, { cookie: aiko, body: { people: ['ken@kumo.co'] } }))).toMatchObject({ status: 200, body: { people: ['u-2', 'u-4'] } })
+    expect((await t.call('DELETE', `/api/groups/${id}`, { cookie: aiko })).status).toBe(200)
+  })
+
   test('admins edit a group whose owner was removed', async () => {
     const t = await setup()
     const id = await makeGroup(t)
     const cookie = await t.as('aiko')
-    expect((await t.call('PUT', `/api/groups/${id}`, { cookie, body: { name: 'Q3' } })).status).toBe(403)
     t.fake.users.delete('u-2')
     t.team.users.drop('u-2')
     expect((await t.call('PUT', `/api/groups/${id}`, { cookie, body: { name: 'Q3' } })).status).toBe(200)
