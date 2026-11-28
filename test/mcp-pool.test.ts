@@ -12,7 +12,7 @@ const LINE = `'${process.execPath}' '${FIXTURE}'`
 let dir: string
 let store: ReturnType<typeof createMcpStore>
 let pool: ReturnType<typeof createMcpPool>
-const servers: { stop(): void }[] = []
+const servers: { stop(force?: boolean): void }[] = []
 const savedEnv = { SKD_TOKEN: process.env.SKD_TOKEN, MC_TOKEN: process.env.MC_TOKEN }
 
 beforeEach(async () => {
@@ -22,7 +22,7 @@ beforeEach(async () => {
 })
 afterEach(async () => {
   await pool.stopAll()
-  servers.splice(0).forEach(server => server.stop())
+  servers.splice(0).forEach(server => server.stop(true))
   for (const [key, value] of Object.entries(savedEnv)) {
     if (value === undefined) delete process.env[key]
     else process.env[key] = value
@@ -36,6 +36,18 @@ function serve(handler: (request: Request) => Response): string {
   const server = Bun.serve({ port: 0, hostname: '127.0.0.1', fetch: handler })
   servers.push(server)
   return `http://127.0.0.1:${server.port}/mcp`
+}
+
+function silentSse(): string {
+  const server = Bun.serve({ port: 0, hostname: '127.0.0.1', idleTimeout: 0, fetch: () => new Response(new ReadableStream({ start() {} }), { headers: { 'content-type': 'text/event-stream' } }) })
+  servers.push(server)
+  return `http://127.0.0.1:${server.port}/sse`
+}
+
+async function within<T>(ms: number, promise: Promise<T>): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined
+  const late = new Promise<never>((_, reject) => { timer = setTimeout(() => reject(new Error(`still pending after ${ms} ms`)), ms) })
+  try { return await Promise.race([promise, late]) } finally { clearTimeout(timer) }
 }
 
 async function eventually(check: () => boolean): Promise<void> {
@@ -127,6 +139,31 @@ describe('the MCP pool', () => {
     const result = await pool.test({ transport: 'http', url }, [{ kind: 'header', name: 'X-Api-Key', value: 'k3y' }])
     expect(result.ok).toBe(false)
     expect(seen[0]).toBe('k3y')
+  })
+
+  test('a server that never sends its endpoint fails within startMs', async () => {
+    const quick = createMcpPool({ store, port: 7798, startMs: 200 })
+    const result = await within(1500, quick.test({ transport: 'sse', url: silentSse() }, []))
+    expect(result).toEqual({ ok: false, error: 'It didn’t start within 0.2 s.' })
+    const id = (await store.add({ name: 'Silent', line: silentSse(), tools: [], by: 'u-1', secrets: [] })).id
+    expect(await within(1500, quick.call(id, 'echo', {}))).toEqual({ text: 'It didn’t start within 0.2 s.', isError: true })
+    expect(statusLabel((await store.get(id))!)).toBe('Failing · It didn’t start within 0.2 s.')
+    await expect(within(1500, quick.restart(id))).rejects.toThrow('It didn’t start within 0.2 s.')
+    expect(quick.running(id)).toBe(false)
+  })
+
+  test('stop and stopAll never wait on a hung start', async () => {
+    const slow = createMcpPool({ store, port: 7798, startMs: 60_000 })
+    const id = (await store.add({ name: 'Silent', line: silentSse(), tools: [], by: 'u-1', secrets: [] })).id
+    const first = slow.call(id, 'echo', {})
+    await Bun.sleep(100)
+    await within(500, slow.stop(id))
+    expect((await within(500, first)).isError).toBe(true)
+    const second = slow.call(id, 'echo', {})
+    await Bun.sleep(100)
+    await within(500, slow.stopAll())
+    expect((await within(500, second)).isError).toBe(true)
+    expect(slow.running(id)).toBe(false)
   })
 
   test('idle servers stop', async () => {

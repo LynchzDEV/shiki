@@ -13,7 +13,7 @@ const LOG_LINES = 200
 const MAX_TOOL_PAGES = 20
 
 export type McpPoolOptions = { store: McpStore; idleMs?: number; startMs?: number; callMs?: number; port?: number }
-type Live = { client: Promise<Client>; idle: ReturnType<typeof setTimeout> | null; busy: number }
+type Live = { client: Promise<Client>; ready: Client | null; abort: AbortController; idle: ReturnType<typeof setTimeout> | null; busy: number }
 
 export function serverEnv(base: NodeJS.ProcessEnv, secrets: readonly McpSecret[]): Record<string, string> {
   const env: Record<string, string> = {}
@@ -42,6 +42,19 @@ function toolInfo(tool: { name: string; description?: string; inputSchema: Recor
   return { name: tool.name, description: (tool.description ?? '').slice(0, MAX_DESCRIPTION), inputSchema: tool.inputSchema, readOnly: tool.annotations?.readOnlyHint === true }
 }
 
+function settleWithin<T>(work: Promise<T>, ms: number, signal?: AbortSignal): Promise<T> {
+  return new Promise((resolve, reject) => {
+    const stopped = () => reject(new Error('It was stopped before it started.'))
+    if (signal?.aborted) return stopped()
+    const timer = setTimeout(() => reject(new Error(`It didn’t start within ${ms / 1000} s.`)), ms)
+    signal?.addEventListener('abort', stopped, { once: true })
+    work.then(resolve, reject).finally(() => {
+      clearTimeout(timer)
+      signal?.removeEventListener('abort', stopped)
+    })
+  })
+}
+
 function resultText(content: unknown): string {
   if (!Array.isArray(content)) return ''
   return content.map(item => item?.type === 'text' ? String(item.text) : `[${String(item?.type)}]`).join('\n')
@@ -56,7 +69,7 @@ export function createMcpPool(opts: McpPoolOptions) {
   const live = new Map<string, Live>()
   const logs = new Map<string, string[]>()
 
-  async function connect(spec: ServerSpec, secrets: readonly McpSecret[], onLine?: (line: string) => void): Promise<Client> {
+  async function connect(spec: ServerSpec, secrets: readonly McpSecret[], onLine?: (line: string) => void, signal?: AbortSignal): Promise<Client> {
     const refusal = checkServerUrl(spec, port, secrets.some(secret => secret.kind === 'header'))
     if (refusal !== null) throw new Error(refusal)
     const headers = Object.fromEntries(secrets.filter(secret => secret.kind === 'header').map(secret => [secret.name, secret.value]))
@@ -79,9 +92,9 @@ export function createMcpPool(opts: McpPoolOptions) {
     }
     const client = new Client({ name: 'shikidan', version: '1.0.0' })
     try {
-      await client.connect(transport, { timeout: startMs })
+      await settleWithin(client.connect(transport, { timeout: startMs }), startMs, signal)
     } catch (error) {
-      await client.close().catch(() => undefined)
+      await Promise.all([client.close(), transport.close()].map(closing => closing.catch(() => undefined)))
       throw error
     }
     return client
@@ -106,16 +119,16 @@ export function createMcpPool(opts: McpPoolOptions) {
 
   function touch(id: string, entry: Live): void {
     if (entry.idle !== null) clearTimeout(entry.idle)
-    entry.idle = setTimeout(() => { if (entry.busy === 0 && live.get(id) === entry) void stop(id) }, idleMs)
+    entry.idle = setTimeout(() => { if (entry.busy === 0 && live.get(id) === entry) void stopEntry(id, entry) }, idleMs)
     entry.idle.unref?.()
   }
 
-  async function start(id: string): Promise<Client> {
+  async function start(id: string, signal: AbortSignal): Promise<Client> {
     const server = await store.get(id)
     if (server === null) throw new Error(`There’s no server called ${id}.`)
     const secrets = await store.secrets(id)
     const redact = redactor(secrets)
-    const client = await connect(serverSpec(server), secrets, line => keepLine(id, redact(line)))
+    const client = await connect(serverSpec(server), secrets, line => keepLine(id, redact(line)), signal)
     await store.recordOk(id)
     return client
   }
@@ -123,17 +136,22 @@ export function createMcpPool(opts: McpPoolOptions) {
   async function use<T>(id: string, run: (client: Client) => Promise<T>): Promise<T> {
     let entry = live.get(id)
     if (entry === undefined) {
-      const created: Live = { client: start(id), idle: null, busy: 0 }
+      const abort = new AbortController()
+      const created: Live = { client: start(id, abort.signal), ready: null, abort, idle: null, busy: 0 }
       entry = created
       live.set(id, created)
-      created.client.then(client => { client.onclose = () => { if (live.get(id) === created) dropLive(id, created) } }, () => dropLive(id, created))
+      created.client.then(client => {
+        created.ready = client
+        client.onclose = () => dropLive(id, created)
+      }, () => dropLive(id, created))
     }
     entry.busy += 1
     try {
       return await run(await entry.client)
     } catch (error) {
+      if (entry.abort.signal.aborted) throw error
       await store.recordError(id, firstLine(error))
-      await stop(id)
+      await stopEntry(id, entry)
       throw error
     } finally {
       entry.busy -= 1
@@ -146,11 +164,16 @@ export function createMcpPool(opts: McpPoolOptions) {
     if (live.get(id) === entry) live.delete(id)
   }
 
+  async function stopEntry(id: string, entry: Live): Promise<void> {
+    dropLive(id, entry)
+    entry.abort.abort()
+    if (entry.ready !== null) return entry.ready.close().catch(() => undefined)
+    void entry.client.then(client => client.close(), () => undefined).catch(() => undefined)
+  }
+
   async function stop(id: string): Promise<void> {
     const entry = live.get(id)
-    if (entry === undefined) return
-    dropLive(id, entry)
-    await entry.client.then(client => client.close(), () => undefined).catch(() => undefined)
+    if (entry !== undefined) await stopEntry(id, entry)
   }
 
   return {
