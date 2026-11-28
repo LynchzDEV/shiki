@@ -332,7 +332,7 @@ describe('permission round trip through the fake engine', () => {
     expect(JSON.stringify(toolResult)).toContain('declined this in Shikidan')
   })
 
-  test('in a bot chat the approval title names the bot in plain words, even when Claude Code offers its own title', async () => {
+  test('in a bot chat the approval title names the bot: web tools in plain words, Claude Code\'s own title with the bot for "Claude", else "wants to use"', async () => {
     const titleOf = async (toolName: string, botName: string | null, title?: string): Promise<unknown> => {
       const h = harness()
       h.controls.push(allow('allow_once'))
@@ -342,7 +342,10 @@ describe('permission round trip through the fake engine', () => {
     expect(await titleOf('WebSearch', 'Biz grill bot', 'Claude wants to use WebSearch')).toBe('Biz grill bot wants to search the web')
     expect(await titleOf('WebFetch', 'Biz grill bot')).toBe('Biz grill bot wants to open a web page')
     expect(await titleOf('WebSearch', 'Shikidan', 'Claude wants to use WebSearch')).toBe('Shikidan wants to search the web')
-    expect(await titleOf('Bash', 'Biz grill bot', 'Claude wants to run a command')).toBe('Biz grill bot wants to use Bash')
+    expect(await titleOf('Bash', 'Biz grill bot', 'Claude wants to run a command')).toBe('Biz grill bot wants to run a command')
+    expect(await titleOf('Bash', 'Shikidan', 'Claude wants to run a command')).toBe('Shikidan wants to run a command')
+    expect(await titleOf('Edit', 'Shikidan', 'Allow editing notes.md?')).toBe('Allow editing notes.md?')
+    expect(await titleOf('Bash', 'Shikidan')).toBe('Shikidan wants to use Bash')
     expect(await titleOf('WebSearch', null, 'Claude wants to search the web')).toBe('Claude wants to search the web')
     expect(await titleOf('WebSearch', null)).toBe('Claude wants to use WebSearch')
   })

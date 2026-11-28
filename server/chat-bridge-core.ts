@@ -177,7 +177,9 @@ const BOT_TOOL_WORDS: Record<string, string> = { WebSearch: 'search the web', We
 
 function permissionTitle(toolName: string, botName: string | null, offered: string | undefined): string {
   if (botName === null) return offered ?? `Claude wants to use ${toolName}`
-  return `${botName} wants to ${BOT_TOOL_WORDS[toolName] ?? `use ${toolName}`}`
+  if (BOT_TOOL_WORDS[toolName] !== undefined) return `${botName} wants to ${BOT_TOOL_WORDS[toolName]}`
+  if (offered === undefined) return `${botName} wants to use ${toolName}`
+  return offered.startsWith('Claude ') ? `${botName}${offered.slice('Claude'.length)}` : offered
 }
 
 export function createPermissionHandler(write: (line: object) => void, hub: ControlHub, waitMs: (ms: number) => Promise<void>, neverAlways = false, botName: string | null = null): CanUseTool {
