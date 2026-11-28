@@ -4,6 +4,7 @@ import { SSEClientTransport } from '@modelcontextprotocol/sdk/client/sse.js'
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js'
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js'
 import type { Transport } from '@modelcontextprotocol/sdk/shared/transport.js'
+import { ErrorCode, McpError } from '@modelcontextprotocol/sdk/types.js'
 import { checkServerUrl, serverSpec, type McpSecret, type McpStore, type ServerSpec, type ToolInfo } from './mcp-store'
 import { listenTarget } from './secrets'
 
@@ -41,6 +42,9 @@ function redactor(secrets: readonly McpSecret[]): (line: string) => string {
 function toolInfo(tool: { name: string; description?: string; inputSchema: Record<string, unknown>; annotations?: { readOnlyHint?: boolean } }): ToolInfo {
   return { name: tool.name, description: (tool.description ?? '').slice(0, MAX_DESCRIPTION), inputSchema: tool.inputSchema, readOnly: tool.annotations?.readOnlyHint === true }
 }
+
+const isCallError = (error: unknown) => error instanceof McpError && error.code !== ErrorCode.ConnectionClosed && error.code !== ErrorCode.RequestTimeout
+const isTimeout = (error: unknown) => error instanceof McpError && error.code === ErrorCode.RequestTimeout
 
 function settleWithin<T>(work: Promise<T>, ms: number, signal?: AbortSignal): Promise<T> {
   return new Promise((resolve, reject) => {
@@ -134,29 +138,39 @@ export function createMcpPool(opts: McpPoolOptions) {
   }
 
   async function use<T>(id: string, run: (client: Client) => Promise<T>): Promise<T> {
-    let entry = live.get(id)
-    if (entry === undefined) {
-      const abort = new AbortController()
-      const created: Live = { client: start(id, abort.signal), ready: null, abort, idle: null, busy: 0 }
-      entry = created
-      live.set(id, created)
-      created.client.then(client => {
-        created.ready = client
-        client.onclose = () => dropLive(id, created)
-      }, () => dropLive(id, created))
-    }
+    const entry = live.get(id) ?? spawn(id)
     entry.busy += 1
     try {
-      return await run(await entry.client)
-    } catch (error) {
-      if (entry.abort.signal.aborted) throw error
-      await store.recordError(id, firstLine(error))
-      await stopEntry(id, entry)
-      throw error
+      let client: Client
+      try {
+        client = await entry.client
+      } catch (error) {
+        if (!entry.abort.signal.aborted) await store.recordError(id, firstLine(error))
+        throw error
+      }
+      try {
+        return await run(client)
+      } catch (error) {
+        if (entry.abort.signal.aborted || isCallError(error)) throw error
+        await store.recordError(id, firstLine(error))
+        if (!isTimeout(error)) await stopEntry(id, entry)
+        throw error
+      }
     } finally {
       entry.busy -= 1
       if (live.get(id) === entry) touch(id, entry)
     }
+  }
+
+  function spawn(id: string): Live {
+    const abort = new AbortController()
+    const entry: Live = { client: start(id, abort.signal), ready: null, abort, idle: null, busy: 0 }
+    live.set(id, entry)
+    entry.client.then(client => {
+      entry.ready = client
+      client.onclose = () => dropLive(id, entry)
+    }, () => dropLive(id, entry))
+    return entry
   }
 
   function dropLive(id: string, entry: Live): void {

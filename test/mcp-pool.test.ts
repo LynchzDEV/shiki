@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test'
 import { mkdtemp, rm } from 'node:fs/promises'
-import { tmpdir } from 'node:os'
+import { homedir, tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { createMcpPool, serverEnv } from '../server/mcp-pool'
 import { createMcpStore, statusLabel, type McpSecret, type ServerSpec } from '../server/mcp-store'
@@ -8,6 +8,7 @@ import { createMcpStore, statusLabel, type McpSecret, type ServerSpec } from '..
 const FIXTURE = join(import.meta.dir, 'fixtures', 'fake-mcp-server.ts')
 const spec: ServerSpec = { transport: 'stdio', command: process.execPath, args: [FIXTURE] }
 const LINE = `'${process.execPath}' '${FIXTURE}'`
+const LOWLEVEL = `'${process.execPath}' '${join(import.meta.dir, 'fixtures', 'lowlevel-mcp-server.ts')}'`
 
 let dir: string
 let store: ReturnType<typeof createMcpStore>
@@ -30,6 +31,7 @@ afterEach(async () => {
   await rm(dir, { recursive: true, force: true })
 })
 
+const addLowLevel = async (secrets: McpSecret[] = []) => (await store.add({ name: 'Low', line: LOWLEVEL, tools: [], by: 'u-1', secrets })).id
 const addFake = async (secrets: McpSecret[] = []) => (await store.add({ name: 'Fake', line: LINE, tools: [], by: 'u-1', secrets })).id
 
 function serve(handler: (request: Request) => Response): string {
@@ -164,6 +166,52 @@ describe('the MCP pool', () => {
     await within(500, slow.stopAll())
     expect((await within(500, second)).isError).toBe(true)
     expect(slow.running(id)).toBe(false)
+  })
+
+  test('a JSON-RPC error fails only its own call', async () => {
+    const id = await addLowLevel()
+    await pool.call(id, 'echo', {})
+    const bystander = pool.call(id, 'slow5', {})
+    await Bun.sleep(100)
+    const bad = await pool.call(id, 'rpcerr', {})
+    expect(bad.isError).toBe(true)
+    expect(bad.text).toContain('-32602')
+    expect(pool.running(id)).toBe(true)
+    expect(statusLabel((await store.get(id))!)).toBe('Running')
+    expect(await bystander).toEqual({ text: 'slow5 done', isError: false })
+  }, 15_000)
+
+  test('a call that times out fails alone and the server keeps running', async () => {
+    const quick = createMcpPool({ store, port: 7798, callMs: 200 })
+    const id = await addLowLevel()
+    const late = await within(1500, quick.call(id, 'hang', {}))
+    expect(late.isError).toBe(true)
+    expect(late.text).toMatch(/timed out/i)
+    expect(quick.running(id)).toBe(true)
+    expect(statusLabel((await store.get(id))!)).toStartWith('Failing · ')
+    expect(await quick.call(id, 'echo', {})).toEqual({ text: 'echo', isError: false })
+    expect(statusLabel((await store.get(id))!)).toBe('Running')
+    await quick.stopAll()
+  })
+
+  test('a crashed server is dropped and the next call starts it again', async () => {
+    const id = await addLowLevel()
+    await pool.call(id, 'die', {})
+    await eventually(() => !pool.running(id))
+    expect(pool.running(id)).toBe(false)
+    expect(await pool.call(id, 'echo', {})).toEqual({ text: 'echo', isError: false })
+    expect(pool.running(id)).toBe(true)
+  })
+
+  test('a tools list that never answers fails within startMs', async () => {
+    const quick = createMcpPool({ store, port: 7798, startMs: 300 })
+    const result = await within(2000, quick.test({ transport: 'stdio', command: process.execPath, args: [join(import.meta.dir, 'fixtures', 'lowlevel-mcp-server.ts')] }, [{ kind: 'env', name: 'LOWLEVEL_HANG_LIST', value: '1' }]))
+    expect(result.ok).toBe(false)
+    if (!result.ok) expect(result.error).toMatch(/timed out/i)
+  })
+
+  test('stdio servers run from the home folder', async () => {
+    expect((await pool.call(await addLowLevel(), 'cwd', {})).text).toBe(homedir())
   })
 
   test('idle servers stop', async () => {
