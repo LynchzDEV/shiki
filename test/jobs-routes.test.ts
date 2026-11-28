@@ -1840,6 +1840,25 @@ describe('chats run with a bot', () => {
     expect(job).toMatchObject({ bot: 'shikidan', project: await realpath(repo) })
   })
 
+  test('a bot with several projects started without a project starts in its first folder that still exists', async () => {
+    const second = await mkdtemp(join(homedir(), 'mc-jobs-routes-second-'))
+    try {
+      await createBotStore().save(readsBot({ projects: [join(repo, 'gone'), second, repo] }))
+      const calls: EngineResolverParams[] = []
+      const job = (await (await startChat(buildApp(createJobManager(), capture(calls)), { bot: 'reader' })).json()) as { project?: string | null; cwd?: string }
+      expect(job).toMatchObject({ project: await realpath(second), cwd: await realpath(second) })
+    } finally {
+      await rm(second, { recursive: true, force: true })
+    }
+  })
+
+  test('the built-in Shikidan bot refuses a project outside home', async () => {
+    const calls: EngineResolverParams[] = []
+    const response = await startChat(buildApp(createJobManager(), capture(calls)), { bot: SHIKIDAN_BOT.id, engine: 'claude', project: tmpdir() })
+    expect(response.status).toBe(400)
+    expect(calls).toHaveLength(0)
+  })
+
   test('body engine, edit and permissionMode are ignored for a bot chat', async () => {
     await createBotStore().save(readsBot())
     const calls: EngineResolverParams[] = []
