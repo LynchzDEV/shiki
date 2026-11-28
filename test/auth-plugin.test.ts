@@ -137,12 +137,17 @@ describe('auth plugin client', () => {
     await expectDown(authPlugin('auth', fake.deps).count(), 'auth must run isolated')
   })
 
-  test('a plugin that never answers is down after 3 seconds', async () => {
+  test('every plugin call that never answers is down after 3 seconds', async () => {
     jest.useFakeTimers()
     const fake = fakeAuthPlugin([AIKO])
     fake.hang(true)
     const plugin = authPlugin('auth', fake.deps)
-    for (const start of [() => plugin.verify('aiko@kumo.co', 'long-password-1'), () => plugin.get('u-1')]) {
+    const starts = [
+      () => plugin.verify('aiko@kumo.co', 'long-password-1'), () => plugin.get('u-1'), () => plugin.count(), () => plugin.list(), () => plugin.generatePassword(),
+      () => plugin.add({ name: 'Mai Tran', email: 'mai@kumo.co', role: 'biz', password: 'long-password-2' }), () => plugin.setRole('u-1', 'dev'),
+      () => plugin.reset('u-1', 'new-password-1'), () => plugin.remove('u-1'),
+    ]
+    for (const start of starts) {
       const pending = start()
       let outcome: unknown = 'pending'
       pending.then(value => { outcome = value }, error => { outcome = error })

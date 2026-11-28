@@ -73,7 +73,7 @@ export function authPlugin(pluginId: string, deps: AuthPluginDeps = defaultAuthP
     return outcome.result
   }
 
-  async function call<T>(method: string, params: unknown, schema: z.ZodType<T>, refusable = false): Promise<T> {
+  async function checked<T>(method: string, params: unknown, schema: z.ZodType<T>, refusable: boolean): Promise<T> {
     let result: unknown
     try {
       result = await answer(method, params)
@@ -87,23 +87,23 @@ export function authPlugin(pluginId: string, deps: AuthPluginDeps = defaultAuthP
     return parsed.data
   }
 
-  function inTime<T>(work: () => Promise<T>): Promise<T> {
+  function call<T>(method: string, params: unknown, schema: z.ZodType<T>, refusable = false): Promise<T> {
     let timer: ReturnType<typeof setTimeout> | undefined
     const late = new Promise<never>((_, reject) => {
       timer = setTimeout(() => reject(new PluginDown(`${pluginId} did not answer in time`)), GATE_CALL_MS)
     })
-    return Promise.race([work(), late]).finally(() => clearTimeout(timer))
+    return Promise.race([checked(method, params, schema, refusable), late]).finally(() => clearTimeout(timer))
   }
 
   return {
     count: () => call('users.count', {}, countSchema),
     list: async () => (await call('users.list', {}, listSchema)).users,
-    get: id => inTime(async () => (await call('users.get', { id }, maybeUserResult)).user),
+    get: async id => (await call('users.get', { id }, maybeUserResult)).user,
     add: async ({ name, email, role, password }) => (await call('users.add', { name, email, role, password }, userResult, true)).user,
     setRole: async (id, role) => (await call('users.role', { id, role }, userResult, true)).user,
     reset: async (id, password) => (await call('users.reset', { id, password }, userResult, true)).user,
     remove: async id => (await call('users.remove', { id }, userResult, true)).user,
-    verify: (email, password) => inTime(async () => (await call('auth.verify', { email, password }, maybeUserResult)).user),
+    verify: async (email, password) => (await call('auth.verify', { email, password }, maybeUserResult)).user,
     generatePassword: async () => (await call('password.generate', {}, passwordResult)).password,
   }
 }
