@@ -5,7 +5,7 @@ import { flowDesignRules } from './flow-design'
 import { configDir } from './secrets'
 import { WORKER_CLAUDE_SETTINGS, fullAgentSetup } from './worker-profile'
 
-export const CHAT_SAFETY_RULES = `## What always needs the owner's click
+const CHAT_SAFETY_RULES = `## What always needs the owner's click
 Pushing, deploying, anything touching production, deleting outside a worktree. Never push.`
 
 export const CHAT_STYLE_RULES = `## Style

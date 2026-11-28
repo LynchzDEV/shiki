@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'bun:test'
 
 import { botRules, type BotTurn } from '../server/bot-turn'
-import { CHAT_SAFETY_RULES, CHAT_STYLE_RULES } from '../server/chat-profile'
+import { CHAT_STYLE_RULES } from '../server/chat-profile'
 import type { EffectiveTools } from '../server/tool-policy'
 
 const RULES = '# Shikidan chat\nYou are the system chat of Shikidan.'
@@ -20,10 +20,6 @@ describe('botRules', () => {
 
   test('a guarded bot with no instructions and no tools is told it can only talk', () => {
     expect(botRules(RULES, turn('  \n', tools(false, false, false)))).toBe(`You can only talk.\n\n${CHAT_STYLE_RULES}`)
-  })
-
-  test('a guarded bot that can run commands is also told what needs the owner\'s click', () => {
-    expect(botRules(RULES, turn('', tools(true, true, false)))).toBe(`Your tools are project files and commands and file changes.\n\n${CHAT_SAFETY_RULES}\n\n${CHAT_STYLE_RULES}`)
   })
 
   test('an unguarded bot keeps the chat rules and appends its instructions; the built-in bot and no bot keep the rules alone', () => {

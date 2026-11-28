@@ -1,5 +1,5 @@
 import { PHASE1_ROLE, SHIKIDAN_BOT_ID, botUsableBy, createBotStore, resolveBot, resolveDraftBot, type Bot, type ResolvedBot, type Role } from './bots'
-import { CHAT_SAFETY_RULES, CHAT_STYLE_RULES } from './chat-profile'
+import { CHAT_STYLE_RULES } from './chat-profile'
 import { effectiveTools, readPolicy, type EffectiveTools } from './tool-policy'
 import { toolGuardFor, toolsSentence, type ToolGuard } from './tool-guard'
 
@@ -31,6 +31,5 @@ export function botRules(rules: string, turn: BotTurn | null): string {
 }
 
 function guardedRules(instructions: string, tools: EffectiveTools): string {
-  const safety = tools.edit === 'off' ? '' : CHAT_SAFETY_RULES
-  return [instructions, toolsSentence(tools, 'you'), safety, CHAT_STYLE_RULES].filter(part => part !== '').join('\n\n')
+  return [instructions, toolsSentence(tools, 'you'), CHAT_STYLE_RULES].filter(part => part !== '').join('\n\n')
 }
