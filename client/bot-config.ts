@@ -194,7 +194,7 @@ function build(): void {
       ? el('div', 'cfg-field', el('span', 'cfg-label', 'Made from'), madeFromField)
       : el('div', 'cfg-field', el('span', 'cfg-label', 'Kind'), regions.kind)),
     el('label', 'cfg-field', el('span', 'cfg-label cfg-label-row', el('span', '', 'Description'), descCount), el('span', 'cfg-input cfg-desc-box', inputs.description), el('span', 'cfg-note', 'Shown under the name in the picker and on the Bots screen.')))
-  const instructions = card('instructions', 'pencil-icon', 'lilac', 'Instructions', personal ? `Started from the ${preset()?.name ?? 'preset'}. Yours to change.` : 'What the bot is told before every chat. Bots made from this preset start with this text.',
+  const instructions = card('instructions', 'pencil-icon', 'lilac', 'Instructions', personal ? `Started from ${preset()?.name ?? 'the preset'}. Yours to change.` : 'What the bot is told before every chat. Bots made from this preset start with this text.',
     el('div', 'cfg-field', inputs.instructions, el('span', 'cfg-note cfg-label-row', el('span', '', 'Plain sentences work best.'), instructionsCount)),
     el('div', 'cfg-field', el('span', 'cfg-starters-label', el('span', '', 'Starter prompts'), el('span', '', 'Shown on New chat when this bot is picked. Up to 4.')), regions.starters, starterError))
   const ai = card('ai', 'settings-icon', 'sky', 'AI and model', personal ? 'The AI is set by the preset. You can pick a model it allows.' : 'The AI family is fixed for bots made from this preset. People can switch model within the list you allow.',
@@ -349,7 +349,7 @@ function paintAi(): void {
   modelError.textContent = retired === null ? '' : `${retired} was retired. Pick another model.`
   regions.modelField.toggleAttribute('data-locked', inputs.model.disabled)
   regions.modelField.querySelector('img')!.setAttribute('src', `/providers/${form.engine}.svg`)
-  aiNote.textContent = from && from.allowedModels.length > 0 ? `The ${from.name} allows ${listed(from.allowedModels)}.` : `Set by the ${from?.name ?? 'preset'}.`
+  aiNote.textContent = from && from.allowedModels.length > 0 ? `The ${from.name} allows ${listed(from.allowedModels)}.` : `Set by ${from?.name ?? 'the preset'}.`
   regions.models.replaceChildren(...provider(form.engine).models.map(model => {
     const isDefault = model === form.model
     const chip = check('cfg-check', model, isDefault || form.allowedModels.includes(model), () => {
