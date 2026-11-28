@@ -4,6 +4,7 @@ import { resolve } from 'node:path'
 import { segment } from '../client'
 import { arg, countOpt, emit, expandHome, flag, listOpt, oneOf, records, stringOpt, textArg, UsageError, type Command, type Context, type OptionSpec } from '../command'
 import { cell, keyValue, table } from '../format'
+import { OWNER_OPTION, ownersOf, type Owners } from '../owners'
 import { follow } from './jobs'
 import { readEnv } from '../../server/env'
 import { idsIn, namesIn, projectIdsFor, projectList } from './projects'
@@ -150,7 +151,7 @@ function readable({ missingProjects, projectNames, hasRepos: _hasRepos, toolsOff
   }
 }
 
-function botRows(value: unknown): string {
+function botRows(value: unknown, owners: Owners): string {
   const recent = new Set(strings(isRecord(value) ? value.recent : []))
   const pinned = strings(isRecord(value) ? value.pinned : [])
   const pinMark = (bot: Json): string => pinned.includes(String(bot.id)) ? ` (pinned ${pinned.indexOf(String(bot.id)) + 1})` : ''
@@ -161,12 +162,14 @@ function botRows(value: unknown): string {
     { header: 'AI', value: (bot) => `${cell(bot.engine)}${bot.model ? ` · ${String(bot.model)}` : ''}` },
     { header: 'POWER', value: (bot) => POWER_LABEL[String(bot.power)] ?? cell(bot.power) },
     { header: 'ROLES', value: (bot) => strings(bot.roles).join(',') },
+    ...owners.column,
   ])
 }
 
 async function listBots(ctx: Context): Promise<void> {
   const [bots, roster] = await Promise.all([ctx.client.get('/api/bots'), ctx.client.get('/api/roster')])
-  emit(ctx, { ...(isRecord(bots) ? bots : {}), pinned: strings(isRecord(roster) ? roster.pinned : []) }, botRows)
+  const owners = await ownersOf(ctx, records(bots, 'bots'))
+  emit(ctx, { ...(isRecord(bots) ? bots : {}), bots: owners.keep(records(bots, 'bots')), pinned: strings(isRecord(roster) ? roster.pinned : []) }, (shown) => botRows(shown, owners))
 }
 
 async function pinnedNow(ctx: Context): Promise<string[]> {
@@ -374,8 +377,8 @@ async function setReadProjects(ctx: Context): Promise<void> {
 const YES_OPTION: Record<string, OptionSpec> = { yes: { type: 'boolean', description: 'confirm' } }
 
 export const botCommands: Command[] = [
-  { path: ['bots'], summary: 'List the bots', run: listBots },
-  { path: ['bots', 'list'], summary: 'List the bots (* = recently used)', run: listBots },
+  { path: ['bots'], options: OWNER_OPTION, summary: 'List the bots', run: listBots },
+  { path: ['bots', 'list'], options: OWNER_OPTION, summary: 'List the bots (* = recently used)', run: listBots },
   { path: ['bots', 'pin'], args: ['id'], summary: 'Pin a bot to the top of the bot list, after the bots already pinned', run: pinBot },
   { path: ['bots', 'unpin'], args: ['id'], summary: 'Unpin a bot', run: unpinBot },
   { path: ['bots', 'order'], args: ['id...'], summary: 'Set the pinned bots, in this order; no id unpins them all', run: orderBots },

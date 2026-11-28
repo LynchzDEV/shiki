@@ -255,6 +255,21 @@ describe('history and alerts belong to a person', () => {
     expect(((await (await team.call('GET', '/api/history', { bearer: team.bearer })).json()) as { items: Array<{ id: string }> }).items.map(item => item.id)).toContain(aikoChat.id)
   })
 
+  test('history items name their owner for the Mine and Everyone lists', async () => {
+    const team = await teamApp()
+    await team.call('PUT', '/api/policy', { bearer: team.bearer, body: { role: 'dev', tool: 'terminal', access: 'allowed' } })
+    const maiChat = await (await team.call('POST', '/api/jobs', { cookie: await signInAs(team, 'mai'), body: { purpose: 'chat', engine: 'claude', prompt: 'hi' } })).json() as JobRecord
+    const tokenChat = await (await team.call('POST', '/api/jobs', { bearer: team.bearer, body: { purpose: 'chat', engine: 'claude', cwd: team.home, prompt: 'hi' } })).json() as JobRecord
+    const ravi = await signInAs(team, 'ravi')
+    const terminal = ((await (await team.call('POST', '/api/terminals', { cookie: ravi, body: { engine: 'claude', cwd: team.home } })).json()) as { id: string }).id
+    const items = ((await (await team.call('GET', '/api/history', { bearer: team.bearer })).json()) as { items: Array<{ id: string; owner?: string }> }).items
+    expect(items.find(item => item.id === maiChat.id)?.owner).toBe('u-2')
+    expect(items.find(item => item.id === tokenChat.id)?.owner).toBe('u-1')
+    expect(items.find(item => item.id === terminal)?.owner).toBe('u-3')
+    expect(((await (await team.call('GET', '/api/history', { cookie: ravi })).json()) as { items: Array<{ id: string; owner?: string }> }).items).toEqual([expect.objectContaining({ id: terminal, owner: 'u-3' })])
+    await team.call('DELETE', `/api/terminals/${terminal}`, { bearer: team.bearer })
+  })
+
   test("waiting on you shows a member's request only to that member", async () => {
     const attention = createAttentionStore(join(await import('node:os').then(os => os.tmpdir()), `skd-attention-${crypto.randomUUID()}.json`))
     const team = await teamApp({ attention })

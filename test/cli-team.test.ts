@@ -1,0 +1,249 @@
+import { afterEach, beforeEach, describe, expect, test } from 'bun:test'
+import { mkdtemp, rm } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+
+import { main, type MainDeps } from '../cli/shiki'
+
+let configDir: string
+
+beforeEach(async () => {
+  configDir = await mkdtemp(join(tmpdir(), 'mc-cli-team-config-'))
+})
+
+afterEach(async () => {
+  await rm(configDir, { recursive: true, force: true })
+})
+
+type Call = { method: string; path: string; search: string; body: Record<string, unknown> | undefined }
+
+const NOW = Date.now()
+const PEOPLE = [
+  { id: 'u-1', name: 'Aiko Sato', email: 'aiko@kumo.co', role: 'admin', tempPassword: false, chats: 4, lastActive: NOW - 120_000 },
+  { id: 'u-2', name: 'Mai Tanaka', email: 'mai@kumo.co', role: 'biz', tempPassword: false, chats: 2, lastActive: NOW - 60_000 },
+  { id: 'u-4', name: 'Tom Reyes', email: 'tom.reyes@kumo.co', role: 'po', tempPassword: false, chats: 0, lastActive: null },
+  { id: 'u-6', name: 'Jun Mori', email: 'jun@kumo.co', role: 'biz', tempPassword: true, chats: 0, lastActive: null },
+]
+const USERS = { users: PEOPLE, removed: [{ id: 'u-5', name: 'Lena Park', email: 'lena@kumo.co', role: 'po', removedAt: '2026-11-28T00:00:00.000Z' }] }
+
+function harness(reply: (call: Call) => Response | undefined = () => undefined, stdin = 'from stdin\n') {
+  const calls: Call[] = []
+  let out = ''
+  let err = ''
+  const deps: MainDeps = {
+    fetch: async (request) => {
+      const url = new URL(request.url)
+      const text = await request.text()
+      const call = { method: request.method, path: url.pathname, search: url.search, body: text === '' ? undefined : JSON.parse(text) as Record<string, unknown> }
+      calls.push(call)
+      if (call.method === 'GET' && call.path === '/api/users') return reply(call) ?? Response.json(USERS)
+      return reply(call) ?? Response.json({ ok: true })
+    },
+    stdout: (chunk) => { out += chunk },
+    stderr: (chunk) => { err += chunk },
+    env: { SKD_CONFIG_DIR: configDir },
+    stdin: async () => stdin,
+    cwd: '/work/here',
+  }
+  return { deps, calls, out: () => out, err: () => err }
+}
+
+const status = (extra: Record<string, unknown>) => (call: Call) => call.path === '/api/auth/status'
+  ? Response.json({ on: false, plugin: 'auth', pluginState: 'ok', users: 0, admins: 0, sessions: 0, firstAdmin: null, ...extra })
+  : undefined
+
+describe('shiki auth', () => {
+  test('auth status prints the plugin state', async () => {
+    const h = harness(status({ on: true, users: 6, admins: 1, sessions: 3, firstAdmin: 'u-1' }))
+    expect(await main(['auth'], h.deps)).toBe(0)
+    expect(h.out()).toContain('Team mode  on')
+    expect(h.out()).toContain('Plugin     auth (ok)')
+    expect(h.out()).toContain('People     6, 1 admin')
+    expect(h.out()).toContain('Sessions   3')
+    const same = harness(status({ on: true, users: 6, admins: 1, sessions: 3 }))
+    expect(await main(['auth', 'status'], same.deps)).toBe(0)
+    expect(same.out()).toBe(h.out())
+  })
+
+  test('auth on with no admins needs an email', async () => {
+    const h = harness(status({ admins: 0 }))
+    expect(await main(['auth', 'on'], h.deps)).toBe(2)
+    expect(h.err()).toContain('shiki: team mode needs a first admin: shiki auth on --email you@example.com --password-stdin')
+    expect(h.calls.some(call => call.path === '/api/auth/on')).toBe(false)
+  })
+
+  test('auth on sends the email and the password from stdin', async () => {
+    const h = harness(status({ admins: 0 }), 'long-password-1\n')
+    expect(await main(['auth', 'on', '--email', 'aiko@kumo.co', '--password-stdin', '--name', 'Aiko Sato'], h.deps)).toBe(0)
+    expect(h.calls.find(call => call.path === '/api/auth/on')?.body).toEqual({ email: 'aiko@kumo.co', password: 'long-password-1', name: 'Aiko Sato' })
+    expect(h.out()).not.toContain('long-password-1')
+  })
+
+  test('auth on with an email but no --password-stdin is a usage error', async () => {
+    const h = harness(status({ admins: 0 }))
+    expect(await main(['auth', 'on', '--email', 'aiko@kumo.co'], h.deps)).toBe(2)
+  })
+
+  test('auth on with admins sends the owner', async () => {
+    const h = harness(status({ users: 3, admins: 2 }))
+    expect(await main(['auth', 'on', '--owner', 'aiko@kumo.co'], h.deps)).toBe(0)
+    expect(h.calls.find(call => call.path === '/api/auth/on')?.body).toEqual({ owner: 'aiko@kumo.co' })
+    const refused = harness((call) => call.path === '/api/auth/on' ? Response.json({ error: 'Name the owner: shiki auth on --owner <admin email>.' }, { status: 409 }) : status({ users: 3, admins: 2 })(call))
+    expect(await main(['auth', 'on'], refused.deps)).toBe(1)
+    expect(refused.err()).toBe('Error: Name the owner: shiki auth on --owner <admin email>.\n')
+  })
+
+  test('auth off needs --yes', async () => {
+    const h = harness()
+    expect(await main(['auth', 'off'], h.deps)).toBe(2)
+    expect(h.calls).toEqual([])
+    const yes = harness()
+    expect(await main(['auth', 'off', '--yes'], yes.deps)).toBe(0)
+    expect(yes.calls.map(call => `${call.method} ${call.path}`)).toEqual(['POST /api/auth/off'])
+  })
+})
+
+describe('shiki users', () => {
+  test('users list prints a table', async () => {
+    const h = harness()
+    expect(await main(['users'], h.deps)).toBe(0)
+    const lines = h.out().trimEnd().split('\n')
+    expect(lines[0]).toMatch(/^NAME\s+EMAIL\s+ROLE\s+CHATS\s+LAST ACTIVE$/)
+    expect(lines.find(line => line.startsWith('Mai Tanaka'))).toMatch(/mai@kumo\.co\s+biz\s+2\s+1m ago$/)
+    expect(lines.find(line => line.startsWith('Jun Mori'))).toMatch(/never \(temporary password\)$/)
+    const listed = harness()
+    expect(await main(['users', 'list', '--json'], listed.deps)).toBe(0)
+    expect(JSON.parse(listed.out())).toEqual(USERS)
+  })
+
+  test('users add prints the temporary password once', async () => {
+    const h = harness((call) => {
+      if (call.path === '/api/users/password') return Response.json({ password: 'plum-river-48' })
+      if (call.method === 'POST' && call.path === '/api/users') return Response.json({ user: { id: 'u-7', name: 'Kenji Ito', email: 'kenji@kumo.co', role: 'admin', tempPassword: true } })
+      return undefined
+    })
+    expect(await main(['users', 'add', 'kenji@kumo.co', '--name', 'Kenji Ito', '--role', 'admin'], h.deps)).toBe(0)
+    expect(h.calls.find(call => call.method === 'POST')?.body).toEqual({ name: 'Kenji Ito', email: 'kenji@kumo.co', role: 'admin', password: 'plum-river-48' })
+    expect(h.out()).toContain('Temporary password for kenji@kumo.co: plum-river-48')
+    expect(h.out().split('plum-river-48').length).toBe(2)
+  })
+
+  test('users add needs a name and a known role', async () => {
+    expect(await main(['users', 'add', 'kenji@kumo.co', '--role', 'admin'], harness().deps)).toBe(2)
+    expect(await main(['users', 'add', 'kenji@kumo.co', '--name', 'Kenji', '--role', 'boss'], harness().deps)).toBe(2)
+  })
+
+  test('users add and reset take a password from stdin', async () => {
+    const reply = (call: Call) => call.method === 'POST' && call.path === '/api/users'
+      ? Response.json({ user: { id: 'u-7', email: 'kenji@kumo.co' } })
+      : call.path === '/api/users/u-2/reset' ? Response.json({ user: { id: 'u-2', email: 'mai@kumo.co' } }) : undefined
+    const added = harness(reply, 'a-much-longer-password\n')
+    expect(await main(['users', 'add', 'kenji@kumo.co', '--name', 'Kenji Ito', '--role', 'biz', '--password-stdin'], added.deps)).toBe(0)
+    expect(added.calls.find(call => call.method === 'POST')?.body?.password).toBe('a-much-longer-password')
+    expect(added.calls.some(call => call.path === '/api/users/password')).toBe(false)
+    expect(added.out()).not.toContain('a-much-longer-password')
+    const reset = harness(reply, 'a-much-longer-password\n')
+    expect(await main(['users', 'reset', 'mai@kumo.co', '--password-stdin'], reset.deps)).toBe(0)
+    expect(reset.calls.find(call => call.path === '/api/users/u-2/reset')?.body).toEqual({ password: 'a-much-longer-password' })
+    expect(reset.out()).not.toContain('a-much-longer-password')
+    expect(reset.out()).toContain('signed out everywhere')
+  })
+
+  test('users role takes an email', async () => {
+    const h = harness()
+    expect(await main(['users', 'role', 'Tom.Reyes@kumo.co', 'dev'], h.deps)).toBe(0)
+    expect(h.calls.find(call => call.method === 'PUT')).toMatchObject({ path: '/api/users/u-4/role', body: { role: 'dev' } })
+    const byId = harness()
+    expect(await main(['users', 'role', 'u-2', 'po'], byId.deps)).toBe(0)
+    expect(byId.calls.find(call => call.method === 'PUT')?.path).toBe('/api/users/u-2/role')
+  })
+
+  test('an unknown person is an error', async () => {
+    const h = harness()
+    expect(await main(['users', 'role', 'nobody@kumo.co', 'dev'], h.deps)).toBe(1)
+    expect(h.err()).toBe('Error: That person isn’t in the list.\n')
+  })
+
+  test('users reset prints the new password', async () => {
+    const h = harness((call) => call.path === '/api/users/u-2/reset' ? Response.json({ user: { id: 'u-2', email: 'mai@kumo.co' }, password: 'cedar-lamp-17' }) : undefined)
+    expect(await main(['users', 'reset', 'mai@kumo.co'], h.deps)).toBe(0)
+    expect(h.calls.find(call => call.method === 'POST')?.body).toEqual({})
+    expect(h.out()).toBe('New password for mai@kumo.co: cedar-lamp-17. They are signed out everywhere.\n')
+  })
+
+  test('users remove needs --yes', async () => {
+    const h = harness()
+    expect(await main(['users', 'remove', 'u-4'], h.deps)).toBe(2)
+    expect(h.calls).toEqual([])
+    const yes = harness((call) => call.method === 'DELETE' ? Response.json({ ok: true, removedBots: ['bot-9'] }) : undefined)
+    expect(await main(['users', 'remove', 'tom.reyes@kumo.co', '--yes'], yes.deps)).toBe(0)
+    expect(yes.calls.find(call => call.method === 'DELETE')?.path).toBe('/api/users/u-4')
+    expect(yes.out()).toContain('Removed tom.reyes@kumo.co')
+  })
+
+  test("the server's refusal is printed", async () => {
+    const h = harness((call) => call.method === 'PUT' ? Response.json({ error: 'Make someone else admin first.' }, { status: 409 }) : undefined)
+    expect(await main(['users', 'role', 'aiko@kumo.co', 'biz'], h.deps)).toBe(1)
+    expect(h.err()).toBe('Error: Make someone else admin first.\n')
+  })
+})
+
+describe('owners in lists', () => {
+  const JOBS = [
+    { id: 'job-a', status: 'done', engine: 'claude', startedAt: NOW - 1000, prompt: 'hello', owner: 'u-2' },
+    { id: 'job-b', status: 'done', engine: 'claude', startedAt: NOW - 2000, prompt: 'there', owner: 'u-1' },
+    { id: 'job-c', status: 'done', engine: 'claude', startedAt: NOW - 3000, prompt: 'gone', owner: 'u-5' },
+  ]
+  const jobsReply = (jobs: unknown[]) => (call: Call) => call.path === '/api/jobs' ? Response.json({ jobs }) : call.path === '/api/auth/me' ? Response.json({ user: null, userId: 'u-1' }) : undefined
+
+  test('jobs shows owners in team mode', async () => {
+    const h = harness(jobsReply(JOBS))
+    expect(await main(['jobs'], h.deps)).toBe(0)
+    const lines = h.out().trimEnd().split('\n')
+    expect(lines[0]).toMatch(/^ID\s+STATUS\s+ENGINE\s+AGE\s+OWNER\s+PROMPT$/)
+    expect(lines[1]).toMatch(/^job-a .*Mai Tanaka\s+hello$/)
+    expect(lines[3]).toMatch(/^job-c .*Lena Park\s+gone$/)
+  })
+
+  test('jobs --owner keeps one person', async () => {
+    const h = harness(jobsReply(JOBS))
+    expect(await main(['jobs', '--owner', 'mai@kumo.co'], h.deps)).toBe(0)
+    expect(h.out().trimEnd().split('\n').slice(1).map(line => line.split(/\s+/)[0])).toEqual(['job-a'])
+    const me = harness(jobsReply(JOBS))
+    expect(await main(['jobs', '--owner', 'me', '--json'], me.deps)).toBe(0)
+    expect((JSON.parse(me.out()) as { jobs: Array<{ id: string }> }).jobs.map(job => job.id)).toEqual(['job-b'])
+  })
+
+  test('records without owner show no OWNER column and skip the users call', async () => {
+    const h = harness(jobsReply(JOBS.map(({ owner: _owner, ...job }) => job)))
+    expect(await main(['jobs'], h.deps)).toBe(0)
+    expect(h.out().split('\n')[0]).not.toContain('OWNER')
+    expect(h.calls.some(call => call.path === '/api/users')).toBe(false)
+  })
+
+  test('owner names fall back to ids when people cannot be listed', async () => {
+    const h = harness((call) => call.path === '/api/users' ? Response.json({ error: 'Install and turn on the sign-in plugin first.' }, { status: 409 }) : jobsReply(JOBS)(call))
+    expect(await main(['jobs'], h.deps)).toBe(0)
+    expect(h.out()).toContain('u-2')
+  })
+
+  test('terminals, bots and history show and filter owners', async () => {
+    const reply = (call: Call) => {
+      if (call.path === '/api/terminals') return Response.json({ sessions: [{ id: 't-1', engine: 'claude', createdAt: NOW, title: 'one', cwd: '/h', owner: 'u-2' }, { id: 't-2', engine: 'claude', createdAt: NOW, title: 'two', cwd: '/h', owner: 'u-1' }] })
+      if (call.path === '/api/roster') return Response.json({ pinned: [], terminals: [] })
+      if (call.path === '/api/bots') return Response.json({ bots: [{ id: 'b-1', name: 'Mine', kind: 'personal', engine: 'claude', power: 'read', roles: [], owner: 'u-2' }, { id: 'b-2', name: 'Shared', kind: 'preset', engine: 'claude', power: 'read', roles: ['biz'], owner: 'u-1' }], recent: [] })
+      if (call.path === '/api/history') return Response.json({ items: [{ kind: 'chat', id: 'c-1', title: 'Pricing', updatedAt: NOW, project: null, bot: 'shikidan', running: false, agents: [], owner: 'u-2' }, { kind: 'chat', id: 'c-2', title: 'Ops', updatedAt: NOW, project: null, bot: 'shikidan', running: false, agents: [], owner: 'u-1' }] })
+      return undefined
+    }
+    for (const argv of [['terminals'], ['bots'], ['history']]) {
+      const all = harness(reply)
+      expect(await main(argv, all.deps)).toBe(0)
+      expect(all.out()).toContain('OWNER')
+      expect(all.out()).toContain('Mai Tanaka')
+      const one = harness(reply)
+      expect(await main([...argv, '--owner', 'u-1'], one.deps)).toBe(0)
+      expect(one.out()).not.toContain('Mai Tanaka')
+      expect(one.out()).toContain('Aiko Sato')
+    }
+  })
+})

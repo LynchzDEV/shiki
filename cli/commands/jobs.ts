@@ -1,6 +1,7 @@
 import { ApiError, segment } from '../client'
 import { arg, countOpt, emit, flag, oneOf, records, stringOpt, textArg, UsageError, type Command, type Context, type OptionSpec } from '../command'
 import { cell, firstLine, keyValue, relativeAge, table } from '../format'
+import { OWNER_OPTION, ownersOf, type Owners } from '../owners'
 
 const DEFAULT_ENGINE = 'claude'
 const LABEL_MAX = 60
@@ -19,7 +20,7 @@ function newestFirst(jobs: JobRow[]): JobRow[] {
   return [...jobs].sort((a, b) => Number(b.startedAt ?? 0) - Number(a.startedAt ?? 0))
 }
 
-function jobsText(value: unknown): string {
+function jobsText(value: unknown, owners: Owners): string {
   const jobs = newestFirst(records(value, 'jobs'))
   if (jobs.length === 0) return 'No jobs.\n'
   return table(jobs, [
@@ -27,6 +28,7 @@ function jobsText(value: unknown): string {
     { header: 'STATUS', value: (job) => cell(job.status) },
     { header: 'ENGINE', value: (job) => cell(job.engine) },
     { header: 'AGE', value: (job) => relativeAge(job.startedAt) },
+    ...owners.column,
     { header: 'PROMPT', value: (job) => firstLine(job.prompt) || '-' },
   ])
 }
@@ -162,13 +164,15 @@ export const jobCommands: Command[] = [
     options: {
       limit: { type: 'string', description: 'show only the newest N jobs', placeholder: 'N' },
       chat: { type: 'string', description: 'only jobs of this chat', placeholder: 'ID' },
+      ...OWNER_OPTION,
     },
     summary: 'List jobs (newest first)',
     run: async (ctx) => {
       const limit = countOpt(ctx, 'limit')
       const value = await ctx.client.get('/api/jobs', { chat: stringOpt(ctx, 'chat') })
-      const limited = limit === undefined ? value : { ...(value as object), jobs: newestFirst(records(value, 'jobs')).slice(0, limit) }
-      emit(ctx, limited, jobsText)
+      const owners = await ownersOf(ctx, records(value, 'jobs'))
+      const kept = owners.keep(newestFirst(records(value, 'jobs')))
+      emit(ctx, { ...(value as object), jobs: limit === undefined ? kept : kept.slice(0, limit) }, (shown) => jobsText(shown, owners))
     },
   },
   {

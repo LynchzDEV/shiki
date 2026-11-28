@@ -5,6 +5,7 @@ import { TERMINAL_PIN_KEY, TOO_MANY_TERMINALS } from '../../server/terminal-pin-
 import { ApiError, segment } from '../client'
 import { arg, countOpt, emit, expandHome, flag, listOpt, records, stringOpt, UsageError, type Command, type Context } from '../command'
 import { cell, keyValue, relativeAge, table } from '../format'
+import { OWNER_OPTION, ownersOf, type Owners } from '../owners'
 
 const ROLE_NAMES = ['plan', 'execute', 'review'] as const
 const ROLE_NAME = /^[a-zA-Z0-9][a-zA-Z0-9_-]{0,63}$/
@@ -83,6 +84,11 @@ async function setRole(ctx: Context): Promise<void> {
   emit(ctx, await ctx.client.post('/api/roles', next), keyValue)
 }
 
+function ownerNamed(value: unknown, owners: Owners): unknown {
+  if (owners.column.length === 0) return value
+  return { ...(isRecord(value) ? value : {}), items: records(value, 'items').map(({ owner, ...item }) => ({ kind: item.kind, id: item.id, title: item.title, owner: owners.name(owner), ...item })) }
+}
+
 function listWithLimit(key: string, limit: number | undefined) {
   return (value: unknown): unknown => {
     if (limit === undefined || !isRecord(value) || !Array.isArray(value[key])) return value
@@ -103,7 +109,7 @@ function attentionText(value: unknown): string {
 
 const textList = (value: unknown): string[] => Array.isArray(value) ? value.filter((item): item is string => typeof item === 'string') : []
 
-function terminalsText(value: unknown): string {
+function terminalsText(value: unknown, owners: Owners): string {
   const sessions = records(value, 'sessions')
   if (sessions.length === 0) return 'No live terminals.\n'
   const pinned = textList(isRecord(value) ? value.pinned : [])
@@ -116,13 +122,15 @@ function terminalsText(value: unknown): string {
     { header: 'ENGINE', value: (row) => cell(row.engine) },
     { header: 'AGE', value: (row) => relativeAge(row.createdAt) },
     { header: 'TITLE', value: (row) => `${cell(row.title)}${pinMark(row)}` },
+    ...owners.column,
     { header: 'CWD', value: (row) => cell(row.cwd) },
   ])
 }
 
 async function listTerminals(ctx: Context): Promise<void> {
   const [terminals, roster] = await Promise.all([ctx.client.get('/api/terminals'), ctx.client.get('/api/roster')])
-  emit(ctx, { ...(isRecord(terminals) ? terminals : {}), pinned: textList(isRecord(roster) ? roster.terminals : []) }, terminalsText)
+  const owners = await ownersOf(ctx, records(terminals, 'sessions'))
+  emit(ctx, { ...(isRecord(terminals) ? terminals : {}), sessions: owners.keep(records(terminals, 'sessions')), pinned: textList(isRecord(roster) ? roster.terminals : []) }, (shown) => terminalsText(shown, owners))
 }
 
 async function terminalRows(ctx: Context): Promise<PinnableTerminal[]> {
@@ -283,9 +291,14 @@ export const systemCommands: Command[] = [
   { path: ['providers'], summary: 'List connected AI providers', run: async (ctx) => emit(ctx, await ctx.client.get('/api/providers'), keyValue) },
   {
     path: ['history'],
-    options: { limit: { type: 'string', description: 'show only the first N items', placeholder: 'N' } },
+    options: { limit: { type: 'string', description: 'show only the first N items', placeholder: 'N' }, ...OWNER_OPTION },
     summary: 'Recent chats, jobs, terminals and sessions',
-    run: async (ctx) => emit(ctx, listWithLimit('items', countOpt(ctx, 'limit'))(await ctx.client.get('/api/history')), keyValue),
+    run: async (ctx) => {
+      const history = await ctx.client.get('/api/history')
+      const owners = await ownersOf(ctx, records(history, 'items'))
+      const shown = listWithLimit('items', countOpt(ctx, 'limit'))({ ...(isRecord(history) ? history : {}), items: owners.keep(records(history, 'items')) })
+      emit(ctx, shown, (value) => keyValue(ownerNamed(value, owners)))
+    },
   },
   {
     path: ['outcomes'],
@@ -313,7 +326,7 @@ export const systemCommands: Command[] = [
     summary: 'Dismiss one waiting item (not permission requests)',
     run: async (ctx) => emit(ctx, await ctx.client.post(`/api/attention/${segment(arg(ctx, 'key'))}/dismiss`), keyValue),
   },
-  { path: ['terminals'], summary: 'List live terminals, marking the ones pinned in the sidebar', run: listTerminals },
+  { path: ['terminals'], options: OWNER_OPTION, summary: 'List live terminals, marking the ones pinned in the sidebar', run: listTerminals },
   {
     path: ['terminal', 'new'],
     options: {

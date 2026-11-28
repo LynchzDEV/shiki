@@ -8,8 +8,8 @@ import type { UserSession } from './transcripts'
 export type HistoryAgent = { id: string; label: string; status: string; chatId: string; startedAt: number; landedAt: number | null; stoppedAt: number | null; reviewOf: string | null }
 
 export type HistoryItem =
-  | { kind: 'chat'; id: string; title: string; updatedAt: number; project: string | null; bot: string; pinned?: boolean; waiting?: true; asking?: string; running: boolean; agents: HistoryAgent[] }
-  | { kind: 'terminal'; id: string; title: string; updatedAt: number; cwd: string; engine: string; sessionId: string | null; live: boolean }
+  | { kind: 'chat'; id: string; title: string; updatedAt: number; project: string | null; bot: string; pinned?: boolean; waiting?: true; asking?: string; running: boolean; agents: HistoryAgent[]; owner?: string }
+  | { kind: 'terminal'; id: string; title: string; updatedAt: number; cwd: string; engine: string; sessionId: string | null; live: boolean; owner?: string }
   | { kind: 'claude-history'; id: string; title: string; updatedAt: number; cwd: string; bytes: number }
 
 export type HistoryInput = {

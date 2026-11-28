@@ -1,0 +1,129 @@
+import { segment } from '../client'
+import { arg, emit, flag, oneOf, records, stringOpt, UsageError, type Command, type Context, type OptionSpec } from '../command'
+import { relativeAge, table } from '../format'
+import { findPerson, people } from '../owners'
+
+type Row = Record<string, unknown>
+
+const ROLES = ['admin', 'biz', 'po', 'dev'] as const
+const PASSWORD_STDIN: Record<string, OptionSpec> = { 'password-stdin': { type: 'boolean', description: 'read the password from standard input' } }
+const YES = (what: string): Record<string, OptionSpec> => ({ yes: { type: 'boolean', description: what } })
+const FIRST_ADMIN = 'team mode needs a first admin: shiki auth on --email you@example.com --password-stdin'
+const SIGNED_OUT = 'They are signed out everywhere.'
+
+const passwordFromStdin = async (ctx: Context): Promise<string> => (await ctx.stdin()).replace(/\r?\n$/, '')
+const record = (value: unknown): Row => (value !== null && typeof value === 'object' ? value as Row : {})
+const emailOf = (value: unknown): string => String(record(record(value).user).email)
+
+function statusText(value: unknown): string {
+  const status = record(value)
+  const admins = typeof status.admins === 'number' ? `, ${status.admins} admin${status.admins === 1 ? '' : 's'}` : ''
+  return [
+    `Team mode  ${status.on === true ? 'on' : 'off'}`,
+    `Plugin     ${String(status.plugin)} (${String(status.pluginState)})`,
+    `People     ${typeof status.users === 'number' ? `${status.users}${admins}` : '-'}`,
+    `Sessions   ${String(status.sessions)}`,
+  ].join('\n') + '\n'
+}
+
+async function turnOn(ctx: Context): Promise<void> {
+  const email = stringOpt(ctx, 'email')
+  const owner = stringOpt(ctx, 'owner')
+  const name = stringOpt(ctx, 'name')
+  const status = record(await ctx.client.get('/api/auth/status'))
+  let body: Row
+  if (email !== undefined || status.admins === 0) {
+    if (email === undefined || !flag(ctx, 'password-stdin')) throw new UsageError(FIRST_ADMIN)
+    body = { email, password: await passwordFromStdin(ctx), ...(name === undefined ? {} : { name }) }
+  } else {
+    body = owner === undefined ? {} : { owner }
+  }
+  emit(ctx, await ctx.client.post('/api/auth/on', body), () => 'Team mode is on. Everyone signs in from now on.\n')
+}
+
+async function turnOff(ctx: Context): Promise<void> {
+  if (!flag(ctx, 'yes')) throw new UsageError('turning team mode off signs everyone out and lets anyone who can reach the server in; pass --yes')
+  emit(ctx, await ctx.client.post('/api/auth/off'), () => 'Team mode is off. Everyone is signed out.\n')
+}
+
+function usersText(value: unknown): string {
+  const lastActive = (row: Row) => `${typeof row.lastActive === 'number' ? `${relativeAge(row.lastActive)} ago` : 'never'}${row.tempPassword === true ? ' (temporary password)' : ''}`
+  return table(records(value, 'users'), [
+    { header: 'NAME', value: (row) => String(row.name) },
+    { header: 'EMAIL', value: (row) => String(row.email) },
+    { header: 'ROLE', value: (row) => String(row.role) },
+    { header: 'CHATS', value: (row) => String(row.chats) },
+    { header: 'LAST ACTIVE', value: lastActive },
+  ])
+}
+
+const listUsers = async (ctx: Context) => emit(ctx, await ctx.client.get('/api/users'), usersText)
+
+async function personPath(ctx: Context, suffix = ''): Promise<string> {
+  const { users } = await people(ctx)
+  return `/api/users/${segment(String(findPerson(users, arg(ctx, 'user')).id))}${suffix}`
+}
+
+async function addUser(ctx: Context): Promise<void> {
+  const name = stringOpt(ctx, 'name')
+  if (name === undefined) throw new UsageError('missing --name')
+  const role = oneOf(stringOpt(ctx, 'role') ?? '', ROLES, '--role')
+  const chosen = flag(ctx, 'password-stdin') ? await passwordFromStdin(ctx) : null
+  const password = chosen ?? String(record(await ctx.client.get('/api/users/password')).password)
+  const added = await ctx.client.post('/api/users', { name, email: arg(ctx, 'email'), role, password })
+  emit(ctx, chosen === null ? { ...record(added), password } : added, () => chosen === null
+    ? `Temporary password for ${emailOf(added)}: ${password}\nShikidan sends no email; pass it on yourself.\n`
+    : `Added ${emailOf(added)}.\n`)
+}
+
+async function setRole(ctx: Context): Promise<void> {
+  const role = oneOf(arg(ctx, 'role'), ROLES, 'role')
+  const changed = await ctx.client.put(await personPath(ctx, '/role'), { role })
+  emit(ctx, changed, () => `${emailOf(changed)} is now ${role}.\n`)
+}
+
+async function resetPassword(ctx: Context): Promise<void> {
+  const path = await personPath(ctx, '/reset')
+  const chosen = flag(ctx, 'password-stdin') ? await passwordFromStdin(ctx) : null
+  const reset = record(await ctx.client.post(path, chosen === null ? {} : { password: chosen }))
+  emit(ctx, reset, () => typeof reset.password === 'string'
+    ? `New password for ${emailOf(reset)}: ${reset.password}. ${SIGNED_OUT}\n`
+    : `Password set for ${emailOf(reset)}. ${SIGNED_OUT}\n`)
+}
+
+async function removeUser(ctx: Context): Promise<void> {
+  if (!flag(ctx, 'yes')) throw new UsageError('removing a person removes their own bots; pass --yes')
+  const { users } = await people(ctx)
+  const person = findPerson(users, arg(ctx, 'user'))
+  const removed = record(await ctx.client.del(`/api/users/${segment(String(person.id))}`))
+  const bots = Array.isArray(removed.removedBots) ? removed.removedBots.map(String) : []
+  emit(ctx, removed, () => `Removed ${String(person.email)}.${bots.length === 0 ? '' : ` Their bots were removed: ${bots.join(', ')}.`} Their chats stay.\n`)
+}
+
+const statusCommand = async (ctx: Context) => emit(ctx, await ctx.client.get('/api/auth/status'), statusText)
+
+export const teamCommands: Command[] = [
+  { path: ['auth'], summary: 'Show whether team mode is on and whether the sign-in plugin answers', run: statusCommand },
+  { path: ['auth', 'status'], summary: 'Show whether team mode is on and whether the sign-in plugin answers', run: statusCommand },
+  {
+    path: ['auth', 'on'], summary: 'Turn team mode on',
+    options: {
+      email: { type: 'string', description: 'first admin email, when there are no admins yet', placeholder: 'EMAIL' },
+      name: { type: 'string', description: 'first admin name (default: from the email)', placeholder: 'NAME' },
+      owner: { type: 'string', description: 'admin the CLI token acts as, when admins exist and no owner is named yet', placeholder: 'EMAIL' },
+      ...PASSWORD_STDIN,
+    },
+    run: turnOn,
+  },
+  { path: ['auth', 'off'], summary: 'Turn team mode off; everyone is signed out', options: YES('turn team mode off'), run: turnOff },
+  { path: ['users'], summary: 'List people', run: listUsers },
+  { path: ['users', 'list'], summary: 'List people: name, email, role, chats and last active', run: listUsers },
+  {
+    path: ['users', 'add'], args: ['email'], summary: 'Add a person and print their temporary password once',
+    options: { name: { type: 'string', description: 'their name', placeholder: 'NAME' }, role: { type: 'string', description: 'admin, biz, po or dev', placeholder: 'ROLE' }, ...PASSWORD_STDIN },
+    run: addUser,
+  },
+  { path: ['users', 'role'], args: ['user', 'role'], summary: "Change a person's role (user: id or email)", run: setRole },
+  { path: ['users', 'reset'], args: ['user'], summary: 'Give a person a new password and sign them out everywhere', options: PASSWORD_STDIN, run: resetPassword },
+  { path: ['users', 'remove'], args: ['user'], summary: 'Remove a person; their own bots go, their chats stay', options: YES('remove the person'), run: removeUser },
+]

@@ -222,6 +222,7 @@ export function authRoutes(team: Team): Elysia {
         via: principal.via,
         role: principal.role,
         user: principal.user === null ? null : { id: principal.user.id, name: principal.user.name, email: principal.user.email },
+        userId: principal.userId,
         terminal: mayOpenTerminal(principal.role, await readPolicy()),
       }
     })

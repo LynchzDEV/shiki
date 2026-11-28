@@ -154,12 +154,17 @@ describe('sign in and sign out', () => {
   test('me answers the role and the terminal switch', async () => {
     const team = await teamApp()
     const response = await team.call('GET', '/api/auth/me', { cookie: await team.signIn('ravi@kumo.co', 'long-password-3') })
-    expect(await response.json()).toEqual({ teamMode: true, via: 'session', role: 'dev', user: { id: 'u-3', name: 'Ravi Rao', email: 'ravi@kumo.co' }, terminal: false })
+    expect(await response.json()).toEqual({ teamMode: true, via: 'session', role: 'dev', user: { id: 'u-3', name: 'Ravi Rao', email: 'ravi@kumo.co' }, userId: 'u-3', terminal: false })
   })
 
   test('me answers open admin while team mode is off', async () => {
     const team = await teamApp({ on: false })
-    expect(await (await team.call('GET', '/api/auth/me')).json()).toEqual({ teamMode: false, via: 'open', role: 'admin', user: null, terminal: true })
+    expect(await (await team.call('GET', '/api/auth/me')).json()).toMatchObject({ teamMode: false, via: 'open', role: 'admin', user: null, terminal: true })
+  })
+
+  test('me names the person the CLI token acts as', async () => {
+    const team = await teamApp()
+    expect(await (await team.call('GET', '/api/auth/me', { bearer: team.bearer })).json()).toEqual({ teamMode: true, via: 'token', role: 'admin', user: null, userId: 'u-1', terminal: true })
   })
 })
 

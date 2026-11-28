@@ -2,7 +2,7 @@ import { Elysia } from 'elysia'
 
 import type { AttentionStore } from '../attention'
 import { gate, principalOf } from '../gate'
-import { buildHistory } from '../history'
+import { buildHistory, type HistoryItem } from '../history'
 import { hiddenThread, type JobManager } from '../jobs'
 import { askingByChat } from '../bot-asks'
 import { createQuotaCache } from '../quota'
@@ -32,11 +32,16 @@ export function historyRoutes(deps: HistoryDeps) {
       const principal = principalOf(request)
       const waiting = new Set((deps.attention?.list() ?? []).flatMap(item => item.kind === 'permission' && item.chatId !== null ? [item.chatId] : []))
       const jobs = deps.manager.listJobs()
+      const firstAdmin = firstAdminNow()
+      const owners = new Map([...jobs, ...deps.registry.list(), ...deps.registry.ended()].map((record) => [record.id, ownerOf(record, firstAdmin)]))
+      const owned = (items: HistoryItem[]) => items.map((item) => {
+        const owner = item.kind === 'claude-history' ? null : owners.get(item.id) ?? null
+        return owner === null ? item : { ...item, owner }
+      })
       if (!isMember(principal)) {
         const sessions = await scan.get().catch(() => [])
-        return { items: buildHistory({ jobs: jobs.filter((job) => !hiddenThread(job)), terminals: deps.registry.list(), ended: deps.registry.ended(), sessions, waiting, asking: askingByChat(jobs) }) }
+        return { items: owned(buildHistory({ jobs: jobs.filter((job) => !hiddenThread(job)), terminals: deps.registry.list(), ended: deps.registry.ended(), sessions, waiting, asking: askingByChat(jobs) })) }
       }
-      const firstAdmin = firstAdminNow()
       const getJob = deps.manager.getJob ?? (() => undefined)
       const mine = (record: { owner?: string }) => ownerOf(record, firstAdmin) === principal.userId
       const ownChats = jobs.filter((job) => {
@@ -46,6 +51,6 @@ export function historyRoutes(deps: HistoryDeps) {
       const terminalsAllowed = mayOpenTerminal(principal.role, await readPolicy())
       const terminals = terminalsAllowed ? deps.registry.list().filter(mine) : []
       const ended = terminalsAllowed ? deps.registry.ended().filter(mine) : []
-      return { items: buildHistory({ jobs: ownChats, terminals, ended, sessions: [], waiting, asking: askingByChat(jobs) }) }
+      return { items: owned(buildHistory({ jobs: ownChats, terminals, ended, sessions: [], waiting, asking: askingByChat(jobs) })) }
     })
 }
