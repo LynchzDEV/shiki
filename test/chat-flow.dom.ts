@@ -52,7 +52,7 @@ const VIEW = 500
 const scrollHeight = (): number => Math.max(VIEW, Math.ceil((messages().textContent?.length ?? 0) / 200) * 400)
 const bottom = (): number => scrollHeight() - VIEW
 const scrollTop = (): number => Math.max(0, Math.min(rawTop, bottom()))
-const readerScrolls = (top: number): void => { rawTop = top; stage.dispatchEvent(new window.Event('scroll')); stage.dispatchEvent(new window.Event('scrollend')) }
+const readerScrolls = (top: number): void => { stage.dispatchEvent(new window.WheelEvent('wheel', { deltaY: top - scrollTop() })); rawTop = top; stage.dispatchEvent(new window.Event('scroll')) }
 
 beforeAll(async () => {
   Object.assign(globalThis, {

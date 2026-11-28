@@ -52,7 +52,9 @@ let refusedDraft: { text: string; images: string[] } | null = null
 let headSignature = ''
 let detail: { card: HTMLElement; link: HTMLButtonElement } | null = null
 let stick = true
-let autoScroll = 0
+let lastTop = 0
+let readerUntil = 0
+let readerHolds = false
 let loaderTimer = 0
 const head = $('chat-head')
 const notice = $('chat-notice')
@@ -934,12 +936,21 @@ function tickRunning(): void {
 }
 
 const fromBottom = (): number => stage.scrollHeight - stage.scrollTop - stage.clientHeight
+const UP_KEYS = new Set(['PageUp', 'ArrowUp', 'Home'])
+const READER_INPUT_MS = 400
+const READER_FLING_MS = 1200
 
 function toBottom(behavior: ScrollBehavior = 'smooth'): void {
   if (fromBottom() < 1) return
-  clearTimeout(autoScroll)
-  autoScroll = window.setTimeout(() => { autoScroll = 0 }, 500)
   stage.scrollTo({ top: stage.scrollHeight, behavior })
+}
+
+const following = (): boolean => stick && !readerHolds && !$('conversation').hidden
+const readerInput = (ms = READER_INPUT_MS): void => { readerUntil = performance.now() + ms }
+
+function readerLeaves(): void {
+  readerInput()
+  stick = false
 }
 
 function assistantRow(turn: Turn, rows: TeamRow[], project: string | null): HTMLElement {
@@ -1026,7 +1037,7 @@ function paint(turns: Turn[], project: string | null): void {
       }
     })
   }
-  if (stick && (reordered || grew)) toBottom(firstPaint ? 'auto' : 'smooth')
+  if (following() && (reordered || grew)) toBottom(firstPaint ? 'auto' : 'smooth')
 }
 
 function showLoader(): void {
@@ -1143,7 +1154,7 @@ function paintLiveFrame(): void {
   if (liveRendered.get(md) !== text) {
     growText(md, text)
     liveRendered.set(md, text)
-    if (stick) toBottom('auto')
+    if (following()) toBottom('auto')
   }
 }
 
@@ -1756,9 +1767,21 @@ document.addEventListener('keydown', (event) => { if (event.key === 'Escape' && 
 document.addEventListener('click', (event) => { if (detail !== null && !(event.target instanceof Node && detail.card.contains(event.target))) closeDetail(false) })
 stage.addEventListener('scroll', () => {
   closeDetail(false)
-  if (autoScroll === 0 && !$('conversation').hidden) stick = fromBottom() < 80
+  const top = stage.scrollTop
+  if (!$('conversation').hidden) {
+    if (top > lastTop && fromBottom() < 80) stick = true
+    else if (top < lastTop && (readerHolds || performance.now() < readerUntil)) stick = false
+  }
+  lastTop = top
 }, { passive: true })
-stage.addEventListener('scrollend', () => { clearTimeout(autoScroll); autoScroll = 0 })
+stage.addEventListener('wheel', (event) => { if (event.deltaY < 0) readerLeaves() }, { passive: true })
+stage.addEventListener('touchstart', () => { readerHolds = true }, { passive: true })
+stage.addEventListener('pointerdown', (event) => { if (event.pointerType !== 'touch') readerHolds = true })
+for (const name of ['touchend', 'touchcancel', 'pointerup', 'pointercancel', 'blur'] as const) addEventListener(name, () => { if (readerHolds) readerInput(READER_FLING_MS); readerHolds = false }, { passive: true })
+document.addEventListener('keydown', (event) => {
+  if (event.target instanceof HTMLElement && event.target.closest('input, textarea, select, [contenteditable="true"]')) return
+  if (UP_KEYS.has(event.key) || (event.key === ' ' && event.shiftKey)) readerLeaves()
+})
 void getJson('/api/providers').then(result => {
   if (result.ok) providers = (readArray(result.data.providers) as unknown as LaunchProvider[]).filter(item => typeof item.id === 'string')
 })
