@@ -117,6 +117,11 @@ describe('resolver for a chat', () => {
     expect((await launchOf({ engine: 'claude', prompt: 'hi', purpose: 'chat' })).botName).toBeNull()
   })
 
+  test('an asked turn launches the bridge with no always-allow, and a normal chat keeps it', async () => {
+    expect((await launchOf({ engine: 'claude', prompt: 'hi', purpose: 'chat', neverAlways: true })).neverAlways).toBe(true)
+    expect((await launchOf({ engine: 'claude', prompt: 'hi', purpose: 'chat' })).neverAlways).toBeUndefined()
+  })
+
   test('claude and glm chats run through the bridge with the rules and tool gates', async () => {
     const spawn = await realEngineResolver({ engine: 'claude', prompt: 'hi', purpose: 'chat', edit: false, coreRules: 'RULES' })
     expect(spawn.control).toBe(true)
