@@ -33,6 +33,8 @@ let usersReply: (() => Response) | null = null
 let roleReply: (() => Response) | null = null
 let status: Json = {}
 let myId = 'u-1'
+let myRole = 'admin'
+let usersAsked = 0
 let generated = 0
 const sent: Sent[] = []
 const toasts: unknown[] = []
@@ -89,8 +91,9 @@ beforeAll(async () => {
     const method = init?.method ?? 'GET'
     const payload = init?.body === undefined ? {} : JSON.parse(String(init.body)) as Json
     if (method !== 'GET') sent.push({ method, url, body: payload })
-    if (url === '/api/auth/me') return Response.json({ teamMode: status.on === true, role: 'admin', userId: myId, user: null })
+    if (url === '/api/auth/me') return Response.json({ teamMode: status.on === true, role: myRole, userId: myId, user: null })
     if (url === '/api/auth/status') return Response.json(status)
+    if (url === '/api/users' && method === 'GET') usersAsked++
     if (url === '/api/users' && method === 'GET') return usersReply ? usersReply() : Response.json({ users, removed: [] })
     if (url === '/api/users/password') return Response.json({ password: generated++ % 2 === 0 ? 'plum-river-48' : 'cedar-lamp-17' })
     if (url === '/api/users/u-4/impact?role=dev') return Response.json({ stops: [{ id: 'scribe', name: 'Sprint scribe', preset: 'PO preset' }], chats: 6 })
@@ -119,6 +122,7 @@ beforeEach(async () => {
   roleReply = null
   status = { on: true, plugin: 'auth', pluginState: 'ok', users: 6, admins: 1, sessions: 3, firstAdmin: 'u-1' }
   myId = 'u-1'
+  myRole = 'admin'
   generated = 0
   sent.length = 0
   toasts.length = 0
@@ -189,6 +193,26 @@ describe('Users list', () => {
     await show()
     expect(names()).toEqual(['Aiko Sato'])
     expect(screen().querySelector('.users-empty')!.textContent).toBe('Just you so far. Add the first person.')
+  })
+
+  test('a member who reaches the screen is told only admins can see people', async () => {
+    myRole = 'biz'
+    myId = 'u-2'
+    usersReply = () => Response.json({ error: 'Admins only.' }, { status: 403 })
+    usersAsked = 0
+    await show()
+    expect(screen().querySelector('.users-empty')!.textContent).toBe('Only admins can see people.')
+    expect(screen().querySelector('.users-error')).toBeNull()
+    expect(rows()).toEqual([])
+    expect(usersAsked).toBe(0)
+    expect(screen().querySelector('.users-count')!.textContent).toBe('')
+    for (const part of ['.users-team', '#users-add', '.users-search']) expect(screen().querySelector<HTMLElement>(part)!.hidden, part).toBe(true)
+    myRole = 'admin'
+    myId = 'u-1'
+    usersReply = null
+    await show()
+    for (const part of ['.users-team', '#users-add', '.users-search']) expect(screen().querySelector<HTMLElement>(part)!.hidden, part).toBe(false)
+    expect(names()).toContain('Aiko Sato')
   })
 
   test('a failed load offers Try again', async () => {

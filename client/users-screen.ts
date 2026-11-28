@@ -5,7 +5,7 @@ import { createUndoToast, type UndoToast } from './undo-toast'
 
 type User = { id: string; name: string; email: string; role: Role; tempPassword: boolean; chats: number; lastActive: number | null }
 type Status = { on: boolean; pluginState: string; admins: number | null; firstAdmin: string | null }
-type List = { kind: 'loading' } | { kind: 'ready'; users: User[] } | { kind: 'failed'; reason: string | null }
+type List = { kind: 'loading' } | { kind: 'ready'; users: User[] } | { kind: 'failed'; reason: string | null } | { kind: 'admins-only' }
 type Locks = { role: string | null; remove: string | null }
 type Menu = { user: User; element: HTMLElement; opener: HTMLElement }
 type DialogParts = { head: string; body?: string; content?: HTMLElement[]; actions: HTMLButtonElement[] }
@@ -26,6 +26,7 @@ const OWNER_STAYS = 'The owner stays admin.'
 const NOT_YOURSELF = 'You can’t remove yourself'
 const MAKE_ADMIN = 'Make someone else admin first'
 const TEAM_FAILED = 'Couldn’t change team mode. Nothing changed.'
+const ADMINS_ONLY = 'Only admins can see people.'
 const MENU_WIDTH = 300
 const MENU_SHIFT = 80
 const MENU_TOP = 46
@@ -156,6 +157,15 @@ function render(): void {
   paintTeam()
   const host = section().querySelector<HTMLElement>('.users-list')!
   const count = section().querySelector<HTMLElement>('.users-count')!
+  const adminsOnly = list.kind === 'admins-only'
+  for (const part of [section().querySelector<HTMLElement>('.users-team')!, $('users-add'), section().querySelector<HTMLElement>('.users-search')!]) part.hidden = adminsOnly
+  if (adminsOnly) {
+    count.textContent = ''
+    const card = tag('div', 'users-card')
+    card.append(tag('p', 'users-empty', ADMINS_ONLY))
+    host.replaceChildren(card)
+    return
+  }
   if (list.kind === 'failed') {
     count.textContent = ''
     const line = tag('p', 'users-error', list.reason ?? 'Couldn’t load users · ')
@@ -187,9 +197,12 @@ function render(): void {
 
 async function load(): Promise<void> {
   const mine = ++loading
-  const [listed, state, who] = await Promise.all([getJson('/api/users'), getJson('/api/auth/status'), me(true)])
+  const who = await me(true)
   if (mine !== loading) return
   viewer = who
+  if (who.teamMode && who.role !== 'admin') { list = { kind: 'admins-only' }; render(); return }
+  const [listed, state] = await Promise.all([getJson('/api/users'), getJson('/api/auth/status')])
+  if (mine !== loading) return
   status = readStatus(state.ok ? state.data : {})
   list = listed.ok ? { kind: 'ready', users: readUsers(listed.data) } : { kind: 'failed', reason: listed.status === 409 ? refusal(listed, PLUGIN_FIRST) : null }
   render()
