@@ -222,6 +222,43 @@ describe('users routes', () => {
     expect(await refused.json()).toEqual({ error: 'Manage people with shiki users.' })
   })
 
+  test('the blocked plugin is the one team mode signs in with, whatever its id', async () => {
+    const team = await teamApp({ pluginId: 'team-signin' })
+    expect((await team.call('GET', '/api/users', { bearer: team.bearer })).status).toBe(200)
+    const blocked = await team.call('POST', '/api/plugins/team-signin/call', { bearer: team.bearer, body: { method: 'users.list' } })
+    expect(blocked.status).toBe(403)
+    expect(await blocked.json()).toEqual({ error: 'Manage people with shiki users.' })
+    const other = await team.call('POST', '/api/plugins/auth/call', { bearer: team.bearer, body: { method: 'users.list' } })
+    expect(other.status).toBe(404)
+  })
+
+  test('while auth.json is unreadable, no fallback id is blocked for the CLI token', async () => {
+    const team = await teamApp({ authJson: '{ on: tru' })
+    const token = await team.call('POST', '/api/plugins/auth/call', { bearer: team.bearer, body: { method: 'users.list' } })
+    expect(token.status).toBe(404)
+  })
+
+  test("while auth.json is unreadable, the owner's bot can't call plugins and the CLI token can", async () => {
+    const team = await teamApp()
+    const chat = await startChat(team, { bearer: team.bearer }, 'fixture:slow')
+    const readable = team.team.mode()
+    team.team.mode = () => ({ ...readable, plugin: null, broken: true })
+    const bot = await team.call('POST', '/api/plugins/auth/call', { bearer: turnToken(chat.id, team.bearer), body: { method: 'users.reset' } })
+    expect(bot.status).toBe(503)
+    expect(await bot.json()).toEqual({ error: 'Sign-in is unavailable.' })
+    expect((await team.call('POST', '/api/plugins/auth/call', { bearer: team.bearer, body: { method: 'users.reset' } })).status).toBe(404)
+  })
+
+  test('while auth.json is unreadable, a member\'s plugin call answers that sign-in is unavailable', async () => {
+    const team = await teamApp()
+    const cookie = await team.signIn('mai@kumo.co', 'long-password-2')
+    const readable = team.team.mode()
+    team.team.mode = () => ({ ...readable, plugin: null, broken: true })
+    const member = await team.call('POST', '/api/plugins/other/call', { cookie, body: { method: 'anything' } })
+    expect(member.status).toBe(503)
+    expect(member.headers.get('x-skd-auth')).toBe('unavailable')
+  })
+
   test('members cannot reach users', async () => {
     const team = await teamApp()
     expect((await team.call('GET', '/api/users', { cookie: await signInAs(team, 'mai') })).status).toBe(403)

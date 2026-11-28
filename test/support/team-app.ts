@@ -45,7 +45,7 @@ function launchOf(stdin: string | undefined): Record<string, unknown> | null {
 
 export const cookieOf = (response: Response): string => (response.headers.get('set-cookie') ?? '').split(';')[0]!
 
-export async function teamApp(options: { seed?: FakeSeed[]; on?: boolean; authJson?: string; attention?: AttentionStore } = {}): Promise<TeamApp> {
+export async function teamApp(options: { seed?: FakeSeed[]; on?: boolean; authJson?: string; attention?: AttentionStore; pluginId?: string } = {}): Promise<TeamApp> {
   const previous = process.env.SKD_CONFIG_DIR
   const dir = await mkdtemp(join(tmpdir(), 'skd-team-app-'))
   const scratch = await realpath(await mkdtemp(join(homedir(), 'skd-team-app-')))
@@ -63,9 +63,9 @@ export async function teamApp(options: { seed?: FakeSeed[]; on?: boolean; authJs
   })
   await writeConfig({ chatHome: home })
   const clock = { now: Date.now() }
-  const fake = fakeAuthPlugin(options.seed ?? TEAM_SEED, () => clock.now)
+  const fake = fakeAuthPlugin(options.seed ?? TEAM_SEED, () => clock.now, options.pluginId)
   if (options.authJson !== undefined) await writeFile(join(dir, AUTH_FILE), options.authJson)
-  else if (options.on !== false) await writeTeamMode({ on: true, plugin: 'auth', firstAdmin: 'u-1' }, 'cli', dir)
+  else if (options.on !== false) await writeTeamMode({ on: true, plugin: options.pluginId ?? 'auth', firstAdmin: 'u-1' }, 'cli', dir)
   const resolved: TeamApp['resolved'] = []
   const resolver: EngineResolver = async (params) => {
     const spawn = await realEngineResolver(params)

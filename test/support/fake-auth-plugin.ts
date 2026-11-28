@@ -44,7 +44,7 @@ const isPassword = (value: unknown): value is string => typeof value === 'string
 const publicOf = ({ password: _password, ...user }: FakeUser): PublicUser => ({ ...user })
 const pause = (ms: number) => new Promise(resolve => setTimeout(resolve, ms))
 
-export function fakeAuthPlugin(seed: FakeSeed[] = [], clock: () => number = Date.now): FakeAuth {
+export function fakeAuthPlugin(seed: FakeSeed[] = [], clock: () => number = Date.now, pluginId = 'auth'): FakeAuth {
   const users = new Map<string, FakeUser>()
   const calls: FakeAuth['calls'] = []
   let failing = false
@@ -160,14 +160,14 @@ export function fakeAuthPlugin(seed: FakeSeed[] = [], clock: () => number = Date
   }
 
   const record = (): InstalledPlugin => ({
-    id: 'auth', name: 'Sign-in', version: '0.1.0', description: 'Team sign-in for Shikidan: keeps the user list and checks passwords.',
+    id: pluginId, name: 'Sign-in', version: '0.1.0', description: 'Team sign-in for Shikidan: keeps the user list and checks passwords.',
     runtime, source: { repo: 'file:///fake/skd-plugin-auth', ref: 'v0.1.0' }, commit: 'fake', permissions: {}, settingsFields: [],
     server: 'src/server.ts', enabled, installedAt: '2026-11-28T00:00:00.000Z', updatedAt: '2026-11-28T00:00:00.000Z',
   })
 
   return {
     deps: {
-      installed: async id => installed && id === 'auth' ? record() : null,
+      installed: async id => installed && id === pluginId ? record() : null,
       runtimes: async () => ({ getRuntime: async () => ({ ok: true, runtime: { call, dispose: async () => {} } }) }),
     },
     users,

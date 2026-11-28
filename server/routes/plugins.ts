@@ -3,7 +3,8 @@ import { join, resolve } from 'node:path'
 import { Elysia } from 'elysia'
 
 import type { GuardContext } from '../auth'
-import { currentTeam, gate } from '../gate'
+import { SIGN_IN_UNAVAILABLE } from '../auth-plugin'
+import { currentTeam, gate, principalOf } from '../gate'
 import { NO_PLUGIN_CALLS } from './users'
 import { peerAddress, trustedHostRequest } from '../local-access'
 import { validateWorkspaceCwd } from '../workspace'
@@ -182,8 +183,10 @@ export function pluginsRoutes(deps: { installer?: Installer; runtimes?: Runtimes
         throw error
       }
     })
-    .post('/api/plugins/:id/call', async ({ params, body, set }) => {
-      if (params.id === (currentTeam()?.mode().plugin ?? 'auth')) { set.status = 403; return { error: NO_PLUGIN_CALLS } }
+    .post('/api/plugins/:id/call', async ({ params, body, request, set }) => {
+      const mode = currentTeam()?.mode()
+      if (mode?.broken === true && principalOf(request).via !== 'token') { set.status = 503; return { error: SIGN_IN_UNAVAILABLE } }
+      if (mode !== undefined && params.id === mode.plugin) { set.status = 403; return { error: NO_PLUGIN_CALLS } }
       const installed = await getInstalled(params.id)
       if (installed === null) { set.status = 404; return { error: 'That plugin is not installed' } }
       if (!installed.enabled) { set.status = 409; return { error: 'This plugin is turned off' } }
