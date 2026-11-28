@@ -2,7 +2,7 @@ import { afterEach, describe, expect, test } from 'bun:test'
 import { readFile } from 'node:fs/promises'
 import { join } from 'node:path'
 
-import type { JobRecord } from '../server/jobs'
+import { KILL_ESCALATION_MS, type JobRecord } from '../server/jobs'
 import { CLOSE_SIGNED_OUT } from '../server/routes/terminals'
 import { turnToken } from '../server/turn-tokens'
 import { closeTeamApps, teamApp, type TeamApp } from './support/team-app'
@@ -303,14 +303,19 @@ describe('removal and role changes end live access', () => {
     expect(await live.ending).toBe(true)
     expect(await live.socket.closed).toBe(CLOSE_SIGNED_OUT)
     expect(await terminalIds(team)).not.toContain(live.terminal)
-    expect(await stopMarked(team, live.chat.id)).toBe(true)
+    expect(await stops(team, live.chat.id)).toBe(true)
     expect((await team.call('GET', '/api/auth/me', { cookie: live.ravi })).status).toBe(401)
     expect(team.team.sessions.count()).toBe(0)
   }
 
-  const stopMarked = async (team: TeamApp, id: string): Promise<boolean> => {
-    const turn = ((await (await team.call('GET', `/api/jobs?chat=${id}`, { bearer: team.bearer })).json()) as { jobs: JobRecord[] }).jobs.find(job => job.id === id)
-    return turn !== undefined && (turn.status !== 'running' || typeof turn.stoppedAt === 'number')
+  async function stops(team: TeamApp, id: string): Promise<boolean> {
+    const deadline = Date.now() + KILL_ESCALATION_MS + 1000
+    while (Date.now() < deadline) {
+      const turn = ((await (await team.call('GET', `/api/jobs?chat=${id}`, { bearer: team.bearer })).json()) as { jobs: JobRecord[] }).jobs.find(job => job.id === id)
+      if (turn !== undefined && turn.status !== 'running') return true
+      await Bun.sleep(50)
+    }
+    return false
   }
 
   const terminalIds = async (team: TeamApp) => ((await (await team.call('GET', '/api/terminals', { bearer: team.bearer })).json()) as { sessions: Array<{ id: string }> }).sessions.map(item => item.id)
@@ -319,14 +324,14 @@ describe('removal and role changes end live access', () => {
     const team = await teamApp()
     const { listening, ravi, terminal, socket } = await raviWithTerminal(team)
     try {
-      const chat = await startChat(team, { cookie: ravi }, 'fixture:slow')
+      const chat = await startChat(team, { cookie: ravi }, 'fixture:hold')
       const stream = await team.call('GET', `/api/jobs/${chat.id}/stream`, { cookie: ravi })
       const ending = streamEnds(stream)
       expect((await team.call('DELETE', '/api/users/u-3', { bearer: team.bearer })).status).toBe(200)
       expect(await ending).toBe(true)
       expect(await socket.closed).toBe(CLOSE_SIGNED_OUT)
       expect(await terminalIds(team)).not.toContain(terminal)
-      expect(await stopMarked(team, chat.id)).toBe(true)
+      expect(await stops(team, chat.id)).toBe(true)
     } finally {
       void listening.stop(true)
     }
@@ -336,7 +341,7 @@ describe('removal and role changes end live access', () => {
     const team = await teamApp()
     const { listening, ravi, terminal, socket } = await raviWithTerminal(team)
     try {
-      const chat = await startChat(team, { cookie: ravi }, 'fixture:slow')
+      const chat = await startChat(team, { cookie: ravi }, 'fixture:hold')
       const ending = streamEnds(await team.call('GET', `/api/jobs/${chat.id}/stream`, { cookie: ravi }))
       team.fake.users.delete('u-3')
       const retried = await team.call('DELETE', '/api/users/u-3', { bearer: team.bearer })
@@ -351,7 +356,7 @@ describe('removal and role changes end live access', () => {
     const team = await teamApp()
     const { listening, ravi, terminal, socket } = await raviWithTerminal(team)
     try {
-      const chat = await startChat(team, { cookie: ravi }, 'fixture:slow')
+      const chat = await startChat(team, { cookie: ravi }, 'fixture:hold')
       const ending = streamEnds(await team.call('GET', `/api/jobs/${chat.id}/stream`, { cookie: ravi }))
       team.fake.loseAnswers(['users.remove'])
       expect((await team.call('DELETE', '/api/users/u-3', { bearer: team.bearer })).status).toBe(200)

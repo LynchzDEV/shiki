@@ -235,13 +235,21 @@ describe('the terminal socket in team mode', () => {
       const leaving = openSocket(port, id, here)
       const staying = openSocket(port, id, there)
       await Promise.all([leaving.opened, staying.opened])
-      const stream = await team.call('GET', '/api/attention/stream', { cookie: here })
-      const reader = stream.body!.getReader()
-      await reader.read()
-      expect((await team.call('POST', '/api/auth/logout', { cookie: here })).status).toBe(200)
-      expect(await leaving.closed).toBe(CLOSE_SIGNED_OUT)
-      expect(await Promise.race([(async () => { while (!(await reader.read()).done) {} return true })(), Bun.sleep(2000).then(() => false)])).toBe(true)
-      expect(await Promise.race([staying.closed.then(() => 'closed'), Bun.sleep(300).then(() => 'open')])).toBe('open')
+      const chat = await (await team.call('POST', '/api/jobs', { cookie: here, body: { purpose: 'chat', engine: 'claude', cwd: team.home, prompt: 'fixture:hold' } })).json() as { id: string }
+      try {
+        const leavingStream = await team.call('GET', `/api/jobs/${chat.id}/stream`, { cookie: here })
+        const stayingStream = await team.call('GET', `/api/jobs/${chat.id}/stream`, { cookie: there })
+        expect([leavingStream.status, stayingStream.status]).toEqual([200, 200])
+        const ends = (stream: Response) => (async () => { const reader = stream.body!.getReader(); while (!(await reader.read()).done) {} return 'ended' })()
+        const leavingEnd = ends(leavingStream)
+        const stayingEnd = ends(stayingStream)
+        expect((await team.call('POST', '/api/auth/logout', { cookie: here })).status).toBe(200)
+        expect(await leaving.closed).toBe(CLOSE_SIGNED_OUT)
+        expect(await Promise.race([leavingEnd, Bun.sleep(2000).then(() => 'open')])).toBe('ended')
+        expect(await Promise.race([stayingEnd, staying.closed.then(() => 'closed'), Bun.sleep(300).then(() => 'open')])).toBe('open')
+      } finally {
+        await team.call('POST', `/api/jobs/${chat.id}/kill`, { bearer: team.bearer })
+      }
     })
   })
 
