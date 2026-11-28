@@ -3,7 +3,7 @@ import { mkdtemp, rm, stat, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { z } from 'zod'
-import { ACTIONS, CATALOG, actionTitle, externalText } from '../server/connectors/catalog'
+import { ACTIONS, CATALOG, actionTitle, externalText, taskIdOf } from '../server/connectors/catalog'
 import { clearConnector, clearFailure, connectorViews, markFailure, readConnectorTokens, secretValues, updateConnector, writeConnector, type ClickUpStatus } from '../server/connectors/token-store'
 import { logSecrets } from '../server/log-redaction'
 
@@ -55,6 +55,17 @@ describe('the external fence', () => {
     const lines = externalText('github', 'kumo-co/app#1', 'a'.repeat(40_000)).split('\n')
     expect(lines[1]).toBe(`${'a'.repeat(30_000)}…`)
     expect(lines[2]).toBe('</external>')
+  })
+})
+
+describe('taskIdOf', () => {
+  test('reads a task id or a task link, never a team id', () => {
+    expect(taskIdOf(' 86d3j4f8q ')).toBe('86d3j4f8q')
+    expect(taskIdOf('https://app.clickup.com/t/86d3j4f8q')).toBe('86d3j4f8q')
+    expect(taskIdOf('https://app.clickup.com/t/86d3j4f8q?comment=90')).toBe('86d3j4f8q')
+    expect(taskIdOf('https://app.clickup.com/t/9012345678/DEV-123')).toBeNull()
+    expect(taskIdOf('https://app.clickup.com/9012345678/v/li/901')).toBeNull()
+    expect(taskIdOf('https://evil.example/t/86d3j4f8q')).toBeNull()
   })
 })
 

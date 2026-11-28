@@ -27,8 +27,8 @@ export const channelName = (channel: string): string => channel.trim().replace(/
 
 export function taskIdOf(task: string): string | null {
   const trimmed = task.trim()
-  if (trimmed.startsWith(CLICKUP_ORIGIN)) return /\/t\/([a-z0-9]+)/i.exec(trimmed)?.[1] ?? null
-  return CLICKUP_TASK_ID.test(trimmed) ? trimmed : null
+  const id = trimmed.startsWith(CLICKUP_ORIGIN) ? /^\/t\/([^/]+)\/?$/.exec(new URL(trimmed).pathname)?.[1] ?? '' : trimmed
+  return CLICKUP_TASK_ID.test(id) ? id : null
 }
 
 const channel = z.string().min(1).max(80)
