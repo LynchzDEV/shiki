@@ -56,6 +56,7 @@ let lastTop = 0
 let readerUntil = 0
 let readerHolds = false
 let readerDragged = false
+let gliding = false
 let loaderTimer = 0
 const head = $('chat-head')
 const notice = $('chat-notice')
@@ -947,6 +948,7 @@ function toBottom(behavior: ScrollBehavior = 'smooth'): void {
   if (fromBottom() < 1) return
   stage.scrollTo({ top: stage.scrollHeight, behavior })
   lastTop = stage.scrollTop
+  gliding = behavior === 'smooth' && 'onscrollend' in stage
 }
 
 const readerActive = (): boolean => readerHolds || performance.now() < readerUntil
@@ -1811,6 +1813,12 @@ stage.addEventListener('scroll', () => {
   lastTop = top
 }, { passive: true })
 stage.addEventListener('wheel', (event) => { if (event.deltaY < 0) readerInput() }, { passive: true })
+stage.addEventListener('scrollend', () => { gliding = false; if (following()) toBottom('auto') })
+if (typeof ResizeObserver === 'function') {
+  const keepBottom = new ResizeObserver(() => { if (following() && !gliding) toBottom('auto') })
+  keepBottom.observe(stage)
+  keepBottom.observe(messages)
+}
 messages.addEventListener('focusin', (event) => { if ((event.target as Element).matches(':focus-visible')) readerInput() })
 stage.addEventListener('touchstart', () => { readerHolds = true; readerDragged = false }, { passive: true })
 stage.addEventListener('touchmove', () => { readerDragged = true }, { passive: true })

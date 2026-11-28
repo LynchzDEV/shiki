@@ -160,6 +160,53 @@ describe('the chat follows a fast stream only while the reader stays at the bott
     expect(await openDone(true)).toBe(plain)
   }, 30_000)
 
+  async function finishedChat(imageDelayMs: number): Promise<Page> {
+    const done = 'c-shot'
+    const thread = {
+      messages: [
+        { role: 'user', kind: 'prompt', jobId: done, ts: 900, text: 'Tell it all' },
+        { role: 'assistant', kind: 'text', jobId: done, text: `${sentence.repeat(120)}\n\nThe end.` },
+        { role: 'user', kind: 'prompt', jobId: 'j2', ts: 1000, text: 'And this one?', images: ['chart.svg'] },
+        { role: 'assistant', kind: 'text', jobId: 'j2', text: `${sentence.repeat(8)}\n\nThat is all.` },
+      ],
+      versions: {}, branchPoints: [], running: false, live: null,
+    }
+    const finished = (id: string, at: number) => ({ id, threadRoot: done, purpose: 'chat', engine: 'claude', cwd: '/tmp', label: id, status: 'done', startedAt: at, endedAt: at + 50 })
+    const page = await browser!.newPage({ viewport: { width: 1000, height: 600 } })
+    await page.route(`**/api/jobs/${done}/thread*`, route => route.fulfill({ json: thread }))
+    await page.route(`**/api/jobs?chat=${done}`, route => route.fulfill({ json: { jobs: [finished(done, 900), finished('j2', 1000)] } }))
+    await page.route(`**/api/jobs/${done}/queue`, route => route.fulfill({ json: { items: [] } }))
+    await page.route('**/api/jobs/j2/images/0', async route => { await sleep(imageDelayMs); await route.fulfill({ contentType: 'image/svg+xml', body: '<svg xmlns="http://www.w3.org/2000/svg" width="400" height="300"><rect width="400" height="300" fill="teal"/></svg>' }) })
+    await page.goto(`${base}/?chat=${done}`)
+    await page.waitForSelector('[data-turn="j2"][data-part="reply"]')
+    return page
+  }
+
+  test.skipIf(chromiumPath === undefined)('opening a finished chat lands exactly at the bottom, even when an image loads after it opens', async () => {
+    const page = await finishedChat(600)
+    try {
+      await page.waitForFunction(() => document.querySelector<HTMLImageElement>('.chat-shot')?.complete === true && document.querySelector<HTMLImageElement>('.chat-shot')!.naturalHeight > 0)
+      await sleep(300)
+      expect(await gap(page)).toBeLessThanOrEqual(1)
+    } finally {
+      await page.close()
+    }
+  }, 20_000)
+
+  test.skipIf(chromiumPath === undefined)('a reader who scrolls up while a finished chat settles is not pulled back down', async () => {
+    const page = await finishedChat(800)
+    try {
+      await sleep(200)
+      await page.mouse.move(500, 300)
+      await page.mouse.wheel(0, -400)
+      await page.waitForFunction(() => document.querySelector<HTMLImageElement>('.chat-shot')?.complete === true && document.querySelector<HTMLImageElement>('.chat-shot')!.naturalHeight > 0)
+      await sleep(300)
+      expect(await gap(page)).toBeGreaterThan(200)
+    } finally {
+      await page.close()
+    }
+  }, 20_000)
+
   test.skipIf(chromiumPath === undefined)('pressing an earlier preview\'s Code toggle while at the bottom keeps following: a click, a tap, or a tap right after a drag', async () => {
     for (const input of ['mouse', 'tap', 'drag'] as const) {
       const page = await streamingChat(20, true)
