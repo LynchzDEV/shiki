@@ -226,3 +226,23 @@ Coordinator rulings on the phase 3 UI build, 2026-11-29 (for the owner to check)
 - A Dev's terminal launcher offers only the "Default" workflow, because Studio workflows are admin-only; the server picks its default.
 - The sign-in page follows 04 Sign In where the 08 iPhone Duo thumbnail differs.
 - A member's phone chat keeps 6B's header (sidebar button and logo, no chat head, no ⋯), and members see no context or cost line in the message box, as 06 draws it. Open question for the owner: the design has no place on the phone where a member can export or delete a chat.
+
+### Phase 3 Users and Everyone: coordinator decisions, 2026-11-29
+
+- Users rows sort by last active with "Never signed in" last, as the plan asks; the mock lists them in creation order.
+- In someone else's chat the composer is hidden, not removed from the page, as for an unavailable bot.
+- People's bots have no Chat button, because the server refuses that chat (decision 23). Edit, Duplicate and Remove stay, because the server allows them for admins.
+- The bot picker (New chat, All bots, recent pills, default pick) never lists someone else's personal bot, admins included.
+- Role tints in dark mode use the app's `--role-*` tokens. The mock's pale chips come from its token file mixing against light paper.
+- Copy for undrawn states:
+  - zero people: "No one here yet. Turn on team mode to become the first admin.";
+  - People's bots hint: "Bots each person made for themselves. Only they can chat with them.";
+  - terminal rows in Everyone: "Terminal · <time>";
+  - plugin not installed: the server's 409 text;
+  - a member who reaches the Users screen: "Only admins can see people.".
+- Everyone groups start open or closed by a rule inferred from 5B and 5C, which needs the owner's confirmation:
+  - your own group starts closed;
+  - the group holding the open chat starts open;
+  - on a wide screen the first three other people also start open, ranked once per page load;
+  - on a phone nothing else starts open, so with no chat open every group starts closed.
+- A person's open or closed toggle is kept per viewer in `skd.roster.open.<viewerId>.<personId>`, replacing the plan's per-person key, and always beats the default.
