@@ -204,3 +204,19 @@ The owner answered "yes" to the phase 3 questions, so the defaults for OQ1–OQ9
 | OQ8 | Add user "regenerate" has no drawn control. | Not built; the Copy chip only, as drawn. |
 | OQ9 | Can another admin demote or remove the account that turned team mode on? | No: "The owner stays admin." Turning team mode off and on keeps the same owner. |
 | OQ10 | A person can't change their own password, so a generated password stays theirs. | Build "Change password" (coordinator addition, owner default): an account menu item with a dialog for the current password, a new one (10–200 characters) and a confirm. `POST /api/auth/password` takes the session only, checks the current password under the sign-in rate limit, and ends the person's other sessions. |
+
+## Phase 3 build calls, 2026-11-28
+
+Calls the builder made where the design and the owner answers left a choice. The numbers are the phase 3 plan's decision numbers.
+
+1. Team mode lives in its own file, `auth.json` in the config folder (mode 0600), not in `config.json`. `config.json` drops keys it doesn't know and reads a corrupt file as empty, and either would turn team mode off without a word. A file that can't be read counts as on and broken: the browser is shut out, the CLI token still works, and `shiki auth off --yes` moves the broken file aside before turning team mode off.
+23. Only a chat's owner writes in it: replies, permission answers, undo, rename, delete and queued messages. That holds for admins and the CLI token too, and anyone else gets "Only <first name> can reply." (a removed owner keeps the name they had). Stopping a turn stays open to admins, because it stops spending and speaks for no one. Members may change only a chat's label, title lock, pin and deleted flag.
+26. Terminals remember who opened them. Dev sees and uses only their own; admins see and attach to every terminal, because a terminal is a shell as the server's user, which an admin has anyway. The list of this machine's Claude Code sessions is for admins only. Terminals from before team mode belong to the owner.
+29. Project memory is kept per owner and bot. "Waiting on you" shows a permission request only to the chat's owner, and admins also see everything that isn't a chat. The phone webhook pings for a permission request only when the chat belongs to the owner of the server, since that phone is theirs.
+38. People are managed through core only (Users and `shiki users`), never through the sign-in plugin's own call route. Core has to sign a person out everywhere on a reset, remove their bots on a removal, and audit every change, and only core can. `POST /api/plugins/<id>/call` for the plugin `auth.json` names answers "Manage people with shiki users."
+
+Coordinator rulings after the build review, 2026-11-29:
+- The plugin-call block follows the plugin `auth.json` names, never a default id. While `auth.json` can't be read, nothing names the plugin, so every plugin call except from the CLI token is refused with "Sign-in is unavailable." (bots included, even the owner's).
+- Removing a person writes their name to `users-removed.json` before the plugin is asked, so the name survives a removal that is only confirmed on a retry. A clear refusal (the last admin) takes the entry back.
+- During Change password and for 60 seconds after, the cookie it replaces gets a plain 401, without the header that clears the cookie, so a request sent before the change can't sign the person out.
+- A role change reaches a turn that is already running only in phase 4: until then the turn keeps the tools of the role it started with, while its calls back to Shikidan use the new role at once.

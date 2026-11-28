@@ -757,6 +757,27 @@ the server refuses combinations that are not allowed.
 .BI "shiki access projects " "role " "\fR[\fIname\fR...]"
 Set the projects a role may read, by name; no name clears them.
 .SS Team mode and users
+Team mode makes people sign in with an email and password and gives each person a role. While it is off, anyone who can reach the server gets full access. The sign\-in plugin
+.RB ( skd\-plugin\-auth )
+keeps the user list and passwords; Shikidan keeps sessions, roles and every access check.
+Admins see and manage everything but write only in their own chats. Biz, PO and Dev see only their own chats, the bots shared with their role and their own personal bots; Dev also gets their own terminals while the Dev terminal switch is on.
+The owner is the first admin, made when team mode is first turned on: no one can demote or remove them, chats and bots from before team mode are theirs, and the CLI token acts as them.
+People change their own password from the account menu in the browser.
+.PP
+Only one server may use a config folder: a second one refuses to start, because sessions and sign\-in limits live in the running server.
+A bot's turn can't add, change or remove people or switch team mode.
+.PP
+To turn team mode on, the owner installs the plugin, makes sure the server's Claude connection uses a Console API key (everyone's chats run on it), then turns it on:
+.PP
+.RS
+.nf
+shiki plugin add file:///home/lynchz/Work/kingpinggroup/skd\-plugin\-auth \-\-ref v0.1.0 \-\-yes
+shiki auth on \-\-email you@example.com \-\-password\-stdin
+shiki users add mai@example.com \-\-name "Mai Tan" \-\-role biz
+.fi
+.RE
+.PP
+Type the password on standard input and end it with Ctrl\-D; never put a password on the command line.
 .TP
 .BR "shiki auth" ", " "shiki auth status"
 Show whether team mode is on, which plugin it uses and whether that plugin answers, how many people and admins there are, and how many sessions are open.
@@ -776,13 +797,13 @@ List people: name, email, role, chats and last active, marking a temporary passw
 Add a person and print their temporary password once, or use the password read from standard input. Shikidan sends no email.
 .TP
 .BI "shiki users role " "user role"
-Change a person's role. The last admin can't be demoted.
+Change a person's role. The owner stays admin and the last admin can't be demoted. The change reaches the person's browser and new chats at once; a chat turn that is already running keeps the tools of the role it started with until it ends.
 .TP
 .BI "shiki users reset " user " \fR[\fB\-\-password\-stdin\fR]"
 Give a person a new password, generated and printed once or read from standard input, and sign them out everywhere.
 .TP
 .BI "shiki users remove " user " \fB\-\-yes\fR"
-Remove a person: they can't sign in, their own bots are removed, their chats stay readable for admins.
+Remove a person: they can't sign in, their own bots are removed, their chats stay readable for admins and keep their name. You can't remove yourself or the owner.
 .PP
 .I user
 matches an id first, then an email (case-insensitive).
@@ -1279,7 +1300,7 @@ Default: the
 field of
 .B secrets.json
 in the Shikidan config folder. Only needed for non\-local addresses;
-requests to 127.0.0.1 or localhost need no token. Over a token, only the job,
+requests to 127.0.0.1 or localhost need no token while team mode is off, and with it on the CLI sends the default one. Over a token, only the job,
 Studio run and read\-only status routes are reachable.
 Inside a bot's turn SKD_TOKEN is that turn's own token: it can't start chats, reply in them, answer permission requests, read secrets, use terminals, report agents into another chat, change a bot's kind, roles, tools, projects, Bots switch or Can ask list, change which repos a project covers, or remove a project or a bot; a bot it makes starts with no tools, roles or asking.
 .TP
@@ -1378,11 +1399,25 @@ shiki clickup start 86d4ccpu2 \-\-board main
 Use the browser for: revealing or rotating the API token and writing the z.ai
 token; adding or deleting connections; workflow drafts, previews and editing; the Studio default
 workflow; chat home and file pickers; job images; terminal file drops and chat image drops; live
-event streams; attaching to a terminal interactively; signing in and out, and the reduced member view.
+event streams; attaching to a terminal interactively; signing in and out, changing your own password, and the reduced member view.
 .SH FILES
 .TP
 .B ~/.config/shikidan/secrets.json
 Holds the API token used for non\-local servers, the z.ai token and the webhook url and key.
+.TP
+.B ~/.config/shikidan/auth.json
+Team mode: on or off, the sign\-in plugin's id and the owner. A file that can't be read counts as on and broken, so the browser is shut out until
+.B shiki auth off \-\-yes
+sets it aside.
+.TP
+.B ~/.config/shikidan/sessions.json
+Signed\-in sessions, stored only as hashes of their tokens, and when each person was last active.
+.TP
+.B ~/.config/shikidan/users\-removed.json
+Name, email and role of removed people, so their chats keep the name.
+.TP
+.B ~/.config/shikidan/server.lock
+The running server's pid; a second server on the same folder refuses to start.
 .TP
 .B ~/.config/shikidan/notify\-outbox.json
 Webhook events not yet delivered, and the last event sent per queue item or job.

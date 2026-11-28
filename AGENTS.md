@@ -2,7 +2,7 @@
 
 Shikidan is a local cockpit that runs AI coding agents (Claude Code, Codex, GLM, Grok and others) from one chat, with a CLI called `shiki`. It is a Bun server on `127.0.0.1:7777` that keeps its state as JSON files in `~/.config/shikidan`. It has no database and no build step.
 
-If someone asks you to set it up, follow **Setting up Shikidan** step by step and check each step before you move on. Once it is running, the `shikidan` skill (linked into `~/.claude/skills` by `bun install`) covers day-to-day use. **Bots and chats** says how chats, bots, roles and projects fit together. If a queue card is stuck or was handled wrong, read **Fixing a stuck card**. If you are changing this repo's code, read **Working on this repo**.
+If someone asks you to set it up, follow **Setting up Shikidan** step by step and check each step before you move on. Once it is running, the `shikidan` skill (linked into `~/.claude/skills` by `bun install`) covers day-to-day use. **Bots and chats** says how chats, bots, roles and projects fit together. **Team mode** covers sign-in and people. If a queue card is stuck or was handled wrong, read **Fixing a stuck card**. If you are changing this repo's code, read **Working on this repo**.
 
 ## Setting up Shikidan
 
@@ -35,6 +35,27 @@ Optional, only when asked:
 - Commands: `shiki bots` lists them; `shiki bots show <id>` (`shiki bots show shiki` for Shiki), `add`, `edit`, `duplicate`, `remove --yes`, `test <id> "<message>" [--as <role>]` and `chat <id> "<prompt>"`. `man shiki` has every option.
 - Chats compact themselves at 400k tokens, or sooner when the model's window is smaller. The chat's visible history stays.
 
+## Team mode
+
+Team mode makes people sign in with an email and password and gives each person a role. It is off until the owner turns it on. While it is off, anyone who can reach the server gets full access, as before.
+
+- **Who keeps what.** The sign-in plugin (`skd-plugin-auth`, its own repo) keeps the user list and checks passwords. Shikidan keeps team mode (`auth.json` in the config folder), sessions, roles and every access check.
+- **Roles.** Admins see and manage everything, but write only in their own chats. Biz, PO and Dev see only their own chats, the bots shared with their role and their own personal bots; Dev also gets their own terminals while the Dev terminal switch is on.
+- **The owner** is the first admin, made when team mode is first turned on. No other admin can demote or remove them, chats and bots from before team mode are theirs, and the CLI token acts as them.
+- **One server per config folder.** A second server on the same folder refuses to start (`another server (pid N) already uses <folder>`), because sessions and sign-in limits live in the running server.
+- **Role changes** reach the person's browser and new chats at once. A chat turn that is already running keeps the tools of the role it started with until it ends; phase 4 carries the change into running turns.
+- **Bots can't manage people.** A bot's turn can't add, change or remove people or switch team mode, and the sign-in plugin's own call route is refused for everyone (while `auth.json` can't be read, only the CLI token may call plugins at all). Tell the owner to use Users in the app or `shiki users`.
+
+Owner steps to turn it on. Each one needs the owner, so ask before running it:
+
+1. Install the plugin: `shiki plugin add file:///home/lynchz/Work/kingpinggroup/skd-plugin-auth --ref v0.1.0` shows what it is (isolated, no permissions); run it again with `--yes` to install. `shiki plugin list` then shows `auth` turned on.
+2. Before anyone else gets an account, make sure the server's Claude connection uses a Console API key, because everyone's chats run on it.
+3. Turn team mode on: `shiki auth on --email <owner email> --password-stdin`, then type the password (at least 10 characters), press Enter and Ctrl-D. Never put a password on the command line. This makes the owner's account.
+4. Add people: `shiki users add <email> --name "<name>" --role biz|po|dev|admin`. It prints a temporary password once; Shikidan sends no email, so the owner shares it. People change it from the account menu (Change password).
+5. Check: `shiki auth status` shows the plugin answering and the counts.
+
+Other commands: `shiki users` lists people, `shiki users role <user> <role>`, `shiki users reset <user>` (new password, signs them out everywhere) and `shiki users remove <user> --yes` (their own bots go, their chats stay). If the plugin stops answering or `auth.json` can't be read, the browser shows "Sign-in is unavailable" and the CLI keeps working; `shiki auth off --yes` turns team mode off and keeps people, roles and the owner.
+
 ## Fixing a stuck card
 
 A queue card that is stuck or was handled wrong is fixed with `shiki queue` commands, never with a source change. Details and more cases: the `shikidan` skill, section 6.
@@ -65,6 +86,7 @@ A queue card that is stuck or was handled wrong is fixed with `shiki queue` comm
 - Never test against the user's real instance (port 7777, `~/.config/shikidan`). Every server start links Shikidan's skills into `$HOME/.claude/skills` from the folder it runs in, so give a throwaway copy its own home as well: `HOME=$(mktemp -d) SKD_CONFIG_DIR=$(mktemp -d) SKD_PORT=7790 SKD_FAKE_ENGINES=1 bun server/index.ts`. Stop it by its PID.
 - Never run `bun install` in a git worktree: its postinstall relinks `~/.claude/skills` and `~/.codex` to that worktree. Link `node_modules` and copy `public/vendor` from the main checkout instead.
 - The real instance serves the client from the clone, so new client code shows up as soon as `main` moves, but server code changes only on a restart. Tell the user to restart it; if it runs as a service, restart the service.
+- Team mode: `server/gate.ts` decides every request, and a new route answers members 403 until it is added to the member allowlist there. Tests build a team server with `test/support/team-app.ts` and a fake sign-in plugin; the real plugin is the `skd-plugin-auth` repo.
 - Every app feature ships with a matching `shiki` command (`cli/commands/`) and a line in `man/shiki.1`. Write it in the same change, not as a follow-up.
 - Layout: `server/` is the Elysia server and its routes, `client/` is browser code bundled on demand, `cli/` is `shiki`, `skills/` holds skills linked into `~/.claude/skills`, and `public/quiet.css` is the single stylesheet.
 - Specs and decisions: `docs/SPEC.md`, `docs/workflow-studio.md`, `docs/superpowers/specs/2026-11-26-team-bots-design.md` (team bots), `docs/decisions/`.

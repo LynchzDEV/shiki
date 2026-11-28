@@ -63,8 +63,8 @@ shiki/
 
 ## Security model
 
-There is no auth database, no password, no cookie session. Every request is judged by where it came
-from:
+With team mode off (the default) there is no password and no cookie session. Every request is judged
+by where it came from (team mode, which adds sign-in, is described after this list):
 
 - `server/local-access.ts` — `localRequestAllowed(request)`: the `Host` header must resolve to
   `127.0.0.1`, `localhost`, or `[::1]`; if an `Origin` header is present it must match that host; if
@@ -128,6 +128,85 @@ from:
   (`server/secrets.ts` `listenTarget`). Startup probes that port and refuses to run if something
   already answers `/api/health` (no double-bind).
 
+### Team mode (`server/gate.ts`, `server/team.ts`, `server/routes/auth.ts`, `server/routes/users.ts`)
+
+Team mode makes people sign in with an email and password, and gives each person a role: Admin, Biz,
+PO or Dev. It stays off until the owner turns it on (`shiki auth on`).
+
+- **Who keeps what.** The sign-in plugin (`skd-plugin-auth`, its own repo, isolated runtime, no
+  permissions) keeps the user list in its own `users.json` and checks passwords (argon2id, 19 MiB).
+  Core keeps team mode, sessions, the gate, ownership, the audit log and `shiki users`, and calls the
+  plugin through `server/auth-plugin.ts`: 3 seconds for sign-in and gate reads, 30 seconds for
+  writes, and a person read is cached for 30 seconds.
+- **The gate.** `gate(context)` runs as `.onBeforeHandle(gate)` on every route file and in the
+  terminal socket. It records a `Principal` (`{ via: 'open' | 'token' | 'turn' | 'session', role,
+  userId, user, sessionId, turn, chatId }`) that handlers read with `principalOf(request)`. Team mode
+  off: `requireLocal`, then principal `open` with role admin. Team mode on, in order: a turn token
+  (below); any other `Authorization` header must be the API token (principal `token`, role admin,
+  acting as the owner, reach as `requireLocal`); the host and Origin checks; then the session cookie
+  (`skd_session`, `__Host-skd_session` behind Tailscale Serve). No cookie → 401 `Sign in first.` with
+  `x-skd-auth: signin`. An unknown, expired or ended session → the same, plus a `Set-Cookie` that
+  clears the cookie, except for the token Change password replaced in the last 60 seconds, so a
+  request sent before the change can't drop the new cookie. `auth.json` unreadable, or the plugin
+  off, failing or too slow → 503 `Sign-in is unavailable.` with `x-skd-auth: unavailable`, cookie
+  kept. A member outside the allowlist → 403 `Admins only.` with `x-skd-auth: role`.
+- **Sessions** (`server/sessions.ts`, `sessions.json`): 32 random bytes, of which only the SHA-256
+  is stored; 7 days from sign-in, never extended; tied to the `tailscale-user-login` that signed in;
+  a new token at every sign-in; at most 20 per person. Signing out ends that session. Change
+  password, a reset and a removal end the person's other sessions (Change password gives the caller
+  a new cookie); turning team mode off ends every session. A reset, a removal, a role change and
+  team mode off also close the person's open streams and terminal sockets at once
+  (`server/live-connections.ts`).
+- **Sign-in** (`POST /api/auth/login`, open apart from the host and Origin checks): 5 failed tries
+  per email and Tailscale user lock it for 60 seconds; unknown emails count the same and get the
+  same answer; at most 2 password checks run at a time. Every sign-in, refusal, lock, sign-out, user
+  change and team-mode switch is one line in `queue-audit/_auth.jsonl`, never with a password, hash
+  or token.
+- **Members** (Biz, PO, Dev) reach only an allowlist matched on Elysia's route template
+  (`allowMember`): their own chats, bots shared with their role and their own personal bots, the
+  project list and their own history to read, `/api/auth/me|logout|password`, and for Dev their own terminals while the Dev
+  terminal switch is on. Everything else answers 403, plugins, secrets, Studio, the queue and
+  `/api/users*` included. Handlers check ownership again: another person's chat id is 404 for a
+  member. Writing in a chat is for its owner only, admins and the CLI token included (403 `Only
+  <first name> can reply.`); stopping a turn stays open to admins.
+- **Turn tokens act as their chat's owner.** A turn token's principal has the chat owner's id (the
+  server owner's for chats from before team mode) and that person's role as it is now. An Admin
+  owner's turn gets the API token's reach, less the bot locks above; a member owner's turn gets only
+  the ask routes for its own chat. No turn can add, change or remove people or switch team mode (403
+  `PEOPLE_LOCKED`). A running turn keeps the tool guard of the role it started with: a role change
+  narrows its token at once and reaches its tools only in phase 4 (Task 5b). Member turns load no
+  settings files.
+- **Fail closed.** With team mode on, an unreadable `auth.json` reads as on and broken, and a turned
+  off, removed, crashed or silent plugin shuts the browser out with 503. The CLI token keeps working,
+  and `shiki auth off --yes` sets a broken file aside and turns team mode off. `POST
+  /api/plugins/<id>/call` refuses the plugin `auth.json` names (403 `Manage people with shiki
+  users.`), and while `auth.json` is unreadable it refuses every plugin call except from the CLI token
+  (503), since no manifest field marks the sign-in plugin.
+- **One server per config folder.** Startup takes `server.lock` in the config folder (taken over
+  only from a pid that is gone) and exits with `another server (pid N) already uses <folder>` when a
+  live server holds it. Sessions, sign-in limits and the replaced-cookie list live in that one
+  server's memory.
+
+**Accepted risks with team mode on:**
+
+- The API token is a full admin key, and a Dev terminal or a Full access bot can read it from
+  `secrets.json`.
+- Every admin is in effect the server owner: an admin's Full access turn has a shell as the server's
+  user, so it can turn team mode off, edit `auth.json` and the plugin's `users.json`, and act as the
+  owner. "The owner stays admin" and "admins write only in their own chats" hold against members and
+  in the app, not against another admin.
+- A crashed plugin keeps cached people signed in for up to 30 seconds.
+- The two sandboxed-frame asset routes (plugin frames, card mockups) skip the session check, because
+  a sandboxed frame never sends a `SameSite=Strict` cookie; in team mode the mockup one needs the
+  exact card id.
+- `tailscale serve --http` never gets the `Secure` cookie back, so sign-in fails closed there.
+- Cookies ignore ports: any other app on `127.0.0.1`, and any other app served on the same Tailscale
+  name, receives the session cookie. Don't serve other apps on that name.
+- Request bodies are parsed before the gate runs (Elysia parses before `beforeHandle`), so an upload
+  is read before it is refused.
+- `_auth.jsonl` grows with failed sign-ins, and each append reads the whole file.
+- Member turns don't read CLAUDE.md files.
+
 ## Config and secrets (`server/secrets.ts`)
 
 `~/.config/shikidan/secrets.json` (0600): `{ zaiAuthToken, zaiBaseUrl, apiToken }`. The API
@@ -142,6 +221,19 @@ Studio's default workflow and auto-review read the three built-ins (`DEFAULT_ROL
 execute → glm, review → codex); a flow step may name any role. `fallback` is the AI a step uses when
 its role is not defined or its own AI cannot start; absent means `{ engine: 'claude', model: null }`,
 `null` turns it off. `GET/POST /api/roles` reads and writes roles, `autoReview` and `fallback`.
+
+Team mode files, all mode 0600 in the config folder:
+
+- `auth.json`: `{ on, plugin, firstAdmin, changedAt, changedBy }`. No file means off with plugin
+  `auth`. A file that doesn't parse reads as on and broken. `firstAdmin` is the owner: records with
+  no owner, and bots owned by `'owner'`, are theirs. It is its own file because `config.json` drops
+  unknown keys and reads a corrupt file as empty, which would turn team mode off without a word.
+- `sessions.json`: `{ sessions: { [sha256 of token]: { userId, epoch, login, createdAt, expiresAt,
+  lastSeenAt } }, lastActive: { [userId]: ms } }`.
+- `users-removed.json`: `{ [userId]: { name, email, role, removedAt } }`, so a removed person's chats
+  keep their name. It is written before the plugin removes the person and taken back if the plugin
+  refuses.
+- `server.lock`: `{ pid, startedAt }` of the running server.
 
 ## Engines (`server/engines.ts`)
 
@@ -547,7 +639,8 @@ directory mode 0700, files mode 0600:
 
 ## Routes
 
-Guard column: **local** = `requireLocal` (browser same-origin, or the Bearer-token allowlist —
+Guard column: **gate** = `gate` (team mode off: the same as **local**; on: see Security model →
+Team mode). Every route marked **local** runs through `gate` too. **local** = `requireLocal` (browser same-origin, or the Bearer-token allowlist —
 marked **+token**); **local (manual)** = an inline `localRequestAllowed` check with the same 403
 shape but no token bypass; **local+origin** = the terminal WebSocket's own guard; **none** = no guard
 at all (never returns anything secret).
@@ -562,6 +655,31 @@ at all (never returns anything secret).
 | GET | `/studio` | — | 302 → `/?screen=studio` | local (manual) |
 | GET | `/api/health` | — | `{ ok: true }` | none |
 | GET | (static) `public/**` | — | file bytes, `cache-control: no-cache` | none |
+
+### Sign-in and users (`server/routes/auth.ts`, `server/routes/users.ts`)
+
+| Method | Path | Body | Response | Guard |
+|---|---|---|---|---|
+| POST | `/api/auth/login` | `{email, password}` | `{user}` and `Set-Cookie`, or `400`/`401`/`409`/`429`/`503` | local (manual) |
+| GET | `/api/auth/me` | — | `{teamMode, via, role, user, userId, terminal}` | gate, members too |
+| POST | `/api/auth/logout` | — | `{ok}`, clears the cookie | gate, members too |
+| POST | `/api/auth/password` | `{current, next}` | `{user}` and a new cookie, or `400`/`401`/`403`/`429`/`503`; session only | gate, members too |
+| GET | `/api/auth/status` | — | `{on, plugin, pluginState, users, admins, sessions, firstAdmin}` | gate |
+| POST | `/api/auth/on` | `{email?, password?, name?, owner?}` | team mode on, or `401`/`409` | gate |
+| POST | `/api/auth/off` | — | team mode off, every session ended, or `409` | gate |
+| GET | `/api/users` | — | `{users: (PublicUser & {chats, lastActive})[], removed}` | gate |
+| GET | `/api/users/password` | — | `{password}`, a generated one | gate |
+| POST | `/api/users` | `{name, email, role, password}` | `{user}` or `400`/`409` with `field` | gate |
+| GET | `/api/users/:id/impact` | query `role` | `{stops: {id, name, preset}[], chats}` | gate |
+| PUT | `/api/users/:id/role` | `{role}` | `{user}`, or `409` for the owner and the last admin | gate |
+| POST | `/api/users/:id/reset` | `{password?}` | `{user, password?}`; signs the person out everywhere | gate |
+| DELETE | `/api/users/:id` | — | `{ok, removedBots}`, or `409` for yourself, the owner and the last admin | gate |
+
+Every `/api/users*` write, `GET /api/users/password` and `/api/auth/on|off` refuse a turn token (403
+`PEOPLE_LOCKED`). While team
+mode is off the users routes work once the plugin is installed and on, else 409 `Install and turn on
+the sign-in plugin first.`. A write the plugin may have applied without answering gets 503 `The
+change may still have gone through. Check the list.`.
 
 ### Jobs (`server/routes/jobs.ts`) — all **local**; GET and POST anywhere under `/api/jobs*` also accept the Bearer token (PATCH and DELETE do not — those two routes below are browser-origin only)
 

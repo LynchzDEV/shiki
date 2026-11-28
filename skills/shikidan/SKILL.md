@@ -1,6 +1,6 @@
 ---
 name: shikidan
-description: Use when the user wants to set up, start, check, configure or operate Shikidan (the local AI-agent cockpit on 127.0.0.1:7777, CLI `shiki`). Covers first install and first run, "is shikidan up", connecting AIs (Claude Code, Codex, GLM, Grok, custom), assigning roles, starting, following, replying to and landing jobs, what is waiting on the user, workflow runs, the build queue and fixing a stuck queue card, plugins and marketplaces, updating, remote access and startup troubleshooting. Not for handing implementation work to the cockpit; that is skd-dispatch.
+description: Use when the user wants to set up, start, check, configure or operate Shikidan (the local AI-agent cockpit on 127.0.0.1:7777, CLI `shiki`). Covers first install and first run, "is shikidan up", connecting AIs (Claude Code, Codex, GLM, Grok, custom), assigning roles, starting, following, replying to and landing jobs, what is waiting on the user, workflow runs, the build queue and fixing a stuck queue card, plugins and marketplaces, team mode, sign-in and people (shiki auth, shiki users), updating, remote access and startup troubleshooting. Not for handing implementation work to the cockpit; that is skd-dispatch.
 ---
 
 # Shikidan: setup and everyday use
@@ -47,6 +47,7 @@ description: Use when the user wants to set up, start, check, configure or opera
 | Human settings | `shiki messages list\|show\|set\|reset` (ClickUp texts), `shiki studio overlay show\|set\|clear` (plugin flow step text). See section 8. |
 | Plugins | `shiki marketplace add <url>`, `shiki plugin catalog`, `shiki plugin add <git url>`, `shiki plugin list`, `shiki plugin settings <id>` |
 | Terminals and history | `shiki terminals`, `shiki terminal new`, `shiki history` |
+| Team mode and people | `shiki auth status`, `shiki auth on\|off`, `shiki users`, `shiki users add\|role\|reset\|remove`. See section 10. |
 | Projects | `shiki projects`, `shiki projects repos`, `shiki projects add <name> --repo <repo>... [--description "<text>"]`, `shiki projects edit <name> [--name <new name>] [--description "<text>"]` |
 
 From a bot's turn you can make, rename and describe projects, nothing more. Adding or removing a project's repos, removing a project, and giving a project to a bot are the owner's: tell them to do it in that bot's settings (Manage projects).
@@ -58,7 +59,7 @@ The browser handles what the CLI can't: revealing or rotating secrets, editing w
 ## 4. Rules
 
 - Ask before anything that grants access or reaches outside the machine. `shiki plugin add ... --yes` on a **trusted** plugin gives it full access, `shiki job land` writes to the user's branch, and `allow_always` is permanent.
-- Never start a second server on the same port or config directory. To experiment, use `SKD_CONFIG_DIR=$(mktemp -d) SKD_PORT=7790 SKD_FAKE_ENGINES=1 bun <clone>/server/index.ts`.
+- Never start a second server on the same port or config directory; a second server on the same config folder refuses to start. To experiment, use `SKD_CONFIG_DIR=$(mktemp -d) SKD_PORT=7790 SKD_FAKE_ENGINES=1 bun <clone>/server/index.ts`.
 - Never print `secrets.json` or plugin secrets. Use `shiki plugin set <id> <key> -` to pass a secret on stdin so it stays out of shell history.
 - Remote access is Tailscale Serve only (README → Remote access). Never `tailscale funnel` and never a public proxy, because Shikidan gives full terminal access to the machine.
 - Jobs and terminals run only in folders under `$HOME`.
@@ -73,6 +74,9 @@ The browser handles what the CLI can't: revealing or rotating secrets, editing w
 | Port 7777 used by something else | `SKD_PORT=7778 bun start`, then `--url http://127.0.0.1:7778` |
 | Isolated plugin won't start | Bun must be 1.2.23 or newer (`bun upgrade`). On WSL Ubuntu, run `scripts/wsl/setup.sh --with-plugins`. |
 | Odd behaviour after `git pull` | `bun install` in the clone, then restart the server |
+| `Sign in first.` (401) from `curl` | Team mode is on: send `Authorization: Bearer <token>` (the CLI and skd-dispatch already do). |
+| `Sign-in is unavailable.` (503) in the browser | `shiki auth status`: the plugin is off, not answering, or `auth.json` can't be read. The CLI still works. Ask the owner before `shiki auth off --yes`. |
+| `another server (pid N) already uses <folder>` | A server already runs on that config folder. Use it, or stop it first. |
 | Anything else | Read the server's own output (one line per event). `SKD_LOG=verbose bun start` logs every request. |
 
 ## 6. Fixing a stuck card
@@ -154,3 +158,14 @@ Every chat runs with a bot. The built-in bot is **Shiki** (id `shikidan`): every
 - **Other bots.** Inside a bot's turn: reach another bot only with ask_bot (Codex: shiki bots ask); the server refuses starting or replying to chats, test chats and permission answers.
 - **Bot access.** You can't change a bot's kind, roles, tools, projects, Bots switch or Can ask list, or what a role may use; tell the owner which switch to flip in that bot's settings. From a bot's turn you can't open, list or change terminals either; tell the owner to do it in the app. You can't remove bots, your own included; tell the owner to remove it in bot settings.
 - Chats compact themselves at 400k tokens, or sooner when the model's window is smaller; the visible history stays.
+
+## 10. Team mode and people
+
+Team mode makes people sign in with an email and password and gives each person a role. It is off until the owner turns it on; while off, anyone who can reach the server gets full access. The sign-in plugin (`skd-plugin-auth`) keeps the user list and passwords; Shikidan keeps sessions, roles and every access check.
+
+- **Roles.** Admins see and manage everything, but write only in their own chats. Biz, PO and Dev see only their own chats, the bots shared with their role and their own personal bots; Dev also gets their own terminals while the Dev terminal switch is on.
+- **The owner** is the first admin. No one can demote or remove them, and the CLI token acts as them.
+- **Commands.** `shiki auth status` shows whether team mode is on, whether the plugin answers, and the counts. `shiki users` lists people. `shiki users add <email> --name "<name>" --role <role>` prints a temporary password once (no email is sent). `shiki users role <user> <role>`, `shiki users reset <user>` (new password, signs them out everywhere), `shiki users remove <user> --yes` (their own bots go, their chats stay). `shiki auth off --yes` turns team mode off and keeps people and roles. People change their own password from the account menu.
+- **Turning it on** is the owner's job, step by step in `AGENTS.md` → "Team mode": install the plugin (`shiki plugin add file:///home/lynchz/Work/kingpinggroup/skd-plugin-auth --ref v0.1.0`, then the same with `--yes`), then `shiki auth on --email <owner email> --password-stdin`. Ask before each step, and never put a password on the command line; pass it on standard input.
+- **Role changes** reach the person's browser and new chats at once. A chat turn that is already running keeps the tools of the role it started with until it ends.
+- **From a bot's turn** you can't add, change or remove people or turn team mode on or off. Tell the owner to do it in Users or with `shiki users`.
