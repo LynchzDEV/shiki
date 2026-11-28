@@ -276,7 +276,9 @@ describe('Google Drive sign-in', () => {
       const done = await server.get(`code=c&state=${state}`)
       expect(done.status).toBe(200)
       expect(done.headers.get('content-security-policy')).toBe(PAGE_CSP)
-      expect(await done.text()).toContain('Google Drive is connected. You can close this tab.')
+      const page = `${[...done.headers].join('\n')}\n${await done.text()}`
+      expect(page).toContain('Google Drive is connected. You can close this tab.')
+      for (const token of ['at-google-0001', 'rt-google-0001', 'client-secret-0001', 'code_verifier']) expect(page).not.toContain(token)
       expect(fake.seen[0]!.body).toContain('code_verifier=')
       expect((await readConnectorTokens()).drive).toMatchObject({ as: 'aiko@kumo.co', by: 'u-1', drives: [{ id: 'd1', name: 'Sales' }, { id: 'd2', name: 'Product' }] })
       expect((await readPolicy()).biz.apps).toEqual({ drive: 'allowed' })
@@ -414,7 +416,7 @@ describe('no route returns a token or a secret', () => {
       const response = await team.call(method, path, { cookie: aiko, headers: { host: `127.0.0.1:${PORT}` }, ...(body === undefined ? {} : { body }) })
       seen.add(`${method} ${path.replace(/\?.*$/, '')}`)
       const text = `${[...response.headers].map(([key, value]) => `${key}: ${value}`).join('\n')}\n${await response.text()}`
-      for (const sentinel of [...sentinels, 'client-secret-new', 'other-value-0001']) if (text.includes(sentinel)) leaks.push(`${method} ${path} → ${sentinel}`)
+      for (const sentinel of [...sentinels, 'client-secret-new', 'other-value-0001', 'github_pat_new', 'xoxp-wrong', 'ghp_wrong']) if (text.includes(sentinel)) leaks.push(`${method} ${path} → ${sentinel}`)
     }
     const audit = await readFile(join(auditDirOf(), `${SETTINGS_AUDIT}.jsonl`), 'utf8')
     for (const sentinel of [...sentinels, 'github_pat_new', 'client-secret-new', 'other-value-0001']) if (audit.includes(sentinel)) leaks.push(`audit → ${sentinel}`)
@@ -426,6 +428,20 @@ describe('no route returns a token or a secret', () => {
     })
     const routes = team.app.routes.filter(route => /^\/(api\/connectors|api\/mcp|connect\/)/.test(route.path))
     expect(routes.filter(route => !covered(route.path, route.method)).map(route => `${route.method} ${route.path}`)).toEqual([])
+  })
+})
+
+describe('the CLI token', () => {
+  test('acts as the owner with team mode on, and the audit says cli', async () => {
+    const team = await teamApp({ fetch: fakeFetch(SLACK_OK).fetch })
+    const listed = await team.call('GET', '/api/connectors', { bearer: team.bearer })
+    expect(listed.status).toBe(200)
+    expect(((await listed.json()) as { connectors: Array<Record<string, unknown>> }).connectors[0]).toHaveProperty('rows')
+    expect((await team.call('POST', '/api/connectors/slack', { bearer: team.bearer, body: { token: 'xoxb-cli-token', roles: ['dev'] } })).status).toBe(200)
+    expect(JSON.parse(await lastAudit())).toMatchObject({ actor: 'u-1', why: 'cli', action: 'connector-connect' })
+    const tested = await team.call('POST', '/api/mcp/test', { bearer: team.bearer, body: { line: 'definitely-not-a-command-xyz' } })
+    expect(tested.status).toBe(200)
+    expect(((await tested.json()) as { ok: boolean }).ok).toBe(false)
   })
 })
 
