@@ -3,7 +3,7 @@ import { mkdtemp, rm, stat } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { logSecrets } from '../server/log-redaction'
-import { checkServerUrl, createMcpStore, mcpServerId, mcpViews, parseServerLine } from '../server/mcp-store'
+import { checkServerUrl, createMcpStore, mcpServerId, mcpViews, parseServerLine, statusLabel } from '../server/mcp-store'
 
 let dir: string
 beforeEach(async () => { dir = await mkdtemp(join(tmpdir(), 'skd-mcp-store-')) })
@@ -137,6 +137,15 @@ describe('the store', () => {
     expect(ok.lastError).toBeNull()
     expect(typeof ok.lastOk).toBe('number')
     expect(ok.tools).toEqual(tools)
+  })
+
+  test('lastError is capped and the status never cuts an emoji in half', async () => {
+    const store = createMcpStore(dir)
+    const server = await add(store, 'Sentry')
+    await store.recordError(server.id, 'x'.repeat(5000))
+    expect((await store.get(server.id))!.lastError).toHaveLength(500)
+    await store.recordError(server.id, `${'a'.repeat(39)}😀 broke`)
+    expect(statusLabel((await store.get(server.id))!)).toBe(`Failing · ${'a'.repeat(39)}`)
   })
 
   test('remove drops the server and its secrets', async () => {

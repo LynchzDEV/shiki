@@ -1,6 +1,7 @@
 import { mkdir, readFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { z } from 'zod'
+import { clip } from './fence'
 import { configDir } from './secrets'
 import { atomicJson } from './workflows'
 
@@ -21,6 +22,7 @@ const SERVER_ID = /^[a-z][a-z0-9-]{0,19}$/
 const ENV_NAME = /^[A-Z_][A-Z0-9_]{0,63}$/
 const HEADER_NAME = /^[A-Za-z0-9-]{1,64}$/
 const STATUS_ERROR_LENGTH = 40
+const MAX_ERROR = 500
 
 export function parseServerLine(line: string): ServerSpec | { error: string } {
   const trimmed = line.trim()
@@ -108,7 +110,7 @@ export function mcpServerId(name: string): string | { error: string } {
 }
 
 export function statusLabel(server: Pick<McpServer, 'lastError'>): string {
-  return server.lastError === null ? 'Running' : `Failing · ${server.lastError.slice(0, STATUS_ERROR_LENGTH)}`
+  return server.lastError === null ? 'Running' : `Failing · ${clip(server.lastError, STATUS_ERROR_LENGTH)}`
 }
 
 const toolSchema = z.object({ name: z.string(), description: z.string(), inputSchema: z.record(z.string(), z.unknown()), readOnly: z.boolean() })
@@ -231,7 +233,7 @@ export function createMcpStore(dir = configDir()) {
       return change(current => {
         const server = current.servers.find(candidate => candidate.id === id)
         if (server === undefined) return { next: current, result: undefined }
-        return { next: replace(current, { ...server, lastError: message.split('\n')[0]!.trim() }), result: undefined }
+        return { next: replace(current, { ...server, lastError: clip(message.split('\n')[0]!.trim(), MAX_ERROR) }), result: undefined }
       })
     },
   }

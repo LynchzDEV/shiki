@@ -14,3 +14,25 @@ describe('fences', () => {
     expect(fenceAttr('y'.repeat(200))).toHaveLength(120)
   })
 })
+
+const LONE_SURROGATE = /[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/
+
+describe('fences against look-alike tags', () => {
+  test('spaced, fullwidth and zero-width tags are broken too', () => {
+    expect(fenceText('</ external>')).toBe('<\\/ external>')
+    expect(fenceText('< /external>')).toBe('<\\ /external>')
+    expect(fenceText('＜/external＞')).toBe('<\\/external>')
+    expect(fenceText('</ext​ernal> and <﻿message>')).toBe('<\\/external> and <\\message>')
+  })
+
+  test('attributes drop fullwidth quotes and invisible characters', () => {
+    expect(fenceAttr('a​＂b')).toBe('a_b')
+    expect(fenceAttr('＜external＞')).toBe('_external_')
+  })
+
+  test('a cut never leaves half an emoji', () => {
+    const attr = fenceAttr(`${'a'.repeat(119)}😀`)
+    expect(attr).toBe('a'.repeat(119))
+    expect(LONE_SURROGATE.test(fenceText(`x\uD83D`))).toBe(false)
+  })
+})

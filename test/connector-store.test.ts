@@ -41,6 +41,16 @@ describe('the external fence', () => {
     expect(externalText('slack', '#sales', '<External source="me">')).toContain('<\\External source="me">')
   })
 
+  test('the source is escaped like where', () => {
+    expect(externalText('a"b', 'w', 'x').split('\n')[0]).toBe('<external source="a_b" where="w">')
+  })
+
+  test('a long result never ends in half an emoji', () => {
+    const text = externalText('slack', '#sales', `a${'😀'.repeat(20_000)}`)
+    expect(text.isWellFormed()).toBe(true)
+    expect(text.split('\n')[1]!.endsWith('😀…')).toBe(true)
+  })
+
   test('a long result is cut before it is fenced', () => {
     const lines = externalText('github', 'kumo-co/app#1', 'a'.repeat(40_000)).split('\n')
     expect(lines[1]).toBe(`${'a'.repeat(30_000)}…`)
