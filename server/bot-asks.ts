@@ -18,7 +18,7 @@ export type AskDeps = {
   now?: () => number
 }
 export type AskStatus = { status: 'running' | 'done' | 'failed' | 'stopped'; name: string; answer: string; error: string; limit: boolean }
-export type AskTurnView = { thread: string; turn: string; askedIn: string | null; bot: string; question: string; status: AskStatus['status']; permissions: ThreadMessagePermission[] }
+export type AskTurnView = { thread: string; turn: string; askedIn: string | null; bot: string; question: string; status: AskStatus['status']; permissions: ThreadMessagePermission[]; cwd: string }
 export type StartAskInput = { chatId: string; askTurn: string | null; targetId: string; question: string }
 export type StartAskResult = { ok: true; thread: string; turn: string } | { ok: false; status: number; error: string }
 
@@ -190,7 +190,7 @@ export function createBotAsks(deps: AskDeps) {
   async function asksOfChat(chatId: string): Promise<AskTurnView[]> {
     const turns = manager.listJobs().filter(job => job.askChat === chatId && job.deletedAt === undefined).sort((left, right) => left.startedAt - right.startedAt)
     return Promise.all(turns.map(async job => ({
-      thread: job.threadRoot, turn: job.id, askedIn: job.askTurn ?? null, bot: botOf(job), question: job.prompt, status: statusOf(job), permissions: await pending(job),
+      thread: job.threadRoot, turn: job.id, askedIn: job.askTurn ?? null, bot: botOf(job), question: job.prompt, status: statusOf(job), permissions: await pending(job), cwd: job.cwd,
     })))
   }
 

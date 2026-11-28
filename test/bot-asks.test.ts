@@ -406,6 +406,7 @@ describe('status and stopping', () => {
       { thread: first.thread, turn: first.turn, bot: 'super-dev', question: 'q1', askedIn: root.id, status: 'done', permissions: [] },
       { thread: second.thread, turn: second.turn, bot: 'moni', question: 'q2', askedIn: null, status: 'done', permissions: [] },
     ])
+    expect((await asks.asksOfChat(root.id))[0]!.cwd).toBe(manager.getJob(first.turn)!.cwd)
   })
 
   test('askingByChat maps a chat to the bot it is asking while the answer runs', async () => {

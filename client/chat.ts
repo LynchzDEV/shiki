@@ -9,6 +9,7 @@ import { ansiHtml, capOutput, type ToolCard, type ToolCardKind } from './tool-ca
 import { collectRowStates, rowScrollOf, setRowScroll, trackRowScroll, type RowState } from './tool-row-scroll'
 import { createLiveFeed, steadyLiveText, type LiveFeed } from './live-text'
 import { isBadApple, playBadApple } from './badapple'
+import { askCard, askCardBot, askGroups, runningAsk, type AskCardActions, type AskTurnView } from './bot-asks'
 
 const $ = (id: string): HTMLElement => document.getElementById(id) as HTMLElement
 const RUNNING_POLL_MS = 700
@@ -43,6 +44,7 @@ let providers: LaunchProvider[] = []
 let wasRunning = false
 let agents: AgentJob[] = []
 let shownTurns: Turn[] = []
+let asks: AskTurnView[] = []
 let shownProject: string | null = null
 let feed: BotsFeed | null = null
 let feedSignature = ''
@@ -102,7 +104,7 @@ function paintNotice(bot: ChatBot | null): void {
 function paintHead(): void {
   const bot = shownBot()
   const live = shownTurns.some(turn => turn.running)
-  const heading = headStatus(shownTurns, Date.now())
+  const heading = headStatus(shownTurns, Date.now(), askingName([...shownTurns].reverse().find(turn => turn.running)), asks.some(ask => ask.status === 'running' && ask.permissions.some(permission => permission.state === 'pending') && shownTurns.some(turn => turn.running && turn.id === ask.askedIn)))
   const status = bot?.unavailable ? 'No longer available' : heading.text
   const chats = bot === null ? 0 : botChats.filter(chat => chat.bot === bot.id).length
   const signature = JSON.stringify([bot, status, chats, phone.matches])
@@ -195,6 +197,24 @@ async function stopReply(): Promise<void> {
   const result = await postJson(`/api/jobs/${encodeURIComponent(runningTurn.id)}/kill`, {})
   if (!result.ok) { chatError(`Could not stop the reply: ${errorText(result)}`); return }
   await refresh()
+}
+
+function askingName(turn: Turn | undefined): string | undefined {
+  const ask = turn?.running === true ? runningAsk(asks, turn.id) : undefined
+  return ask === undefined ? undefined : askCardBot(feed, ask.bot).name
+}
+
+async function stopAsk(turn: string): Promise<void> {
+  const result = await postJson(`/api/jobs/${encodeURIComponent(turn)}/kill`, {})
+  if (!result.ok) { chatError(`Could not stop the answer: ${errorText(result)}`); return }
+  await refresh()
+}
+
+const askActions: AskCardActions = {
+  open: (thread) => { dispatchEvent(new CustomEvent('quiet:open-chat', { detail: thread })) },
+  stop: (turn) => { void stopAsk(turn) },
+  permission: (turn, permission) => permissionCard(turn, permission, asks.find(ask => ask.turn === turn)?.cwd ?? null),
+  spirit: (host, look, size, state) => { setSpirit(host, look, size, state) },
 }
 
 type QueuedItem = { id: string; text: string; queuedAt: number }
@@ -708,7 +728,7 @@ function permissionButton(turnId: string, permission: PermissionView, label: str
   return button
 }
 
-function permissionCard(turnId: string, permission: PermissionView): HTMLElement {
+function permissionCard(turnId: string, permission: PermissionView, cwd: string | null): HTMLElement {
   const card = document.createElement('article')
   card.className = 'chat-perm'
   card.setAttribute('aria-label', 'Permission request')
@@ -743,12 +763,12 @@ function permissionCard(turnId: string, permission: PermissionView): HTMLElement
       code.append(permission.target ?? permission.toolName)
     }
     line.append(code)
-    if (rootCwd !== null) {
-      const cwd = document.createElement('span')
-      cwd.className = 'chat-cwd'
-      cwd.insertAdjacentHTML('afterbegin', '<svg><use href="#folder-icon"/></svg>')
-      cwd.append(baseName(rootCwd))
-      line.append(cwd)
+    if (cwd !== null) {
+      const chip = document.createElement('span')
+      chip.className = 'chat-cwd'
+      chip.insertAdjacentHTML('afterbegin', '<svg><use href="#folder-icon"/></svg>')
+      chip.append(baseName(cwd))
+      line.append(chip)
     }
     card.append(line)
   }
@@ -880,7 +900,7 @@ function activityNode(turn: Turn): HTMLElement {
   const line = document.createElement('p')
   line.className = 'activity-line'
   line.dataset.running = String(turn.running)
-  line.textContent = turnStatus(turn, Date.now())
+  line.textContent = turnStatus(turn, Date.now(), askingName(turn))
   if (turn.failed) {
     const pill = document.createElement('span'); pill.className = 'outcome-pill'; pill.dataset.tone = 'failed'; pill.textContent = 'Failed'
     line.append(pill)
@@ -919,7 +939,7 @@ function growText(md: Element, text: string): void {
 }
 
 function patchReply(reply: HTMLElement, turn: Turn): boolean {
-  if (turn.running) reply.querySelector('.activity-line')!.textContent = runningLabel(turn, Date.now())
+  if (turn.running) reply.querySelector('.activity-line')!.textContent = runningLabel(turn, Date.now(), askingName(turn))
   const tick = reply.querySelector<HTMLElement>('.step-tick')
   const step = turn.steps.at(-1)
   if (tick && step) fadeStep(tick, step)
@@ -936,7 +956,7 @@ function tickRunning(): void {
   for (const turn of shownTurns) {
     if (!turn.running) continue
     const line = messages.querySelector(`[data-turn="${CSS.escape(turn.id)}"][data-part="reply"] .activity-line`)
-    if (line) line.textContent = runningLabel(turn, now)
+    if (line) line.textContent = runningLabel(turn, now, askingName(turn))
   }
 }
 
@@ -974,15 +994,20 @@ function assistantRow(turn: Turn, rows: TeamRow[], project: string | null): HTML
   body.append(card)
   paintTools(body, turn)
   const md = document.createElement('div'); md.className = 'md'; md.append(renderMarkdown(turn.text, turn.running ? {} : { htmlPreview: turn.web ? 'auto' : 'click' })); body.append(md)
+  for (const group of askGroups(asks, turn.id)) body.append(askCard(group, askCardBot(feed, group.bot), askActions))
   for (const permission of turn.permissions) {
-    if (permission.state === 'pending') body.append(permissionCard(turn.id, permission))
+    if (permission.state === 'pending') body.append(permissionCard(turn.id, permission, rootCwd))
   }
   if (rows.length) body.append(teamCard(rows, project))
   return row
 }
 
+function askSignature(turn: Turn): unknown[] {
+  return askGroups(asks, turn.id).map(group => [askCardBot(feed, group.bot), group.thread, group.messages, group.running, group.failed, group.stopped, group.turns.map(ask => [ask.turn, ask.status, ask.cwd, ask.permissions.map(permission => [permission.requestId, permission.state])])])
+}
+
 function signature(turn: Turn, rows: TeamRow[], botKey: string): string {
-  return JSON.stringify([botKey, turn.running ? 0 : turn.tools, turn.running, turn.edits.length, turn.failed, turn.stopped, turn.error, turn.permissions.map(permission => [permission.requestId, permission.state]), rows.map(row => [row.id, row.state, row.activity])])
+  return JSON.stringify([botKey, askSignature(turn), askingName(turn), turn.running ? 0 : turn.tools, turn.running, turn.edits.length, turn.failed, turn.stopped, turn.error, turn.permissions.map(permission => [permission.requestId, permission.state]), rows.map(row => [row.id, row.state, row.activity])])
 }
 
 function paint(turns: Turn[], project: string | null): void {
@@ -1088,6 +1113,7 @@ async function refresh(): Promise<void> {
   const project = rootJob?.project ?? null
   threadVersions = (thread.data.versions ?? {}) as Record<string, VersionEntry>
   branchPoints = readArray(thread.data.branchPoints) as unknown as BranchPoint[]
+  asks = readArray(thread.data.asks) as unknown as AskTurnView[]
   paint(turnsFrom(readArray(thread.data.messages) as unknown as ThreadMessage[], turnsJobs), project)
   paintHead()
   const nowRunning = thread.data.running === true
@@ -1130,7 +1156,8 @@ function paintContextMeter(usage: { contextPercent: number | null; costUsd: numb
 function schedule(): void {
   clearTimeout(pollTimer)
   if (!root || $('conversation').hidden || document.visibilityState !== 'visible') { stopPolling(); return }
-  pollTimer = window.setTimeout(() => void refresh(), running && liveSource === null ? RUNNING_POLL_MS : IDLE_POLL_MS)
+  const asking = asks.some(ask => ask.status === 'running')
+  pollTimer = window.setTimeout(() => void refresh(), asking || (running && liveSource === null) ? RUNNING_POLL_MS : IDLE_POLL_MS)
   tickTimer ||= window.setInterval(tickRunning, TICK_MS)
 }
 
@@ -1444,6 +1471,7 @@ export function openChat(id: string): void {
   else document.body.dataset.chatBot = historyBot
   agents = []
   shownTurns = []
+  asks = []
   closeLiveText()
   closeDetail(false)
   messages.replaceChildren()
@@ -1786,7 +1814,7 @@ message.addEventListener('keydown', event => {
 })
 
 addEventListener('quiet:chat-agents', (event) => outcomes.setSource(`chat=${encodeURIComponent((event as CustomEvent<string>).detail)}`))
-addEventListener('quiet:new-chat', () => { clearEasterEgg(); stopLoader(); outcomes.setSource(null); liveShown.clear(); liveRendered = new WeakMap(); root = null; rootBot = undefined; refusedChat = null; refusedDraft = null; closeDetail(false); paintHead(); agents = []; shownTurns = []; threadVersions = {}; branchPoints = []; pendingFrom = null; paintComposerBanner(); closeLiveText(); messages.replaceChildren(); paintQueue([]); setRunning(false); stopPolling(); setUrl(null); delete document.body.dataset.chat; delete document.body.dataset.chatEngine; delete document.body.dataset.chatBot; dispatchEvent(new CustomEvent('quiet:activity-scope', { detail: null })) })
+addEventListener('quiet:new-chat', () => { clearEasterEgg(); stopLoader(); outcomes.setSource(null); liveShown.clear(); liveRendered = new WeakMap(); root = null; rootBot = undefined; refusedChat = null; refusedDraft = null; closeDetail(false); paintHead(); agents = []; shownTurns = []; asks = []; threadVersions = {}; branchPoints = []; pendingFrom = null; paintComposerBanner(); closeLiveText(); messages.replaceChildren(); paintQueue([]); setRunning(false); stopPolling(); setUrl(null); delete document.body.dataset.chat; delete document.body.dataset.chatEngine; delete document.body.dataset.chatBot; dispatchEvent(new CustomEvent('quiet:activity-scope', { detail: null })) })
 addEventListener('quiet:open-chat', (event) => openChat((event as CustomEvent<string>).detail))
 addEventListener('quiet:bots', (event) => {
   takeFeed((event as CustomEvent<unknown>).detail)

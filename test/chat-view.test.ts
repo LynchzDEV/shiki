@@ -1,10 +1,19 @@
 import { describe, expect, test } from 'bun:test'
 import { join } from 'node:path'
+import { askGroups } from '../client/bot-asks'
 import { TOOLS_SHOWN_INLINE, chatBot, chatModeChoice, chatSignal, costText, foldLine, settledLine, toolFold, turnStatus, filterSlashCommands, headStatus, historyAction, historyDay, historyLabel, historyOpen, mentionMarks, mentionToken, parseAgentReport, runningLabel, slashQuery, stepText, teamRows, titleFrom, turnTime, turnsFrom } from '../client/chat-view'
 
 // Own process: client/shell.ts and chat.ts bind to the shell markup when they load, so they need their own DOM and module cache.
 test('bot header, tool cards, Blocked card and the unavailable notice in an open chat (own process)', () => {
   const run = Bun.spawnSync([process.execPath, 'test', './test/chat-bots.dom.ts'], { cwd: join(import.meta.dir, '..'), stdout: 'pipe', stderr: 'pipe' })
+  const output = `${run.stdout.toString()}${run.stderr.toString()}`
+  if (run.exitCode !== 0) console.error(output)
+  expect(output).toMatch(/\b0 fail\b/)
+  expect(run.exitCode).toBe(0)
+}, 120000)
+
+test('ask cards in an open chat (own process)', () => {
+  const run = Bun.spawnSync([process.execPath, 'test', './test/chat-asks.dom.ts'], { cwd: join(import.meta.dir, '..'), stdout: 'pipe', stderr: 'pipe' })
   const output = `${run.stdout.toString()}${run.stderr.toString()}`
   if (run.exitCode !== 0) console.error(output)
   expect(output).toMatch(/\b0 fail\b/)
@@ -90,6 +99,47 @@ describe('chat header status', () => {
     const settled = turnsFrom(thread.slice(0, 3) as never, jobs as never)
     expect(headStatus(settled, 9000)).toEqual({ text: 'Answered · read 1 file', tone: 'settled' })
     expect(headStatus([], 9000)).toEqual({ text: '', tone: 'settled' })
+  })
+})
+
+describe('asking another bot', () => {
+  const askTool = (result: string) => ({ role: 'assistant', kind: 'tool', jobId: 't2', title: 'mcp__shiki__ask_bot', detail: '', input: JSON.stringify({ bot: 'super-dev', question: 'q' }), result, resultIsError: result.startsWith('Not asked: ') })
+  const askingTurn = (result: string) => turnsFrom([{ role: 'user', kind: 'prompt', jobId: 't2', ts: 5000, text: 'Hi' }, askTool(result)] as never, jobs as never)[0]!
+  const ask = (turn: string, bot: string, status: string) => ({ thread: `th-${bot}`, turn, askedIn: 'u1', bot, question: 'q', status, permissions: [], cwd: '/work' })
+
+  test('the ask_bot call has no tool card of its own', () => {
+    const turn = askingTurn('Mostly yes.')
+    expect(turn.tools).toBe(0)
+    expect(turn.cards).toHaveLength(0)
+    expect(turn.steps).toEqual([])
+  })
+
+  test('a refused ask keeps its tool card', () => {
+    expect(askingTurn("Not asked: Legal check doesn't take questions from other bots.").cards).toHaveLength(1)
+  })
+
+  test('the turn reads Waiting for Super Dev while it asks', () => {
+    const turn = askingTurn('')
+    expect(runningLabel(turn, 9000, 'Super Dev')).toBe('Waiting for Super Dev')
+    expect(turnStatus(turn, 9000, 'Super Dev')).toBe('Waiting for Super Dev')
+  })
+
+  test('the header reads Asking Super Dev… while it answers', () => {
+    const turn = askingTurn('')
+    expect(headStatus([turn], 9000, 'Super Dev')).toEqual({ text: 'Asking Super Dev…', tone: 'live' })
+    expect(headStatus([turn], 9000, 'Super Dev', true)).toEqual({ text: 'Waiting for your OK', tone: 'waiting' })
+  })
+
+  test('askGroups makes one group per asked bot in a turn', () => {
+    const groups = askGroups([ask('a1', 'super-dev', 'done'), ask('a2', 'market-research', 'running'), ask('a3', 'super-dev', 'done'), { ...ask('a4', 'super-dev', 'done'), askedIn: 'u9' }] as never, 'u1')
+    expect(groups.map(group => [group.bot, group.thread, group.messages, group.running])).toEqual([['super-dev', 'th-super-dev', 4, false], ['market-research', 'th-market-research', 1, true]])
+    expect(groups[0]!.turns.map(turn => turn.turn)).toEqual(['a1', 'a3'])
+  })
+
+  test('a group is failed or stopped by its newest ask', () => {
+    expect(askGroups([ask('a1', 'super-dev', 'failed'), ask('a2', 'super-dev', 'done')] as never, 'u1')[0]).toMatchObject({ failed: false, stopped: false })
+    expect(askGroups([ask('a1', 'super-dev', 'done'), ask('a2', 'super-dev', 'stopped')] as never, 'u1')[0]).toMatchObject({ failed: false, stopped: true })
+    expect(askGroups([ask('a1', 'super-dev', 'failed')] as never, 'u1')[0]).toMatchObject({ failed: true, messages: 1 })
   })
 })
 

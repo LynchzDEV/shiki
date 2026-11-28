@@ -74,6 +74,8 @@ export function stepText(title: string, detail: string): string {
 }
 
 const firstLine = (text: string): string => text.split('\n').find(line => line !== '') ?? ''
+const ASK_TOOL = 'mcp__shiki__ask_bot'
+const askedAway = (message: ThreadMessage): boolean => message.kind === 'tool' && message.title === ASK_TOOL && !message.result.startsWith('Not asked: ')
 
 export function turnsFrom(thread: readonly ThreadMessage[], jobs: readonly TurnJob[]): Turn[] {
   const turns: Turn[] = []
@@ -86,7 +88,7 @@ export function turnsFrom(thread: readonly ThreadMessage[], jobs: readonly TurnJ
       continue
     }
     const turn = turns[turns.length - 1]
-    if (!turn || turn.id !== message.jobId) continue
+    if (!turn || turn.id !== message.jobId || askedAway(message)) continue
     turn.thinking = turn.running && message.kind === 'thinking' && message.partial === true
     if (message.kind === 'permission') turn.permissions.push({ requestId: message.requestId, toolName: message.toolName, title: message.title, description: message.description, command: message.command, target: message.target, plan: message.plan, suppressAlways: message.suppressAlways, state: message.state })
     else if (message.kind === 'text') turn.text = turn.text ? `${turn.text}\n\n${message.text}` : message.text
@@ -112,7 +114,8 @@ function duration(ms: number): string {
   return seconds < 60 ? `${seconds}s` : `${Math.floor(seconds / 60)}m ${seconds % 60}s`
 }
 
-export function runningLabel(turn: Turn, now: number): string {
+export function runningLabel(turn: Turn, now: number, asking?: string): string {
+  if (asking !== undefined) return `Waiting for ${asking}`
   return `${turn.text ? 'Writing' : 'Thinking'} · ${duration(now - turn.started)}`
 }
 
@@ -134,8 +137,8 @@ export function settledLine(cards: readonly ToolCard[]): string {
   return ['Answered', usedLine(cards.filter(card => card.blocked === null)), blocked > 0 ? `${count(blocked, 'action')} blocked` : ''].filter(part => part !== '').join(' · ')
 }
 
-export function turnStatus(turn: Turn, now: number): string {
-  if (turn.running) return runningLabel(turn, now)
+export function turnStatus(turn: Turn, now: number, asking?: string): string {
+  if (turn.running) return runningLabel(turn, now, asking)
   if (turn.stopped) return `Stopped after ${worked(turn, now)}`
   if (turn.failed) return turn.tools > 0 ? `Failed after ${worked(turn, now)} · used ${count(turn.tools, 'tool')}` : `Failed after ${worked(turn, now)}`
   return settledLine(turn.cards)
@@ -146,9 +149,9 @@ export type HeadStatus = { text: string; tone: 'live' | 'waiting' | 'settled' }
 export const WAITING_FOR_OK = 'Waiting for your OK'
 export const waitsForOk = (turn: Turn): boolean => turn.running && turn.permissions.some(permission => permission.state === 'pending')
 
-export function headStatus(turns: readonly Turn[], now: number): HeadStatus {
-  if (turns.some(waitsForOk)) return { text: WAITING_FOR_OK, tone: 'waiting' }
-  if (turns.some(turn => turn.running)) return { text: 'Answering…', tone: 'live' }
+export function headStatus(turns: readonly Turn[], now: number, asking?: string, askWaiting = false): HeadStatus {
+  if (askWaiting || turns.some(waitsForOk)) return { text: WAITING_FOR_OK, tone: 'waiting' }
+  if (turns.some(turn => turn.running)) return { text: asking === undefined ? 'Answering…' : `Asking ${asking}…`, tone: 'live' }
   const last = turns.at(-1)
   return { text: last === undefined ? '' : turnStatus(last, now), tone: 'settled' }
 }
