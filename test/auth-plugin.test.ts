@@ -1,5 +1,5 @@
-import { afterEach, describe, expect, jest, test } from 'bun:test'
-import { GATE_CALL_MS, PluginDown, Refused, USER_CACHE_MS, authPlugin, createUserCache, type AuthPluginDeps } from '../server/auth-plugin'
+import { afterEach, beforeEach, describe, expect, jest, test } from 'bun:test'
+import { GATE_CALL_MS, PluginDown, Refused, SIGN_IN_UNAVAILABLE, USER_CACHE_MS, authPlugin, createUserCache, type AuthPluginDeps } from '../server/auth-plugin'
 import { createLoginLimiter, createVerifySlots } from '../server/login-limit'
 import type { CallOutcome } from '../server/plugins/runtime-trusted'
 import { fakeAuthPlugin, type FakeAuth, type FakeSeed } from './support/fake-auth-plugin'
@@ -9,7 +9,14 @@ const AIKO: FakeSeed = { name: 'Aiko Sato', email: 'aiko@kumo.co', role: 'admin'
 const MAI: FakeSeed = { name: 'Mai Tran', email: 'mai@kumo.co', role: 'biz', password: 'long-password-2' }
 const PUBLIC_KEYS = ['createdAt', 'email', 'epoch', 'id', 'name', 'role', 'tempPassword']
 
+let warned: string[] = []
+const originalWarn = console.warn
+beforeEach(() => {
+  warned = []
+  console.warn = (line: unknown) => { warned.push(String(line)) }
+})
 afterEach(() => {
+  console.warn = originalWarn
   jest.useRealTimers()
 })
 
@@ -35,10 +42,11 @@ const raw = async (fake: FakeAuth, method: string, params: unknown = {}) => {
   if (!outcome.ok) throw new Error(outcome.error)
   return outcome.result
 }
-const expectDown = async (pending: Promise<unknown>, message: string) => {
-  const error = await pending.then(() => null, (reason: unknown) => reason)
+const expectDown = async (pending: Promise<unknown>, reason: string, pluginId = 'auth') => {
+  const error = await pending.then(() => null, (thrown: unknown) => thrown)
   expect(error).toBeInstanceOf(PluginDown)
-  expect((error as PluginDown).message).toBe(message)
+  expect((error as PluginDown).message).toBe('Sign-in is unavailable.')
+  expect(warned).toContain(`${pluginId} plugin is down: ${reason}`)
 }
 const usersGetCalls = (fake: FakeAuth) => fake.calls.filter(call => call.method === 'users.get').length
 
@@ -94,7 +102,7 @@ describe('auth plugin client', () => {
 
   test('an uninstalled plugin is down, and so is a plugin id that is not installed', async () => {
     const fake = fakeAuthPlugin([AIKO])
-    await expectDown(authPlugin('other', fake.deps).count(), 'other is not installed')
+    await expectDown(authPlugin('other', fake.deps).count(), 'other is not installed', 'other')
     fake.uninstall()
     await expectDown(authPlugin('auth', fake.deps).verify('aiko@kumo.co', 'long-password-1'), 'auth is not installed')
   })
@@ -118,6 +126,15 @@ describe('auth plugin client', () => {
   test('nothing the plugin adds to a user rides through', async () => {
     const deps = answering(fakeAuthPlugin(), { user: { id: 'u-1', name: 'Aiko Sato', email: 'aiko@kumo.co', role: 'admin', tempPassword: false, createdAt: '2026-11-28T00:00:00.000Z', epoch: 0, hash: '$argon2id$x' } })
     expect(Object.keys((await authPlugin('auth', deps).get('u-1'))!).sort()).toEqual(PUBLIC_KEYS)
+  })
+
+  test('a PluginDown never carries the plugin\'s own words', async () => {
+    const deps = wrapped(fakeAuthPlugin(), async () => ({ ok: false, status: 500, error: 'users.json could not be read at /home/aiko/.config/x' }))
+    const error = await authPlugin('auth', deps).count().catch((thrown: unknown) => thrown)
+    expect(SIGN_IN_UNAVAILABLE).toBe('Sign-in is unavailable.')
+    expect(error).toEqual(new PluginDown())
+    expect(String((error as Error).message)).not.toContain('/home/aiko')
+    expect(warned).toEqual(['auth plugin is down: users.json could not be read at /home/aiko/.config/x'])
   })
 
   test('a runtime that refuses is down', async () => {
@@ -261,8 +278,8 @@ describe('user cache', () => {
   })
 
   test('a plugin factory that throws rejects the miss', async () => {
-    const cache = createUserCache(() => { throw new PluginDown('auth.json could not be read') }, () => START)
-    await expectDown(cache.get('u-1'), 'auth.json could not be read')
+    const cache = createUserCache(() => { throw new PluginDown() }, () => START)
+    await expect(cache.get('u-1')).rejects.toThrow(SIGN_IN_UNAVAILABLE)
   })
 })
 

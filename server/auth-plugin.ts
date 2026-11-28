@@ -36,7 +36,13 @@ const userResult = z.object({ user: userSchema })
 const maybeUserResult = z.object({ user: userSchema.nullable() })
 const passwordResult = z.object({ password: z.string().max(200).regex(/^[a-z]+-[a-z]+-\d{2}$/) })
 
-export class PluginDown extends Error {}
+export const SIGN_IN_UNAVAILABLE = 'Sign-in is unavailable.'
+
+export class PluginDown extends Error {
+  constructor() {
+    super(SIGN_IN_UNAVAILABLE)
+  }
+}
 
 export class Refused extends Error {
   readonly code: RefusalCode
@@ -61,15 +67,20 @@ export type AuthPlugin = {
 }
 
 export function authPlugin(pluginId: string, deps: AuthPluginDeps = defaultAuthPluginDeps): AuthPlugin {
+  const down = (reason: string): PluginDown => {
+    console.warn(`${pluginId} plugin is down: ${reason}`)
+    return new PluginDown()
+  }
+
   async function answer(method: string, params: unknown): Promise<unknown> {
     const installed = await deps.installed(pluginId)
-    if (installed === null) throw new PluginDown(`${pluginId} is not installed`)
-    if (!installed.enabled) throw new PluginDown(`${pluginId} is turned off`)
-    if (installed.runtime !== 'isolated') throw new PluginDown(`${pluginId} must run isolated`)
+    if (installed === null) throw down(`${pluginId} is not installed`)
+    if (!installed.enabled) throw down(`${pluginId} is turned off`)
+    if (installed.runtime !== 'isolated') throw down(`${pluginId} must run isolated`)
     const runtime = await (await deps.runtimes()).getRuntime(installed)
-    if (!runtime.ok) throw new PluginDown(runtime.error)
+    if (!runtime.ok) throw down(runtime.error)
     const outcome = await runtime.runtime.call(method, params)
-    if (!outcome.ok) throw new PluginDown(outcome.error)
+    if (!outcome.ok) throw down(outcome.error)
     return outcome.result
   }
 
@@ -78,19 +89,19 @@ export function authPlugin(pluginId: string, deps: AuthPluginDeps = defaultAuthP
     try {
       result = await answer(method, params)
     } catch (error) {
-      throw error instanceof PluginDown ? error : new PluginDown(errorMessage(error))
+      throw error instanceof PluginDown ? error : down(errorMessage(error))
     }
     const refusal = refusable ? refusalSchema.safeParse(result) : null
     if (refusal?.success) throw new Refused(refusal.data.refused.code, refusal.data.refused.message, refusal.data.refused.field)
     const parsed = schema.safeParse(result)
-    if (!parsed.success) throw new PluginDown(`${pluginId} returned an unexpected ${method} result`)
+    if (!parsed.success) throw down(`${pluginId} returned an unexpected ${method} result`)
     return parsed.data
   }
 
   function call<T>(method: string, params: unknown, schema: z.ZodType<T>, refusable = false): Promise<T> {
     let timer: ReturnType<typeof setTimeout> | undefined
     const late = new Promise<never>((_, reject) => {
-      timer = setTimeout(() => reject(new PluginDown(`${pluginId} did not answer in time`)), GATE_CALL_MS)
+      timer = setTimeout(() => reject(down(`${pluginId} did not answer in time`)), GATE_CALL_MS)
     })
     return Promise.race([checked(method, params, schema, refusable), late]).finally(() => clearTimeout(timer))
   }
