@@ -124,18 +124,20 @@ export function createMcpPool(opts: McpPoolOptions) {
     if (spec.transport === 'stdio') {
       const stdio = new StdioClientTransport({ command: spec.command, args: spec.args, env: serverEnv(process.env, secrets), cwd: homedir(), stderr: onLine === undefined ? 'ignore' : 'pipe' })
       if (onLine !== undefined) {
+        const redact = redactor(secrets)
+        const unfinishedSecret = Math.max(0, ...secrets.map(secret => secret.value.length))
         let partial = ''
         stdio.stderr?.on('data', (chunk: Buffer) => {
           const lines = (partial + chunk.toString('utf8')).split('\n')
-          partial = lines.pop()!
-          lines.forEach(onLine)
-          while (partial.length > MAX_LOG_LINE) {
+          partial = redact(lines.pop()!)
+          lines.forEach(line => onLine(redact(line)))
+          while (partial.length > MAX_LOG_LINE + unfinishedSecret) {
             const head = clip(partial, MAX_LOG_LINE)
             onLine(head)
             partial = partial.slice(head.length)
           }
         })
-        stdio.stderr?.on('end', () => { if (partial !== '') onLine(partial) })
+        stdio.stderr?.on('end', () => { if (partial !== '') onLine(redact(partial)) })
       }
       transport = stdio
     } else {
@@ -194,7 +196,7 @@ export function createMcpPool(opts: McpPoolOptions) {
     if (server === null) throw new Error(`There’s no server called ${id}.`)
     const secrets = await store.secrets(id)
     entry.redact = redactor(secrets)
-    const client = await connect(serverSpec(server), secrets, line => keepLine(id, entry.redact(line)), entry.abort.signal)
+    const client = await connect(serverSpec(server), secrets, line => keepLine(id, line), entry.abort.signal)
     await store.recordOk(id)
     return client
   }

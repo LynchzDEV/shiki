@@ -117,7 +117,7 @@ describe('the MCP pool', () => {
   test("test lists a stdio server's tools", async () => {
     const result = await pool.test(spec, [])
     if (!result.ok) throw new Error(result.error)
-    expect(result.tools.map(tool => tool.name)).toEqual(['echo', 'fail', 'env'])
+    expect(result.tools.map(tool => tool.name)).toEqual(['echo', 'fail', 'env', 'stderr'])
     expect(result.tools.find(tool => tool.name === 'echo')!.readOnly).toBe(true)
     expect(result.tools.find(tool => tool.name === 'fail')!.readOnly).toBe(false)
   })
@@ -139,8 +139,8 @@ describe('the MCP pool', () => {
 
   test('tools lists and caches the tools on the record', async () => {
     const id = await addFake()
-    expect((await pool.tools(id)).map(tool => tool.name)).toEqual(['echo', 'fail', 'env'])
-    expect((await store.get(id))!.tools.map(tool => tool.name)).toEqual(['echo', 'fail', 'env'])
+    expect((await pool.tools(id)).map(tool => tool.name)).toEqual(['echo', 'fail', 'env', 'stderr'])
+    expect((await store.get(id))!.tools.map(tool => tool.name)).toEqual(['echo', 'fail', 'env', 'stderr'])
   })
 
   test("a command that can't start fails with its first line", async () => {
@@ -170,6 +170,17 @@ describe('the MCP pool', () => {
     await eventually(() => pool.log(id).length > 0)
     expect(pool.log(id)).toContain('secret=[secret]')
     expect(pool.log(id).some(line => line.includes('s3cr3t'))).toBe(false)
+  })
+
+  test('a secret across the 4096-character log cut is still redacted, in one write or split over two', async () => {
+    const secret = 'sk-live-STRADDLE-0123456789'
+    const id = await addFake([{ kind: 'env', name: 'API_KEY', value: secret }])
+    await pool.call(id, 'stderr', { parts: [`${'a'.repeat(4090)}${secret}${'y'.repeat(100)}`, '\n'] })
+    await pool.call(id, 'stderr', { parts: [`${'b'.repeat(4093)}${secret.slice(0, 6)}`, `${secret.slice(6)}${'y'.repeat(100)}`, '\n'] })
+    const log = pool.log(id)
+    expect(log.filter(line => /sk-|STRADDLE/.test(line))).toEqual([])
+    expect(log.join('')).toContain(`a[secret]y`)
+    expect(log.join('')).toContain(`b[secret]y`)
   })
 
   test("a server's text reaches the model fenced, errors included", async () => {
