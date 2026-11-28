@@ -1,4 +1,5 @@
-import type { CreateJobParams, CreateJobResult, JobManager, JobRecord, OwnerRole } from './jobs'
+import { GROUP_REMOVED, type CreateJobParams, type CreateJobResult, type JobManager, type JobRecord, type OwnerRole } from './jobs'
+import { createGroupStore, type GroupStore } from './groups'
 import { BRIDGE_ENGINES, type EngineResolver } from './jobs-engine-iface'
 import type { EngineName } from './engines'
 import { BUILTIN_NAMES } from './providers'
@@ -18,6 +19,7 @@ export type AskDeps = {
   knownDirectories: () => string[]
   ownerRole: OwnerRole
   readLog: (id: string) => Promise<string>
+  groups?: GroupStore
   schedule?: (run: () => void, ms: number) => void
   now?: () => number
 }
@@ -27,6 +29,8 @@ export type StartAskInput = { chatId: string; askTurn: string | null; targetId: 
 export type StartAskResult = { ok: true; thread: string; turn: string } | { ok: false; status: number; error: string }
 
 const MAX_QUESTION = 4000
+export const GROUP_ASK_NEEDS_TURN = "Ask from a bot's turn in a group chat."
+
 const PERMISSION_RECHECK_MS = 60_000
 const MIN_RECHECK_MS = 1_000
 const fail = (status: number, error: string): StartAskResult => ({ ok: false, status, error })
@@ -120,6 +124,18 @@ export function createBotAsks(deps: AskDeps) {
   const now = deps.now ?? Date.now
   const chains = new Map<string, Promise<unknown>>()
   const store = () => createBotStore(deps.dir)
+  const groups = deps.groups ?? createGroupStore(deps.dir)
+
+  async function askerAndRole(root: JobRecord, askTurn: string | null): Promise<{ askerId: string; role: Role } | { refused: string; status: number }> {
+    if (root.group === undefined) {
+      const role = await deps.ownerRole(root.owner)
+      return typeof role === 'object' ? { refused: role.refused, status: 409 } : { askerId: root.bot ?? SHIKIDAN_BOT_ID, role }
+    }
+    const group = await groups.get(root.group)
+    if (group === null) return { refused: GROUP_REMOVED, status: 409 }
+    if (askTurn === null) return { refused: GROUP_ASK_NEEDS_TURN, status: 409 }
+    return { askerId: manager.getJob(askTurn)?.speaker ?? root.bot ?? SHIKIDAN_BOT_ID, role: group.role }
+  }
 
   const threadRunning = (threadId: string) => manager.listJobs().some(job => job.threadRoot === threadId && job.status === 'running')
   const botOf = (job: JobRecord) => manager.getJob(job.threadRoot)?.bot ?? SHIKIDAN_BOT_ID
@@ -185,9 +201,10 @@ export function createBotAsks(deps: AskDeps) {
     if (root === undefined || root.purpose !== 'chat' || root.threadRoot !== root.id || hiddenThread(root) || root.deletedAt !== undefined) return fail(404, 'chat not found')
     const question = input.question.trim()
     if (question === '' || question.length > MAX_QUESTION) return fail(400, `Ask a question of up to ${MAX_QUESTION} characters.`)
-    const role = await deps.ownerRole(root.owner)
-    if (typeof role === 'object') return fail(409, role.refused)
-    const asker = await resolveBot(store(), root.bot ?? SHIKIDAN_BOT_ID)
+    const who = await askerAndRole(root, input.askTurn)
+    if ('refused' in who) return fail(who.status, who.refused)
+    const { role } = who
+    const asker = await resolveBot(store(), who.askerId)
     if ('unavailable' in asker) return fail(409, BOT_UNAVAILABLE)
     const refused = await askRefusal(deps.dir, asker, role, input.targetId)
     if (refused !== null) return fail(403, refused)
@@ -233,9 +250,10 @@ export function createBotAsks(deps: AskDeps) {
   async function endAsksTo(botId: string): Promise<void> {
     for (const job of manager.listJobs()) {
       if (job.askChat === undefined || job.status !== 'running' || botOf(job) !== botId) continue
-      const role = await deps.ownerRole(job.owner)
-      const asker = await resolveBot(store(), manager.getJob(job.askChat)?.bot ?? SHIKIDAN_BOT_ID)
-      const reason = typeof role === 'object' ? role.refused : 'unavailable' in asker ? BOT_UNAVAILABLE : await askRefusal(deps.dir, asker, role, botId)
+      const askRoot = manager.getJob(job.askChat)
+      const who = askRoot === undefined ? { refused: BOT_UNAVAILABLE, status: 409 } : await askerAndRole(askRoot, job.askTurn ?? null)
+      const asker = 'refused' in who ? null : await resolveBot(store(), who.askerId)
+      const reason = 'refused' in who ? who.refused : asker === null || 'unavailable' in asker ? BOT_UNAVAILABLE : await askRefusal(deps.dir, asker, who.role, botId)
       if (reason === null) continue
       await manager.updateJob(job.id, { askEnded: reason })
       await manager.killJob(job.id)

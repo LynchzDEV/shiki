@@ -21,12 +21,13 @@ import type { EngineResolver, EngineResolverParams, EngineSpawn } from './jobs-e
 import { envNames, exportEnv } from './env'
 import { SHIKIDAN_BOT_ID, recordRecentBot, type Role } from './bots'
 import { firstAdminNow, recentsKey } from './ownership'
-import { BOT_UNAVAILABLE, askRules, botRules, resolveBotTurn, type BotTurn, type ChatPerson } from './bot-turn'
+import { BOT_UNAVAILABLE, askRules, botRules, groupRules, resolveBotTurn, type BotTurn, type ChatPerson } from './bot-turn'
 import { isLogEvent, mentionsLogEvent } from './log-events'
 import { turnToken } from './turn-tokens'
 import { askableBots } from './bot-asks'
 import type { BridgeAsk } from './ask-bot-tool'
-import { hiddenThread } from './threads'
+import { groupAsker, hiddenThread } from './threads'
+import { createGroupStore, type Group, type GroupStore } from './groups'
 
 export const JOBS_FILE = 'jobs.jsonl'
 export const LOGS_DIR = 'logs'
@@ -101,13 +102,25 @@ export type JobRecord = {
   askTurn?: string
   askDeadline?: number
   askEnded?: string
+  group?: string
+  speaker?: string
+  said?: GroupSaid
+  queueBots?: string[]
+  groupAsk?: GroupAsk
+  skipped?: string[]
 }
+
+export type GroupSaid = { by: string | null; text: string }
+export type GroupAsk = GroupSaid & { at: number }
+
+export const GROUP_REMOVED = 'This group was removed. You can read this chat but not continue it.'
+export const NOT_IN_GROUP = 'That bot isn’t in this group.'
 
 export type JobPurpose = 'workflow-design' | 'chat'
 
 export { hiddenThread } from './threads'
 
-export type ChatJobPatch = Partial<Pick<JobRecord, 'label' | 'project' | 'titleLocked' | 'landedAt' | 'stoppedAt' | 'reportedAt' | 'allowRules' | 'pinned' | 'deletedAt' | 'undone' | 'askEnded'>>
+export type ChatJobPatch = Partial<Pick<JobRecord, 'label' | 'project' | 'titleLocked' | 'landedAt' | 'stoppedAt' | 'reportedAt' | 'allowRules' | 'pinned' | 'deletedAt' | 'undone' | 'askEnded' | 'queueBots' | 'groupAsk'>>
 
 export type CreateJobParams = {
   worktree?: boolean
@@ -155,6 +168,12 @@ export type CreateJobParams = {
   askTurn?: string
   askDeadline?: number
   askerName?: string
+  group?: string
+  speaker?: string
+  said?: GroupSaid
+  skipped?: string[]
+  queueBots?: string[]
+  groupAsk?: GroupAsk
 }
 
 export const CHAT_STEP_ATTEMPTS = 3
@@ -348,6 +367,7 @@ export type JobManagerOptions = {
   ownerRole?: OwnerRole
   ownerName?: (owner: string | undefined) => Promise<string | null>
   recentsKey?: (owner: string | undefined) => string
+  groups?: GroupStore
 }
 
 export type OwnerRole = (owner: string | undefined) => Promise<Role | { refused: string }>
@@ -374,6 +394,7 @@ export function createJobManager(options: JobManagerOptions = {}): JobManager {
   const ownerRole: OwnerRole = options.ownerRole ?? (async () => 'admin')
   const ownerName = options.ownerName ?? (async () => null)
   const recentsKeyOf = options.recentsKey ?? (() => 'admin')
+  const groups = options.groups ?? createGroupStore(dir)
   let persistence = Promise.resolve()
   const processes = new Map<string, Bun.Subprocess>()
   const controls = new Map<string, Bun.FileSink>()
@@ -747,6 +768,24 @@ export function createJobManager(options: JobManagerOptions = {}): JobManager {
     return params.askChat ?? jobs.get(params.threadRoot ?? '')?.askChat
   }
 
+  type GroupScope = { group: Group; speaking: boolean; asker: string | null }
+
+  async function groupScope(input: CreateJobParams, root: JobRecord | undefined): Promise<GroupScope | { error: string } | null> {
+    const groupId = root?.group ?? input.group
+    if (groupId !== undefined) {
+      const group = await groups.get(groupId)
+      if (group === null) return { error: GROUP_REMOVED }
+      if (input.speaker === undefined || !group.bots.includes(input.speaker)) return { error: NOT_IN_GROUP }
+      return { group, speaking: true, asker: input.said?.by ?? root?.groupAsk?.by ?? input.groupAsk?.by ?? null }
+    }
+    const askRoot = jobs.get(askChatOf(input) ?? '')
+    if (askRoot?.group === undefined) return null
+    const group = await groups.get(askRoot.group)
+    if (group === null) return { error: GROUP_REMOVED }
+    const asking = input.askTurn === undefined ? undefined : jobs.get(input.askTurn)
+    return { group, speaking: false, asker: asking === undefined ? null : groupAsker(asking, askRoot, getJob) }
+  }
+
   async function chatAsk(params: CreateJobParams, id: string, turn: BotTurn | null, role: Role | null): Promise<BridgeAsk | undefined> {
     if (params.purpose !== 'chat' || turn === null || role === null) return undefined
     const root = params.threadRoot === undefined ? undefined : jobs.get(params.threadRoot)
@@ -755,32 +794,37 @@ export function createJobManager(options: JobManagerOptions = {}): JobManager {
     return bots.length === 0 ? undefined : { url: `http://127.0.0.1:${listenTarget().port}`, token: turnToken(id, await readApiToken()), bots }
   }
 
-  function chatSpawnContext(params: CreateJobParams, id: string, chatHomePath: string, turn: BotTurn | null, ask: BridgeAsk | undefined, role: Role | null, person: ChatPerson | null): Partial<EngineResolverParams> {
+  function chatCoreRules(params: CreateJobParams, id: string, chatHomePath: string, turn: BotTurn | null, askable: BridgeAsk['bots'], person: ChatPerson | null, speaking: boolean, edit: boolean, project: string | null): string {
+    if (turn !== null && speaking) return groupRules(turn, turn.guard?.tools ?? turn.tools, askable)
+    if (turn !== null && askChatOf(params) !== undefined) return askRules(turn, params.askerName ?? '')
+    return botRules(chatRules({ chatId: params.threadRoot ?? id, home: chatHomePath, project, repos: turn?.projects.flatMap(project => project.repos) ?? [], edit, memory: params.memory ?? '', engine: params.engine, model: typeof params.model === 'string' && params.model !== '' ? params.model : null, askable }), turn, askable, person)
+  }
+
+  function chatSpawnContext(params: CreateJobParams, id: string, chatHomePath: string, turn: BotTurn | null, ask: BridgeAsk | undefined, role: Role | null, person: ChatPerson | null, speaking: boolean): Partial<EngineResolverParams> {
     if (params.purpose !== 'chat') return {}
     const root = params.threadRoot === undefined ? undefined : jobs.get(params.threadRoot)
     const edit = params.edit ?? root?.edit ?? false
     const project = params.project ?? root?.project ?? null
-    const askable = ask?.bots ?? []
     return {
       purpose: 'chat',
       edit,
-      coreRules: turn !== null && askChatOf(params) !== undefined ? askRules(turn, params.askerName ?? '') : botRules(chatRules({ chatId: params.threadRoot ?? id, home: chatHomePath, project, repos: turn?.projects.flatMap(project => project.repos) ?? [], edit, memory: params.memory ?? '', engine: params.engine, model: typeof params.model === 'string' && params.model !== '' ? params.model : null, askable }), turn, askable, person),
+      coreRules: chatCoreRules(params, id, chatHomePath, turn, ask?.bots ?? [], person, speaking, edit, project),
       ...(turn?.guard ? { toolGuard: turn.guard } : {}),
       ...(turn === null ? {} : { botName: turn.bot.name }),
       ...(ask === undefined ? {} : { ask }),
-      ...(askChatOf(params) === undefined ? {} : { neverAlways: true }),
+      ...(askChatOf(params) === undefined && !speaking ? {} : { neverAlways: true }),
       ...(role === null || role === 'admin' ? {} : { settingSources: [] }),
       ...(params.permissionMode === undefined ? {} : { permissionMode: params.permissionMode }),
       ...(params.forkSession === undefined ? {} : { forkSession: params.forkSession }),
       ...(params.resumeSessionAt === undefined ? {} : { resumeSessionAt: params.resumeSessionAt }),
-      ...((!turn?.guard || turn.guard.webOnly) && root?.allowRules && root.allowRules.length > 0 ? { allowedTools: root.allowRules } : {}),
+      ...(!speaking && (!turn?.guard || turn.guard.webOnly) && root?.allowRules && root.allowRules.length > 0 ? { allowedTools: root.allowRules } : {}),
     }
   }
 
-  async function chatSpawnEnv(params: CreateJobParams, id: string, turn: BotTurn | null): Promise<Record<string, string>> {
+  async function chatSpawnEnv(params: CreateJobParams, id: string, turn: BotTurn | null, speaking: boolean): Promise<Record<string, string>> {
     if (params.purpose !== 'chat') return {}
     if (askChatOf(params) !== undefined) return exportEnv({ URL: `http://127.0.0.1:${listenTarget().port}`, TOKEN: turnToken(id, await readApiToken()) })
-    if (turn?.guard && !turn.guard.webOnly) return exportEnv({ CHAT_ID: params.threadRoot ?? id })
+    if (speaking || (turn?.guard && !turn.guard.webOnly)) return exportEnv({ CHAT_ID: params.threadRoot ?? id })
     return exportEnv({
       URL: `http://127.0.0.1:${listenTarget().port}`,
       TOKEN: turnToken(id, await readApiToken()),
@@ -804,6 +848,10 @@ export function createJobManager(options: JobManagerOptions = {}): JobManager {
       ...(params.reason ? { reason: params.reason } : {}),
       ...(isChat ? { edit: edit ?? false, web, source: params.source ?? 'user' } : {}),
       ...(isChat && params.threadRoot === undefined ? { project: params.project ?? null, titleLocked: false, bot: params.bot ?? SHIKIDAN_BOT_ID } : {}),
+      ...(isChat && params.speaker !== undefined ? { speaker: params.speaker } : {}),
+      ...(isChat && params.said !== undefined ? { said: params.said } : {}),
+      ...(isChat && params.skipped !== undefined && params.skipped.length > 0 ? { skipped: params.skipped } : {}),
+      ...(isChat && params.threadRoot === undefined && params.group !== undefined ? { group: params.group, queueBots: params.queueBots ?? [], ...(params.groupAsk === undefined ? {} : { groupAsk: params.groupAsk }) } : {}),
       ...(params.ephemeral || jobs.get(params.threadRoot ?? params.chatId ?? '')?.ephemeral ? { ephemeral: true as const } : {}),
     }
   }
@@ -815,16 +863,23 @@ export function createJobManager(options: JobManagerOptions = {}): JobManager {
     let turn: BotTurn | null = null
     let role: Role | null = null
     let person: ChatPerson | null = null
+    let speaking = false
     if (input.purpose === 'chat') {
       const root = input.threadRoot === undefined ? undefined : jobs.get(input.threadRoot)
       if (input.threadRoot !== undefined && root === undefined) return { ok: false, status: 409, error: BOT_UNAVAILABLE }
       const ephemeralTurn = input.ephemeral === true || root?.ephemeral === true
       if (input.draftBot !== undefined && !ephemeralTurn) return { ok: false, status: 400, error: 'draft bots only run in test chats' }
       const chatOwner = root?.owner ?? input.owner
-      const ownerAnswer = await ownerRole(chatOwner)
+      const scope = await groupScope(input, root)
+      if (scope !== null && 'error' in scope) return { ok: false, status: 409, error: scope.error }
+      const ownerAnswer = await ownerRole(scope === null ? chatOwner : scope.asker ?? undefined)
       if (typeof ownerAnswer === 'object') return { ok: false, status: 409, error: ownerAnswer.refused }
-      role = ephemeralTurn && ownerAnswer === 'admin' ? input.testRole ?? 'admin' : ownerAnswer
-      turn = await resolveBotTurn(dir, root === undefined ? input.bot ?? SHIKIDAN_BOT_ID : root.bot ?? SHIKIDAN_BOT_ID, cwdCheck.path, input.draftBot, role, join(dir, 'drops', recentsKey(chatOwner ?? null, firstAdminNow())))
+      speaking = scope?.speaking === true
+      role = scope !== null ? scope.group.role : ephemeralTurn && ownerAnswer === 'admin' ? input.testRole ?? 'admin' : ownerAnswer
+      const botId = speaking ? input.speaker! : root === undefined ? input.bot ?? SHIKIDAN_BOT_ID : root.bot ?? SHIKIDAN_BOT_ID
+      const dropsOf = scope === null ? chatOwner ?? null : scope.asker
+      const drops = dropsOf === null && scope !== null ? undefined : join(dir, 'drops', recentsKey(dropsOf, firstAdminNow()))
+      turn = await resolveBotTurn(dir, botId, cwdCheck.path, scope === null ? input.draftBot : undefined, role, drops)
       if (turn === null) return { ok: false, status: 409, error: BOT_UNAVAILABLE }
       const name = await ownerName(chatOwner)
       person = name === null ? null : { name, role }
@@ -844,7 +899,7 @@ export function createJobManager(options: JobManagerOptions = {}): JobManager {
 
     ensureDirsSync(dir, logsDir)
     const id = crypto.randomUUID()
-    const chatContext = chatSpawnContext(params, id, cwdCheck.path, turn, await chatAsk(params, id, turn, role), role, person)
+    const chatContext = chatSpawnContext(params, id, cwdCheck.path, turn, await chatAsk(params, id, turn, role), role, person, speaking)
     let spawnSpec: EngineSpawn
     try {
       spawnSpec = await resolver({
@@ -877,7 +932,7 @@ export function createJobManager(options: JobManagerOptions = {}): JobManager {
     const activeOwner = params.purpose === 'chat' ? undefined : workspaceOwners.get(cwdCheck.path) ?? workspaceOwners.get(cwd)
     if (activeOwner && activeOwner !== params.workflowRunId) return { ok: false, status: 409, error: 'Workspace is reserved by a running workflow' }
     const path = logPath(id)
-    const chatEnv = await chatSpawnEnv(params, id, turn)
+    const chatEnv = await chatSpawnEnv(params, id, turn, speaking)
 
     let proc: Bun.Subprocess
     try {
@@ -885,7 +940,7 @@ export function createJobManager(options: JobManagerOptions = {}): JobManager {
       try {
         proc = Bun.spawn([spawnSpec.cmd, ...spawnSpec.args], {
           cwd,
-          env: { ...(askChatOf(params) !== undefined ? withoutServerCredentials({ ...process.env, ...spawnSpec.env }, envNames('CHAT_ID')) : turn?.guard ? withoutServerCredentials({ ...process.env, ...spawnSpec.env }) : { ...process.env, ...spawnSpec.env }), ...exportEnv({ JOB_ID: id }), ...chatEnv },
+          env: { ...(askChatOf(params) !== undefined ? withoutServerCredentials({ ...process.env, ...spawnSpec.env }, envNames('CHAT_ID')) : turn?.guard || speaking ? withoutServerCredentials({ ...process.env, ...spawnSpec.env }) : { ...process.env, ...spawnSpec.env }), ...exportEnv({ JOB_ID: id }), ...chatEnv },
           stdin: spawnSpec.control === true || spawnSpec.stdin !== undefined ? 'pipe' : 'ignore',
           stdout: logFd,
           stderr: logFd,
@@ -951,7 +1006,7 @@ export function createJobManager(options: JobManagerOptions = {}): JobManager {
 
     void finalizeJob(id, proc, record).catch(() => settleFailed(id, record).catch(() => {}))
 
-    if (turn !== null && params.threadRoot === undefined && !params.ephemeral && params.askChat === undefined) {
+    if (turn !== null && params.threadRoot === undefined && !params.ephemeral && params.askChat === undefined && params.group === undefined) {
       await recordRecentBot(recentsKeyOf(params.owner), turn.id, dir).catch((error: unknown) => console.error(`recent bots not saved: ${error instanceof Error ? error.message : String(error)}`))
     }
     return { ok: true, job: record }

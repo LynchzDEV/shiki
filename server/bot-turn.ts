@@ -3,6 +3,9 @@ import { join } from 'node:path'
 import { ROLE_NAMES, SHIKIDAN_BOT_ID, botUsableBy, createBotStore, resolveBot, resolveDraftBot, type Bot, type ResolvedBot, type Role } from './bots'
 import type { AskTarget } from './bot-asks'
 import { CHAT_STYLE_RULES } from './chat-profile'
+import type { EngineName } from './engines'
+import { GROUP_RULE } from './group-route'
+import { BRIDGE_ENGINES } from './jobs-engine-iface'
 import { projectsBlock, projectsSection, turnProjects, type TurnProject } from './project-prompt'
 import { repoSkillsDir } from './skill-install'
 import { effectiveTools, readPolicy, type EffectiveTools } from './tool-policy'
@@ -53,6 +56,20 @@ export function botRules(rules: string, turn: BotTurn | null, askable: AskTarget
     ? [name, instructions, projectsBlock(turn.projects), `${toolsSentence(turn.guard.tools, 'you')}${askable.length === 0 ? '' : '\nTo ask another bot, use the ask_bot tool.'}`, CHAT_STYLE_RULES]
     : [name, rules, instructions === '' ? '' : `## This bot\n${turn.bot.instructions}`, projectsSection(turn.projects)]
   return parts.filter(part => part !== '').join('\n\n')
+}
+
+export function groupRules(turn: BotTurn, tools: EffectiveTools, askable: readonly AskTarget[] = []): string {
+  const guarded = turn.guard !== null && !turn.guard.webOnly
+  const asks = askable.length > 0 && BRIDGE_ENGINES.includes(turn.overrides.engine as EngineName)
+  return [
+    `You are ${turn.bot.name}, a bot in Shikidan, in a group chat with other bots.`,
+    turn.bot.instructions.trim(),
+    guarded ? projectsBlock(turn.projects) : projectsSection(turn.projects),
+    toolsSentence(tools, 'you'),
+    asks ? 'To ask another bot, use the ask_bot tool.' : '',
+    GROUP_RULE,
+    CHAT_STYLE_RULES,
+  ].filter(part => part !== '').join('\n\n')
 }
 
 export function askRules(turn: BotTurn, askerName: string): string {

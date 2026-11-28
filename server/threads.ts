@@ -41,6 +41,21 @@ export function threadRootOf(job: JobRecord): string {
   return job.threadRoot === '' ? job.id : job.threadRoot
 }
 
+type GetJob = (id: string) => JobRecord | undefined
+
+export function groupRootOf(job: JobRecord, getJob: GetJob): JobRecord | undefined {
+  const head = getJob(threadRootOf(job)) ?? job
+  if (head.group !== undefined) return head
+  const asked = head.askChat === undefined ? undefined : getJob(head.askChat)
+  return asked?.group === undefined ? undefined : asked
+}
+
+export function groupAsker(turn: JobRecord, root: JobRecord, getJob: GetJob): string | null {
+  if (turn.askChat === undefined) return turn.said?.by ?? root.groupAsk?.by ?? null
+  const asking = turn.askTurn === undefined ? undefined : getJob(turn.askTurn)
+  return asking === undefined || asking.askChat !== undefined ? null : groupAsker(asking, root, getJob)
+}
+
 // Ordering by root + startedAt rather than walking parentJobId links keeps the chain total: a reply
 // whose parent record is missing still renders, and sibling replies interleave chronologically.
 export function threadChain(jobs: readonly JobRecord[], rootId: string): JobRecord[] {
