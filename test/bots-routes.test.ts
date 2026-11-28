@@ -10,7 +10,7 @@ import type { EngineResolver, EngineResolverParams } from '../server/jobs-engine
 import { botsRoutes } from '../server/routes/bots'
 import { jobsRoutes } from '../server/routes/jobs'
 import { jobMessages } from '../server/threads'
-import { createBotStore, recordRecentBot, type Bot } from '../server/bots'
+import { createBotStore, DEFAULT_LIMITS, recordRecentBot, type Bot } from '../server/bots'
 import { createConnectionStore } from '../server/agent-connections'
 import { decideTool } from '../server/tool-guard'
 import { initScratchGitRepo } from './support/scratch-git-repo'
@@ -1037,11 +1037,18 @@ describe('bot turn tokens', () => {
       expect((await sendAs(app, 'PUT', '/api/bots/mo-mine', turn, { tools: { read: false, edit: false, web: false } })).status).toBe(403)
     })
 
-    test('a bot made with a turn token starts with no sharing, no tools and no asking', async () => {
-      const response = await sendAs(buildApp(manager), 'POST', '/api/bots', turn, botFields({ name: 'Wide', kind: 'preset', tools: { read: true, edit: false, web: true }, roles: ['admin', 'biz'], canAsk: ['moni'], botsCanAsk: true }))
+    test('a bot made with a turn token starts with no sharing, no tools, no projects, no asking and the usual limits', async () => {
+      const response = await sendAs(buildApp(manager), 'POST', '/api/bots', turn, botFields({ name: 'Wide', kind: 'preset', tools: { read: true, edit: false, web: true }, projects: [repo], roles: ['admin', 'biz'], canAsk: ['moni'], botsCanAsk: true, ...longerLimits }))
       expect(response.status).toBe(200)
       const { bot } = await response.json() as { bot: { id: string } }
-      expect(await createBotStore().get(bot.id)).toMatchObject({ name: 'Wide', tools: { read: false, edit: false, web: false }, roles: [], canAsk: [], botsCanAsk: false })
+      expect(await createBotStore().get(bot.id)).toMatchObject({ name: 'Wide', tools: { read: false, edit: false, web: false }, projects: [], roles: [], canAsk: [], botsCanAsk: false, limits: DEFAULT_LIMITS })
+    })
+
+    test('a personal bot made with a turn token keeps the usual limits', async () => {
+      const response = await sendAs(buildApp(manager), 'POST', '/api/bots', turn, botFields({ name: 'My narrow', kind: 'personal', presetId: 'narrow', projects: [repo], roles: [], ...longerLimits }))
+      expect(response.status).toBe(200)
+      const { bot } = await response.json() as { bot: { id: string } }
+      expect(await createBotStore().get(bot.id)).toMatchObject({ projects: [], limits: DEFAULT_LIMITS })
     })
 
     test("a turn token can't make a general bot, which other bots may ask", async () => {

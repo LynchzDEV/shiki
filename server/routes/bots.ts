@@ -3,7 +3,7 @@ import { z, ZodError } from 'zod'
 
 import { requireLocal } from '../auth'
 import { NOT_SHARED_ROLE, duplicateName, engineStatus, failureBody, isFailure, testRoleOf, toolNotInPreset, usableNow, validateBotInput, type EngineStatus } from '../bot-validation'
-import { PHASE1_ROLE, RECENT_BOTS_MAX, SHIKIDAN_BOT, createBotStore, readBotRecents, readRemovedBots, readRoster, recordRecentBot, resolveBot, resolveDraftBot, takesBotQuestions, updateRoster, toolSwitches, missingProjects, engineTools, type Bot, type Roster } from '../bots'
+import { DEFAULT_LIMITS, PHASE1_ROLE, RECENT_BOTS_MAX, SHIKIDAN_BOT, createBotStore, readBotRecents, readRemovedBots, readRoster, recordRecentBot, resolveBot, resolveDraftBot, takesBotQuestions, updateRoster, toolSwitches, missingProjects, engineTools, type Bot, type Roster } from '../bots'
 import { hiddenThread, type JobManager } from '../jobs'
 import { askableBots, type BotAsks } from '../bot-asks'
 import { configDir } from '../secrets'
@@ -55,8 +55,8 @@ const sorted = (items: readonly string[]): string[] => [...items].sort()
 const accessOf = (bot: Bot): string => JSON.stringify(bot.kind === 'personal'
   ? [bot.kind, bot.presetId, sorted(bot.toolsOff ?? []), sorted(bot.canAsk), bot.limits]
   : [bot.kind, takesBotQuestions(bot), sorted(bot.canAsk), sorted(bot.roles), engineTools(bot).tools, sorted(bot.projects), bot.engine, bot.limits])
-const NO_ACCESS = { tools: { read: false, edit: false, web: false }, toolsOff: undefined, roles: [], canAsk: [], botsCanAsk: false }
-const PERSONAL_DEFAULTS = { tools: { read: true, edit: true, web: true }, toolsOff: undefined, roles: [], canAsk: [] }
+const NO_ACCESS = { tools: { read: false, edit: false, web: false }, toolsOff: undefined, roles: [], canAsk: [], botsCanAsk: false, projects: [], limits: DEFAULT_LIMITS }
+const PERSONAL_DEFAULTS = { tools: { read: true, edit: true, web: true }, toolsOff: undefined, roles: [], canAsk: [], projects: [], limits: DEFAULT_LIMITS }
 
 function newBotId(): string {
   return `bot-${crypto.randomUUID().slice(0, 8)}`

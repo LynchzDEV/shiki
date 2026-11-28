@@ -61,13 +61,15 @@ export async function missingProjects(paths: string[]): Promise<string[]> {
   return gone.filter((path): path is string => path !== null)
 }
 
+export const DEFAULT_LIMITS: Bot['limits'] = { maxRunMinutes: 5, answersPerDay: 0, generalAsks: 3 }
+
 export const SHIKIDAN_BOT_ID = 'shikidan'
 export const SHIKI_ALIAS = 'shiki'
 export const SHIKIDAN_BOT: Bot = {
   id: SHIKIDAN_BOT_ID, name: 'Shiki', description: 'Knows all of Shikidan. Makes bots, finds problems, explains anything.', kind: 'general', ownerId: 'system', presetId: null,
   look: { kind: 'mochi', palette: 'lilac' }, engine: 'claude', model: null, allowedModels: [], instructions: '', starters: [],
   tools: { read: true, edit: true, web: true }, projects: [], roles: [...ROLES], canAsk: [], botsCanAsk: true,
-  limits: { maxRunMinutes: 5, answersPerDay: 0, generalAsks: 3 },
+  limits: DEFAULT_LIMITS,
 }
 
 export function createBotStore(base = configDir()) {
