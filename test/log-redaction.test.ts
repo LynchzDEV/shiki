@@ -60,6 +60,14 @@ describe('logSecrets', () => {
     await rm(dir, { recursive: true, force: true })
   })
 
+  test('an odd quote on one line never changes how the next line is masked', () => {
+    expect(redactAll('she said "hi\n{"pin":48213579}\n', ['48213579'])).toBe('she said "hi\n{"pin":10000000}\n')
+  })
+
+  test('an all-digit secret under 8 characters is left alone', () => {
+    expect(redactAll('{"pin":4821,"id":"4821"}', ['4821'])).toBe('{"pin":4821,"id":"4821"}')
+  })
+
   test('a line with a turn token and MCP secrets redacts all of them and stays valid JSON', async () => {
     const dir = await mkdtemp(join(tmpdir(), 'mc-logsecrets-'))
     process.env.SKD_CONFIG_DIR = dir
