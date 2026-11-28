@@ -2,12 +2,13 @@ import { z } from 'zod'
 
 import { ROLES, type Role } from './bots'
 import { errorMessage } from './plugins/errors'
-import { defaultRuntimes } from './plugins/runtimes'
+import { defaultRuntimes, type RuntimeHandle } from './plugins/runtimes'
 import { getInstalled } from './plugins/store'
 import type { SourceDeps } from './queue-source'
 
 export const USER_CACHE_MS = 30_000
 export const GATE_CALL_MS = 3_000
+export const WRITE_CALL_MS = 30_000
 
 export type AuthPluginDeps = SourceDeps
 
@@ -38,11 +39,25 @@ const passwordResult = z.object({ password: z.string().max(200).regex(/^[a-z]+-[
 
 export const SIGN_IN_UNAVAILABLE = 'Sign-in is unavailable.'
 
+export const CHANGE_UNCONFIRMED = 'The change may still have gone through. Check the list.'
+
 export class PluginDown extends Error {
   constructor() {
     super(SIGN_IN_UNAVAILABLE)
   }
 }
+
+export class ChangeUnconfirmed extends PluginDown {
+  constructor() {
+    super()
+    this.message = CHANGE_UNCONFIRMED
+  }
+}
+
+type CallKind = { ms: number; write: boolean }
+const SIGN_IN_PATH: CallKind = { ms: GATE_CALL_MS, write: false }
+const ADMIN_WRITE: CallKind = { ms: WRITE_CALL_MS, write: true }
+const ADMIN_READ: CallKind = { ms: WRITE_CALL_MS, write: false }
 
 export class Refused extends Error {
   readonly code: RefusalCode
@@ -71,51 +86,61 @@ export function authPlugin(pluginId: string, deps: AuthPluginDeps = defaultAuthP
     console.warn(`${pluginId} plugin is down: ${reason}`)
     return new PluginDown()
   }
-
-  async function answer(method: string, params: unknown): Promise<unknown> {
-    const installed = await deps.installed(pluginId)
-    if (installed === null) throw down(`${pluginId} is not installed`)
-    if (!installed.enabled) throw down(`${pluginId} is turned off`)
-    if (installed.runtime !== 'isolated') throw down(`${pluginId} must run isolated`)
-    const runtime = await (await deps.runtimes()).getRuntime(installed)
-    if (!runtime.ok) throw down(runtime.error)
-    const outcome = await runtime.runtime.call(method, params)
-    if (!outcome.ok) throw down(outcome.error)
-    return outcome.result
+  const failed = (kind: CallKind, reason: string): PluginDown => {
+    if (!kind.write) return down(reason)
+    console.warn(`${pluginId} plugin may have changed anyway: ${reason}`)
+    return new ChangeUnconfirmed()
   }
 
-  async function checked<T>(method: string, params: unknown, schema: z.ZodType<T>, refusable: boolean): Promise<T> {
-    let result: unknown
+  async function runtimeOf(): Promise<RuntimeHandle> {
     try {
-      result = await answer(method, params)
+      const installed = await deps.installed(pluginId)
+      if (installed === null) throw down(`${pluginId} is not installed`)
+      if (!installed.enabled) throw down(`${pluginId} is turned off`)
+      if (installed.runtime !== 'isolated') throw down(`${pluginId} must run isolated`)
+      const runtime = await (await deps.runtimes()).getRuntime(installed)
+      if (!runtime.ok) throw down(runtime.error)
+      return runtime.runtime
     } catch (error) {
       throw error instanceof PluginDown ? error : down(errorMessage(error))
     }
-    const refusal = refusable ? refusalSchema.safeParse(result) : null
+  }
+
+  async function checked<T>(method: string, params: unknown, schema: z.ZodType<T>, kind: CallKind): Promise<T> {
+    const runtime = await runtimeOf()
+    let result: unknown
+    try {
+      const outcome = await runtime.call(method, params)
+      if (!outcome.ok) throw failed(kind, outcome.error)
+      result = outcome.result
+    } catch (error) {
+      throw error instanceof PluginDown ? error : failed(kind, errorMessage(error))
+    }
+    const refusal = kind.write ? refusalSchema.safeParse(result) : null
     if (refusal?.success) throw new Refused(refusal.data.refused.code, refusal.data.refused.message, refusal.data.refused.field)
     const parsed = schema.safeParse(result)
-    if (!parsed.success) throw down(`${pluginId} returned an unexpected ${method} result`)
+    if (!parsed.success) throw failed(kind, `${pluginId} returned an unexpected ${method} result`)
     return parsed.data
   }
 
-  function call<T>(method: string, params: unknown, schema: z.ZodType<T>, refusable = false): Promise<T> {
+  function call<T>(method: string, params: unknown, schema: z.ZodType<T>, kind: CallKind): Promise<T> {
     let timer: ReturnType<typeof setTimeout> | undefined
     const late = new Promise<never>((_, reject) => {
-      timer = setTimeout(() => reject(down(`${pluginId} did not answer in time`)), GATE_CALL_MS)
+      timer = setTimeout(() => reject(failed(kind, `${pluginId} did not answer in time`)), kind.ms)
     })
-    return Promise.race([checked(method, params, schema, refusable), late]).finally(() => clearTimeout(timer))
+    return Promise.race([checked(method, params, schema, kind), late]).finally(() => clearTimeout(timer))
   }
 
   return {
-    count: () => call('users.count', {}, countSchema),
-    list: async () => (await call('users.list', {}, listSchema)).users,
-    get: async id => (await call('users.get', { id }, maybeUserResult)).user,
-    add: async ({ name, email, role, password }) => (await call('users.add', { name, email, role, password }, userResult, true)).user,
-    setRole: async (id, role) => (await call('users.role', { id, role }, userResult, true)).user,
-    reset: async (id, password) => (await call('users.reset', { id, password }, userResult, true)).user,
-    remove: async id => (await call('users.remove', { id }, userResult, true)).user,
-    verify: async (email, password) => (await call('auth.verify', { email, password }, maybeUserResult)).user,
-    generatePassword: async () => (await call('password.generate', {}, passwordResult)).password,
+    count: () => call('users.count', {}, countSchema, SIGN_IN_PATH),
+    list: async () => (await call('users.list', {}, listSchema, SIGN_IN_PATH)).users,
+    get: async id => (await call('users.get', { id }, maybeUserResult, SIGN_IN_PATH)).user,
+    verify: async (email, password) => (await call('auth.verify', { email, password }, maybeUserResult, SIGN_IN_PATH)).user,
+    add: async ({ name, email, role, password }) => (await call('users.add', { name, email, role, password }, userResult, ADMIN_WRITE)).user,
+    setRole: async (id, role) => (await call('users.role', { id, role }, userResult, ADMIN_WRITE)).user,
+    reset: async (id, password) => (await call('users.reset', { id, password }, userResult, ADMIN_WRITE)).user,
+    remove: async id => (await call('users.remove', { id }, userResult, ADMIN_WRITE)).user,
+    generatePassword: async () => (await call('password.generate', {}, passwordResult, ADMIN_READ)).password,
   }
 }
 

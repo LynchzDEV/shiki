@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, jest, test } from 'bun:test'
-import { GATE_CALL_MS, PluginDown, Refused, SIGN_IN_UNAVAILABLE, USER_CACHE_MS, authPlugin, createUserCache, type AuthPluginDeps } from '../server/auth-plugin'
+import { CHANGE_UNCONFIRMED, ChangeUnconfirmed, GATE_CALL_MS, PluginDown, Refused, SIGN_IN_UNAVAILABLE, USER_CACHE_MS, WRITE_CALL_MS, authPlugin, createUserCache, type AuthPluginDeps } from '../server/auth-plugin'
 import { createLoginLimiter, createVerifySlots } from '../server/login-limit'
 import type { CallOutcome } from '../server/plugins/runtime-trusted'
 import { fakeAuthPlugin, type FakeAuth, type FakeSeed } from './support/fake-auth-plugin'
@@ -52,7 +52,8 @@ const usersGetCalls = (fake: FakeAuth) => fake.calls.filter(call => call.method 
 
 describe('auth plugin client', () => {
   test('the limits are the decided ones', () => {
-    expect([USER_CACHE_MS, GATE_CALL_MS]).toEqual([30_000, 3_000])
+    expect([USER_CACHE_MS, GATE_CALL_MS, WRITE_CALL_MS]).toEqual([30_000, 3_000, 30_000])
+    expect([SIGN_IN_UNAVAILABLE, CHANGE_UNCONFIRMED]).toEqual(['Sign-in is unavailable.', 'The change may still have gone through. Check the list.'])
   })
 
   test('verify returns the user for the right password', async () => {
@@ -154,26 +155,67 @@ describe('auth plugin client', () => {
     await expectDown(authPlugin('auth', fake.deps).count(), 'auth must run isolated')
   })
 
-  test('every plugin call that never answers is down after 3 seconds', async () => {
+  const settlesAt = async (pending: Promise<unknown>, ms: number) => {
+    let outcome: unknown = 'pending'
+    pending.then(value => { outcome = value }, error => { outcome = error })
+    jest.advanceTimersByTime(ms - 1)
+    await Promise.resolve()
+    expect(outcome).toBe('pending')
+    jest.advanceTimersByTime(1)
+    return pending.then(() => null, (thrown: unknown) => thrown)
+  }
+  const hungPlugin = () => {
     jest.useFakeTimers()
     const fake = fakeAuthPlugin([AIKO])
     fake.hang(true)
-    const plugin = authPlugin('auth', fake.deps)
-    const starts = [
-      () => plugin.verify('aiko@kumo.co', 'long-password-1'), () => plugin.get('u-1'), () => plugin.count(), () => plugin.list(), () => plugin.generatePassword(),
+    return authPlugin('auth', fake.deps)
+  }
+
+  test('sign-in path calls that never answer are down after 3 seconds', async () => {
+    const plugin = hungPlugin()
+    for (const start of [() => plugin.verify('aiko@kumo.co', 'long-password-1'), () => plugin.get('u-1'), () => plugin.count(), () => plugin.list()]) {
+      const error = await settlesAt(start(), 3_000)
+      expect(error).toEqual(new PluginDown())
+      expect(error).not.toBeInstanceOf(ChangeUnconfirmed)
+    }
+    expect(warned.filter(line => line === 'auth plugin is down: auth did not answer in time')).toHaveLength(4)
+  })
+
+  test('admin writes that never answer give up after 30 seconds and say the change may have gone through', async () => {
+    const plugin = hungPlugin()
+    const writes = [
       () => plugin.add({ name: 'Mai Tran', email: 'mai@kumo.co', role: 'biz', password: 'long-password-2' }), () => plugin.setRole('u-1', 'dev'),
       () => plugin.reset('u-1', 'new-password-1'), () => plugin.remove('u-1'),
     ]
-    for (const start of starts) {
-      const pending = start()
-      let outcome: unknown = 'pending'
-      pending.then(value => { outcome = value }, error => { outcome = error })
-      jest.advanceTimersByTime(2_999)
-      await Promise.resolve()
-      expect(outcome).toBe('pending')
-      jest.advanceTimersByTime(1)
-      await expectDown(pending, 'auth did not answer in time')
+    for (const start of writes) {
+      const error = await settlesAt(start(), 30_000)
+      expect(error).toBeInstanceOf(ChangeUnconfirmed)
+      expect(error).toBeInstanceOf(PluginDown)
+      expect((error as Error).message).toBe('The change may still have gone through. Check the list.')
     }
+    expect(warned.filter(line => line === 'auth plugin may have changed anyway: auth did not answer in time')).toHaveLength(4)
+  })
+
+  test('generating a password gives up after 30 seconds as unavailable', async () => {
+    const error = await settlesAt(hungPlugin().generatePassword(), 30_000)
+    expect(error).toEqual(new PluginDown())
+    expect(error).not.toBeInstanceOf(ChangeUnconfirmed)
+  })
+
+  test('a write that fails after reaching the plugin may have gone through; one that never reached it did not', async () => {
+    const fake = fakeAuthPlugin([AIKO])
+    const plugin = authPlugin('auth', fake.deps)
+    fake.fail(true)
+    const reached = await plugin.reset('u-1', 'new-password-1').catch((thrown: unknown) => thrown)
+    expect(reached).toBeInstanceOf(ChangeUnconfirmed)
+    expect(warned).toContain('auth plugin may have changed anyway: The plugin stopped')
+    const garbled = await authPlugin('auth', answering(fakeAuthPlugin(), { user: 'x' })).remove('u-1').catch((thrown: unknown) => thrown)
+    expect(garbled).toBeInstanceOf(ChangeUnconfirmed)
+    fake.fail(false)
+    fake.disable()
+    const notReached = await plugin.reset('u-1', 'new-password-1').catch((thrown: unknown) => thrown)
+    expect(notReached).toEqual(new PluginDown())
+    expect(notReached).not.toBeInstanceOf(ChangeUnconfirmed)
   })
 })
 
