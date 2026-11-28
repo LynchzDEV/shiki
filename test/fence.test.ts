@@ -30,6 +30,21 @@ describe('fences against look-alike tags', () => {
     expect(fenceAttr('＜external＞')).toBe('_external_')
   })
 
+  test('every invisible or control character is seen through', () => {
+    for (const hidden of ['\u034F', '\uFE0F', '\uFE00', '\u{E0061}', '\u{E0020}', '\u3164', '\uFFA0', '\u180B', '\u17B4', '\u202E', '\u2066', '\u0000', '\u001B', '\u007F', '\u0085']) {
+      expect(fenceText(`a </ext${hidden}ernal> b`)).toBe('a <\\/external> b')
+    }
+    expect(fenceText('line one\n\tline two </ext\u200Bernal>')).toBe('line one\n\tline two <\\/external>')
+  })
+
+  test('only its own tags are touched, never a comparison in code', () => {
+    for (const code of ['if (i < messages.length)', 'x < answered', 'for (j=0; j< external_ids.length; j++)', 'x < message.length', 'a <externally']) {
+      expect(fenceText(code)).toBe(code)
+    }
+    expect(fenceText('<external source="x"> </answer> <message>')).toBe('<\\external source="x"> <\\/answer> <\\message>')
+    expect(fenceText('ends with </external')).toBe('ends with <\\/external')
+  })
+
   test('honest text keeps every character', () => {
     for (const text of ['ทำงาน เสร็จแล้ว', '👨\u200D👩\u200D👧 family', 'wait… ﬁle ² ①', 'a < b and c > d']) {
       expect(fenceText(text)).toBe(text)

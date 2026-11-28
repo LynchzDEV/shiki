@@ -1,5 +1,5 @@
-const FENCE_TAG = /<(?=\s*\/?\s*(?:external|message|answer))/gi
-const INVISIBLE = /[­᠎​-‏⁠-⁤﻿]/g
+const FENCE_TAG = /<(?=\s*\/?\s*(?:external|message|answer)(?:[\s>\/]|$))/gi
+const INVISIBLE = /[\p{Default_Ignorable_Code_Point}\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F-\u009F]/gu
 const ATTR_UNSAFE = /["<>&\r\n]/g
 const HIGH_SURROGATE = /[\uD800-\uDBFF]$/
 const MAX_ATTR = 120
