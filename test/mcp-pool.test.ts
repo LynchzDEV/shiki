@@ -108,6 +108,24 @@ describe('the MCP pool', () => {
     expect(pool.log(id).some(line => line.includes('s3cr3t'))).toBe(false)
   })
 
+  test('results and errors never show a secret', async () => {
+    const fake = await addFake([{ kind: 'env', name: 'FAKE_MCP_SECRET', value: 's3cr3t' }])
+    const shown = await pool.call(fake, 'env', { name: 'FAKE_MCP_SECRET' })
+    expect(shown.text).toContain('[secret]')
+    expect(shown.text).not.toContain('s3cr3t')
+    const low = await addLowLevel([{ kind: 'env', name: 'LOWLEVEL_KEY', value: 'sk-low-key' }])
+    const leaked = await pool.call(low, 'leak', {})
+    expect(leaked.isError).toBe(true)
+    expect(leaked.text).toContain('upstream refused key [secret]')
+    expect(leaked.text).not.toContain('sk-low-key')
+  })
+
+  test('a failed test never shows a secret', async () => {
+    const result = await pool.test({ transport: 'stdio', command: 'missing-sk-test-key', args: [] }, [{ kind: 'env', name: 'KEY', value: 'sk-test-key' }])
+    expect(result.ok).toBe(false)
+    if (!result.ok) expect(result.error).not.toContain('sk-test-key')
+  })
+
   test('the server env drops Shikidan credentials', async () => {
     process.env.SKD_TOKEN = 'leak'
     process.env.MC_TOKEN = 'leak'

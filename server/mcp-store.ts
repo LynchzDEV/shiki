@@ -2,6 +2,7 @@ import { mkdir, readFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { z } from 'zod'
 import { clip } from './fence'
+import { rememberSecrets } from './remembered-secrets'
 import { configDir } from './secrets'
 import { atomicJson } from './workflows'
 
@@ -134,6 +135,8 @@ function checkSecret(secret: McpSecret): void {
   if (secret.kind === 'header' && !HEADER_NAME.test(secret.name)) throw new McpError('Header names use letters, digits and -.')
 }
 
+const secretValuesOf = (file: McpFile): string[] => Object.values(file.secrets).flat().map(secret => secret.value)
+
 const withSecret = (secrets: McpSecret[], secret: McpSecret): McpSecret[] => [...secrets.filter(stored => stored.name !== secret.name), secret]
 
 export function serverSpec(server: McpServer): ServerSpec {
@@ -155,7 +158,9 @@ export function createMcpStore(dir = configDir()) {
 
   function change<T>(edit: (current: McpFile) => { next: McpFile; result: T }): Promise<T> {
     const run = writes.then(async () => {
-      const { next, result } = edit(await read())
+      const current = await read()
+      rememberSecrets(dir, secretValuesOf(current))
+      const { next, result } = edit(current)
       await mkdir(dir, { recursive: true })
       await atomicJson(file, next)
       return result
@@ -176,7 +181,7 @@ export function createMcpStore(dir = configDir()) {
     list: async (): Promise<McpServer[]> => (await read()).servers,
     get: async (id: string): Promise<McpServer | null> => (await read()).servers.find(server => server.id === id) ?? null,
     secrets: async (id: string): Promise<McpSecret[]> => (await read()).secrets[id] ?? [],
-    secretValues: async (): Promise<string[]> => Object.values((await read()).secrets).flat().map(secret => secret.value),
+    secretValues: async (): Promise<string[]> => secretValuesOf(await read()),
 
     add(input: { name: string; line: string; tools: ToolInfo[]; by: string | null; secrets: McpSecret[] }): Promise<McpServer> {
       return change(current => {

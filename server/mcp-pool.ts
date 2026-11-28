@@ -15,7 +15,8 @@ const LOG_LINES = 200
 const MAX_TOOL_PAGES = 20
 
 export type McpPoolOptions = { store: McpStore; idleMs?: number; startMs?: number; callMs?: number; port?: number }
-type Live = { client: Promise<Client>; ready: Client | null; abort: AbortController; idle: ReturnType<typeof setTimeout> | null; busy: number }
+type Redact = (text: string) => string
+type Live = { client: Promise<Client>; ready: Client | null; abort: AbortController; redact: Redact; idle: ReturnType<typeof setTimeout> | null; busy: number }
 
 export function serverEnv(base: NodeJS.ProcessEnv, secrets: readonly McpSecret[]): Record<string, string> {
   const env: Record<string, string> = {}
@@ -35,7 +36,7 @@ const noRedirectFetch = async (url: string | URL, init?: RequestInit): Promise<R
   }
 }
 
-function redactor(secrets: readonly McpSecret[]): (line: string) => string {
+function redactor(secrets: readonly McpSecret[]): Redact {
   const values = secrets.map(secret => secret.value).filter(value => value !== '').sort((a, b) => b.length - a.length)
   return line => values.reduce((text, value) => text.replaceAll(value, '[secret]'), line)
 }
@@ -128,34 +129,35 @@ export function createMcpPool(opts: McpPoolOptions) {
     entry.idle.unref?.()
   }
 
-  async function start(id: string, signal: AbortSignal): Promise<Client> {
+  async function start(id: string, entry: Omit<Live, 'client'>): Promise<Client> {
     const server = await store.get(id)
     if (server === null) throw new Error(`There’s no server called ${id}.`)
     const secrets = await store.secrets(id)
-    const redact = redactor(secrets)
-    const client = await connect(serverSpec(server), secrets, line => keepLine(id, redact(line)), signal)
+    entry.redact = redactor(secrets)
+    const client = await connect(serverSpec(server), secrets, line => keepLine(id, entry.redact(line)), entry.abort.signal)
     await store.recordOk(id)
     return client
   }
 
-  async function use<T>(id: string, run: (client: Client) => Promise<T>): Promise<T> {
+  async function use<T>(id: string, run: (client: Client, redact: Redact) => Promise<T>): Promise<T> {
     const entry = live.get(id) ?? spawn(id)
+    const failure = (error: unknown) => new Error(entry.redact(firstLine(error)))
     entry.busy += 1
     try {
       let client: Client
       try {
         client = await entry.client
       } catch (error) {
-        if (!entry.abort.signal.aborted) await store.recordError(id, firstLine(error))
-        throw error
+        if (!entry.abort.signal.aborted) await store.recordError(id, failure(error).message)
+        throw failure(error)
       }
       try {
-        return await run(client)
+        return await run(client, entry.redact)
       } catch (error) {
-        if (entry.abort.signal.aborted || isCallError(error)) throw error
-        await store.recordError(id, firstLine(error))
+        if (entry.abort.signal.aborted || isCallError(error)) throw failure(error)
+        await store.recordError(id, failure(error).message)
         if (!isTimeout(error)) await stopEntry(id, entry)
-        throw error
+        throw failure(error)
       }
     } finally {
       entry.busy -= 1
@@ -164,8 +166,8 @@ export function createMcpPool(opts: McpPoolOptions) {
   }
 
   function spawn(id: string): Live {
-    const abort = new AbortController()
-    const entry: Live = { client: start(id, abort.signal), ready: null, abort, idle: null, busy: 0 }
+    const starting: Omit<Live, 'client'> = { ready: null, abort: new AbortController(), redact: text => text, idle: null, busy: 0 }
+    const entry: Live = Object.assign(starting, { client: start(id, starting) })
     live.set(id, entry)
     entry.client.then(client => {
       entry.ready = client
@@ -198,7 +200,7 @@ export function createMcpPool(opts: McpPoolOptions) {
         client = await connect(spec, secrets)
         return { ok: true, tools: await listTools(client) }
       } catch (error) {
-        return { ok: false, error: firstLine(error) }
+        return { ok: false, error: redactor(secrets)(firstLine(error)) }
       } finally {
         await client?.close().catch(() => undefined)
       }
@@ -212,9 +214,9 @@ export function createMcpPool(opts: McpPoolOptions) {
 
     async call(id: string, tool: string, args: Record<string, unknown>): Promise<{ text: string; isError: boolean }> {
       try {
-        const result = await use(id, client => client.callTool({ name: tool, arguments: args }, undefined, { timeout: callMs }))
+        const { result, redact } = await use(id, async (client, redact) => ({ result: await client.callTool({ name: tool, arguments: args }, undefined, { timeout: callMs }), redact }))
         await store.recordOk(id)
-        return { text: resultText(result.content), isError: result.isError === true }
+        return { text: redact(resultText(result.content)), isError: result.isError === true }
       } catch (error) {
         return { text: firstLine(error), isError: true }
       }

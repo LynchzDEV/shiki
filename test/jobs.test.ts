@@ -318,10 +318,14 @@ describe('createLogRedactor', () => {
   })
 
   test('disables redaction when the secret is shorter than the minimum length', () => {
-    const redactor = createLogRedactor('short1')
-    const text = 'contains short1 verbatim'
+    const redactor = createLogRedactor('abc')
+    const text = 'contains abc verbatim'
     const out = redactor.redact(text) + redactor.flush()
     expect(out).toBe(text)
+  })
+
+  test('redacts a secret of four characters', () => {
+    expect(redactSecrets('pin=4821 ok', '4821')).toBe('pin=[REDACTED] ok')
   })
 
   test('passes chunks through unchanged when no secret is configured', () => {

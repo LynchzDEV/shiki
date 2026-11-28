@@ -1,18 +1,23 @@
-import { MIN_REDACTED_SECRET_LENGTH, createLogRedactor, readLogFile, readLogTail } from './jobs'
+import { createLogRedactor, readLogFile, readLogTail } from './jobs'
 import type { LogRedactor } from './jobs'
-import { readSecrets } from './secrets'
+import { configDir, readSecrets } from './secrets'
 import { TURN_TOKEN_PATTERN } from './turn-tokens'
 import { secretValues as connectorSecretValues } from './connectors/token-store'
 import { createMcpStore } from './mcp-store'
+import { rememberSecrets, rememberedSecrets } from './remembered-secrets'
 
 export const LOG_TAIL_READ_BYTES = 65_536
 const ELLIPSIS = '…'
 const REDACTED = '[REDACTED]'
+const MIN_CLIPPED_PREFIX = 8
 
 export async function logSecrets(): Promise<Array<string | null>> {
+  const dir = configDir()
   const secrets = await readSecrets()
-  const [connectors, mcp] = await Promise.all([unredactedOnError('connector', connectorSecretValues()), unredactedOnError('MCP server', createMcpStore().secretValues())])
-  return [secrets.zaiAuthToken, secrets.apiToken, secrets.notifyWebhookKey, ...connectors, ...mcp]
+  const [connectors, mcp] = await Promise.all([unredactedOnError('connector', connectorSecretValues(dir)), unredactedOnError('MCP server', createMcpStore(dir).secretValues())])
+  const own = [secrets.zaiAuthToken, secrets.apiToken, secrets.notifyWebhookKey]
+  rememberSecrets(dir, [...own, ...connectors, ...mcp])
+  return [...own, ...rememberedSecrets(dir).filter(value => !own.includes(value))]
 }
 
 function unredactedOnError(what: string, values: Promise<string[]>): Promise<string[]> {
@@ -49,7 +54,7 @@ export async function redactedTailReader(bytes = LOG_TAIL_READ_BYTES): Promise<(
 }
 
 function clippedSecretPrefix(line: string, secret: string): number {
-  for (let length = Math.min(secret.length - 1, line.length); length >= MIN_REDACTED_SECRET_LENGTH; length -= 1) {
+  for (let length = Math.min(secret.length - 1, line.length); length >= MIN_CLIPPED_PREFIX; length -= 1) {
     if (line.endsWith(secret.slice(0, length))) return length
   }
   return 0
@@ -60,7 +65,7 @@ export function redactLine(line: string, secrets: ReadonlyArray<string | null>):
   if (!full.endsWith(ELLIPSIS)) return full
   const body = full.slice(0, -ELLIPSIS.length)
   for (const secret of secrets) {
-    if (secret === null || secret.length < MIN_REDACTED_SECRET_LENGTH) continue
+    if (secret === null || secret.length < MIN_CLIPPED_PREFIX) continue
     const clipped = clippedSecretPrefix(body, secret)
     if (clipped > 0) return `${body.slice(0, body.length - clipped)}${REDACTED}${ELLIPSIS}`
   }

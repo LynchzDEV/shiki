@@ -32,7 +32,7 @@ export const LOGS_DIR = 'logs'
 export const KILL_ESCALATION_MS = 5_000
 export const LOG_TAIL_POLL_MS = 150
 export const ADOPT_POLL_MS = 2_000
-export const MIN_REDACTED_SECRET_LENGTH = 8
+export const MIN_REDACTED_SECRET_LENGTH = 4
 export const ACTIVITY_TAIL_CHARS = 16_384
 export const SESSION_SCAN_MAX_CHARS = 65_536
 

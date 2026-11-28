@@ -2,6 +2,7 @@ import { mkdir, readFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { z, ZodError } from 'zod'
 import { configDir } from '../secrets'
+import { rememberSecrets } from '../remembered-secrets'
 import { atomicJson } from '../workflows'
 import { CATALOG, type ConnectorId } from './catalog'
 
@@ -42,7 +43,9 @@ export async function readConnectorTokens(dir = configDir()): Promise<ConnectorT
 
 function change(dir: string, edit: (tokens: ConnectorTokens) => ConnectorTokens): Promise<void> {
   const run = writes.then(async () => {
-    const next = edit(await readConnectorTokens(dir))
+    const current = await readConnectorTokens(dir)
+    rememberSecrets(dir, tokenValues(current))
+    const next = edit(current)
     await mkdir(dir, { recursive: true })
     await atomicJson(join(dir, TOKEN_FILE), next)
   })
@@ -106,7 +109,10 @@ export async function connectorViews(dir = configDir(), clickup: ClickUpStatus):
   })
 }
 
-export async function secretValues(dir = configDir()): Promise<string[]> {
-  const { slack, github, drive } = await readConnectorTokens(dir)
+function tokenValues({ slack, github, drive }: ConnectorTokens): string[] {
   return [slack?.token, github?.token, drive?.clientSecret, drive?.refreshToken, drive?.accessToken].filter((value): value is string => typeof value === 'string' && value !== '')
+}
+
+export async function secretValues(dir = configDir()): Promise<string[]> {
+  return tokenValues(await readConnectorTokens(dir))
 }
