@@ -46,4 +46,20 @@ describe.skipIf(chromiumPath === undefined)('member phone chat header in Chromiu
   test('an admin’s phone chat keeps the chat head in place of the toolbar', async () => {
     expect(await header(AIKO)).toEqual({ '.chat-head': true, '#phone-sessions': false, '.phone-logo': false, '#screen-actions': false })
   })
+
+  test('a toast shows above the open phone sidebar, so a member bounced from an admin link reads why', async () => {
+    const page = await browser.newPage({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true })
+    await page.setContent(staticShell(MAI))
+    const onTop = await page.evaluate(() => {
+      const toast = document.getElementById('toast')!
+      toast.textContent = 'That page is for admins.'
+      toast.hidden = false
+      const box = toast.getBoundingClientRect()
+      const sidebar = document.getElementById('sidebar')!.getBoundingClientRect()
+      const overlaps = box.left < sidebar.right && box.top < sidebar.bottom
+      return overlaps && document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2)?.closest('#toast') !== null
+    })
+    await page.close()
+    expect(onTop).toBe(true)
+  })
 })
