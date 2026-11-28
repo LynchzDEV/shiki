@@ -9,7 +9,7 @@ const virtualConsole = new VirtualConsole()
 virtualConsole.on('jsdomError', () => {})
 const { window } = new JSDOM(`<body>${page.slice(page.indexOf('<body>') + 6, page.indexOf('</body>'))}</body>`, { url: 'http://127.0.0.1:7777/', pretendToBeVisual: true, virtualConsole })
 const doc = window.document
-const feed = { bots: [{ id: 'shikidan', name: 'Shikidan', description: '', kind: 'preset', presetId: null, look: { kind: 'mochi', palette: 'lilac' }, engine: 'claude', model: null, projects: [], canAsk: [], instructions: '', tools: { read: true, edit: true, web: true }, power: 'full', usable: true }], recent: [], lastBotId: 'shikidan', removed: [] }
+const feed = { bots: [{ id: 'shikidan', name: 'Shiki', description: '', kind: 'general', presetId: null, look: { kind: 'mochi', palette: 'lilac' }, engine: 'claude', model: null, projects: [], canAsk: [], instructions: '', tools: { read: true, edit: true, web: true }, power: 'full', usable: true }], recent: [], lastBotId: 'shikidan', removed: [] }
 const posts: Array<{ url: string; body: Record<string, unknown> }> = []
 const toasts: unknown[] = []
 let release: () => void = () => {}

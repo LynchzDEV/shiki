@@ -768,10 +768,11 @@ export function createJobManager(options: JobManagerOptions = {}): JobManager {
       if (input.draftBot !== undefined && !ephemeralTurn) return { ok: false, status: 400, error: 'draft bots only run in test chats' }
       turn = await resolveBotTurn(dir, root === undefined ? input.bot ?? SHIKIDAN_BOT_ID : root.bot ?? SHIKIDAN_BOT_ID, cwdCheck.path, input.draftBot, ephemeralTurn ? input.testRole : undefined)
       if (turn === null) return { ok: false, status: 409, error: BOT_UNAVAILABLE }
+      const guarded = turn.guard && !turn.guard.webOnly ? { permissionMode: 'ask' as const } : {}
       if (!turn.builtIn) {
         const { permissionMode: _mode, model: _model, ...rest } = input
-        params = { ...rest, ...turn.overrides, ...(turn.guard && !turn.guard.webOnly ? { permissionMode: 'ask' as const } : {}) }
-      }
+        params = { ...rest, ...turn.overrides, ...guarded }
+      } else params = { ...input, ...guarded }
     }
     if (params.chatId && !params.reviewOf && !params.workflowRunId && params.threadRoot === undefined && stepAttempts(params.chatId, params.label) >= CHAT_STEP_ATTEMPTS) {
       return { ok: false, status: 409, error: 'retry cap reached for this step' }

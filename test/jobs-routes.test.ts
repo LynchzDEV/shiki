@@ -1871,7 +1871,7 @@ describe('chats run with a bot', () => {
     expect(calls[0]!.edit).toBe(false)
     expect(calls[0]!.permissionMode).toBe('ask')
     expect(calls[0]!.toolGuard).toMatchObject({ botName: 'Reader', projects: [repo], cwd: await realpath(repo) })
-    expect(calls[0]!.coreRules).toStartWith('Be brief.')
+    expect(calls[0]!.coreRules).toStartWith('You are Reader, a bot in Shikidan, talking with its owner.\n\nBe brief.')
     expect(calls[0]!.botName).toBe('Reader')
   })
 
@@ -1879,7 +1879,7 @@ describe('chats run with a bot', () => {
     await createBotStore().save(readsBot())
     const calls: EngineResolverParams[] = []
     await startChat(buildApp(createJobManager(), capture(calls)), { bot: 'reader' })
-    expect(calls[0]!.coreRules).toBe(`Be brief.\n\nYour only tool is project files.\nYour project folders: ${repo}. Always pass one of them as the path for Read, Grep and Glob.\n\n${CHAT_STYLE_RULES}`)
+    expect(calls[0]!.coreRules).toBe(`You are Reader, a bot in Shikidan, talking with its owner.\n\nBe brief.\n\nYour only tool is project files.\nYour project folders: ${repo}. Always pass one of them as the path for Read, Grep and Glob.\n\n${CHAT_STYLE_RULES}`)
     for (const cockpit of ['$SKD_URL', 'system chat', 'spawn agents', '## This chat', 'Never push']) expect(calls[0]!.coreRules).not.toContain(cockpit)
   })
 
@@ -1888,17 +1888,18 @@ describe('chats run with a bot', () => {
     const calls: EngineResolverParams[] = []
     await startChat(buildApp(createJobManager(), capture(calls)), { bot: 'reader' })
     expect(calls[0]!.toolGuard).toMatchObject({ webOnly: true })
-    expect(calls[0]!.coreRules).toStartWith(CHAT_RULES)
+    expect(calls[0]!.coreRules).toStartWith(`You are Reader, a bot in Shikidan, talking with its owner.\n\n${CHAT_RULES}`)
     expect(calls[0]!.coreRules).toMatch(/\n## This chat\nChat id [^\n]+ Project[^\n]*\nYou may edit files directly, only inside/)
     expect(calls[0]!.coreRules).toEndWith('## This bot\nBe brief.')
   })
 
-  test('a Full access admin bot keeps the Shikidan chat rules with its instructions after them', async () => {
+  test('a Full access admin bot is named first, keeps the Shikidan chat rules and gets its instructions after them', async () => {
     await createBotStore().save(readsBot({ tools: { read: true, edit: true, web: true }, projects: [] }))
     const calls: EngineResolverParams[] = []
     await startChat(buildApp(createJobManager(), capture(calls)), { bot: 'reader' })
     expect(calls[0]!.toolGuard ?? null).toBeNull()
-    expect(calls[0]!.coreRules).toStartWith(CHAT_RULES)
+    expect(calls[0]!.coreRules).toStartWith(`You are Reader, a bot in Shikidan, talking with its owner.\n\n${CHAT_RULES}`)
+    expect(calls[0]!.coreRules).not.toContain('system chat of Shikidan')
     expect(calls[0]!.coreRules).toEndWith('## This bot\nBe brief.')
   })
 
@@ -1965,7 +1966,7 @@ describe('chats run with a bot', () => {
     expect(await readFile(manager.logPath(id), 'utf8')).toMatch(/URL=\[http:\/\/127\.0\.0\.1:\d+\|http:\/\/127\.0\.0\.1:\d+\] TOKEN=\[[^|\]]+\|[^\]]+\]/)
   })
 
-  test('a chat with no bot runs as today, as the built-in Shikidan bot whose name titles its approvals', async () => {
+  test('a chat with no bot runs as the built-in Shiki, whose name titles its approvals and whose guide follows the chat rules', async () => {
     const calls: EngineResolverParams[] = []
     const manager = createJobManager()
     const app = buildApp(manager, capture(calls))
@@ -1974,10 +1975,26 @@ describe('chats run with a bot', () => {
     expect(calls[0]!.engine).toBe('codex')
     expect(calls[0]!.edit).toBe(true)
     expect(calls[0]!.toolGuard ?? null).toBeNull()
-    expect(calls[0]!.coreRules).not.toContain('## This bot')
-    expect(calls[0]!.botName).toBe('Shikidan')
+    expect(calls[0]!.coreRules).toStartWith('You are Shiki, the built-in guide to Shikidan, talking with its owner.\n\n# Shikidan chat')
+    expect(calls[0]!.coreRules).toContain(CHAT_RULES)
+    expect(calls[0]!.coreRules).toContain('\n## This bot\nHelp people use the app')
+    expect(calls[0]!.coreRules).toContain('# Shikidan: setup and everyday use')
+    expect(calls[0]!.botName).toBe('Shiki')
     expect(bot).toBe('shikidan')
     expect(await readFile(manager.logPath(id), 'utf8')).toMatch(/URL=\[http:\/\/127\.0\.0\.1:\d+\|http:\/\/127\.0\.0\.1:\d+\] TOKEN=\[[^|\]]+\|[^\]]+\]/)
+  })
+
+  test('a Biz-role Shiki turn gets its name, the guide and its tools line under the Biz guard, never the chat rules', async () => {
+    const calls: EngineResolverParams[] = []
+    const manager = createJobManager()
+    const created = await manager.createJob({ engine: 'codex', cwd: repo, prompt: 'hi', label: 'x', purpose: 'chat', ephemeral: true, bot: 'shikidan', testRole: 'biz', permissionMode: 'bypassPermissions' }, capture(calls))
+    if (!created.ok) throw new Error(created.error)
+    expect(calls[0]!.toolGuard).toMatchObject({ botName: 'Shiki', tools: { read: 'allowed', edit: 'off', web: 'allowed' } })
+    expect(calls[0]!.permissionMode).toBe('ask')
+    expect(calls[0]!.coreRules).toStartWith('You are Shiki, the built-in guide to Shikidan, talking with its owner.\n\nHelp people use the app')
+    expect(calls[0]!.coreRules).toContain('# Shikidan: setup and everyday use')
+    expect(calls[0]!.coreRules).toContain('Your tools are project files and web search.')
+    for (const cockpit of ['$SKD_URL', '## This chat', 'Never push']) expect(calls[0]!.coreRules).not.toContain(cockpit)
   })
 
   test('a chat with an explicit shikidan bot behaves like a chat with no bot', async () => {

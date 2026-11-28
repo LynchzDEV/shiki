@@ -3,7 +3,7 @@ import { mkdtemp, readFile, readdir, rm, stat, writeFile } from 'node:fs/promise
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { resolveBotTurn } from '../server/bot-turn'
-import { SHIKIDAN_BOT, SHIKIDAN_BOT_ID, createBotStore, readBotRecents, readRemovedBots, readRoster, resolveBot, updateRoster, type Bot } from '../server/bots'
+import { ROLES, SHIKIDAN_BOT, SHIKIDAN_BOT_ID, botSchema, botUsableBy, createBotStore, readBotRecents, readRemovedBots, readRoster, resolveBot, updateRoster, type Bot } from '../server/bots'
 
 let configDir: string
 beforeEach(async () => {
@@ -44,16 +44,24 @@ describe('bot store', () => {
     expect(await store.stored('never-made')).toBe(false)
   })
 
-  test('list includes the built-in Shikidan bot first', async () => {
+  test('list includes the built-in Shiki bot first', async () => {
     const store = createBotStore()
     await store.save(bot())
     expect((await store.list())[0]!.id).toBe(SHIKIDAN_BOT_ID)
   })
 
-  test('the Shikidan bot cannot be saved over or removed', async () => {
+  test('Shiki cannot be saved over or removed', async () => {
     const store = createBotStore()
-    await expect(store.save({ ...SHIKIDAN_BOT })).rejects.toThrow(/built-in/)
-    await expect(store.remove(SHIKIDAN_BOT_ID)).rejects.toThrow(/built-in/)
+    await expect(store.save({ ...SHIKIDAN_BOT })).rejects.toThrow('Shiki is built in and can’t be changed')
+    await expect(store.remove(SHIKIDAN_BOT_ID)).rejects.toThrow('Shiki is built in and can’t be removed')
+  })
+
+  test('the built-in bot is Shiki, a valid general bot every role can use, still under the id shikidan', async () => {
+    expect(SHIKIDAN_BOT).toMatchObject({ id: 'shikidan', name: 'Shiki', kind: 'general', roles: ['admin', 'biz', 'po', 'dev'], botsCanAsk: true, description: 'Knows all of Shikidan. Makes bots, finds problems, explains anything.', look: { kind: 'mochi', palette: 'lilac' } })
+    expect(botSchema.parse(SHIKIDAN_BOT)).toEqual(SHIKIDAN_BOT)
+    const shiki = await resolveBot(createBotStore(), SHIKIDAN_BOT_ID)
+    if ('unavailable' in shiki) throw new Error('unresolved')
+    for (const role of ROLES) expect(botUsableBy(shiki, role)).toBe(true)
   })
 
   test('save round-trips a preset and rejects a 81-char description', async () => {
@@ -265,8 +273,20 @@ describe('resolveBotTurn with a draft', () => {
     expect(await resolveBotTurn(configDir, SHIKIDAN_BOT_ID, configDir)).toMatchObject({ builtIn: true, guard: null })
   })
 
-  test('the built-in bot without a draft has no guard', async () => {
+  test('the built-in bot without a draft has no guard for Admin, and the guard their role allows for a member', async () => {
     const turn = await resolveBotTurn(configDir, SHIKIDAN_BOT_ID, configDir)
     expect(turn).toMatchObject({ builtIn: true, guard: null })
+    const biz = await resolveBotTurn(configDir, SHIKIDAN_BOT_ID, configDir, undefined, 'biz')
+    expect(biz).toMatchObject({ builtIn: true, guard: { botName: 'Shiki', tools: { read: 'allowed', edit: 'off', web: 'allowed' } } })
+  })
+
+  test('a Shiki turn reads its instructions from the app guide at turn time', async () => {
+    const guide = await readFile(join(import.meta.dir, '..', 'skills', 'shikidan', 'SKILL.md'), 'utf8')
+    const instructions = (await resolveBotTurn(configDir, SHIKIDAN_BOT_ID, configDir))!.bot.instructions
+    expect(instructions).toStartWith('Help people use the app')
+    expect(instructions).toContain('# Shikidan: setup and everyday use')
+    expect(instructions).toContain(guide.slice(guide.indexOf('## 1. Is it up?'), guide.indexOf('## 2.')))
+    expect(instructions).not.toContain('name: shikidan')
+    expect(SHIKIDAN_BOT.instructions).toBe('')
   })
 })

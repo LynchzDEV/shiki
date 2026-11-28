@@ -18,7 +18,7 @@ const bot = (id: string, name: string, look: [string, string], power: string, ex
 })
 const feed = {
   bots: [
-    bot('shikidan', 'Shikidan', ['mochi', 'lilac'], 'full', { tools: { read: true, edit: true, web: true } }),
+    bot('shikidan', 'Shiki', ['mochi', 'lilac'], 'full', { tools: { read: true, edit: true, web: true } }),
     bot('grill', 'Biz grill bot', ['kitsune', 'peach'], 'talk', { description: 'Grills your pitch like a CFO would.', tools: { read: false, edit: false, web: true }, instructions: 'Act as a tough buyer.' }),
     bot('churn', 'Churn analyst', ['kumo', 'sky'], 'read', { description: 'Finds churn reasons.', usable: false, unavailable: GONE }),
     bot('mine', 'Pricing coach', ['ofuda', 'mint'], 'talk', { kind: 'personal', presetId: 'p-gone', usable: false, unavailable: GONE }),
@@ -201,9 +201,9 @@ test('Rename, Export and Delete work from the chats menu', async () => {
   expect(requests.at(-1)).toEqual({ url: '/api/jobs/c-grill-2', method: 'PATCH', body: { deleted: true } })
 })
 
-test('an old chat shows the Shikidan header', async () => {
+test('an old chat shows the Shiki header', async () => {
   await openChat('c-old')
-  expect(byId('chat-head-name').textContent).toBe('Shikidan')
+  expect(byId('chat-head-name').textContent).toBe('Shiki')
   expect(head().getAttribute('style')).toContain('--tone: var(--tone-lilac)')
   const spirit = byId('chat-head-tile').querySelector('shiki-spirit')!
   expect([spirit.getAttribute('kind'), spirit.getAttribute('palette')]).toEqual(['mochi', 'lilac'])

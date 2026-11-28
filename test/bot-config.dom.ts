@@ -18,7 +18,7 @@ const bot = (id: string, name: string, kind: string, look: [string, string], ext
   roles: ['admin'], canAsk: [], limits: LIMITS, power: 'talk', usable: true, unavailable: null, ...extra,
 })
 const BOTS = [
-  bot('shikidan', 'Shikidan', 'preset', ['mochi', 'lilac'], { model: null, power: 'full', ownerId: 'system', tools: { read: true, edit: true, web: true } }),
+  bot('shikidan', 'Shiki', 'general', ['mochi', 'lilac'], { roles: ['admin', 'biz', 'po', 'dev'], model: null, power: 'full', ownerId: 'system', tools: { read: true, edit: true, web: true } }),
   bot('biz-preset', 'Biz research', 'preset', ['kumo', 'mint'], { roles: ['admin', 'biz'], allowedModels: ['sonnet', 'opus'], instructions: 'Answer from the docs.', starters: ['How is Acme using us?'], tools: { read: true, edit: false, web: true }, projects: ['/work/eiz', '/work/kchat'], power: 'read', canAsk: ['super-dev'] }),
   bot('po-preset', 'PO preset', 'preset', ['ofuda', 'lilac'], { roles: ['admin', 'po'], power: 'read', tools: { read: true, edit: false, web: false }, projects: ['/work/kchat'] }),
   bot('super-dev', 'Super Dev', 'general', ['hoshi', 'lilac'], { roles: ['admin', 'biz', 'po', 'dev'], model: 'opus' }),

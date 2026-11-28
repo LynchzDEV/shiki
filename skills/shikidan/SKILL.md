@@ -137,3 +137,15 @@ These change every card, so they are for a human (`--as human`; anyone else gets
 
 - **Messages** are the fixed texts Shikidan posts in a ClickUp pick thread: `ack`, `clarify` (`{options}`), `confirm-none`, `confirm-keep`, `confirm-pick` (`{option}`), `ask-header` (`{host}`) and `recommended`. `shiki messages list` and `shiki messages show <name>` read them; `shiki messages set <name> --file F --as human` replaces one, `shiki messages reset <name> --as human` goes back to the default. Slots are filled from the card, never from a reply. An empty file or one over 2000 characters falls back to the default.
 - **Flow overlays** change a plugin flow step's instructions or title on this machine only, for example `shiki studio overlay set fixstack--fixstack how --file how.md --as human`. Checks, setup, edges, agents and land stages can't be overlaid (they run commands or change routing). New runs use it; running ones keep their copy. `shiki studio overlay show <flowId>` and `shiki studio overlay clear <flowId> [nodeId] --as human`.
+
+## 9. Bots
+
+Every chat runs with a bot. The built-in bot is **Shiki** (id `shikidan`): every role can use it, it starts in Chat home, and it can't be changed or removed.
+
+- **Kinds.** A **preset** is shared with roles (Biz, PO, Dev), and people make their own **personal** bots from it; a personal bot takes its AI, tools and projects from its preset. A **general** bot is shared with roles too, and other bots may ask it.
+- **Tools.** Project files (read), commands and file changes (edit), web search (web). Admin uses a bot's own tools. Biz, PO and Dev get at most what their role allows in Tools and access: `shiki access`, `shiki access set <role> <tool> allowed|ask|off`, `shiki access projects <role> <path>...`.
+- **Projects** are set in a bot's settings. Its chat starts at the shared parent folder of its projects, or in its one project; with none it starts in Chat home. A bot with limited tools reads only inside its projects.
+- **Commands.** `shiki bots` lists them. `shiki bots show <id>` shows one (`shiki bots show shiki` for Shiki). `shiki bots add <name> --kind preset|general|personal [--from <preset>] [--tools read,edit,web] [--project <path>]... [--role biz]... [--instructions "<text>"]` makes one; `shiki bots edit <id> ...` changes only what you give; `shiki bots duplicate <id> <name>`; `shiki bots remove <id> --yes`. `shiki bots test <id> "<message>" [--as <role>]` tries a bot without keeping the chat, and `shiki bots chat <id> "<prompt>"` starts a real one. `man shiki` lists every option.
+- **In the app.** Bots in the sidebar lists them by kind; a bot's menu has Configure and test, and Share with roles.
+- **Not available.** A chat whose bot or preset was deleted says "This bot is no longer available" and is read-only.
+- Chats compact themselves at 400k tokens on Claude and GLM; the visible history stays.

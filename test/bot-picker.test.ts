@@ -86,11 +86,11 @@ describe('botLine', () => {
     expect(botLine(feed.bots[0]!, feed, provider)).toBe('Codex gpt-5.6-sol · web')
     expect(botLine(feed.bots[1]!, feed, provider)).toBe('Codex · army · web')
   })
-  test('the built-in Shikidan row drops the AI name; with nothing but web left it shows its description', () => {
-    const shikidan = entry('shikidan', 'preset', { name: 'Shikidan', description: 'The built-in assistant for every chat', power: 'full', tools: { read: true, edit: true, web: true } })
+  test('the built-in Shiki row drops the AI name; with nothing but web left it shows its description', () => {
+    const shikidan = entry('shikidan', 'general', { name: 'Shiki', description: 'Knows all of Shikidan. Makes bots, finds problems, explains anything.', power: 'full', tools: { read: true, edit: true, web: true } })
     const scout = entry('scout', 'preset', { tools: { read: false, edit: false, web: true } })
     const feed = readFeed({ bots: [shikidan, scout, { ...shikidan, id: 'shikidan', projects: ['/work/army'] }] })!
-    expect(botLine(feed.bots[0]!, feed, provider)).toBe('The built-in assistant for every chat')
+    expect(botLine(feed.bots[0]!, feed, provider)).toBe('Knows all of Shikidan. Makes bots, finds problems, explains anything.')
     expect(botLine(feed.bots[1]!, feed, provider)).toBe('Claude · web')
     expect(botLine(feed.bots[2]!, feed, provider)).toBe('army · web')
   })

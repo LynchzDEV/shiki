@@ -197,14 +197,14 @@ describe('folding a finished turn\'s tool cards', () => {
 
 describe('which bot a chat shows', () => {
   const listed = (id: string, extra: Record<string, unknown> = {}) => ({ id, name: `${id} name`, description: `${id} helps`, kind: 'preset', presetId: null, look: { kind: 'kitsune', palette: 'peach' }, engine: 'claude', model: null, projects: [], web: false, canAsk: [], instructions: '', power: 'talk', usable: true, unavailable: null, ...extra })
-  const feed = { bots: [listed('shikidan', { name: 'Shikidan', look: { kind: 'mochi', palette: 'lilac' }, power: 'full', description: '' }), listed('grill', { web: true }), listed('churn', { unavailable: 'This bot is no longer available', usable: false })], recent: [], lastBotId: null, removed: [{ id: 'old', name: 'Old helper', look: { kind: 'kumo', palette: 'mint' } }] }
+  const feed = { bots: [listed('shikidan', { name: 'Shiki', look: { kind: 'mochi', palette: 'lilac' }, power: 'full', description: '' }), listed('grill', { web: true }), listed('churn', { unavailable: 'This bot is no longer available', usable: false })], recent: [], lastBotId: null, removed: [{ id: 'old', name: 'Old helper', look: { kind: 'kumo', palette: 'mint' } }] }
 
   test('a listed bot shows as itself', () => {
     expect(chatBot(feed as never, 'grill')).toEqual({ id: 'grill', name: 'grill name', description: 'grill helps', look: { kind: 'kitsune', palette: 'peach' }, power: 'talk', web: true, unavailable: null, notice: null, listed: true })
   })
 
-  test('an old chat with no bot shows the built-in Shikidan', () => {
-    expect(chatBot(feed as never, null)).toMatchObject({ id: 'shikidan', name: 'Shikidan', look: { kind: 'mochi', palette: 'lilac' }, power: 'full', unavailable: null })
+  test('an old chat with no bot shows the built-in Shiki', () => {
+    expect(chatBot(feed as never, null)).toMatchObject({ id: 'shikidan', name: 'Shiki', look: { kind: 'mochi', palette: 'lilac' }, power: 'full', unavailable: null })
   })
 
   test('an unavailable, deleted or unknown bot is asleep in paper with the reason', () => {

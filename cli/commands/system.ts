@@ -409,7 +409,7 @@ export const systemCommands: Command[] = [
       emit(ctx, await ctx.client.put('/api/flow-approval', { flowApproval: value }), keyValue)
     },
   },
-  { path: ['chat-home'], summary: 'The folder chats with Shikidan and with bots without a project run in', run: async (ctx) => emit(ctx, await ctx.client.get('/api/chat/home'), chatHomeText) },
+  { path: ['chat-home'], summary: 'The folder chats with Shiki and with bots without a project run in', run: async (ctx) => emit(ctx, await ctx.client.get('/api/chat/home'), chatHomeText) },
   {
     path: ['chat-home', 'set'],
     args: ['folder'],

@@ -202,6 +202,17 @@ describe('bots CRUD', () => {
     expect(bots.slice(1).map(bot => [bot.id, bot.power]).sort()).toEqual([['reader', 'read'], ['talker', 'talk']])
   })
 
+  test('the feed lists Shiki as a general bot every role can use', async () => {
+    const { bots } = (await (await send(buildApp(), 'GET', '/api/bots')).json()) as { bots: Entry[] }
+    expect(bots[0]).toMatchObject({ id: 'shikidan', name: 'Shiki', kind: 'general', roles: ['admin', 'biz', 'po', 'dev'], botsCanAsk: true, usable: true, unavailable: null })
+  })
+
+  test('a recent list and last bot saved as shikidan still pick Shiki', async () => {
+    await recordRecentBot('admin', 'shikidan')
+    const body = (await (await send(buildApp(), 'GET', '/api/bots')).json()) as { recent: string[]; lastBotId: string | null }
+    expect(body).toMatchObject({ recent: ['shikidan'], lastBotId: 'shikidan' })
+  })
+
   test('GET /api/bots marks a personal bot whose preset was deleted as unavailable', async () => {
     await createBotStore().save(storedBot({ id: 'mine', kind: 'personal', presetId: 'gone' }))
     const { bots } = (await (await send(buildApp(), 'GET', '/api/bots')).json()) as { bots: Entry[] }
@@ -447,7 +458,7 @@ describe('bots CRUD', () => {
     expect(await createBotStore().get('reader')).toBeNull()
     const builtIn = await send(app, 'DELETE', '/api/bots/shikidan')
     expect(builtIn.status).toBe(400)
-    expect(await builtIn.json()).toEqual({ error: 'The Shikidan bot is built in.' })
+    expect(await builtIn.json()).toEqual({ error: 'Shiki is built in.' })
     expect((await send(app, 'DELETE', '/api/bots/reader')).status).toBe(404)
   })
 
@@ -788,7 +799,7 @@ describe('bot names and new personal bots', () => {
       [personal(' grill '), 'You already have a bot called grill.'],
       [botFields({ kind: 'preset', name: 'market RESEARCH', projects: [] }), 'A general bot called market RESEARCH already exists.'],
       [botFields({ kind: 'general', name: 'Biz Preset' }), 'A preset called Biz Preset already exists.'],
-      [botFields({ kind: 'preset', name: 'shikidan' }), 'A preset called shikidan already exists.'],
+      [botFields({ kind: 'preset', name: 'shiki' }), 'A general bot called shiki already exists.'],
     ]
     for (const [body, error] of cases) {
       const refused = await send(app, 'POST', '/api/bots', body)

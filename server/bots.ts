@@ -63,9 +63,9 @@ export async function missingProjects(paths: string[]): Promise<string[]> {
 
 export const SHIKIDAN_BOT_ID = 'shikidan'
 export const SHIKIDAN_BOT: Bot = {
-  id: SHIKIDAN_BOT_ID, name: 'Shikidan', description: 'The built-in assistant for every chat', kind: 'preset', ownerId: 'system', presetId: null,
+  id: SHIKIDAN_BOT_ID, name: 'Shiki', description: 'Knows all of Shikidan. Makes bots, finds problems, explains anything.', kind: 'general', ownerId: 'system', presetId: null,
   look: { kind: 'mochi', palette: 'lilac' }, engine: 'claude', model: null, allowedModels: [], instructions: '', starters: [],
-  tools: { read: true, edit: true, web: true }, projects: [], roles: ['admin'], canAsk: [],
+  tools: { read: true, edit: true, web: true }, projects: [], roles: [...ROLES], canAsk: [], botsCanAsk: true,
   limits: { maxRunMinutes: 5, answersPerDay: 0, generalAsks: 3 },
 }
 
@@ -90,13 +90,13 @@ export function createBotStore(base = configDir()) {
   }
   async function save(input: unknown): Promise<Bot> {
     const bot = botSchema.parse(input)
-    if (bot.id === SHIKIDAN_BOT_ID) throw new Error('The Shikidan bot is built-in and cannot be changed')
+    if (bot.id === SHIKIDAN_BOT_ID) throw new Error('Shiki is built in and can’t be changed')
     await mkdir(root, { recursive: true, mode: 0o700 })
     await atomicJson(join(root, `${bot.id}.json`), bot)
     return bot
   }
   async function remove(id: string): Promise<void> {
-    if (id === SHIKIDAN_BOT_ID) throw new Error('The Shikidan bot is built-in and cannot be removed')
+    if (id === SHIKIDAN_BOT_ID) throw new Error('Shiki is built in and can’t be removed')
     const file = join(root, `${identifier.parse(id)}.json`)
     const bot = await get(id).catch(() => null)
     if (bot) await recordRemovedBot(base, bot.id, { name: bot.name, look: bot.look, removedAt: new Date().toISOString() })

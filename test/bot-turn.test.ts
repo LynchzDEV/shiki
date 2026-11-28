@@ -1,41 +1,85 @@
-import { describe, expect, test } from 'bun:test'
+import { describe, expect, spyOn, test } from 'bun:test'
+import { join } from 'node:path'
 
-import { botRules, type BotTurn } from '../server/bot-turn'
-import { CHAT_STYLE_RULES } from '../server/chat-profile'
+import { botRules, shikiInstructions, type BotTurn } from '../server/bot-turn'
+import { CHAT_RULES, CHAT_STYLE_RULES, chatRules } from '../server/chat-profile'
 import type { EffectiveTools } from '../server/tool-policy'
 
-const RULES = '# Shikidan chat\nYou are the system chat of Shikidan.'
+const RULES = '# Shikidan chat\nAnswer directly.'
+const NAME = 'You are Bot, a bot in Shikidan, talking with its owner.'
+const SHIKI = 'You are Shiki, the built-in guide to Shikidan, talking with its owner.'
+const NO_COST = 'Never mention what a message, turn or chat costs, in money or tokens.'
 const tools = (read: boolean, edit: boolean, web: boolean): EffectiveTools => ({ read: read ? 'allowed' : 'off', edit: edit ? 'allowed' : 'off', web: web ? 'ask' : 'off' })
 const turn = (instructions: string, guardTools: EffectiveTools | null, builtIn = false, webOnly = false, projects: string[] = []): BotTurn => ({
-  id: 'b', bot: { instructions } as BotTurn['bot'], builtIn,
+  id: 'b', bot: { name: builtIn ? 'Shiki' : 'Bot', instructions } as BotTurn['bot'], builtIn,
   guard: guardTools === null ? null : { botName: 'Bot', tools: guardTools, projects, cwd: '/work', ...(webOnly ? { webOnly: true as const } : {}) },
   overrides: { engine: 'claude', edit: false, worktree: false },
 })
 
 describe('botRules', () => {
-  test('a guarded bot gets its instructions, one line naming its tools, and the chat style', () => {
-    expect(botRules(RULES, turn('Grill my pitch.', tools(false, false, true)))).toBe(`Grill my pitch.\n\nYour only tool is web search.\n\n${CHAT_STYLE_RULES}`)
-    expect(botRules(RULES, turn('Read my notes.', tools(true, false, true)))).toBe(`Read my notes.\n\nYour tools are project files and web search.\n\n${CHAT_STYLE_RULES}`)
+  test('a guarded bot gets its name line, its instructions, one line naming its tools, and the chat style', () => {
+    expect(botRules(RULES, turn('Grill my pitch.', tools(false, false, true)))).toBe(`${NAME}\n\nGrill my pitch.\n\nYour only tool is web search.\n\n${CHAT_STYLE_RULES}`)
+    expect(botRules(RULES, turn('Read my notes.', tools(true, false, true)))).toBe(`${NAME}\n\nRead my notes.\n\nYour tools are project files and web search.\n\n${CHAT_STYLE_RULES}`)
   })
 
   test('a guarded bot that reads files is told its project folders and to pass one as the path', () => {
     const folders = 'Your project folders: /work/api, /work/web. Always pass one of them as the path for Read, Grep and Glob.'
-    expect(botRules(RULES, turn('Read my notes.', tools(true, false, false), false, false, ['/work/api', '/work/web']))).toBe(`Read my notes.\n\nYour only tool is project files.\n${folders}\n\n${CHAT_STYLE_RULES}`)
+    expect(botRules(RULES, turn('Read my notes.', tools(true, false, false), false, false, ['/work/api', '/work/web']))).toBe(`${NAME}\n\nRead my notes.\n\nYour only tool is project files.\n${folders}\n\n${CHAT_STYLE_RULES}`)
     expect(botRules(RULES, turn('Grill my pitch.', tools(false, false, true), false, false, ['/work/api']))).not.toContain('project folders')
   })
 
-  test('a guarded bot with no instructions and no tools is told it can only talk', () => {
-    expect(botRules(RULES, turn('  \n', tools(false, false, false)))).toBe(`You can only talk.\n\n${CHAT_STYLE_RULES}`)
+  test('a guarded bot with no instructions and no tools is told who it is and that it can only talk', () => {
+    expect(botRules(RULES, turn('  \n', tools(false, false, false)))).toBe(`${NAME}\n\nYou can only talk.\n\n${CHAT_STYLE_RULES}`)
   })
 
-  test('an unguarded bot keeps the chat rules and appends its instructions; the built-in bot and no bot keep the rules alone', () => {
-    expect(botRules(RULES, turn('Be brief.', null))).toBe(`${RULES}\n\n## This bot\nBe brief.`)
-    expect(botRules(RULES, turn('', null))).toBe(RULES)
-    expect(botRules(RULES, turn('Be brief.', null, true))).toBe(RULES)
+  test('a Full access bot starts with its own name line, then the chat rules, then its instructions', () => {
+    expect(botRules(RULES, turn('Be brief.', null))).toBe(`${NAME}\n\n${RULES}\n\n## This bot\nBe brief.`)
+    expect(botRules(RULES, turn('', null))).toBe(`${NAME}\n\n${RULES}`)
     expect(botRules(RULES, null)).toBe(RULES)
   })
 
   test('a Full access admin bot with web off (the web-only guard) keeps the chat rules like any Full access admin bot', () => {
-    expect(botRules(RULES, turn('Be brief.', tools(true, true, false), false, true))).toBe(`${RULES}\n\n## This bot\nBe brief.`)
+    expect(botRules(RULES, turn('Be brief.', tools(true, true, false), false, true))).toBe(`${NAME}\n\n${RULES}\n\n## This bot\nBe brief.`)
+  })
+
+  test('Shiki is named as the built-in guide: Admin gets the chat rules and its guide, a member gets the guide and its tools line', () => {
+    expect(botRules(RULES, turn('The guide.', null, true))).toBe(`${SHIKI}\n\n${RULES}\n\n## This bot\nThe guide.`)
+    expect(botRules(RULES, turn('The guide.', tools(true, false, true), true))).toBe(`${SHIKI}\n\nThe guide.\n\nYour tools are project files and web search.\n\n${CHAT_STYLE_RULES}`)
+  })
+
+  test('the real chat rules no longer call every bot the system chat, and every turn names its bot exactly once', () => {
+    const rules = chatRules({ chatId: 'c', home: '/home/a/work', project: null, edit: false, memory: '' })
+    expect(CHAT_RULES).not.toContain('system chat')
+    for (const prompt of [botRules(rules, turn('Be brief.', null)), botRules(rules, turn('Be brief.', tools(true, false, false)))]) {
+      expect(prompt).toStartWith(NAME)
+      expect(prompt.split('talking with its owner')).toHaveLength(2)
+    }
+    expect(botRules(rules, turn('The guide.', null, true)).split('talking with its owner')).toHaveLength(2)
+  })
+
+  test('both the full and the guarded prompt tell the bot never to talk about cost', () => {
+    const rules = chatRules({ chatId: 'c', home: '/home/a/work', project: null, edit: false, memory: '' })
+    expect(CHAT_STYLE_RULES).toContain(NO_COST)
+    expect(botRules(rules, turn('Be brief.', null))).toContain(NO_COST)
+    expect(botRules(rules, turn('Be brief.', tools(false, false, true)))).toContain(NO_COST)
+  })
+})
+
+describe('shikiInstructions', () => {
+  test('reads the guide without its front matter, after a line that says how to use it', async () => {
+    const instructions = await shikiInstructions(join(import.meta.dir, '..', 'skills', 'shikidan', 'SKILL.md'))
+    expect(instructions).toStartWith('Help people use the app: make and edit bots, find out why something isn’t working, and explain any feature. Use the guide below.')
+    expect(instructions).toContain('\n\n# Shikidan: setup and everyday use')
+    expect(instructions).not.toContain('description: Use when')
+  })
+
+  test('a missing guide leaves the lead line alone, logs one warning and never throws', async () => {
+    const warn = spyOn(console, 'warn').mockImplementation(() => {})
+    try {
+      expect(await shikiInstructions(join(import.meta.dir, 'no-such-guide.md'))).toBe('Help people use the app: make and edit bots, find out why something isn’t working, and explain any feature.')
+      expect(warn).toHaveBeenCalledTimes(1)
+    } finally {
+      warn.mockRestore()
+    }
   })
 })

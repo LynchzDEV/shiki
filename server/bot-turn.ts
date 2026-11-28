@@ -1,9 +1,16 @@
+import { readFile } from 'node:fs/promises'
+import { join } from 'node:path'
 import { PHASE1_ROLE, SHIKIDAN_BOT_ID, botUsableBy, createBotStore, resolveBot, resolveDraftBot, type Bot, type ResolvedBot, type Role } from './bots'
 import { CHAT_STYLE_RULES } from './chat-profile'
+import { repoSkillsDir } from './skill-install'
 import { effectiveTools, readPolicy } from './tool-policy'
 import { projectFolders, toolGuardFor, toolsSentence, type ToolGuard } from './tool-guard'
 
 export const BOT_UNAVAILABLE = 'This bot is no longer available'
+
+const SHIKI_LINE = 'You are Shiki, the built-in guide to Shikidan, talking with its owner.'
+const SHIKI_LEAD = 'Help people use the app: make and edit bots, find out why something isn’t working, and explain any feature.'
+const SHIKI_GUIDE = join(repoSkillsDir(), 'shikidan', 'SKILL.md')
 
 export type BotOverrides = { engine: string; model?: string; edit: boolean; worktree: false }
 export type BotTurn = { id: string; bot: ResolvedBot; builtIn: boolean; guard: ToolGuard | null; overrides: BotOverrides }
@@ -14,24 +21,34 @@ export async function resolveBotTurn(dir: string, botId: string, cwd: string, dr
   if ('unavailable' in bot || !botUsableBy(bot, role)) return null
   const policy = await readPolicy(dir)
   const builtIn = draft === undefined && botId === SHIKIDAN_BOT_ID
+  const turnBot = builtIn ? { ...bot, instructions: await shikiInstructions() } : bot
   const overrides = {
     engine: bot.engine,
     ...(bot.model === null ? {} : { model: bot.model }),
     edit: effectiveTools(bot, role, policy).edit !== 'off',
     worktree: false as const,
   }
-  return { id: botId, bot, builtIn, guard: builtIn ? null : toolGuardFor(bot, role, policy, cwd), overrides }
+  return { id: botId, bot: turnBot, builtIn, guard: toolGuardFor(bot, role, policy, cwd), overrides }
+}
+
+export async function shikiInstructions(file = SHIKI_GUIDE): Promise<string> {
+  try {
+    const guide = (await readFile(file, 'utf8')).replace(/^---\n[\s\S]*?\n---\n/, '').trim()
+    return `${SHIKI_LEAD} Use the guide below. Its note for workers doesn’t apply to you: you are the chat.\n\n${guide}`
+  } catch (error) {
+    console.warn(`Shiki runs without its guide, which is unreadable: ${error instanceof Error ? error.message : String(error)}`)
+    return SHIKI_LEAD
+  }
 }
 
 export function botRules(rules: string, turn: BotTurn | null): string {
-  if (turn === null || turn.builtIn) return rules
+  if (turn === null) return rules
+  const name = turn.builtIn ? SHIKI_LINE : `You are ${turn.bot.name}, a bot in Shikidan, talking with its owner.`
   const instructions = turn.bot.instructions.trim()
-  if (turn.guard !== null && !turn.guard.webOnly) return guardedRules(instructions, turn.guard)
-  return instructions === '' ? rules : `${rules}\n\n## This bot\n${turn.bot.instructions}`
-}
-
-function guardedRules(instructions: string, guard: ToolGuard): string {
-  return [instructions, toolsLine(guard), CHAT_STYLE_RULES].filter(part => part !== '').join('\n\n')
+  const parts = turn.guard !== null && !turn.guard.webOnly
+    ? [name, instructions, toolsLine(turn.guard), CHAT_STYLE_RULES]
+    : [name, rules, instructions === '' ? '' : `## This bot\n${turn.bot.instructions}`]
+  return parts.filter(part => part !== '').join('\n\n')
 }
 
 function toolsLine(guard: ToolGuard): string {

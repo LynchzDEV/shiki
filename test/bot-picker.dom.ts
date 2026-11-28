@@ -19,7 +19,7 @@ const bot = (fixture: Fixture) => ({
   roles: ['admin'], canAsk: fixture.canAsk ?? [], limits: { maxRunMinutes: 5, answersPerDay: 0, generalAsks: 3 }, power: fixture.power, usable: fixture.usable ?? true, unavailable: null,
 })
 const bots = [
-  bot({ id: 'shikidan', name: 'Shikidan', kind: 'preset', look: ['mochi', 'lilac'], engine: 'claude', model: null, power: 'full' }),
+  bot({ id: 'shikidan', name: 'Shiki', kind: 'general', look: ['mochi', 'lilac'], engine: 'claude', model: null, power: 'full' }),
   bot({ id: 'dev-builder', name: 'Dev builder', kind: 'preset', look: ['kitsune', 'lilac'], engine: 'codex', model: 'gpt-5.6-sol', power: 'full', projects: ['/work/army', '/work/kchat'] }),
   bot({ id: 'review-buddy', name: 'Review buddy', kind: 'personal', look: ['mochi', 'sky'], engine: 'claude', model: 'opus', power: 'read', projects: ['/work/kchat'], presetId: 'dev-preset' }),
   bot({ id: 'test-triage', name: 'Test triage', kind: 'personal', look: ['hoshi', 'mint'], engine: 'glm', model: 'glm-5.3[1m]', power: 'read', projects: ['/work/army'], presetId: 'dev-preset' }),
@@ -134,11 +134,11 @@ beforeAll(async () => {
 test('the composer shows the bot chip and nothing else', () => {
   for (const gone of ['model-chip', 'model-menu', 'mode-chip', 'mode-menu', 'edit-chip', 'chip-extra', 'chip-group', 'project-chip', 'project-menu']) expect(doc.getElementById(gone), gone).toBeNull()
   chip().click()
-  rowOf('Shikidan').click()
+  rowOf('Shiki').click()
   const composer = byId('composer')
   expect([...composer.querySelectorAll<HTMLElement>('.chip')].map(entry => entry.id)).toEqual(['bot-chip'])
   expect(chip().dataset.kind).toBe('bot')
-  expect(chipName()).toBe('Shikidan')
+  expect(chipName()).toBe('Shiki')
   expect(chip().querySelector('shiki-spirit')?.getAttribute('kind')).toBe('mochi')
   expect(chip().querySelector('shiki-spirit')?.getAttribute('size')).toBe('20')
   expect(chip().querySelector('.bot-power use')?.getAttribute('href')).toBe('#terminal-icon')
@@ -175,8 +175,8 @@ test('search filters every group and Enter picks the first match', () => {
   expect(groups()).toEqual({
     Recent: ['Dev builder', 'Review buddy', 'Super Dev'],
     'My bots': ['Review buddy', 'Test triage', 'Biz grill bot'],
-    'Presets for Admin': ['Shikidan', 'Dev builder', 'Dev preset', 'Biz preset'],
-    'General bots': ['Super Dev', 'Market research'],
+    'Presets for Admin': ['Dev builder', 'Dev preset', 'Biz preset'],
+    'General bots': ['Shiki', 'Super Dev', 'Market research'],
   })
   expect(rowOf('Dev builder').classList.contains('current')).toBe(true)
   expect(rowOf('Dev builder').querySelector('.bot-check use')?.getAttribute('href')).toBe('#check-icon')
@@ -186,7 +186,7 @@ test('search filters every group and Enter picks the first match', () => {
   expect(current[0]!.previousElementSibling?.textContent).toBe('Recent')
   expect(rowOf('Dev builder').querySelector('.bot-line')?.textContent).toBe('Codex gpt-5.6-sol · army, kchat')
   expect(rowOf('Biz grill bot').querySelector('.bot-line')?.textContent).toBe('Claude sonnet · from Biz preset')
-  expect(rowOf('Shikidan').querySelector('.bot-line')?.textContent).toBe('Shikidan helps')
+  expect(rowOf('Shiki').querySelector('.bot-line')?.textContent).toBe('Shiki helps')
   expect(rowOf('Market research').querySelector('.bot-line')?.textContent).toBe('GLM glm-5.3[1m] · web')
   type('dev')
   expect(groups()).toEqual({ Recent: ['Dev builder', 'Super Dev'], 'Presets for Admin': ['Dev builder', 'Dev preset'], 'General bots': ['Super Dev'] })
@@ -254,7 +254,7 @@ test('only Full access tags are coloured', () => {
   const tags = [...byId('bot-list').querySelectorAll<HTMLElement>('.bot-row .bot-tag')]
   const full = tags.filter(tag => tag.dataset.power === 'full')
   expect(full.map(tag => tag.textContent)).toEqual(['Full access', 'Full access', 'Full access'])
-  expect(full.map(tag => tag.closest('.bot-row')!.querySelector('.bot-name')!.textContent)).toEqual(['Dev builder', 'Shikidan', 'Dev builder'])
+  expect(full.map(tag => tag.closest('.bot-row')!.querySelector('.bot-name')!.textContent)).toEqual(['Dev builder', 'Dev builder', 'Shiki'])
   expect(new Set(tags.filter(tag => tag.dataset.power !== 'full').map(tag => tag.textContent))).toEqual(new Set(['Reads files', 'Talk only']))
   expect(rowOf('Review buddy').querySelector('.bot-tag use')?.getAttribute('href')).toBe('#eye-icon')
   expect(quiet).toMatch(/\.bot-tag \{[^}]*background: var\(--field\);[^}]*color: var\(--text-soft\);/)
@@ -290,11 +290,11 @@ test('the Recent group shows only with the search field', () => {
   expect(menu().hidden).toBe(true)
 })
 
-test('the built-in Shikidan card has no Projects line; other bots keep theirs', () => {
+test('the built-in Shiki card has no Projects line; other bots keep theirs', () => {
   chip().click()
-  rowOf('Shikidan').dispatchEvent(new window.MouseEvent('mouseover', { bubbles: true }))
+  rowOf('Shiki').dispatchEvent(new window.MouseEvent('mouseover', { bubbles: true }))
   const card = byId('bot-card')
-  expect(card.querySelector('.bot-card-name')?.textContent).toBe('Shikidan')
+  expect(card.querySelector('.bot-card-name')?.textContent).toBe('Shiki')
   expect([...card.querySelectorAll('dt')].map(term => term.textContent)).toEqual(['AI', 'Can ask'])
   rowOf('Super Dev').dispatchEvent(new window.MouseEvent('mouseover', { bubbles: true }))
   expect([...card.querySelectorAll('dt')].map(term => term.textContent)).toEqual(['AI', 'Projects', 'Can ask'])
@@ -451,11 +451,11 @@ test('Bots doesn\'t change who sees a bot: a Bots-only general bot and an old CL
   sendBots(feed)
 })
 
-test('an old chat without a bot shows Shikidan locked', async () => {
+test('an old chat without a bot shows Shiki locked', async () => {
   dispatchEvent(new window.CustomEvent('quiet:open-chat', { detail: 'c-old' }))
   await flush(12)
   expect(chip().dataset.kind).toBe('locked')
-  expect(chipName()).toBe('Shikidan')
+  expect(chipName()).toBe('Shiki')
   expect(chip().querySelector('shiki-spirit')?.getAttribute('kind')).toBe('mochi')
   expect(chip().querySelector('shiki-spirit')?.getAttribute('palette')).toBe('lilac')
   window.localStorage.setItem('skd.chat.mode.c-old', 'acceptEdits')
@@ -501,11 +501,11 @@ test('a bot with its own projects starts without waiting on Chat home, a talk-on
   chatHome = HOME_SET
 })
 
-test('with no known projects, Shikidan and a bot with no projects don\'t start: the chat says to set Chat home and opens it, and no dialog pops up', async () => {
+test('with no known projects, Shiki and a bot with no projects don\'t start: the chat says to set Chat home and opens it, and no dialog pops up', async () => {
   const dialogProto = window.HTMLDialogElement.prototype as unknown as Record<string, unknown>
   dialogProto.showModal = function (this: HTMLDialogElement): void { this.open = true }
   chatHome = () => Response.json({ ok: false, reason: 'none' })
-  for (const name of ['Shikidan', 'Market research']) {
+  for (const name of ['Shiki', 'Market research']) {
     newChat()
     chip().click()
     rowOf(name).click()
@@ -541,7 +541,7 @@ test('a start the server refuses keeps its error in the chat and gives the text 
 test('no bot gets a project tag, and no chat start sends a project', async () => {
   served = { ...feed, bots: [...bots, armyTalk] }
   sendBots(served)
-  for (const name of ['Shikidan', 'Dev builder', 'Review buddy', 'Army talk', 'Market research']) {
+  for (const name of ['Shiki', 'Dev builder', 'Review buddy', 'Army talk', 'Market research']) {
     newChat()
     chip().click()
     rowOf(name).click()

@@ -53,26 +53,26 @@ function harness(reply: (call: Call) => Response | undefined = () => undefined) 
 describe('shiki bots', () => {
   test('bots list prints a table with power labels', async () => {
     const h = harness(() => Response.json({
-      bots: [BOT, { ...BOT, id: 'shikidan', name: 'Shikidan', kind: 'general', model: null, power: 'full', roles: ['biz', 'dev'] }, { ...BOT, id: 'gone', name: 'Old', power: 'talk', unavailable: 'x' }],
+      bots: [BOT, { ...BOT, id: 'shikidan', name: 'Shiki', kind: 'general', model: null, power: 'full', roles: ['admin', 'biz', 'po', 'dev'] }, { ...BOT, id: 'gone', name: 'Old', power: 'talk', unavailable: 'x' }],
       recent: ['bot-1'], lastBotId: null,
     }))
     expect(await main(['bots'], h.deps)).toBe(0)
     const lines = h.out().split('\n')
     expect(lines[0]).toMatch(/^ID\s+NAME\s+KIND\s+AI\s+POWER\s+ROLES$/)
     expect(lines[1]).toMatch(/^bot-1 \*\s+Grill\s+preset\s+claude · sonnet\s+Reads files\s+biz$/)
-    expect(lines[2]).toMatch(/^shikidan\s+Shikidan\s+general\s+claude\s+Full access\s+biz,dev$/)
+    expect(lines[2]).toMatch(/^shikidan\s+Shiki\s+general\s+claude\s+Full access\s+admin,biz,po,dev$/)
     expect(lines[3]).toMatch(/^gone\s+Old \(no longer available\)\s+preset\s+claude · sonnet\s+Talk only/)
   })
 
   test('bots list marks pinned bots with their place, and --json carries the pinned list', async () => {
     const reply = (call: Call): Response => call.path === '/api/roster'
       ? Response.json({ pinned: ['shikidan', 'bot-1'] })
-      : Response.json({ bots: [BOT, { ...BOT, id: 'shikidan', name: 'Shikidan' }, { ...BOT, id: 'bot-2', name: 'Other' }], recent: [], lastBotId: null })
+      : Response.json({ bots: [BOT, { ...BOT, id: 'shikidan', name: 'Shiki', kind: 'general' }, { ...BOT, id: 'bot-2', name: 'Other' }], recent: [], lastBotId: null })
     const h = harness(reply)
     expect(await main(['bots', 'list'], h.deps)).toBe(0)
     const lines = h.out().split('\n')
     expect(lines[1]).toMatch(/^bot-1\s+Grill \(pinned 2\)\s+preset/)
-    expect(lines[2]).toMatch(/^shikidan\s+Shikidan \(pinned 1\)\s+preset/)
+    expect(lines[2]).toMatch(/^shikidan\s+Shiki \(pinned 1\)\s+general/)
     expect(lines[3]).toMatch(/^bot-2\s+Other\s+preset/)
     const json = harness(reply)
     expect(await main(['bots', '--json'], json.deps)).toBe(0)
@@ -230,6 +230,14 @@ describe('shiki bots', () => {
     expect(await main(['bots', 'chat', 'bot-1', 'hello', '--follow'], h.deps)).toBe(0)
     expect(h.out()).toBe('hi back')
     expect(h.err()).toBe('Started chat job-4\n')
+  })
+
+  test('bots show shiki shows the built-in bot by its name', async () => {
+    const h = harness(() => Response.json({ bot: { ...BOT, id: 'shikidan', name: 'Shiki', kind: 'general', roles: ['admin', 'biz', 'po', 'dev'] } }))
+    expect(await main(['bots', 'show', 'shiki'], h.deps)).toBe(0)
+    expect(h.calls[0]).toMatchObject({ method: 'GET', path: '/api/bots/shikidan' })
+    expect(h.out()).toContain('name: Shiki\n')
+    expect(h.out()).toContain('roles: admin, biz, po, dev\n')
   })
 
   test('bots show prints nested values readably', async () => {

@@ -29,7 +29,7 @@ export async function validateBotInput(input: unknown, identity: BotIdentity, st
   const parsed = botSchema.safeParse({ ...body, ...identity })
   if (!parsed.success) return bad(parsed.error.issues[0]?.message ?? 'Invalid bot.')
   let bot = parsed.data
-  if (bot.id === SHIKIDAN_BOT_ID) return bad('The Shikidan bot is built in.')
+  if (bot.id === SHIKIDAN_BOT_ID) return bad('Shiki is built in.')
   if (bot.name.length > NAME_MAX) return { ...bad(`Names can be up to ${NAME_MAX} characters.`), field: 'name' }
   if (bot.kind === 'personal') {
     const preset = bot.presetId && bot.presetId !== SHIKIDAN_BOT_ID ? await store.get(bot.presetId) : null

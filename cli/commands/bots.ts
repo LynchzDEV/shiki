@@ -27,7 +27,7 @@ const DEFAULT_LIMITS = { maxRunMinutes: 5, answersPerDay: 0, generalAsks: 3 }
 const TERMINAL_WARNING = "A Dev terminal can read everything on this machine: other people's chats, saved secrets and the API token. Re-run with --yes."
 
 const isRecord = (value: unknown): value is Json => value !== null && typeof value === 'object' && !Array.isArray(value)
-const botPath = (id: string): string => `/api/bots/${segment(id)}`
+const botPath = (id: string): string => `/api/bots/${segment(id === 'shiki' ? 'shikidan' : id)}`
 const botOf = (value: unknown): Json => (isRecord(value) && isRecord(value.bot) ? value.bot : {})
 const strings = (value: unknown): string[] => (Array.isArray(value) ? value.map(String) : [])
 

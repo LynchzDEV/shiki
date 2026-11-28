@@ -12,7 +12,7 @@ const doc = window.document
 type Chat = { thread: unknown[]; jobs: unknown[]; running?: boolean; live?: { jobId: string; offset: number; partial: boolean }; queue?: unknown[] }
 type Deferred = { promise: Promise<Response>; resolve: (response: Response) => void }
 
-const feed = { bots: [{ id: 'shikidan', name: 'Shikidan', description: '', kind: 'preset', presetId: null, look: { kind: 'mochi', palette: 'lilac' }, engine: 'claude', model: null, projects: [], canAsk: [], instructions: '', tools: { read: true, edit: true, web: true }, power: 'full', usable: true, unavailable: null }], recent: [], lastBotId: 'shikidan', removed: [] }
+const feed = { bots: [{ id: 'shikidan', name: 'Shiki', description: '', kind: 'general', presetId: null, look: { kind: 'mochi', palette: 'lilac' }, engine: 'claude', model: null, projects: [], canAsk: [], instructions: '', tools: { read: true, edit: true, web: true }, power: 'full', usable: true, unavailable: null }], recent: [], lastBotId: 'shikidan', removed: [] }
 const prompt = (jobId: string, text: string) => ({ role: 'user', kind: 'prompt', jobId, ts: 1000, text })
 const job = (id: string, root: string, status: string) => ({ id, threadRoot: root, purpose: 'chat', engine: 'claude', cwd: '/work', label: id, status, startedAt: 1000, endedAt: status === 'running' ? null : 2000 })
 const chats: Record<string, Chat> = {

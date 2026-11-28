@@ -238,7 +238,7 @@ resumable. Product intent is in `docs/decisions/system-chat.md`; this section is
   yet under Chat home at creation — only the later `PATCH` enforces Chat-home containment). No
   `label` is required; it defaults to the first line of the prompt, truncated to 60 chars
   (`chatTitle`).
-- **Chat home** (`server/chat-home.ts`): the folder that chats with Shikidan, and with bots that have no
+- **Chat home** (`server/chat-home.ts`): the folder that chats with Shiki (the built-in bot), and with bots that have no
   project of their own, run in and never leave. A bot with projects starts in "Auto": the shared
   parent folder of its still-existing projects, or its one project (`autoStart` in
   `server/tool-policy.ts`, used by `botChatFields` and Test chat), recorded as the chat's project;

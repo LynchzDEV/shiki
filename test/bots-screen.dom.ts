@@ -17,7 +17,7 @@ const bot = (id: string, name: string, kind: string, look: [string, string], ext
   roles: ['admin'], canAsk: [], limits: { maxRunMinutes: 5, answersPerDay: 0, generalAsks: 3 }, power: 'talk', usable: true, unavailable: null, ...extra,
 })
 const BOTS = [
-  bot('shikidan', 'Shikidan', 'preset', ['mochi', 'lilac'], { model: null, power: 'full', ownerId: 'system', tools: { read: true, edit: true, web: true } }),
+  bot('shikidan', 'Shiki', 'general', ['mochi', 'lilac'], { roles: ['admin', 'biz', 'po', 'dev'], model: null, power: 'full', ownerId: 'system', tools: { read: true, edit: true, web: true } }),
   bot('biz-preset', 'Biz preset', 'preset', ['ofuda', 'sakura'], { roles: ['admin', 'biz'], allowedModels: ['sonnet', 'opus'], instructions: 'Act as a tough, fair buyer.', canAsk: ['super-dev'], tools: { read: false, edit: false, web: true } }),
   bot('dev-builder', 'Dev builder', 'preset', ['kitsune', 'lilac'], { engine: 'codex', model: 'gpt-5.6-sol', power: 'full', tools: { read: true, edit: true, web: false }, projects: ['/work/army'] }),
   bot('po-preset', 'PO preset', 'preset', ['ofuda', 'lilac'], { roles: ['admin', 'po'], power: 'read', tools: { read: true, edit: false, web: false }, projects: ['/work/kchat'] }),
@@ -153,11 +153,11 @@ test('sections list bots by kind', () => {
   expect(screen().querySelector('.bots-count')?.textContent).toBe('9 bots · 4 roles')
   expect(shown()).toEqual({
     'My bots': ['Release captain', 'Docs gardener', 'PO notes'],
-    Presets: ['Shikidan', 'Biz preset', 'Dev builder', 'PO preset'],
-    'General bots': ['Super Dev', 'Market research'],
+    Presets: ['Biz preset', 'Dev builder', 'PO preset'],
+    'General bots': ['Shiki', 'Super Dev', 'Market research'],
   })
   expect(sectionNamed('My bots')!.querySelector('.bots-hint')!.textContent).toBe('Only you can see these')
-  expect(sectionNamed('Presets')!.querySelector('.bots-n')!.textContent).toBe('4')
+  expect(sectionNamed('Presets')!.querySelector('.bots-n')!.textContent).toBe('3')
   const biz = rowOf('Biz preset')
   expect(biz.querySelector('.bots-tile')?.getAttribute('style')).toContain('--tone: var(--tone-sakura)')
   expect(biz.querySelector('.bots-tile shiki-spirit')?.getAttribute('kind')).toBe('ofuda')
@@ -171,7 +171,7 @@ test('sections list bots by kind', () => {
   expect(rowOf('Dev builder').querySelector('.bots-ai')?.textContent).toBe('Codex · gpt-5.6-sol')
   expect([...rowOf('Super Dev').querySelectorAll('.bots-role')].map(chip => chip.textContent)).toEqual(['Biz', 'PO', 'Dev'])
   expect(rowOf('Super Dev').querySelector('.bots-meta')?.textContent).toBe('')
-  expect([...rowOf('Shikidan').querySelectorAll('.bots-role')].map(chip => chip.textContent)).toEqual(['Admin'])
+  expect([...rowOf('Shiki').querySelectorAll('.bots-role')].map(chip => chip.textContent)).toEqual(['Biz', 'PO', 'Dev'])
   expect(rowOf('Docs gardener').querySelector('.bots-meta')?.textContent).toBe('kchat · 3 chats')
   expect(rowOf('Docs gardener').querySelectorAll('.bots-role')).toHaveLength(0)
   expect([...rowOf('Docs gardener').querySelectorAll('.bots-actions button')].map(button => button.textContent || button.getAttribute('aria-label'))).toEqual(['Edit', 'Chat', 'More for Docs gardener'])
@@ -231,14 +231,14 @@ test("People's bots is hidden with no other people's bots", () => {
 
 test('role filter narrows rows', () => {
   const chips = [...screen().querySelectorAll<HTMLButtonElement>('.bots-filter button')]
-  expect(chips.map(chip => chip.textContent)).toEqual(['All roles9', 'Admin6', 'Biz3', 'PO3', 'Dev1'])
+  expect(chips.map(chip => chip.textContent)).toEqual(['All roles9', 'Admin6', 'Biz4', 'PO4', 'Dev2'])
   expect(chips[0]!.getAttribute('aria-pressed')).toBe('true')
   expect(screen().querySelector('.bots-filter-note')?.textContent).toBe('Filter applies to presets, general bots and people’s bots')
   filter('PO')
   expect([...screen().querySelectorAll('.bots-filter button')].map(chip => chip.getAttribute('aria-pressed'))).toEqual(['false', 'false', 'false', 'true', 'false'])
-  expect(shown()).toEqual({ 'My bots': ['Release captain', 'Docs gardener', 'PO notes'], Presets: ['PO preset'], 'General bots': ['Super Dev', 'Market research'] })
+  expect(shown()).toEqual({ 'My bots': ['Release captain', 'Docs gardener', 'PO notes'], Presets: ['PO preset'], 'General bots': ['Shiki', 'Super Dev', 'Market research'] })
   filter('Dev')
-  expect(shown()).toEqual({ 'My bots': ['Release captain', 'Docs gardener', 'PO notes'], Presets: 'No presets for Dev.', 'General bots': ['Super Dev'] })
+  expect(shown()).toEqual({ 'My bots': ['Release captain', 'Docs gardener', 'PO notes'], Presets: 'No presets for Dev.', 'General bots': ['Shiki', 'Super Dev'] })
   expect(sectionNamed('Presets')!.querySelector('.bots-card')).toBeNull()
 })
 
@@ -250,7 +250,7 @@ test('the search filters every section and collapses empty ones', () => {
   search('po preset')
   expect(shown()).toMatchObject({ 'My bots': ['Docs gardener', 'PO notes'], Presets: ['PO preset'] })
   search('Biz')
-  expect(shown()).toEqual({ 'My bots': 'No bots of your own match ‘Biz’.', Presets: ['Biz preset'], 'General bots': ['Super Dev', 'Market research'] })
+  expect(shown()).toEqual({ 'My bots': 'No bots of your own match ‘Biz’.', Presets: ['Biz preset'], 'General bots': ['Shiki', 'Super Dev', 'Market research'] })
   search('helps')
   expect(Object.values(shown()).flat()).toHaveLength(9)
   filter('Dev')
@@ -274,14 +274,14 @@ test('Chat opens New chat with that bot picked', async () => {
   expect(rowOf('Market research')).toBeUndefined()
 })
 
-test('the built-in Shikidan bot has no delete action', async () => {
-  const actions = [...rowOf('Shikidan').querySelectorAll<HTMLButtonElement>('.bots-actions button')]
+test('the built-in Shiki bot has no delete action', async () => {
+  const actions = [...rowOf('Shiki').querySelectorAll<HTMLButtonElement>('.bots-actions button')]
   expect(actions.map(button => button.textContent)).toEqual(['Chat'])
-  expect(rowOf('Shikidan').querySelector('.bots-more')).toBeNull()
-  rowOf('Shikidan').querySelector<HTMLButtonElement>('.bots-tap')!.click()
+  expect(rowOf('Shiki').querySelector('.bots-more')).toBeNull()
+  rowOf('Shiki').querySelector<HTMLButtonElement>('.bots-tap')!.click()
   await flush()
   expect(doc.querySelector('.bots-menu')).toBeNull()
-  expect(chipName()).toBe('Shikidan')
+  expect(chipName()).toBe('Shiki')
 })
 
 test('the menu offers Share with roles only on presets and general bots', async () => {
@@ -560,5 +560,5 @@ test('My bots empty points at the presets', async () => {
   expect(mine.querySelector('.bots-empty strong')?.textContent).toBe('No bots of your own yet')
   expect(mine.querySelector('.bots-empty p')?.textContent).toBe('Pick a preset below and make it yours, or start a chat with one directly.')
   mine.querySelector<HTMLButtonElement>('.bots-empty button')!.click()
-  expect(doc.activeElement).toBe(rowOf('Shikidan').querySelector('.bots-chat'))
+  expect(doc.activeElement).toBe(rowOf('Biz preset').querySelector('.bots-actions button'))
 })

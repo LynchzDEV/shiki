@@ -164,7 +164,7 @@ or
 also work).
 .TP
 .B shiki chat\-home
-The folder chats with Shikidan, and with bots that have no project of their own, run in: the one you set, or one worked out from your projects (the shared folder of the biggest group under your home folder), or not set when there are no projects yet.
+The folder chats with Shiki, the built\-in bot, and with bots that have no project of their own, run in: the one you set, or one worked out from your projects (the shared folder of the biggest group under your home folder), or not set when there are no projects yet.
 Bots with a project start in that project and never need it.
 .TP
 .BI "shiki chat\-home set " folder
@@ -217,7 +217,9 @@ with
 .BI "shiki history " \fR[\fB\-\-limit\fR " N\fR]"
 Recent chats, jobs, terminals and sessions. With
 .BR \-\-json ,
-each chat names its bot; old chats with none belong to Shikidan. A chat with a
+each chat names its bot; old chats with none belong to Shiki
+.RB ( shikidan ).
+A chat with a
 permission request waiting for an answer carries
 .BR "waiting: true" ;
 the sidebar shows it as Needs your OK.
@@ -601,6 +603,9 @@ longer exist are listed again under
 A general bot shows
 .B "bots can ask"
 yes or no.
+.B "shiki bots show shiki"
+shows the built\-in bot, Shiki, whose id is
+.BR shikidan .
 .TP
 .BI "shiki bots add " name " \fB\-\-kind\fR preset|general|personal \fR[\fB\-\-from\fR \fIpreset\fR] [\fB\-\-engine\fR \fIid\fR] [\fB\-\-model\fR \fImodel\fR] [\fB\-\-tools\fR \fIread,edit,web\fR] [\fB\-\-project\fR \fIpath\fR]... [\fB\-\-role\fR \fIrole\fR]... [\fB\-\-instructions\fR \fItext\fR | \fB\-\-instructions\-file\fR \fIfile\fR] [\fB\-\-character\fR \fIkind\fR] [\fB\-\-colour\fR \fIcolour\fR] [\fB\-\-description\fR \fItext\fR] [\fB\-\-starter\fR \fItext\fR]... [\fB\-\-allowed\-model\fR \fImodel\fR]... [\fB\-\-can\-ask\fR \fIid\fR]... [\fB\-\-bots\fR | \fB\-\-no\-bots\fR] [\fB\-\-max\-minutes\fR \fIn\fR] [\fB\-\-answers\-per\-day\fR \fIn\fR] [\fB\-\-general\-asks\fR \fIn\fR]"
 Create a bot. It runs on claude and has no tools unless you say so.
