@@ -194,6 +194,15 @@ export function initBotPicker(): void {
       pill.onclick = () => pick(bot.id)
       return pill
     }), all)
+    fitPills()
+  }
+
+  function fitPills(): void {
+    const shown = [...pills.querySelectorAll<HTMLElement>('.recent-pill')]
+    for (const pill of shown) pill.hidden = false
+    const all = pills.querySelector<HTMLElement>('.recent-all')
+    if (!phone.matches || all === null) return
+    while (shown.length > 0 && all.offsetTop > shown[0]!.offsetTop) shown.pop()!.hidden = true
   }
 
   function note(iconId: string, tone: string, head: string, body: string, action?: { label: string; run: () => void }): HTMLElement {
@@ -366,6 +375,10 @@ export function initBotPicker(): void {
   $('bot-clear').onclick = () => { setQuery(''); search.focus() }
   $('bot-manage').onclick = () => { close(false); dispatchEvent(new CustomEvent('quiet:show', { detail: 'bots' })) }
   $('bot-terminal').onclick = () => { close(false); dispatchEvent(new CustomEvent('quiet:open-terminal', { detail: { restore: false } })) }
+  if (typeof ResizeObserver === 'function') {
+    let fitFrame = 0
+    new ResizeObserver(() => { cancelAnimationFrame(fitFrame); fitFrame = requestAnimationFrame(fitPills) }).observe(pills)
+  }
   list.addEventListener('scroll', fadeList, { passive: true })
   list.addEventListener('mouseover', (event) => { const row = (event.target as Element).closest('.bot-row'); if (row) showCard(row) })
   list.addEventListener('focusin', (event) => showCard((event.target as Element).closest('.bot-row')))
