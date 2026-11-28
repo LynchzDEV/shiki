@@ -758,6 +758,41 @@ the server refuses combinations that are not allowed.
 .TP
 .BI "shiki access projects " "role " "\fR[\fIname\fR...]"
 Set the projects a role may read, by name; no name clears them.
+.SS Groups
+A group chat puts 2 to 8 bots in one chat. A group has one role, the role of the person who made it, and every turn in it runs as that role. People join a group only in team mode, and only people with the group's role (or admins) can join. Personal bots can't join.
+.TP
+.BR "shiki groups" ", " "shiki groups list"
+Table of the groups you are in, with their bots, people and chats; admins see every group.
+.TP
+.BI "shiki groups show " id
+One group: its role, lead bot, bots, people and chats.
+.TP
+.BI "shiki groups add \-\-bots " ids " \fR[\fB\-\-name\fR \fItext\fR] [\fB\-\-people\fR \fIemails\fR]"
+Make a group for your role.
+.B \-\-bots
+takes 2 to 8 bot ids, comma separated; the first is the lead, which answers a message with no @mention.
+.B \-\-people
+takes emails or ids, comma separated; you are always in. The name is 1 to 80 characters and defaults to the bot names.
+.TP
+.BI "shiki groups edit " id " \fR[\fB\-\-name\fR \fItext\fR] [\fB\-\-bots\fR \fIids\fR] [\fB\-\-lead\fR \fIid\fR] [\fB\-\-people\fR \fIemails\fR]"
+Change a group; only the options you give change. Only its owner can, and admins once that owner is removed. An empty
+.B \-\-people
+leaves only the owner.
+.TP
+.BI "shiki groups remove " id " \fB\-\-yes\fR"
+Remove a group. Its chats stay readable but can't be continued.
+.TP
+.BI "shiki groups chat " "id message"
+Start a chat in a group and print its id.
+.BI @ name
+picks the bots that answer, one after another;
+.B @everyone
+picks them all. With no mention, the lead answers.
+.B \-
+reads the message from stdin.
+.TP
+.BI "shiki groups say " "chat message"
+Queue a message in a group chat. With no mention, the bot that spoke last answers.
 .SS Team mode and users
 Team mode makes people sign in with an email and password and gives each person a role. While it is off, anyone who can reach the server gets full access. The sign\-in plugin
 .RB ( skd\-plugin\-auth )
