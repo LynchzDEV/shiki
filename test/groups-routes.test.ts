@@ -1,4 +1,6 @@
 import { afterEach, describe, expect, test } from 'bun:test'
+import { mkdir, writeFile } from 'node:fs/promises'
+import { join } from 'node:path'
 
 import { createBotStore, type Bot } from '../server/bots'
 import { allowMember } from '../server/gate'
@@ -162,6 +164,24 @@ describe('group routes', () => {
     } finally {
       await t.call('POST', `/api/jobs/${chat}/kill`, { bearer: t.bearer })
     }
+  })
+
+  test("group people list the group chat's project files, and others get 403", async () => {
+    const t = await setup()
+    const project = join(t.home, 'site')
+    await mkdir(join(project, '.git'), { recursive: true })
+    await writeFile(join(project, 'index.html'), '<p>hi</p>')
+    const made = await json(await t.call('POST', '/api/projects', { bearer: t.bearer, body: { name: 'Site', description: '', repos: [project] } }))
+    const projectId = (made.body.project as { id: string }).id
+    expect((await t.call('PUT', '/api/policy', { bearer: t.bearer, body: { role: 'biz', readProjects: [projectId] } })).status).toBe(200)
+    await createBotStore().save(botFixture({ id: 'm', name: 'Market research', projects: [projectId] }))
+    const chat = await openChat(t, await makeGroup(t), 'mai', 'hello')
+    expect(t.team.getJob(chat)?.project).toBe(project)
+    const lenas = await json(await t.call('GET', `/api/chat/files?root=${chat}`, { cookie: await t.as('lena') }))
+    expect(lenas.status).toBe(200)
+    expect((lenas.body.files as Array<string | { path: string }>).map(file => typeof file === 'string' ? file : file.path)).toContain('index.html')
+    expect((await t.call('GET', `/api/chat/files?root=${chat}`, { cookie: await t.as('ken') })).status).toBe(403)
+    expect((await t.call('GET', `/api/chat/files?root=${chat}`, { cookie: await t.as('ravi') })).status).toBe(403)
   })
 
   test('a reply by an admin outside the group is 403', async () => {

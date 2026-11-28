@@ -444,7 +444,7 @@ export async function createApp(options: AppOptions = {}): Promise<Elysia> {
     .use(groupsRoutes({ groups, bots: groupParts.bots, flush: groupFlush, team: () => team }))
     .use(botsRoutes(jobManager, resolver, knownDirectories, botAsks, endDevTerminals))
     .use(botAsksRoutes(jobManager, botAsks))
-    .use(chatRoutes({ knownDirectories, manager: jobManager }))
+    .use(chatRoutes({ knownDirectories, manager: jobManager, groups }))
     .use(projectsRoutes({ knownDirectories, getJob: jobManager.getJob }))
     .use(historyRoutes({ manager: jobManager, registry: terminalRegistry, attention, groups }))
     .use(terminalsRoutes(terminalRegistry))

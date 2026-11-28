@@ -8,13 +8,14 @@ import { chatHome } from '../chat-home'
 import { rankFiles, listProjectFiles } from '../chat-files'
 import { MEMBER_DROP_BYTES, checkDropSize, findOriginalFile, returnedOriginals, saveDroppedCopy, saveMemberDrop } from '../drops'
 import type { JobManager, JobRecord } from '../jobs'
-import { firstAdminNow, isMember, ownerOf, recentsKey } from '../ownership'
+import type { GroupStore } from '../groups'
+import { canReadChat, firstAdminNow, isMember, recentsKey } from '../ownership'
 import { configDir, readConfig, writeConfig } from '../secrets'
 import { autoStart, effectiveRepos, readPolicy } from '../tool-policy'
 import { validateWorkspaceCwd } from '../workspace'
 import { IMAGE_MAX_BYTES, imageMediaType } from './jobs'
 
-export type ChatDeps = { knownDirectories: () => string[]; home?: string; manager?: Pick<JobManager, 'getJob'> }
+export type ChatDeps = { knownDirectories: () => string[]; home?: string; manager?: Pick<JobManager, 'getJob'>; groups?: Pick<GroupStore, 'get'> }
 
 async function realHome(home: string): Promise<string> {
   try {
@@ -54,7 +55,8 @@ export function chatRoutes(deps: ChatDeps): Elysia {
       const rootJob = rootId === '' ? undefined : deps.manager?.getJob(rootId)
       const principal = principalOf(request)
       if (isMember(principal)) {
-        if (rootJob?.purpose !== 'chat' || ownerOf(rootJob, firstAdminNow()) !== principal.userId) { set.status = 403; return { error: ADMINS_ONLY } }
+        const group = rootJob?.group === undefined ? null : await deps.groups?.get(rootJob.group) ?? null
+        if (rootJob?.purpose !== 'chat' || !canReadChat(principal, rootJob, group)) { set.status = 403; return { error: ADMINS_ONLY } }
         if (!await memberSeesProject(rootJob, principal, await home())) return { files: [] }
       }
       let project: string | null = rootJob?.project ?? null
