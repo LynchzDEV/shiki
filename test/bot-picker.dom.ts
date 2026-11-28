@@ -30,6 +30,7 @@ const bots = [
   bot({ id: 'biz-preset', name: 'Biz preset', kind: 'preset', look: ['ofuda', 'sakura'], engine: 'claude', model: 'sonnet', power: 'talk' }),
   bot({ id: 'hidden', name: 'Hidden helper', kind: 'preset', look: ['tama', 'mint'], engine: 'claude', model: null, power: 'read', usable: false }),
 ]
+const armyTalk = bot({ id: 'army-talk', name: 'Army talk', kind: 'preset', look: ['tama', 'sky'], engine: 'claude', model: 'sonnet', power: 'talk', projects: ['/work/army'] })
 const feed = { bots, recent: ['dev-builder', 'review-buddy', 'super-dev', 'market'], lastBotId: 'dev-builder', removed: [{ id: 'gone', name: 'Old helper', look: { kind: 'kumo', palette: 'mint' } }] }
 const providers = [{ id: 'claude', name: 'Claude', models: [], signedIn: true }, { id: 'codex', name: 'Codex', models: [], signedIn: false }, { id: 'glm', name: 'GLM', models: [], signedIn: true }]
 const roots: Record<string, Record<string, unknown>> = {
@@ -39,6 +40,7 @@ const roots: Record<string, Record<string, unknown>> = {
 }
 const posts: Array<{ url: string; body: Record<string, unknown> }> = []
 const HOME_SET = (): Response => Response.json({ ok: true, path: '/work' })
+let served: typeof feed = feed
 let chatHome: () => Response | Promise<Response> = HOME_SET
 const toasts: unknown[] = []
 const views: unknown[] = []
@@ -105,7 +107,7 @@ beforeAll(async () => {
   Object.defineProperty(globalThis, 'navigator', { configurable: true, value: { userAgent: '', serviceWorker: { register: async () => ({}), ready: new Promise(() => {}), addEventListener() {} } } })
   globalThis.fetch = (async (input: string, init?: RequestInit) => {
     const url = String(input)
-    if (url === '/api/bots') return Response.json(feed)
+    if (url === '/api/bots') return Response.json(served)
     if (url === '/api/providers') return Response.json({ providers })
     if (url === '/api/history') return Response.json({ items: [] })
     if (url === '/api/roster') return Response.json({ pinned: [] })
@@ -115,7 +117,8 @@ beforeAll(async () => {
       if (url === '/api/folders/missing') return Response.json({ missing: (sent.paths as string[]).filter(path => path.endsWith('/gone')) })
       posts.push({ url, body: sent })
       if (url === '/api/jobs' && sent.prompt === 'Refuse me') return Response.json({ error: 'Pick one of this bot\'s projects.' }, { status: 400 })
-      if (url === '/api/jobs') roots['c-new'] = { id: 'c-new', threadRoot: 'c-new', purpose: 'chat', engine: sent.engine, cwd: sent.cwd, label: 'New', status: 'running', bot: sent.bot ?? 'shikidan', project: sent.project ?? null }
+      const firstProject = sent.bot === undefined || sent.bot === 'shikidan' ? undefined : served.bots.find(entry => entry.id === sent.bot)?.projects[0]
+      if (url === '/api/jobs') roots['c-new'] = { id: 'c-new', threadRoot: 'c-new', purpose: 'chat', engine: sent.engine, cwd: sent.cwd, label: 'New', status: 'running', bot: sent.bot ?? 'shikidan', project: sent.project ?? firstProject ?? null }
       return Response.json({ id: url === '/api/jobs' ? 'c-new' : 'turn-2' })
     }
     const chat = new URL(url, 'http://x').searchParams.get('chat')
@@ -551,7 +554,7 @@ test('a plugin start-chat keeps its project, edit and permission mode', async ()
 
 test('a bot with its own projects starts without waiting on Chat home, a talk-only one too', async () => {
   chatHome = () => new Promise(() => {})
-  sendBots({ ...feed, bots: [...bots, bot({ id: 'army-talk', name: 'Army talk', kind: 'preset', look: ['tama', 'sky'], engine: 'claude', model: 'sonnet', power: 'talk', projects: ['/work/army'] })] })
+  sendBots({ ...feed, bots: [...bots, armyTalk] })
   for (const name of ['Army talk', 'Dev builder']) {
     newChat()
     chip().click()
@@ -616,4 +619,18 @@ test('the Shikidan tag drops a saved or recent folder that no longer exists, so 
   await submit('Hello stale')
   expect(posts.slice(before).find(post => post.url === '/api/jobs')?.body).not.toHaveProperty('project')
   expect(window.localStorage.getItem('skd.chat.shikidanProject')).toBeNull()
+})
+
+test('a Talk only bot with projects shows no project tag, before or after its chat starts', async () => {
+  served = { ...feed, bots: [...bots, armyTalk] }
+  sendBots(served)
+  newChat()
+  chip().click()
+  rowOf('Army talk').click()
+  expect(tagChip().hidden).toBe(true)
+  await submit('Talk about the army')
+  expect(roots['c-new']).toMatchObject({ bot: 'army-talk', project: '/work/army' })
+  expect(tagChip().hidden).toBe(true)
+  served = feed
+  sendBots(feed)
 })

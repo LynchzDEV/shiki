@@ -1,4 +1,4 @@
-import { basename, icon, readableProjects, type BotAsk, type PickerBot } from './bot-picker'
+import { basename, icon, readFeed, readableProjects, type BotAsk, type BotsFeed, type PickerBot } from './bot-picker'
 import { reveal } from './morph'
 import { postJson } from './shared'
 import { readRecentDirectories } from './shell-launch'
@@ -35,6 +35,7 @@ export function initProjectTag(): void {
   let chatProject: string | null = null
   const picks = new Map<string, string | null>()
   let gone: ReadonlySet<string> = new Set()
+  let feed: BotsFeed | null = null
   let checked = ''
 
   const chosen = (): string | null => {
@@ -44,7 +45,8 @@ export function initProjectTag(): void {
   }
   const state = (): Tag => {
     if (!inChat) return tagFor(bot, chosen(), gone)
-    return chatProject === null ? HIDDEN : { kind: 'fixed', path: chatProject, why: `This chat stays in ${chatProject}.` }
+    const talkOnly = feed?.bots.find(entry => entry.id === document.body.dataset.chatBot)?.power === 'talk'
+    return chatProject === null || talkOnly ? HIDDEN : { kind: 'fixed', path: chatProject, why: `This chat stays in ${chatProject}.` }
   }
   const isOpen = (): boolean => !menu.hidden
 
@@ -150,6 +152,10 @@ export function initProjectTag(): void {
     inChat = true
     chatProject = null
     paint()
+  })
+  addEventListener('quiet:bots', (event) => {
+    feed = readFeed((event as CustomEvent<unknown>).detail)
+    if (inChat) paint()
   })
   addEventListener('quiet:chat-project', (event) => {
     chatProject = (event as CustomEvent<string | null>).detail
