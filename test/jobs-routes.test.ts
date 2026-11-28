@@ -19,6 +19,7 @@ import { attentionEvents } from '../server/attention-events'
 import { readApiToken } from '../server/secrets'
 import { botUsableBy, createBotStore, readBotRecents, resolveBot, SHIKIDAN_BOT, type Bot } from '../server/bots'
 import { CHAT_RULES, CHAT_STYLE_RULES } from '../server/chat-profile'
+import { PROJECTS_FIRST, projectsBlock } from '../server/project-prompt'
 import { initScratchGitRepo, runGit } from './support/scratch-git-repo'
 import { seedProject } from './support/projects'
 import { executionPlan } from './support/execution-plan'
@@ -1828,10 +1829,11 @@ describe('chats run with a bot', () => {
     const job = (await (await startChat(buildApp(createJobManager(), capture(calls)), { bot: 'reader' })).json()) as { project?: string | null }
     expect(job.project).toBe(await realpath(repo))
     expect(calls[0]!.toolGuard).toBeUndefined()
-    const editLine = calls[0]!.coreRules!.split('\n').find(line => line.includes('edit files directly'))
-    expect(editLine).toStartWith(`You may edit files directly. Edit files only inside: ${army}, ${kchat}.`)
-    expect(editLine).not.toContain('personal-secrets')
-    expect(editLine).not.toContain(`only inside ${await realpath(repo)}`)
+    const rules = calls[0]!.coreRules!
+    expect(rules.split('\n').find(line => line.includes('edit files directly'))).toBe("You may edit files directly, only inside your projects' repos listed under Projects; never elsewhere. Say what you changed.")
+    expect(rules).toContain(`\n- army\n  - army: ${army}\n- kchat\n  - kchat: ${kchat}\n\n${PROJECTS_FIRST}`)
+    expect(rules).toEndWith(PROJECTS_FIRST)
+    expect(rules).not.toContain('personal-secrets')
   })
 
   test('gone project folders are dropped before the shared parent is worked out', async () => {
@@ -1904,11 +1906,11 @@ describe('chats run with a bot', () => {
     expect(calls[0]!.botName).toBe('Reader')
   })
 
-  test('a guarded bot is told only its instructions, its tools and the chat style, never the Shikidan chat rules', async () => {
+  test('a guarded bot is told only its instructions, its projects, its tools and the chat style, never the Shikidan chat rules', async () => {
     await createBotStore().save(readsBot())
     const calls: EngineResolverParams[] = []
     await startChat(buildApp(createJobManager(), capture(calls)), { bot: 'reader' })
-    expect(calls[0]!.coreRules).toBe(`You are Reader, a bot in Shikidan, talking with its owner.\n\nBe brief.\n\nYour only tool is project files.\n\n${CHAT_STYLE_RULES}`)
+    expect(calls[0]!.coreRules).toBe(`You are Reader, a bot in Shikidan, talking with its owner.\n\nBe brief.\n\n${projectsBlock([{ name: 'repo', description: '', repos: [repo] }])}\n\nYour only tool is project files.\n\n${CHAT_STYLE_RULES}`)
     for (const cockpit of ['$SKD_URL', 'system chat', 'spawn agents', '## This chat', 'Never push']) expect(calls[0]!.coreRules).not.toContain(cockpit)
   })
 

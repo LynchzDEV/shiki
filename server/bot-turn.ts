@@ -3,6 +3,7 @@ import { join } from 'node:path'
 import { PHASE1_ROLE, SHIKIDAN_BOT_ID, botUsableBy, createBotStore, resolveBot, resolveDraftBot, type Bot, type ResolvedBot, type Role } from './bots'
 import type { AskTarget } from './bot-asks'
 import { CHAT_STYLE_RULES } from './chat-profile'
+import { projectsBlock, projectsSection, turnProjects, type TurnProject } from './project-prompt'
 import { repoSkillsDir } from './skill-install'
 import { effectiveTools, readPolicy, type EffectiveTools } from './tool-policy'
 import { toolGuardFor, toolsSentence, type ToolGuard } from './tool-guard'
@@ -14,7 +15,7 @@ const SHIKI_LEAD = 'Help people use the app: make and edit bots, find out why so
 const SHIKI_GUIDE = join(repoSkillsDir(), 'shikidan', 'SKILL.md')
 
 export type BotOverrides = { engine: string; model?: string; edit: boolean; worktree: false }
-export type BotTurn = { id: string; bot: ResolvedBot; builtIn: boolean; guard: ToolGuard | null; overrides: BotOverrides; web: boolean; tools: EffectiveTools }
+export type BotTurn = { id: string; bot: ResolvedBot; builtIn: boolean; guard: ToolGuard | null; overrides: BotOverrides; web: boolean; tools: EffectiveTools; projects: TurnProject[] }
 
 export async function resolveBotTurn(dir: string, botId: string, cwd: string, draft?: Bot, role: Role = PHASE1_ROLE): Promise<BotTurn | null> {
   const store = createBotStore(dir)
@@ -30,7 +31,7 @@ export async function resolveBotTurn(dir: string, botId: string, cwd: string, dr
     edit: tools.edit !== 'off',
     worktree: false as const,
   }
-  return { id: botId, bot: turnBot, builtIn, guard: toolGuardFor(bot, role, policy, cwd), overrides, web: tools.web === 'allowed', tools }
+  return { id: botId, bot: turnBot, builtIn, guard: toolGuardFor(bot, role, policy, cwd), overrides, web: tools.web === 'allowed', tools, projects: builtIn ? [] : turnProjects(bot, role, policy) }
 }
 
 export async function shikiInstructions(file = SHIKI_GUIDE): Promise<string> {
@@ -48,8 +49,8 @@ export function botRules(rules: string, turn: BotTurn | null, askable: AskTarget
   const name = turn.builtIn ? SHIKI_LINE : `You are ${turn.bot.name}, a bot in Shikidan, talking with its owner.`
   const instructions = turn.bot.instructions.trim()
   const parts = turn.guard !== null && !turn.guard.webOnly
-    ? [name, instructions, `${toolsSentence(turn.guard.tools, 'you')}${askable.length === 0 ? '' : '\nTo ask another bot, use the ask_bot tool.'}`, CHAT_STYLE_RULES]
-    : [name, rules, instructions === '' ? '' : `## This bot\n${turn.bot.instructions}`]
+    ? [name, instructions, projectsBlock(turn.projects), `${toolsSentence(turn.guard.tools, 'you')}${askable.length === 0 ? '' : '\nTo ask another bot, use the ask_bot tool.'}`, CHAT_STYLE_RULES]
+    : [name, rules, instructions === '' ? '' : `## This bot\n${turn.bot.instructions}`, projectsSection(turn.projects)]
   return parts.filter(part => part !== '').join('\n\n')
 }
 

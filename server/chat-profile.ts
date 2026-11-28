@@ -57,7 +57,7 @@ ${CHAT_STYLE_RULES}`
 
 export const CHAT_PROFILE_CLAUDE_MD = 'Rules arrive as the appended system prompt.\n'
 
-export type ChatRulesContext = { chatId: string; home: string; project: string | null; projects?: string[]; edit: boolean; memory: string; engine?: string; model?: string | null; askable?: AskTarget[] }
+export type ChatRulesContext = { chatId: string; home: string; project: string | null; repos?: string[]; edit: boolean; memory: string; engine?: string; model?: string | null; askable?: AskTarget[] }
 
 export function askCommand(): string {
   return `${process.execPath} ${join(import.meta.dir, '..', 'cli', 'shiki.ts')} bots ask`
@@ -74,8 +74,8 @@ function askRule(context: ChatRulesContext): string {
 function editRule(context: ChatRulesContext): string {
   if (context.engine === 'codex') return 'Direct edits are unavailable on Codex; every code change goes through an agent.'
   if (!context.edit) return 'You are read-only for direct edits: do not write files through Bash either (no sed -i, no redirects); every code change goes through an agent.'
-  return context.projects?.length
-    ? `You may edit files directly. Edit files only inside: ${context.projects.join(', ')}. Never anywhere else. Say what you changed.`
+  return context.repos?.length
+    ? "You may edit files directly, only inside your projects' repos listed under Projects; never elsewhere. Say what you changed."
     : `You may edit files directly, only inside ${context.project ?? 'the chosen project'}; never elsewhere in Chat home. Say what you changed.`
 }
 

@@ -1,20 +1,26 @@
 import { describe, expect, spyOn, test } from 'bun:test'
+import { mkdtemp, rm } from 'node:fs/promises'
+import { homedir, tmpdir } from 'node:os'
 import { join } from 'node:path'
 
-import { askRules, botRules, shikiInstructions, type BotTurn } from '../server/bot-turn'
+import { askRules, botRules, resolveBotTurn, shikiInstructions, type BotTurn } from '../server/bot-turn'
+import { createBotStore, type Bot } from '../server/bots'
 import { CHAT_RULES, CHAT_STYLE_RULES, chatRules } from '../server/chat-profile'
+import { PROJECTS_FIRST, projectsSection, type TurnProject } from '../server/project-prompt'
 import type { EffectiveTools } from '../server/tool-policy'
 import { toolsSentence } from '../server/tool-guard'
+import { seedProject } from './support/projects'
 
 const RULES = '# Shikidan chat\nAnswer directly.'
 const NAME = 'You are Bot, a bot in Shikidan, talking with its owner.'
 const SHIKI = 'You are Shiki, the built-in guide to Shikidan, talking with its owner.'
 const NO_COST = 'Never mention what a message, turn or chat costs, in money or tokens.'
 const tools = (read: boolean, edit: boolean, web: boolean): EffectiveTools => ({ read: read ? 'allowed' : 'off', edit: edit ? 'allowed' : 'off', web: web ? 'ask' : 'off' })
-const turn = (instructions: string, guardTools: EffectiveTools | null, builtIn = false, webOnly = false, projects: string[] = []): BotTurn => ({
+const KT: TurnProject = { name: 'KlangTech', description: 'Call center', repos: ['/home/u/kt/api', '/home/u/kt/army'] }
+const turn = (instructions: string, guardTools: EffectiveTools | null, builtIn = false, webOnly = false, projects: TurnProject[] = []): BotTurn => ({
   id: 'b', bot: { name: builtIn ? 'Shiki' : 'Bot', instructions } as BotTurn['bot'], builtIn,
-  guard: guardTools === null ? null : { botName: 'Bot', tools: guardTools, projects, cwd: '/work', ...(webOnly ? { webOnly: true as const } : {}) },
-  overrides: { engine: 'claude', edit: false, worktree: false },
+  guard: guardTools === null ? null : { botName: 'Bot', tools: guardTools, projects: projects.flatMap(project => project.repos), cwd: '/work', ...(webOnly ? { webOnly: true as const } : {}) },
+  overrides: { engine: 'claude', edit: false, worktree: false }, web: false, projects,
 })
 
 describe('botRules', () => {
@@ -23,8 +29,26 @@ describe('botRules', () => {
     expect(botRules(RULES, turn('Read my notes.', tools(true, false, true)))).toBe(`${NAME}\n\nRead my notes.\n\nYour tools are project files and web search.\n\n${CHAT_STYLE_RULES}`)
   })
 
-  test('a guarded bot that reads files gets only its tools sentence, never a folder line', () => {
-    expect(botRules(RULES, turn('Read my notes.', tools(true, false, false), false, false, ['/work/api', '/work/web']))).toBe(`${NAME}\n\nRead my notes.\n\nYour only tool is project files.\n\n${CHAT_STYLE_RULES}`)
+  test('a guarded Reads files bot gets the projects block before its tools line', () => {
+    const rules = botRules(RULES, turn('Read my notes.', tools(true, false, false), false, false, [KT]))
+    expect(rules.indexOf('## Projects')).toBeGreaterThan(rules.indexOf('Read my notes.'))
+    expect(rules.indexOf('## Projects')).toBeLessThan(rules.indexOf('Your only tool is project files.'))
+    expect(rules).not.toContain('come before the Project section')
+    expect(rules).toEndWith(CHAT_STYLE_RULES)
+  })
+
+  test('a guarded bot\'s prompt lists each folder once', () => {
+    expect(botRules(RULES, turn('Read my notes.', tools(true, false, false), false, false, [KT])).split('/home/u/kt/api')).toHaveLength(2)
+  })
+
+  test('a full access bot\'s rules end with the projects section after its instructions', () => {
+    const rules = botRules(RULES, turn('Answer from the docs.', null, false, false, [KT]))
+    expect(rules).toContain('## This bot\nAnswer from the docs.\n\n## Projects\n')
+    expect(rules).toEndWith(PROJECTS_FIRST)
+  })
+
+  test('a full access bot with no instructions still gets the projects section', () => {
+    expect(botRules(RULES, turn('', null, false, false, [KT]))).toBe(`${NAME}\n\n${RULES}\n\n${projectsSection([KT])}`)
   })
 
   test('a guarded bot with no instructions and no tools is told who it is and that it can only talk', () => {
@@ -73,6 +97,44 @@ describe('botRules', () => {
   })
 })
 
+describe('resolveBotTurn projects', () => {
+  const stored = (overrides: Partial<Bot>): Bot => ({
+    id: 'talker', name: 'Talker', description: '', kind: 'general', ownerId: 'o', presetId: null, look: { kind: 'mochi', palette: 'sky' },
+    engine: 'claude', model: null, allowedModels: [], instructions: 'Talk.', starters: [], tools: { read: false, edit: false, web: true },
+    projects: [], roles: ['admin'], canAsk: [], limits: { maxRunMinutes: 5, answersPerDay: 0, generalAsks: 3 }, ...overrides,
+  })
+
+  test('a Talk only bot gets no projects block', async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'skd-bot-turn-'))
+    const repo = await mkdtemp(join(homedir(), 'skd-bot-turn-repo-'))
+    try {
+      const project = await seedProject(dir, { name: 'KlangTech', repos: [repo] })
+      await createBotStore(dir).save(stored({ projects: [project.id] }))
+      await createBotStore(dir).save(stored({ id: 'reader', name: 'Reader', tools: { read: true, edit: false, web: false }, projects: [project.id] }))
+      const talker = await resolveBotTurn(dir, 'talker', repo)
+      expect(talker!.projects).toEqual([])
+      expect(botRules(RULES, talker)).not.toContain('## Projects')
+      const reader = await resolveBotTurn(dir, 'reader', repo)
+      expect(reader!.projects.map(entry => entry.name)).toEqual(['KlangTech'])
+      expect(botRules(RULES, reader)).toContain('## Projects')
+    } finally {
+      await rm(dir, { recursive: true, force: true })
+      await rm(repo, { recursive: true, force: true })
+    }
+  })
+
+  test('Shiki gets no projects block', async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'skd-bot-turn-'))
+    try {
+      const shiki = await resolveBotTurn(dir, 'shikidan', dir)
+      expect(shiki!.projects).toEqual([])
+      expect(botRules(RULES, shiki)).not.toContain('## Projects')
+    } finally {
+      await rm(dir, { recursive: true, force: true })
+    }
+  })
+})
+
 describe('shikiInstructions', () => {
   test('reads the guide without its front matter, after a line that says how to use it', async () => {
     const instructions = await shikiInstructions(join(import.meta.dir, '..', 'skills', 'shikidan', 'SKILL.md'))
@@ -104,9 +166,8 @@ describe('askRules', () => {
   })
 
   test('askRules never lists folders for a guarded bot', () => {
-    const [p1, p2] = ['/work/api', '/work/web']
-    const guarded = withTools(turn('Read my notes.', tools(true, false, false), false, false, [p1, p2]), tools(true, false, false))
-    expect(askRules(guarded, 'Biz grill')).not.toContain(p1)
+    const guarded = withTools(turn('Read my notes.', tools(true, false, false), false, false, [KT]), tools(true, false, false))
+    expect(askRules(guarded, 'Biz grill')).not.toContain('Your project folders')
   })
 
   test('askRules tells a Full access bot its tools', () => {
