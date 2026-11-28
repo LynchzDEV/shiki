@@ -1,0 +1,4 @@
+{"type":"system","subtype":"init","session_id":"00000000-0000-4000-8000-000000000008","slash_commands":[],"tools":["mcp__shiki__ask_bot"],"resumeSupported":true}
+{"fake":"ask","bot":"ops","question":"fixture:permission Run the tests."}
+{"type":"assistant","message":{"role":"assistant","content":[{"type":"text","text":"Ops ran the tests."}]},"uuid":"dddddddd-0000-4000-8000-000000000001","parent_tool_use_id":null}
+{"type":"result","subtype":"success","is_error":false,"result":"Ops ran the tests.","num_turns":1,"duration_ms":10,"session_id":"00000000-0000-4000-8000-000000000008"}

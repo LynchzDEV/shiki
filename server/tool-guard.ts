@@ -1,6 +1,7 @@
 import { realpath } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { basename, dirname, isAbsolute, join, resolve, sep } from 'node:path'
+import { ASK_TOOL } from './ask-bot-tool'
 import type { ResolvedBot, Role } from './bots'
 import { effectiveProjects, effectiveTools, powerTag, type Access, type EffectiveTools, type Policy } from './tool-policy'
 
@@ -11,7 +12,7 @@ type Capability = keyof EffectiveTools
 
 const EDIT_TOOLS = new Set(['Edit', 'Write', 'MultiEdit', 'NotebookEdit', 'Bash', 'BashOutput', 'KillShell', 'KillBash', 'Task', 'Agent', 'Skill', 'SlashCommand', 'ListMcpResourcesTool', 'ReadMcpResourceTool'])
 const WEB_TOOLS = new Set(['WebSearch', 'WebFetch'])
-const FREE_TOOLS = new Set(['TodoWrite', 'ToolSearch', 'ExitPlanMode', 'EnterPlanMode', 'TaskCreate', 'TaskUpdate', 'TaskList', 'TaskGet'])
+const FREE_TOOLS = new Set(['TodoWrite', 'ToolSearch', 'ExitPlanMode', 'EnterPlanMode', 'TaskCreate', 'TaskUpdate', 'TaskList', 'TaskGet', ASK_TOOL])
 const PATH_FIELDS: Record<string, string> = { Read: 'file_path', NotebookRead: 'notebook_path', LS: 'path', Glob: 'path', Grep: 'path' }
 const TOOL_LABELS: [Capability, string][] = [['read', 'project files'], ['edit', 'commands and file changes'], ['web', 'web search']]
 

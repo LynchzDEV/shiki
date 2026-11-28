@@ -23,6 +23,9 @@ import { PHASE1_ROLE, SHIKIDAN_BOT_ID, recordRecentBot, type Role } from './bots
 import { BOT_UNAVAILABLE, askRules, botRules, resolveBotTurn, type BotTurn } from './bot-turn'
 import { isLogEvent, mentionsLogEvent } from './log-events'
 import { turnToken } from './turn-tokens'
+import { askableBots } from './bot-asks'
+import type { BridgeAsk } from './ask-bot-tool'
+import { hiddenThread } from './threads'
 
 export const JOBS_FILE = 'jobs.jsonl'
 export const LOGS_DIR = 'logs'
@@ -739,7 +742,15 @@ export function createJobManager(options: JobManagerOptions = {}): JobManager {
     return params.askChat ?? jobs.get(params.threadRoot ?? '')?.askChat
   }
 
-  function chatSpawnContext(params: CreateJobParams, id: string, chatHomePath: string, turn: BotTurn | null): Partial<EngineResolverParams> {
+  async function chatAsk(params: CreateJobParams, id: string, turn: BotTurn | null, role: Role | null): Promise<BridgeAsk | undefined> {
+    if (params.purpose !== 'chat' || turn === null || role === null) return undefined
+    const root = params.threadRoot === undefined ? undefined : jobs.get(params.threadRoot)
+    if (hiddenThread({ ephemeral: params.ephemeral === true || root?.ephemeral === true ? true : undefined, askChat: askChatOf(params) })) return undefined
+    const bots = await askableBots(dir, turn.bot, role)
+    return bots.length === 0 ? undefined : { url: `http://127.0.0.1:${listenTarget().port}`, token: turnToken(id, await readApiToken()), bots }
+  }
+
+  function chatSpawnContext(params: CreateJobParams, id: string, chatHomePath: string, turn: BotTurn | null, ask: BridgeAsk | undefined): Partial<EngineResolverParams> {
     if (params.purpose !== 'chat') return {}
     const root = params.threadRoot === undefined ? undefined : jobs.get(params.threadRoot)
     const edit = params.edit ?? root?.edit ?? false
@@ -750,6 +761,7 @@ export function createJobManager(options: JobManagerOptions = {}): JobManager {
       coreRules: turn !== null && askChatOf(params) !== undefined ? askRules(turn, params.askerName ?? '') : botRules(chatRules({ chatId: params.threadRoot ?? id, home: chatHomePath, project, projects: turn?.guard?.projects ?? turn?.bot.projects ?? [], edit, memory: params.memory ?? '', engine: params.engine, model: typeof params.model === 'string' && params.model !== '' ? params.model : null }), turn),
       ...(turn?.guard ? { toolGuard: turn.guard } : {}),
       ...(turn === null ? {} : { botName: turn.bot.name }),
+      ...(ask === undefined ? {} : { ask }),
       ...(params.permissionMode === undefined ? {} : { permissionMode: params.permissionMode }),
       ...(params.forkSession === undefined ? {} : { forkSession: params.forkSession }),
       ...(params.resumeSessionAt === undefined ? {} : { resumeSessionAt: params.resumeSessionAt }),
@@ -821,7 +833,7 @@ export function createJobManager(options: JobManagerOptions = {}): JobManager {
 
     ensureDirsSync(dir, logsDir)
     const id = crypto.randomUUID()
-    const chatContext = chatSpawnContext(params, id, cwdCheck.path, turn)
+    const chatContext = chatSpawnContext(params, id, cwdCheck.path, turn, await chatAsk(params, id, turn, role))
     let spawnSpec: EngineSpawn
     try {
       spawnSpec = await resolver({

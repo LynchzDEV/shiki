@@ -51,6 +51,7 @@ function baseLaunch(overrides: Partial<BridgeLaunch> = {}): BridgeLaunch {
     claudePath: '/usr/bin/true',
     toolGuard: null,
     botName: null,
+    ask: null,
     ...overrides,
   }
 }
@@ -547,5 +548,42 @@ describe('bridge info lines', () => {
     })
     expect(code).toBe(0)
     expect(byType(h, 'skd_commands')).toHaveLength(0)
+  })
+})
+
+describe('ask tool', () => {
+  const ask = { url: 'http://127.0.0.1:7812', token: 'skt_token', bots: [{ id: 'super-dev', name: 'Super Dev', description: '' }] }
+  const optionsFor = async (launch: Partial<BridgeLaunch>): Promise<Options | undefined> => {
+    const captured: { options?: Options } = {}
+    await bridgeRun(baseLaunch(launch), harness(), recordingQuery([INIT, resultLine(false)], captured))
+    return captured.options
+  }
+
+  test('a launch that can ask registers the shiki server and allows the ask tool', async () => {
+    const talk = await optionsFor({ toolGuard: guardOf({}), ask })
+    expect(talk?.mcpServers?.shiki).toBeDefined()
+    expect(talk?.allowedTools).toEqual(['mcp__shiki__ask_bot'])
+    expect((await optionsFor({ toolGuard: guardOf({ read: 'allowed' }), ask }))?.allowedTools).toEqual(['Grep', 'Glob', 'mcp__shiki__ask_bot'])
+    expect((await optionsFor({ allowedTools: ['Bash(ls)'], ask }))?.allowedTools).toEqual(['Bash(ls)', 'mcp__shiki__ask_bot'])
+  })
+
+  test("a launch that can't ask has no MCP servers", async () => {
+    const options = await optionsFor({ allowedTools: ['Bash(ls)'] })
+    expect(options?.mcpServers).toBeUndefined()
+    expect(options?.allowedTools).toEqual(['Bash(ls)'])
+  })
+
+  test('the fake ask line calls the ask tool and returns its answer', async () => {
+    const h = harness()
+    const asked: Array<{ bot: string; question: string }> = []
+    const code = await bridgeRun(baseLaunch({ prompt: 'fixture:ask', ask }), h, fakeQuery(FIXTURES), {
+      tools: { ask_bot: async (args) => { asked.push(args); return { text: 'Mostly yes.', isError: false } } },
+    })
+    expect(code).toBe(0)
+    expect(asked).toEqual([{ bot: 'super-dev', question: 'What files are in the project?' }])
+    const results = byType(h, 'user').flatMap(line => (line.message as { content: Line[] }).content).filter(block => block.type === 'tool_result')
+    expect(results).toEqual([expect.objectContaining({ content: 'Mostly yes.', is_error: false })])
+    const uses = byType(h, 'assistant').flatMap(line => (line.message as { content: Line[] }).content).filter(block => block.type === 'tool_use')
+    expect(uses[0]).toMatchObject({ name: 'mcp__shiki__ask_bot', input: { bot: 'super-dev', question: 'What files are in the project?' } })
   })
 })

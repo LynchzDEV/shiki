@@ -41,6 +41,12 @@ describe('capability mapping', () => {
     expect(await decideTool(guard({ edit: 'allowed' }), tool, {})).toEqual({ decision: 'allow' })
   })
 
+  test('the ask tool is allowed for a Talk only bot', async () => {
+    const talkGuard = guard({ read: 'off' })
+    expect(await decideTool(talkGuard, 'mcp__shiki__ask_bot', { bot: 'x', question: 'y' })).toEqual({ decision: 'allow' })
+    expect((await decideTool(talkGuard, 'mcp__other__tool', {})).decision).toBe('deny')
+  })
+
   test('Task and mcp tools are denied without edit and allowed with it', async () => {
     for (const tool of ['Task', 'Agent', 'mcp__x__y']) {
       expect((await decideTool(guard(), tool, {})).decision).toBe('deny')

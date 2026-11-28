@@ -21,7 +21,8 @@ import { botUsableBy, createBotStore, readBotRecents, resolveBot, SHIKIDAN_BOT, 
 import { CHAT_RULES, CHAT_STYLE_RULES } from '../server/chat-profile'
 import { initScratchGitRepo, runGit } from './support/scratch-git-repo'
 import { executionPlan } from './support/execution-plan'
-import { BOTS_ASK_ONLY, OWN_CHAT_ONLY, turnPrincipal, turnToken } from '../server/turn-tokens'
+import { BOTS_ASK_ONLY, OWN_CHAT_ONLY, turnOf, turnPrincipal, turnToken } from '../server/turn-tokens'
+import { botsRoutes } from '../server/routes/bots'
 import { effectiveTools, readPolicy } from '../server/tool-policy'
 
 const echoResolver: EngineResolver = ({ prompt }) => ({ cmd: 'echo', args: [prompt], env: {} })
@@ -2401,6 +2402,44 @@ describe('bot turn tokens', () => {
     expect(reply.status).toBe(409)
     expect(await reply.json()).toEqual({ error: 'Only the bot that asked writes in this thread.' })
     expect((await (await app.handle(get(`/api/jobs/${ask.id}/thread`))).json()).canReply).toBe(false)
+  })
+
+  test('a chat turn whose bot can ask gets the ask tool with its turn token', async () => {
+    await createBotStore().save(superDev())
+    await createBotStore().save(bizGrill({ canAsk: ['super-dev'] }))
+    const calls: EngineResolverParams[] = []
+    const root = await startChat(createJobManager({ home: homedir() }), capturingResolver(calls), { bot: 'biz-grill' })
+    expect(calls[0]!.ask!.bots.map(bot => bot.id)).toEqual(['super-dev'])
+    expect(calls[0]!.ask!.url).toMatch(/^http:\/\/127\.0\.0\.1:\d+$/)
+    expect(turnOf(`Bearer ${calls[0]!.ask!.token}`, await readApiToken())).toBe(root.id)
+  })
+
+  test('a bot with nothing to ask gets no ask tool', async () => {
+    await createBotStore().save(bizGrill())
+    const calls: EngineResolverParams[] = []
+    await startChat(createJobManager({ home: homedir() }), capturingResolver(calls), { bot: 'biz-grill' })
+    expect(calls[0]!.ask).toBeUndefined()
+  })
+
+  test('a bot-to-bot turn never gets the ask tool', async () => {
+    await createBotStore().save(superDev({ canAsk: ['biz-grill'] }))
+    await createBotStore().save(bizGrill({ kind: 'general' }))
+    const manager = createJobManager({ home: homedir() })
+    const root = await startChat(manager, echoResolver)
+    const calls: EngineResolverParams[] = []
+    await askThread(manager, capturingResolver(calls), root.id)
+    expect(calls[0]!.ask).toBeUndefined()
+  })
+
+  test('a test chat never gets the ask tool', async () => {
+    await createBotStore().save(superDev())
+    const calls: EngineResolverParams[] = []
+    const manager = createJobManager({ home: homedir() })
+    const app = new Elysia().use(botsRoutes(manager, capturingResolver(calls)))
+    const started = await send(app, 'POST', '/api/bots/test', {}, { draft: bizGrill({ canAsk: ['super-dev'] }), message: 'hi', cwd: repo })
+    expect(started.status).toBe(200)
+    startedChats.push({ manager, id: ((await started.json()) as { id: string }).id })
+    expect(calls[0]!.ask).toBeUndefined()
   })
 })
 
