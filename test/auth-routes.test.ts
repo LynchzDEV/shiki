@@ -202,6 +202,17 @@ describe('the team mode switch', () => {
     expect((await authFile(team)).firstAdmin).toBe('u-1')
   })
 
+  test('only the real API token counts as the CLI when turning team mode on', async () => {
+    const team = await teamApp({ on: false })
+    const forged = await team.call('POST', '/api/auth/on', { bearer: 'not-the-token', body: { owner: 'aiko@kumo.co' } })
+    expect(forged.status).toBe(400)
+    expect(await forged.json()).toEqual({ error: 'Enter your email and password.' })
+    expect(team.team.mode().on).toBe(false)
+    expect((await team.call('POST', '/api/auth/on', { bearer: team.bearer, body: { owner: 'aiko@kumo.co' } })).status).toBe(200)
+    const on = (await auditLines(team)).filter(line => line.action === 'team-mode.on') as Array<{ actor?: string }>
+    expect(on.map(line => line.actor)).toEqual(['cli'])
+  })
+
   test('the CLI must name the owner while there is none', async () => {
     const team = await teamApp({ on: false })
     const refused = await team.call('POST', '/api/auth/on', { bearer: team.bearer, body: {} })

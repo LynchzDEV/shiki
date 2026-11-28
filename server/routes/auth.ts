@@ -1,6 +1,7 @@
 import { Elysia } from 'elysia'
 
 import { auditAuth, type AuthEvent } from '../audit-log'
+import { verifyBearerToken } from '../auth'
 import { ChangeUnconfirmed, ENTER_A_NAME, PluginDown, Refused, SIGN_IN_UNAVAILABLE, fitsOnOneLine, type PublicUser } from '../auth-plugin'
 import { gate, LOCAL_ONLY, principalOf, type Principal } from '../gate'
 import { closeAllUsers, closeSession, closeUser } from '../live-connections'
@@ -127,7 +128,7 @@ async function turnOn(team: Team, set: Set, request: Request, payload: Body): Pr
   if ((await team.installState()) !== 'ok') return answer(set, 409, PLUGIN_FIRST)
   const counts = await team.plugin().count().catch(() => null)
   if (counts === null) return answer(set, 409, PLUGIN_FIRST)
-  const fromCli = request.headers.has('authorization')
+  const fromCli = await verifyBearerToken(request.headers.get('authorization'))
   let firstAdmin = counts.admins === 0 ? null : team.mode().firstAdmin
   let browserAdmin: PublicUser | null = null
   if (counts.admins === 0 || !fromCli) {
