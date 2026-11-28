@@ -10,6 +10,8 @@ import { classicWorkflow } from './support/classic-workflow'
 import { createWorkflowRunner, LIVE_STATUSES, type WorkflowRunner } from '../server/workflow-runner'
 import { studioRoutes } from '../server/routes/studio'
 import { initScratchGitRepo } from './support/scratch-git-repo'
+import { ASKED_NO_JOBS, turnToken } from '../server/turn-tokens'
+import { readApiToken } from '../server/secrets'
 
 let dir: string, app: Elysia, manager: JobManager, runner: WorkflowRunner, repos: string[]
 beforeEach(async () => {
@@ -375,4 +377,19 @@ test('the default flow choice is AI design until a saved workflow is chosen, and
   expect((await (await get('/api/studio/workflows')).json()).design).toBe(false)
   expect((await request('/default', { design: true })).status).toBe(200)
   expect((await (await get('/api/studio/workflows')).json()).design).toBe(true)
+})
+
+test("a bot answering another bot can't start a Studio run; a chat turn still can", async () => {
+  const sleeping = () => ({ cmd: 'sleep', args: ['30'], env: {} })
+  const cwd = await scratchRepo()
+  const chat = await manager.createJob({ engine: 'claude', cwd, prompt: 'hi', label: 'Chat', purpose: 'chat' }, sleeping)
+  if (!chat.ok) throw new Error(chat.error)
+  const asked = await manager.createJob({ engine: 'claude', cwd, prompt: 'q', label: 'Asked Super Dev', purpose: 'chat', askChat: chat.job.id, askedBy: 'biz-grill', askTurn: chat.job.id, askerName: 'Biz grill' }, sleeping)
+  if (!asked.ok) throw new Error(asked.error)
+  app = new Elysia().use(studioRoutes(createWorkflowStore(dir), runner, undefined, undefined, () => manager.listJobs()))
+  const as = async (jobId: string) => ({ authorization: `Bearer ${turnToken(jobId, await readApiToken())}` })
+  const refused = await post('/api/studio/runs', await runBody('asked'), await as(asked.job.id))
+  expect(refused.status).toBe(403)
+  expect(await refused.json()).toEqual({ error: ASKED_NO_JOBS })
+  expect((await post('/api/studio/runs', await runBody('chat'), await as(chat.job.id))).status).toBe(200)
 })

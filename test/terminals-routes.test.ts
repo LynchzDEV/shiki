@@ -17,6 +17,7 @@ import { setAccess } from '../server/tool-policy'
 import { createTerminalLog } from '../server/terminal-log'
 import { createTerminalRegistry, type TerminalRegistry } from '../server/terminals'
 import { initScratchGitRepo } from './support/scratch-git-repo'
+import { TERMINALS_PEOPLE_ONLY } from '../server/turn-tokens'
 
 let configDir: string
 let repo: string
@@ -151,6 +152,23 @@ describe('PATCH /api/terminals/:id', () => {
     expect((await app.handle(request(`/api/terminals/${id}`, 'PATCH', LOCAL, {}))).status).toBe(400)
     expect((await app.handle(request('/api/terminals/nope', 'PATCH', LOCAL, { title: 'x' }))).status).toBe(404)
   })
+})
+
+test("a bot's turn token can't open, list, rename, close or drop files into terminals", async () => {
+  const app = buildApp()
+  const created = await app.handle(request('/api/terminals', 'POST', LOCAL, { engine: 'claude', cwd: repo }))
+  const { id } = (await created.json()) as { id: string }
+  const asBot = (path: string, method: string, body?: unknown) => new Request(`${LOCAL}${path}`, {
+    method,
+    headers: { authorization: `Bearer skt_${crypto.randomUUID()}_${'a'.repeat(64)}`, 'content-type': 'application/json' },
+    body: body === undefined ? undefined : JSON.stringify(body),
+  })
+  for (const [path, method, body] of [['/api/terminals', 'POST', { engine: 'claude', cwd: repo }], ['/api/terminals', 'GET'], [`/api/terminals/${id}`, 'PATCH', { title: 'x' }], [`/api/terminals/${id}`, 'DELETE'], ['/api/terminals/drops', 'POST', {}]] as const) {
+    const response = await app.handle(asBot(path, method, body))
+    expect(response.status, `${method} ${path}`).toBe(403)
+    expect(await response.json()).toEqual({ error: TERMINALS_PEOPLE_ONLY })
+  }
+  expect(registry.get(id)?.title).not.toBe('x')
 })
 
 describe('POST /api/terminals', () => {

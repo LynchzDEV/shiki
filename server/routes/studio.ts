@@ -14,6 +14,7 @@ import { eventStreamResponse, type RunEvents } from '../run-events'
 import { scopeSnapshot, versionView } from '../run-view'
 import type { JobRecord } from '../jobs'
 import { logEvent } from '../log-events'
+import { ASKED_NO_JOBS, turnPrincipal } from '../turn-tokens'
 
 const changeBody = z.object({ graph: z.unknown(), reason: z.string().trim().min(1).max(500), scopeGrew: z.boolean().optional() })
 const sessionBody = z.object({ chat: z.string().min(1).max(200).optional(), terminalId: identifier.optional(), version: z.number().int().min(1).optional() }).default({})
@@ -126,7 +127,12 @@ export function studioRoutes(store: WorkflowStore, runner: WorkflowRunner, build
     .get('/api/studio/runs', ({ query }) => ({ runs: runner.list()
       .filter(run => (!query.chat || run.chatId === query.chat) && (!query.terminal || run.terminalId === query.terminal))
       .map(run => ({ id: run.id, label: run.label, status: run.status, error: run.error, workflowName: run.workflow.name, revision: run.workflow.revision, currentNodeId: run.currentNodeId, workingNodeIds: run.tokens.filter(token => token.state === 'working').map(token => token.nodeId), createdAt: run.createdAt, origin: run.origin, pending: run.versions.some(version => version.state === 'pending') })) }))
-    .post('/api/studio/runs', ({ body, request }) => runner.start(body, { startedByUser: fromBrowser(request) }).then(publicRun))
+    .post('/api/studio/runs', async ({ body, request, set }) => {
+      const getJob = (id: string) => jobs?.().find(job => job.id === id)
+      const principal = await turnPrincipal(request, getJob)
+      if (principal !== null && principal !== 'invalid' && getJob(principal.turn)?.askChat !== undefined) { set.status = 403; return { error: ASKED_NO_JOBS } }
+      return runner.start(body, { startedByUser: fromBrowser(request) }).then(publicRun)
+    })
     .get('/api/studio/runs/:id', ({ params, set }) => {
       const run = runner.get(params.id)
       if (!run) { set.status = 404; return { error: 'Run not found' } }

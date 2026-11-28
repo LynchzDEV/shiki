@@ -1,5 +1,6 @@
 import { Elysia } from 'elysia'
 import { parseTranscript, readTranscriptTail, statTranscript, type TranscriptMessage } from '../session-transcript'
+import { TERMINALS_PEOPLE_ONLY, sentTurnToken } from '../turn-tokens'
 
 const transcriptCache = new Map<string, { key: string; messages: TranscriptMessage[] }>()
 
@@ -66,6 +67,11 @@ function terminalApi(registry: TerminalRegistry, helpers: TerminalHelpers): Elys
   const roleOf = helpers.roleOf ?? defaultRoleOf
   return new Elysia()
     .onBeforeHandle(requireLocal)
+    .onBeforeHandle(({ request, set }) => {
+      if (!sentTurnToken(request)) return
+      set.status = 403
+      return { error: TERMINALS_PEOPLE_ONLY }
+    })
     .post('/api/terminals', async ({ body, request, set }) => {
       if (!(await terminalAllowed(roleOf, request))) {
         set.status = 403
