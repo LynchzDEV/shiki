@@ -562,3 +562,13 @@ test('My bots empty points at the presets', async () => {
   mine.querySelector<HTMLButtonElement>('.bots-empty button')!.click()
   expect(doc.activeElement).toBe(rowOf('Biz preset').querySelector('.bots-actions button'))
 })
+
+test('with Shiki as the only bot, My bots empty points at New bot and offers no preset button that does nothing', async () => {
+  bots = BOTS.filter(entry => entry.id === 'shikidan')
+  await openBots()
+  const mine = sectionNamed('My bots')!
+  expect(mine.querySelector('.bots-empty p')?.textContent).toBe('Make one with New bot, or start a chat with a bot below.')
+  expect(mine.querySelector('.bots-empty button')).toBeNull()
+  expect(sectionNamed('Presets')).toBeUndefined()
+  expect(shown()).toEqual({ 'My bots': 'Only you can see these', 'General bots': ['Shiki'] })
+})

@@ -449,14 +449,15 @@ export function initBotsScreen(): void {
     } else if (empty) {
       const card = tag('div', 'bots-empty')
       const words = tag('span', '')
-      words.append(tag('strong', '', 'No bots of your own yet'), tag('p', '', 'Pick a preset below and make it yours, or start a chat with one directly.'))
+      const presets = bots.some(bot => bot.kind === 'preset')
+      words.append(tag('strong', '', 'No bots of your own yet'), tag('p', '', presets ? 'Pick a preset below and make it yours, or start a chat with one directly.' : 'Make one with New bot, or start a chat with a bot below.'))
       const browse = button('', 'search-icon', 'Browse presets', () => {
         const presets = host.querySelector<HTMLElement>('.bots-section[data-kind="preset"]')
         presets?.scrollIntoView({ behavior: 'smooth', block: 'start' })
         presets?.querySelector<HTMLElement>(phone.matches ? '.bots-tap' : '.bots-actions button')?.focus({ preventScroll: true })
       })
       browse.querySelector('svg')?.remove()
-      card.append(spirit({ kind: 'mochi', palette: 'sakura' }, 44, {}), words, browse)
+      card.append(spirit({ kind: 'mochi', palette: 'sakura' }, 44, {}), words, ...(presets ? [browse] : []))
       element.append(card)
     }
     return [element]
