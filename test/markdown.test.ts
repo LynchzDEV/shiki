@@ -137,7 +137,11 @@ describe('HTML previews in finished replies', () => {
     expect(first!.querySelector<HTMLElement>('pre.md-code')!.hidden).toBe(false)
     const run = first!.querySelector<HTMLButtonElement>('.code-head .preview-run')!
     expect([run.textContent, run.classList.contains('text-button')]).toEqual(['Run preview', true])
+    document.body.append(host)
+    run.focus()
     run.click()
+    expect(document.activeElement).toBe(first!.querySelector('.code-toggle'))
+    host.remove()
     expect(host.querySelectorAll('iframe')).toHaveLength(1)
     const frame = first!.querySelector('iframe')!
     expect([frame.getAttribute('sandbox'), frame.srcdoc]).toEqual(['allow-scripts', `<!doctype html>${CSP}${page}\n`])

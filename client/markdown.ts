@@ -55,7 +55,7 @@ function wrapHtmlPreview(pre: HTMLElement, mode: HtmlPreview): void {
   run.type = 'button'
   run.className = 'text-button preview-run'
   run.textContent = 'Run preview'
-  run.onclick = () => { run.remove(); addPreview(card, pre) }
+  run.onclick = () => { run.remove(); addPreview(card, pre); card.querySelector<HTMLButtonElement>('.code-toggle')!.focus() }
   card.querySelector('.copy-button')!.before(run)
 }
 
