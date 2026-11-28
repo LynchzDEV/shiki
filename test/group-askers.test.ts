@@ -241,6 +241,23 @@ describe('stop', () => {
     expect((await t.call('POST', `/api/jobs/${second}/kill`, { cookie: await t.as('aiko') })).status).toBe(200)
   })
 
+  test('stop clears a round whose next speaker can not start, so later messages flow', async () => {
+    const t = await setup()
+    const chat = await startGroupChat(t, 'ken', '@Market research @Biz grill bot fixture:hold')
+    await until(async () => t.team.getJob(chat)?.pid ? true : undefined, 'the first turn to run')
+    t.fake.users.delete('u-4')
+    t.team.users.drop('u-4')
+    process.kill(t.team.getJob(chat)!.pid!, 'SIGKILL')
+    await until(async () => t.team.getJob(chat)?.status === 'running' ? undefined : true, 'the first turn to end')
+    await until(async () => (await allJobs(t)).some(job => job.threadRoot === chat && job.status === 'running') ? undefined : true, 'the round to stall')
+    expect(t.team.getJob(chat)?.queueBots).toEqual(['b'])
+    expect((await t.call('POST', `/api/jobs/${chat}/reply`, { cookie: await t.as('lena'), body: { message: '@Super Dev lena question' } })).status).toBe(202)
+    expect(await (await t.call('POST', `/api/jobs/${chat}/kill`, { cookie: await t.as('ravi') })).json()).toEqual({ error: 'job not found' })
+    expect(await (await t.call('POST', `/api/jobs/${chat}/kill`, { cookie: await t.as('mai') })).json()).toEqual({ ok: true })
+    expect(t.team.getJob(chat)?.queueBots).toEqual([])
+    await until(async () => (await allJobs(t)).some(job => job.threadRoot === chat && job.said?.text === '@Super Dev lena question') ? true : undefined, "Lena's message to be answered")
+  }, 30_000)
+
   test('stop clears the round before the kill', async () => {
     const t = await setup()
     const chat = await startGroupChat(t, 'mai', '@Market research @Biz grill bot fixture:hold')

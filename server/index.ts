@@ -440,7 +440,7 @@ export async function createApp(options: AppOptions = {}): Promise<Elysia> {
     .use(usersRoutes(team, { manager: jobManager, registry: terminalRegistry, asks: botAsks, queue: chatQueue, groups }))
     .use(quotaRoutes({ externalSessions: () => externalSessionsCache.get() }))
     .use(metaRoutes(jobManager))
-    .use(jobsRoutes(jobManager, resolver, { queue: chatQueue, terminals: terminalRegistry, attention, knownDirectories, asks: botAsks, groups, onQueued: chatId => { void chatFlusher.kick(chatId).catch(error => console.error('Chat queue failed', error)) } }))
+    .use(jobsRoutes(jobManager, resolver, { queue: chatQueue, terminals: terminalRegistry, attention, knownDirectories, asks: botAsks, groups, onQueued: chatId => { void chatFlusher.kick(chatId).catch(error => console.error('Chat queue failed', error)) }, onRoundEnded: chatId => chatFlusher.endRound(chatId) }))
     .use(groupsRoutes({ groups, bots: groupParts.bots, flush: groupFlush, team: () => team }))
     .use(botsRoutes(jobManager, resolver, knownDirectories, botAsks, endDevTerminals))
     .use(botAsksRoutes(jobManager, botAsks, groups))

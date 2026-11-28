@@ -48,6 +48,7 @@ export type ChatFlusherOptions = {
 
 export type ChatFlusher = {
   kick(chatId: string): Promise<void>
+  endRound(chatId: string): Promise<void>
   onAgentSettled(record: JobRecord): Promise<void>
   onRunSettled(run: WorkflowRun): Promise<void>
   onSessionStep(run: WorkflowRun): Promise<void>
@@ -192,11 +193,16 @@ export function createChatFlusher(manager: JobManager, resolver: EngineResolver,
   const settledBeforeBoot = (pending: Pending): boolean => pending.startedAt < bootAt
   const labels = (items: readonly Pending[]): string => items.map((item) => item.label).join(', ')
 
-  const kick = (chatId: string): Promise<void> => {
-    const next = (chains.get(chatId) ?? Promise.resolve()).then(() => flush(chatId)).catch((error) => console.error(`chat queue for ${chatId} failed`, error))
+  const inChain = (chatId: string, work: () => Promise<void>): Promise<void> => {
+    const next = (chains.get(chatId) ?? Promise.resolve()).then(work).catch((error) => console.error(`chat queue for ${chatId} failed`, error))
     chains.set(chatId, next)
     return next
   }
+  const kick = (chatId: string): Promise<void> => inChain(chatId, () => flush(chatId))
+  const endRound = (chatId: string): Promise<void> => inChain(chatId, async () => {
+    await manager.updateJob(chatId, { queueBots: [] })
+    await flush(chatId)
+  })
 
   const needsYouNotice = async (root: JobRecord, reports: readonly Reported[]): Promise<void> => {
     const needing = reports.filter(({ report }) => report.needsYou).map(({ pending }) => pending.label)
@@ -297,6 +303,7 @@ export function createChatFlusher(manager: JobManager, resolver: EngineResolver,
 
   return {
     kick,
+    endRound,
     onAgentSettled(record) {
       if (!record.chatId || record.workflowRunId) return Promise.resolve()
       return kick(record.chatId)
