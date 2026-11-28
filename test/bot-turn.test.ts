@@ -76,6 +76,12 @@ describe('botRules', () => {
     expect(botRules(RULES, turn('Grill my pitch.', tools(false, false, true)))).not.toContain('ask_bot')
   })
 
+  test('a guarded bot with projects that can ask gets its projects, then its tools with the ask line', () => {
+    const askable = [{ id: 'super-dev', name: 'Super Dev', description: '' }]
+    const reader = turn('Read my notes.', tools(true, false, false), false, false, [KT])
+    expect(botRules(RULES, reader, askable)).toBe(`${NAME}\n\nRead my notes.\n\n${projectsBlock([KT])}\n\nYour only tool is project files.\nTo ask another bot, use the ask_bot tool.\n\n${CHAT_STYLE_RULES}`)
+  })
+
   test('the real chat rules no longer call every bot the system chat, and every turn names its bot exactly once', () => {
     const rules = chatRules({ chatId: 'c', home: '/home/a/work', project: null, edit: false, memory: '' })
     expect(CHAT_RULES).not.toContain('system chat')
