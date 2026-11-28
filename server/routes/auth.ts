@@ -8,6 +8,7 @@ import { localRequestAllowed, peerAddress } from '../local-access'
 import { Busy, type LoginTry } from '../login-limit'
 import { readApiToken } from '../secrets'
 import { clearedCookie, loginOf, sessionCookie } from '../sessions'
+import { PEOPLE_LOCKED, turnPrincipal } from '../turn-tokens'
 import { nameFromEmail, type Team } from '../team'
 import { mayOpenTerminal, readPolicy } from '../tool-policy'
 
@@ -29,7 +30,7 @@ type Checked = { user: PublicUser } | { user: null; locked: boolean } | { failur
 const bodyOf = (body: unknown): Body => (typeof body === 'object' && body !== null ? body as Body : {})
 const text = (value: unknown): string | null => (typeof value === 'string' && value !== '' ? value : null)
 const userView = (user: PublicUser) => ({ id: user.id, name: user.name, email: user.email, role: user.role })
-const actorOf = (principal: Principal): string => principal.via === 'token' ? 'cli' : principal.via === 'open' ? 'local' : principal.userId ?? 'local'
+export const actorOf = (principal: Principal): string => principal.via === 'token' ? 'cli' : principal.via === 'open' ? 'local' : principal.userId ?? 'local'
 const audit = (event: AuthEvent) => auditAuth(event).catch(error => console.error('Auth audit failed', error))
 
 function answer(set: Set, status: number, error: string, extra: Record<string, unknown> = {}) {
@@ -42,8 +43,10 @@ function tooManyTries(set: Set, seconds: number) {
   return answer(set, 429, 'too many tries', { retryAfter: seconds })
 }
 
-function writeFailure(set: Set, error: unknown) {
-  if (error instanceof Refused) return answer(set, error.code === 'email-taken' ? 409 : 400, error.message, error.field === undefined ? {} : { field: error.field })
+const REFUSAL_STATUS: Partial<Record<Refused['code'], number>> = { 'email-taken': 409, 'last-admin': 409, 'not-found': 404 }
+
+export function writeFailure(set: Set, error: unknown) {
+  if (error instanceof Refused) return answer(set, REFUSAL_STATUS[error.code] ?? 400, error.message, error.field === undefined ? {} : { field: error.field })
   if (error instanceof ChangeUnconfirmed) return answer(set, 503, error.message)
   if (error instanceof PluginDown) return answer(set, 503, SIGN_IN_UNAVAILABLE)
   throw error
@@ -207,6 +210,8 @@ async function changePassword(team: Team, set: Set, request: Request, principal:
   return { user: userView(fresh) }
 }
 
+const byBot = async (team: Team, request: Request): Promise<boolean> => (await turnPrincipal(request, team.getJob)) !== null
+
 export function authRoutes(team: Team): Elysia {
   const gated = new Elysia()
     .onBeforeHandle(gate)
@@ -235,8 +240,8 @@ export function authRoutes(team: Team): Elysia {
       sessions: team.sessions.count(),
       firstAdmin: team.mode().firstAdmin,
     }))
-    .post('/api/auth/on', ({ body, request, set }) => turnOn(team, set, request, bodyOf(body)))
-    .post('/api/auth/off', ({ request, set }) => turnOff(team, set, request, actorOf(principalOf(request))))
+    .post('/api/auth/on', async ({ body, request, set }) => await byBot(team, request) ? answer(set, 403, PEOPLE_LOCKED) : turnOn(team, set, request, bodyOf(body)))
+    .post('/api/auth/off', async ({ request, set }) => await byBot(team, request) ? answer(set, 403, PEOPLE_LOCKED) : turnOff(team, set, request, actorOf(principalOf(request))))
     .post('/api/auth/password', ({ body, request, set }) => changePassword(team, set, request, principalOf(request), bodyOf(body)))
   return new Elysia().use(loginRoute(team)).use(gated) as unknown as Elysia
 }

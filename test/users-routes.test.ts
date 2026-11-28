@@ -1,0 +1,269 @@
+import { afterEach, describe, expect, test } from 'bun:test'
+import { readFile } from 'node:fs/promises'
+import { join } from 'node:path'
+
+import type { JobRecord } from '../server/jobs'
+import { CLOSE_SIGNED_OUT } from '../server/routes/terminals'
+import { turnToken } from '../server/turn-tokens'
+import { closeTeamApps, teamApp, type TeamApp } from './support/team-app'
+
+afterEach(closeTeamApps)
+
+type Init = { cookie?: string; bearer?: string }
+type UserRow = { id: string; name: string; email: string; role: string; tempPassword: boolean; chats: number; lastActive: number | null }
+
+const PASSWORDS = { aiko: 'long-password-1', mai: 'long-password-2', ravi: 'long-password-3', kenji: 'long-password-4', lena: 'long-password-5' }
+const signInAs = (team: TeamApp, who: keyof typeof PASSWORDS) => team.signIn(`${who}@kumo.co`, PASSWORDS[who])
+
+const botBody = (name: string, extra: Record<string, unknown>) => ({
+  name, description: '', presetId: null, look: { kind: 'mochi', palette: 'sky' }, engine: 'claude', model: null, allowedModels: [], instructions: '',
+  starters: [], projects: [], roles: [], canAsk: [], limits: { maxRunMinutes: 5, answersPerDay: 0, generalAsks: 3 }, tools: { read: false, edit: false, web: false }, ...extra,
+})
+
+async function makeBot(team: TeamApp, init: Init, name: string, extra: Record<string, unknown>): Promise<string> {
+  const response = await team.call('POST', '/api/bots', { ...init, body: botBody(name, extra) })
+  expect(response.status).toBe(200)
+  return ((await response.json()) as { bot: { id: string } }).bot.id
+}
+
+async function startChat(team: TeamApp, init: Init, prompt = 'hi', extra: Record<string, unknown> = {}): Promise<JobRecord> {
+  const response = await team.call('POST', '/api/jobs', { ...init, body: { purpose: 'chat', engine: 'claude', cwd: team.home, prompt, ...extra } })
+  expect(response.status).toBe(200)
+  return await response.json() as JobRecord
+}
+
+const usersOf = async (team: TeamApp) => await (await team.call('GET', '/api/users', { bearer: team.bearer })).json() as { users: UserRow[]; removed: Array<{ id: string; name: string }> }
+
+async function streamEnds(response: Response): Promise<boolean> {
+  const reader = response.body!.getReader()
+  await reader.read()
+  return Promise.race([(async () => { while (!(await reader.read()).done) {} return true })(), Bun.sleep(2000).then(() => false)])
+}
+
+describe('users routes', () => {
+  test("list counts each person's chats and last active", async () => {
+    const team = await teamApp()
+    const target = await makeBot(team, { bearer: team.bearer }, 'Asked', { kind: 'general', roles: ['admin', 'biz'] })
+    const mai = await signInAs(team, 'mai')
+    const first = await startChat(team, { cookie: mai }, 'fixture:slow')
+    await startChat(team, { cookie: mai })
+    const asked = await team.call('POST', '/api/bots/ask', { bearer: turnToken(first.id, team.bearer), body: { bot: target, question: 'hello?' } })
+    expect(asked.status).toBe(200)
+    const preset = await makeBot(team, { bearer: team.bearer }, 'Helper', { kind: 'preset', roles: ['biz'] })
+    expect((await team.call('POST', '/api/bots/test', { cookie: mai, body: { draft: botBody('Draft', { kind: 'personal', presetId: preset }), message: 'hi' } })).status).toBe(200)
+    const row = (await usersOf(team)).users.find(user => user.id === 'u-2')!
+    expect(row.chats).toBe(2)
+    expect(row.lastActive).toBe(team.clock.now)
+    expect((await usersOf(team)).users.find(user => user.id === 'u-3')!.lastActive).toBeNull()
+    await team.call('POST', `/api/jobs/${first.id}/kill`, { bearer: team.bearer })
+  })
+
+  test('add answers the user and audits user.add', async () => {
+    const team = await teamApp()
+    const added = await team.call('POST', '/api/users', { bearer: team.bearer, body: { name: 'Jun Mori', email: 'jun@kumo.co', role: 'biz', password: 'plum-river-48' } })
+    expect(added.status).toBe(200)
+    expect(((await added.json()) as { user: UserRow }).user).toMatchObject({ email: 'jun@kumo.co', role: 'biz', tempPassword: true })
+    const audit = await readFile(join(team.dir, 'queue-audit', '_auth.jsonl'), 'utf8')
+    const line = audit.split('\n').filter(Boolean).map(entry => JSON.parse(entry) as { action: string; target?: string }).find(entry => entry.action === 'user.add')
+    expect(line?.target).toBe('jun@kumo.co')
+    expect(audit).not.toContain('plum-river-48')
+  })
+
+  test('a used email is 409 on the email field', async () => {
+    const team = await teamApp()
+    const taken = await team.call('POST', '/api/users', { bearer: team.bearer, body: { name: 'Mai Again', email: 'mai@kumo.co', role: 'biz', password: 'plum-river-48' } })
+    expect(taken.status).toBe(409)
+    expect(await taken.json()).toEqual({ error: 'mai@kumo.co already has an account.', field: 'email' })
+  })
+
+  test('the password route answers a generated password', async () => {
+    const team = await teamApp()
+    expect(await (await team.call('GET', '/api/users/password', { bearer: team.bearer })).json()).toEqual({ password: 'plum-river-48' })
+  })
+
+  test('impact names the bots that stop working', async () => {
+    const team = await teamApp()
+    const preset = await makeBot(team, { bearer: team.bearer }, 'PO helper', { kind: 'preset', roles: ['po'] })
+    const lena = await signInAs(team, 'lena')
+    const scribe = await makeBot(team, { cookie: lena }, 'Sprint scribe', { kind: 'personal', presetId: preset })
+    await startChat(team, { cookie: lena })
+    const impact = await team.call('GET', '/api/users/u-5/impact?role=dev', { bearer: team.bearer })
+    expect(await impact.json()).toEqual({ stops: [{ id: scribe, name: 'Sprint scribe', preset: 'PO helper' }], chats: 1 })
+    expect(await (await team.call('GET', '/api/users/u-5/impact?role=po', { bearer: team.bearer })).json()).toEqual({ stops: [], chats: 1 })
+  })
+
+  test('the last admin cannot be demoted', async () => {
+    const team = await teamApp({ on: false, seed: [{ name: 'Aiko Sato', email: 'aiko@kumo.co', role: 'admin', password: 'long-password-1' }, { name: 'Mai Tan', email: 'mai@kumo.co', role: 'biz', password: 'long-password-2' }] })
+    const refused = await team.call('PUT', '/api/users/u-1/role', { bearer: team.bearer, body: { role: 'biz' } })
+    expect(refused.status).toBe(409)
+    expect(await refused.json()).toEqual({ error: 'Make someone else admin first.' })
+  })
+
+  test('the owner cannot be demoted or removed', async () => {
+    const team = await teamApp()
+    const kenji = await signInAs(team, 'kenji')
+    for (const [method, path, body] of [['PUT', '/api/users/u-1/role', { role: 'biz' }], ['DELETE', '/api/users/u-1', undefined]] as const) {
+      const refused = await team.call(method, path, { cookie: kenji, ...(body === undefined ? {} : { body }) })
+      expect(refused.status).toBe(409)
+      expect(await refused.json()).toEqual({ error: 'The owner stays admin.' })
+    }
+  })
+
+  test('a role change takes effect on the next request', async () => {
+    const team = await teamApp()
+    const mai = await signInAs(team, 'mai')
+    expect(((await (await team.call('GET', '/api/auth/me', { cookie: mai })).json()) as { role: string }).role).toBe('biz')
+    const changed = await team.call('PUT', '/api/users/u-2/role', { bearer: team.bearer, body: { role: 'dev' } })
+    expect(changed.status).toBe(200)
+    expect(((await (await team.call('GET', '/api/auth/me', { cookie: mai })).json()) as { role: string }).role).toBe('dev')
+  })
+
+  test("a reset ends the person's open stream and sessions", async () => {
+    const team = await teamApp()
+    const mai = await signInAs(team, 'mai')
+    const chat = await startChat(team, { cookie: mai })
+    const stream = await team.call('GET', `/api/jobs/${chat.id}/stream`, { cookie: mai })
+    expect(stream.status).toBe(200)
+    await team.call('GET', '/api/users/password', { bearer: team.bearer })
+    const ending = streamEnds(stream)
+    const reset = await team.call('POST', '/api/users/u-2/reset', { bearer: team.bearer, body: {} })
+    expect(reset.status).toBe(200)
+    expect(((await reset.json()) as { password?: string }).password).toBe('cedar-lamp-17')
+    expect(await ending).toBe(true)
+    expect((await team.call('GET', '/api/auth/me', { cookie: mai })).status).toBe(401)
+  })
+
+  test('a reset with a chosen password does not echo it', async () => {
+    const team = await teamApp()
+    const reset = await team.call('POST', '/api/users/u-2/reset', { bearer: team.bearer, body: { password: 'a-much-longer-password' } })
+    expect(reset.status).toBe(200)
+    expect(Object.hasOwn(await reset.json() as object, 'password')).toBe(false)
+    expect(await team.signIn('mai@kumo.co', 'a-much-longer-password')).toContain('skd_session=')
+  })
+
+  test('you cannot remove yourself', async () => {
+    const team = await teamApp()
+    const refused = await team.call('DELETE', '/api/users/u-1', { cookie: await signInAs(team, 'aiko') })
+    expect(refused.status).toBe(409)
+    expect(await refused.json()).toEqual({ error: 'You can’t remove yourself.' })
+  })
+
+  test('removing a person removes their personal bots, keeps their chats and remembers their name', async () => {
+    const team = await teamApp()
+    const preset = await makeBot(team, { bearer: team.bearer }, 'PO helper', { kind: 'preset', roles: ['po'] })
+    const lena = await signInAs(team, 'lena')
+    const bots = [await makeBot(team, { cookie: lena }, 'One', { kind: 'personal', presetId: preset }), await makeBot(team, { cookie: lena }, 'Two', { kind: 'personal', presetId: preset })]
+    const chat = await startChat(team, { cookie: lena })
+    const removed = await team.call('DELETE', '/api/users/u-5', { bearer: team.bearer })
+    expect(removed.status).toBe(200)
+    expect(((await removed.json()) as { removedBots: string[] }).removedBots.sort()).toEqual(bots.sort())
+    expect((await team.call('GET', `/api/jobs/${chat.id}/thread`, { bearer: team.bearer })).status).toBe(200)
+    expect((await usersOf(team)).removed).toEqual([expect.objectContaining({ id: 'u-5', name: 'Lena Park' })])
+    const reply = await team.call('POST', `/api/jobs/${chat.id}/reply`, { bearer: team.bearer, body: { message: 'hi' } })
+    expect(await reply.json()).toEqual({ error: 'Only Lena can reply.' })
+    expect((await team.call('GET', '/api/auth/me', { cookie: lena })).status).toBe(401)
+  })
+
+  test("a bot turn in an admin's chat can read people but not change them", async () => {
+    const team = await teamApp()
+    const chat = await startChat(team, { bearer: team.bearer }, 'fixture:slow')
+    const bot = { bearer: turnToken(chat.id, team.bearer) }
+    expect((await team.call('GET', '/api/users', bot)).status).toBe(200)
+    const changes: Array<[string, string, Record<string, unknown> | undefined]> = [
+      ['GET', '/api/users/password', undefined],
+      ['POST', '/api/users', { name: 'Jun Mori', email: 'jun@kumo.co', role: 'admin', password: 'plum-river-48' }],
+      ['PUT', '/api/users/u-2/role', { role: 'admin' }],
+      ['POST', '/api/users/u-2/reset', {}],
+      ['DELETE', '/api/users/u-2', undefined],
+      ['POST', '/api/auth/off', undefined],
+      ['POST', '/api/auth/on', { owner: 'aiko@kumo.co' }],
+    ]
+    for (const [method, path, body] of changes) {
+      const refused = await team.call(method, path, { ...bot, ...(body === undefined ? {} : { body }) })
+      expect(refused.status).toBe(403)
+      expect(await refused.json()).toEqual({ error: "Bots can't add, change or remove people, or turn team mode on or off. Ask an admin to do it in Users or with shiki users." })
+    }
+    expect(team.fake.users.get('u-2')?.role).toBe('biz')
+    expect(team.team.mode().on).toBe(true)
+    await team.call('POST', `/api/jobs/${chat.id}/kill`, { bearer: team.bearer })
+  })
+
+  test('the auth plugin cannot be called over HTTP', async () => {
+    const team = await teamApp()
+    const refused = await team.call('POST', '/api/plugins/auth/call', { bearer: team.bearer, body: { method: 'users.list' } })
+    expect(refused.status).toBe(403)
+    expect(await refused.json()).toEqual({ error: 'Manage people with shiki users.' })
+  })
+
+  test('members cannot reach users', async () => {
+    const team = await teamApp()
+    expect((await team.call('GET', '/api/users', { cookie: await signInAs(team, 'mai') })).status).toBe(403)
+  })
+
+  test('with team mode off, users routes work once the plugin is on', async () => {
+    const team = await teamApp({ on: false })
+    expect((await team.call('GET', '/api/users', {})).status).toBe(200)
+    team.fake.disable()
+    const refused = await team.call('GET', '/api/users', {})
+    expect(refused.status).toBe(409)
+    expect(await refused.json()).toEqual({ error: 'Install and turn on the sign-in plugin first.' })
+  })
+})
+
+describe('removal and role changes end live access', () => {
+  type Socket = { opened: Promise<void>; closed: Promise<number> }
+
+  function openSocket(port: number, id: string, cookie: string): Socket {
+    const socket = new WebSocket(`ws://127.0.0.1:${port}/ws/terminal/${id}`, { headers: { host: `127.0.0.1:${port}`, origin: `http://127.0.0.1:${port}`, cookie } } as unknown as string[])
+    let resolveClosed: (code: number) => void = () => {}
+    const closed = new Promise<number>(resolve => { resolveClosed = resolve })
+    const opened = new Promise<void>((resolve, reject) => {
+      socket.addEventListener('open', () => resolve())
+      socket.addEventListener('error', () => reject(new Error('socket errored before open')))
+    })
+    socket.addEventListener('close', event => resolveClosed(event.code))
+    return { opened, closed }
+  }
+
+  async function raviWithTerminal(team: TeamApp) {
+    await team.call('PUT', '/api/policy', { bearer: team.bearer, body: { role: 'dev', tool: 'terminal', access: 'allowed' } })
+    const listening = team.app.listen({ hostname: '127.0.0.1', port: 0 })
+    const ravi = await signInAs(team, 'ravi')
+    const terminal = ((await (await team.call('POST', '/api/terminals', { cookie: ravi, body: { engine: 'claude', cwd: team.home } })).json()) as { id: string }).id
+    const socket = openSocket(listening.server!.port!, terminal, ravi)
+    await socket.opened
+    return { listening, ravi, terminal, socket }
+  }
+
+  const terminalIds = async (team: TeamApp) => ((await (await team.call('GET', '/api/terminals', { bearer: team.bearer })).json()) as { sessions: Array<{ id: string }> }).sessions.map(item => item.id)
+
+  test('removing a person ends their stream, socket, terminals and turns', async () => {
+    const team = await teamApp()
+    const { listening, ravi, terminal, socket } = await raviWithTerminal(team)
+    try {
+      const chat = await startChat(team, { cookie: ravi }, 'fixture:slow')
+      const stream = await team.call('GET', `/api/jobs/${chat.id}/stream`, { cookie: ravi })
+      const ending = streamEnds(stream)
+      expect((await team.call('DELETE', '/api/users/u-3', { bearer: team.bearer })).status).toBe(200)
+      expect(await ending).toBe(true)
+      expect(await socket.closed).toBe(CLOSE_SIGNED_OUT)
+      expect(await terminalIds(team)).not.toContain(terminal)
+      const turn = ((await (await team.call('GET', `/api/jobs?chat=${chat.id}`, { bearer: team.bearer })).json()) as { jobs: JobRecord[] }).jobs.find(job => job.id === chat.id)
+      expect(turn?.status).not.toBe('running')
+    } finally {
+      void listening.stop(true)
+    }
+  })
+
+  test('a role change away from Dev ends their terminals', async () => {
+    const team = await teamApp()
+    const { listening, terminal, socket } = await raviWithTerminal(team)
+    try {
+      expect((await team.call('PUT', '/api/users/u-3/role', { bearer: team.bearer, body: { role: 'biz' } })).status).toBe(200)
+      expect(await socket.closed).toBe(CLOSE_SIGNED_OUT)
+      expect(await terminalIds(team)).not.toContain(terminal)
+    } finally {
+      void listening.stop(true)
+    }
+  })
+})

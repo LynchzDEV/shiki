@@ -18,6 +18,7 @@
     "server/live-connections.ts",
     "server/login-limit.ts",
     "server/ownership.ts",
+    "server/removed-users.ts",
     "server/routes/auth.ts",
     "server/sessions.ts",
     "server/team-mode.ts",

@@ -3,7 +3,8 @@ import { join, resolve } from 'node:path'
 import { Elysia } from 'elysia'
 
 import type { GuardContext } from '../auth'
-import { gate } from '../gate'
+import { currentTeam, gate } from '../gate'
+import { NO_PLUGIN_CALLS } from './users'
 import { peerAddress, trustedHostRequest } from '../local-access'
 import { validateWorkspaceCwd } from '../workspace'
 import { ContextTooLarge, writeContextFile } from '../plugins/context-files'
@@ -182,6 +183,7 @@ export function pluginsRoutes(deps: { installer?: Installer; runtimes?: Runtimes
       }
     })
     .post('/api/plugins/:id/call', async ({ params, body, set }) => {
+      if (params.id === (currentTeam()?.mode().plugin ?? 'auth')) { set.status = 403; return { error: NO_PLUGIN_CALLS } }
       const installed = await getInstalled(params.id)
       if (installed === null) { set.status = 404; return { error: 'That plugin is not installed' } }
       if (!installed.enabled) { set.status = 409; return { error: 'This plugin is turned off' } }

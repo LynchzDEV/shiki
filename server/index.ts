@@ -81,6 +81,7 @@ import { pageViewer, useTeam } from './gate'
 import { authRoutes } from './routes/auth'
 import { SignInPage, type SignInBanner } from './views/sign-in'
 import { createTeam } from './team'
+import { usersRoutes } from './routes/users'
 import { ownerOf, pingsServerOwner, recentsKey } from './ownership'
 import { revokeTerminal } from './live-connections'
 
@@ -410,6 +411,7 @@ export async function createApp(options: AppOptions = {}): Promise<Elysia> {
     .use(retiredPageRedirects())
     .use(healthApi())
     .use(authRoutes(team))
+    .use(usersRoutes(team, { manager: jobManager, registry: terminalRegistry, asks: botAsks }))
     .use(quotaRoutes({ externalSessions: () => externalSessionsCache.get() }))
     .use(metaRoutes(jobManager))
     .use(jobsRoutes(jobManager, resolver, { queue: chatQueue, terminals: terminalRegistry, attention, knownDirectories, asks: botAsks }))

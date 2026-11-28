@@ -2,6 +2,7 @@ import type { AttentionItem } from './attention'
 import { botUsableBy, type Bot } from './bots'
 import { currentTeam, principalOf, type Principal } from './gate'
 import type { JobRecord } from './jobs'
+import { readRemovedUsers } from './removed-users'
 import { threadRootOf } from './threads'
 
 export const LEGACY_BOT_OWNER = 'owner'
@@ -40,7 +41,8 @@ export function isMember(principal: Principal): boolean {
 }
 
 export async function onlyOwnerCanReply(owner: string | null): Promise<string> {
-  const name = owner === null ? null : await currentTeam()?.userName(owner)
+  const team = currentTeam()
+  const name = owner === null ? null : await team?.userName(owner) ?? (await readRemovedUsers(team?.dir))[owner]?.name
   return `Only ${name?.split(' ')[0] ?? 'its owner'} can reply.`
 }
 
