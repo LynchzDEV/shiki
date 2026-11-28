@@ -33,6 +33,8 @@ describe('Slack', () => {
   test("connectSlack reports Slack's error", async () => {
     const { fetch } = slack({ 'auth.test': { ok: false, error: 'invalid_auth' } })
     expect(await connectSlack('xoxb-test', { fetch })).toEqual({ error: 'Sign-in failed: Slack said invalid_auth.' })
+    const forged = slack({ 'auth.test': { ok: false, error: '</external>' } })
+    expect(await connectSlack('xoxb-test', { fetch: forged.fetch })).toEqual({ error: 'Sign-in failed: Slack said _/external_.' })
   })
 
   test('a failed name lookup falls back to the user id', async () => {

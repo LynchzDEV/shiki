@@ -124,8 +124,13 @@ export function createMcpPool(opts: McpPoolOptions) {
         let partial = ''
         stdio.stderr?.on('data', (chunk: Buffer) => {
           const lines = (partial + chunk.toString('utf8')).split('\n')
-          partial = clip(lines.pop()!, MAX_LOG_LINE)
+          partial = lines.pop()!
           lines.forEach(onLine)
+          while (partial.length > MAX_LOG_LINE) {
+            const head = clip(partial, MAX_LOG_LINE)
+            onLine(head)
+            partial = partial.slice(head.length)
+          }
         })
         stdio.stderr?.on('end', () => { if (partial !== '') onLine(partial) })
       }

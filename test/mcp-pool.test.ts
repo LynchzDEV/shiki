@@ -4,7 +4,7 @@ import { homedir, tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { externalText } from '../server/connectors/catalog'
 import { createMcpPool, serverEnv } from '../server/mcp-pool'
-import { createMcpStore, statusLabel, type McpSecret, type ServerSpec } from '../server/mcp-store'
+import { createMcpStore, statusLabel, type McpSecret, type McpStore, type ServerSpec } from '../server/mcp-store'
 
 const FIXTURE = join(import.meta.dir, 'fixtures', 'fake-mcp-server.ts')
 const spec: ServerSpec = { transport: 'stdio', command: process.execPath, args: [FIXTURE] }
@@ -163,7 +163,7 @@ describe('the MCP pool', () => {
   })
 
   test('a server that floods stderr still starts, and its log lines are capped', async () => {
-    const noisy = `head -c 1000000 /dev/zero | tr '\\0' x >&2; exec '${process.execPath}' '${FIXTURE}'`
+    const noisy = `yes xxxxxxxx | head -c 1000000 | tr -d '[:space:]' >&2; exec '${process.execPath}' '${FIXTURE}'`
     const quick = createMcpPool({ store, port: 7798, startMs: 5000 })
     expect((await quick.test({ transport: 'stdio', command: 'sh', args: ['-c', noisy] }, [])).ok).toBe(true)
     const id = (await store.add({ name: 'Noisy', line: `sh -c "${noisy}"`, tools: [], by: 'u-1', secrets: [] })).id
@@ -171,6 +171,7 @@ describe('the MCP pool', () => {
     await quick.stop(id)
     await eventually(() => quick.log(id).some(line => line.startsWith('xxx')))
     expect(Math.max(...quick.log(id).map(line => line.length))).toBeLessThanOrEqual(4096)
+    expect(quick.log(id).filter(line => line.startsWith('xxx')).length).toBeGreaterThan(1)
   })
 
   test('the server env drops Shikidan credentials', async () => {
@@ -231,6 +232,30 @@ describe('the MCP pool', () => {
     await within(500, slow.stopAll())
     expect((await within(500, second)).isError).toBe(true)
     expect(slow.running(id)).toBe(false)
+    expect(statusLabel((await store.get(id))!)).toBe('Running')
+  })
+
+  test('stop never waits for a start that ignores EOF and SIGTERM', async () => {
+    const slow = createMcpPool({ store, port: 7798, startMs: 60_000 })
+    const id = (await store.add({ name: 'Stubborn', line: `sh -c "trap '' TERM; while :; do sleep 0.2; done"`, tools: [], by: 'u-1', secrets: [] })).id
+    const first = slow.call(id, 'echo', {})
+    await Bun.sleep(200)
+    await within(500, slow.stop(id))
+    expect((await within(8000, first)).isError).toBe(true)
+  }, 15_000)
+
+  test('a failure only ever stops the entry it came from', async () => {
+    const slowStore: McpStore = { ...store, recordError: async (id, message) => { await Bun.sleep(400); await store.recordError(id, message) } }
+    const racing = createMcpPool({ store: slowStore, port: 7798 })
+    const id = await addLowLevel()
+    const doomed = racing.call(id, 'slow5', {})
+    await Bun.sleep(100)
+    await racing.call(id, 'die', {})
+    await eventually(() => !racing.running(id))
+    expect(await racing.call(id, 'echo', {})).toEqual(reply(id, 'echo', 'echo'))
+    expect((await doomed).isError).toBe(true)
+    expect(racing.running(id)).toBe(true)
+    await racing.stopAll()
   })
 
   test('a JSON-RPC error fails only its own call', async () => {

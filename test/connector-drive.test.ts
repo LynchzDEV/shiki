@@ -197,6 +197,24 @@ describe('Drive actions', () => {
     await expect(driveAction('drive_search', { query: 'a' }, record, { fetch, now: () => NOW })).rejects.toThrow('Google Drive is rate limiting Shikidan. Try again shortly.')
   })
 
+  test('a rate limit on a file download says when to try again', async () => {
+    const { fetch } = google({
+      'GET www.googleapis.com/drive/v3/files/f1xxxxxxxxx': request => query(request).get('alt') === 'media'
+        ? { status: 429, headers: { 'retry-after': '7' }, body: {} }
+        : { body: { id: 'f1xxxxxxxxx', name: 'notes.md', mimeType: 'text/markdown', driveId: 'd1' } },
+    })
+    await expect(driveAction('drive_read_file', { fileId: 'f1xxxxxxxxx' }, record, { fetch, now: () => NOW })).rejects.toThrow('Google Drive is rate limiting Shikidan. Try again in 7 s.')
+  })
+
+  test('a sign-in without expires_in lasts an hour', async () => {
+    const { fetch } = google({
+      'POST oauth2.googleapis.com/token': { body: { access_token: 'at', refresh_token: 'rt' } },
+      'GET openidconnect.googleapis.com/v1/userinfo': { body: { email: 'aiko@kumo.co' } },
+      'GET www.googleapis.com/drive/v3/drives': { body: { drives: [] } },
+    })
+    expect(await finishDriveSignIn({ code: 'the-code', pending, port: 7798 }, { fetch, now: () => NOW })).toMatchObject({ expiresAt: NOW + 3_600_000 })
+  })
+
   test('a bad file id never reaches Drive', async () => {
     const { fetch, requests } = google({})
     const stale = { ...record, expiresAt: 0 }
