@@ -3,7 +3,7 @@ import { mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
-import { INSTANCE_LOCK_FILE, takeInstanceLock } from '../server/instance-lock'
+import { INSTANCE_LOCK_FILE, takeoverClaim, takeInstanceLock } from '../server/instance-lock'
 
 let dir: string
 beforeEach(async () => { dir = await mkdtemp(join(tmpdir(), 'skd-instance-lock-')) })
@@ -53,22 +53,35 @@ test('releasing removes only our own lock', async () => {
   expect(await stat(lockPath()).catch(() => null)).not.toBeNull()
 })
 
-test('when starters race to take over a dead lock, exactly one wins', async () => {
-  const dead = deadPid()
+const STALE = () => JSON.stringify({ pid: deadPid(), startedAt: '2026-11-01T00:00:00.000Z' })
+
+async function raceRounds(leftovers: (stale: string) => Array<[string, string]>): Promise<void> {
   const contenders = Array.from({ length: 8 }, (_, index) => 50_000 + index)
   const alive = (pid: number) => contenders.includes(pid)
-  for (let round = 0; round < 40; round++) {
+  const stale = STALE()
+  for (let round = 0; round < 150; round++) {
     await rm(dir, { recursive: true, force: true })
-    await Bun.write(lockPath(), JSON.stringify({ pid: dead, startedAt: '2026-11-01T00:00:00.000Z' }))
+    await Bun.write(lockPath(), stale)
+    for (const [path, content] of leftovers(stale)) await Bun.write(path, content)
     const locks = await Promise.all(contenders.map(pid => takeInstanceLock(dir, pid, alive)))
     const winners = locks.flatMap((lock, index) => lock.ok ? [contenders[index]] : [])
-    expect(winners).toHaveLength(1)
+    expect({ round, winners: winners.length }).toEqual({ round, winners: 1 })
     expect(JSON.parse(await readFile(lockPath(), 'utf8')).pid).toBe(winners[0])
   }
+}
+
+test('when 8 starters race to take over a dead lock, exactly one wins every time', async () => {
+  await raceRounds(() => [])
+})
+
+test('when 8 starters race past a dead lock and a takeover a crash left behind, exactly one wins every time', async () => {
+  await raceRounds(stale => [[takeoverClaim(lockPath(), stale), STALE()]])
 })
 
 test('a takeover left half done by a crash does not block the next start', async () => {
-  await writeFile(lockPath(), JSON.stringify({ pid: deadPid(), startedAt: '2026-11-01T00:00:00.000Z' }))
-  await writeFile(`${lockPath()}.takeover`, JSON.stringify({ pid: deadPid() }))
+  const stale = STALE()
+  await writeFile(lockPath(), stale)
+  await writeFile(takeoverClaim(lockPath(), stale), STALE())
   expect((await takeInstanceLock(dir, process.pid)).ok).toBe(true)
+  expect(JSON.parse(await readFile(lockPath(), 'utf8')).pid).toBe(process.pid)
 })
