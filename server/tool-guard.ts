@@ -30,9 +30,11 @@ export async function decideTool(guard: ToolGuard, toolName: string, input: unkn
   const access = guard.tools[capability]
   if (access === 'off') return deny(`${offReason(guard.botName, capability)} ${toolsSentence(guard.tools)}`)
   if (capability === 'read' && !(await readsStayInProjects(guard, toolName, input)))
-    return deny(`Blocked: ${guard.botName} can only open files in its projects.`)
+    return deny(`Blocked: ${guard.botName} can only open files in its projects.${guard.projects.length === 0 ? '' : ` Search inside one of your projects: ${projectFolders(guard)}.`}`)
   return verdict(access)
 }
+
+export const projectFolders = (guard: ToolGuard): string => guard.projects.join(', ')
 
 function capabilityFor(toolName: string): Capability | null {
   if (Object.hasOwn(PATH_FIELDS, toolName)) return 'read'

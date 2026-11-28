@@ -108,21 +108,22 @@ describe('capability mapping', () => {
 
 describe('path confinement', () => {
   const outside = 'Blocked: Grill can only open files in its projects.'
+  const withFolders = (folders: string[]) => `${outside} Search inside one of your projects: ${folders.join(', ')}.`
 
   test('Read inside a project is allowed', async () => {
     expect(await decideTool(guard(), 'Read', { file_path: join(project, 'notes.md') })).toEqual({ decision: 'allow' })
   })
 
   test('Read outside every project is denied', async () => {
-    expect(await decideTool(guard(), 'Read', { file_path: join(secret, 'keys.txt') })).toEqual(denied(outside))
+    expect(await decideTool(guard(), 'Read', { file_path: join(secret, 'keys.txt') })).toEqual(denied(withFolders([project])))
   })
 
   test('a symlink escaping a project is denied', async () => {
-    expect(await decideTool(guard(), 'Read', { file_path: join(project, 'escape', 'keys.txt') })).toEqual(denied(outside))
+    expect(await decideTool(guard(), 'Read', { file_path: join(project, 'escape', 'keys.txt') })).toEqual(denied(withFolders([project])))
   })
 
   test('dotdot escaping is denied', async () => {
-    expect(await decideTool(guard(), 'Read', { file_path: `${project}/../secret/keys.txt` })).toEqual(denied(outside))
+    expect(await decideTool(guard(), 'Read', { file_path: `${project}/../secret/keys.txt` })).toEqual(denied(withFolders([project])))
   })
 
   test('Read with read ask asks', async () => {
@@ -130,22 +131,23 @@ describe('path confinement', () => {
   })
 
   test('read ask still denies outside the projects', async () => {
-    expect(await decideTool(guard({ read: 'ask' }), 'Read', { file_path: join(secret, 'keys.txt') })).toEqual(denied(outside))
+    expect(await decideTool(guard({ read: 'ask' }), 'Read', { file_path: join(secret, 'keys.txt') })).toEqual(denied(withFolders([project])))
   })
 
   test('a relative file_path resolves against cwd', async () => {
     expect(await decideTool(guard(), 'Read', { file_path: 'notes.md' })).toEqual({ decision: 'allow' })
-    expect(await decideTool(guard(), 'Read', { file_path: '../secret/keys.txt' })).toEqual(denied(outside))
+    expect(await decideTool(guard(), 'Read', { file_path: '../secret/keys.txt' })).toEqual(denied(withFolders([project])))
   })
 
   test('a bot started at the shared parent of its projects still opens only its projects', async () => {
     const second = join(sandbox, 'second')
     await mkdir(second, { recursive: true })
     const atParent = guard({}, { projects: [project, second], cwd: sandbox })
+    const refused = denied(withFolders([project, second]))
     expect(await decideTool(atParent, 'Read', { file_path: 'project/notes.md' })).toEqual({ decision: 'allow' })
-    expect(await decideTool(atParent, 'Read', { file_path: 'secret/keys.txt' })).toEqual(denied(outside))
-    expect(await decideTool(atParent, 'Read', { file_path: join(secret, 'keys.txt') })).toEqual(denied(outside))
-    expect(await decideTool(atParent, 'Grep', { pattern: 'shh' })).toEqual(denied(outside))
+    expect(await decideTool(atParent, 'Read', { file_path: 'secret/keys.txt' })).toEqual(refused)
+    expect(await decideTool(atParent, 'Read', { file_path: join(secret, 'keys.txt') })).toEqual(refused)
+    expect(await decideTool(atParent, 'Grep', { pattern: 'shh' })).toEqual(refused)
     expect(await decideTool(atParent, 'Grep', { pattern: 'hi', path: 'project' })).toEqual({ decision: 'allow' })
   })
 
@@ -160,7 +162,7 @@ describe('path confinement', () => {
     try {
       const g = guard({}, { projects: [join(home, 'mine')] })
       expect(await decideTool(g, 'Read', { file_path: '~/mine/a.md' })).toEqual({ decision: 'allow' })
-      expect(await decideTool(g, 'Read', { file_path: '~/outside/a.md' })).toEqual(denied(outside))
+      expect(await decideTool(g, 'Read', { file_path: '~/outside/a.md' })).toEqual(denied(withFolders([join(home, 'mine')])))
     } finally {
       if (saved === undefined) delete process.env.HOME
       else process.env.HOME = saved
@@ -170,29 +172,29 @@ describe('path confinement', () => {
   test('a symlink followed by .. is denied for every path field', async () => {
     await writeFile(join(project, 'secrets.json'), 'decoy')
     const viaLink = `${project}/cfg/..`
-    expect(await decideTool(guard(), 'Read', { file_path: `${viaLink}/secrets.json` })).toEqual(denied(outside))
-    expect(await decideTool(guard(), 'Read', { file_path: 'cfg/../secrets.json' })).toEqual(denied(outside))
-    expect(await decideTool(guard(), 'Read', { file_path: 'cfg/../missing.json' })).toEqual(denied(outside))
-    expect(await decideTool(guard(), 'NotebookRead', { notebook_path: 'cfg/../n.ipynb' })).toEqual(denied(outside))
+    expect(await decideTool(guard(), 'Read', { file_path: `${viaLink}/secrets.json` })).toEqual(denied(withFolders([project])))
+    expect(await decideTool(guard(), 'Read', { file_path: 'cfg/../secrets.json' })).toEqual(denied(withFolders([project])))
+    expect(await decideTool(guard(), 'Read', { file_path: 'cfg/../missing.json' })).toEqual(denied(withFolders([project])))
+    expect(await decideTool(guard(), 'NotebookRead', { notebook_path: 'cfg/../n.ipynb' })).toEqual(denied(withFolders([project])))
     for (const tool of ['Grep', 'Glob', 'LS'])
-      expect(await decideTool(guard(), tool, { pattern: '*', path: viaLink })).toEqual(denied(outside))
+      expect(await decideTool(guard(), tool, { pattern: '*', path: viaLink })).toEqual(denied(withFolders([project])))
   })
 
   test('.. anywhere in a Glob pattern or Grep glob is denied', async () => {
-    expect(await decideTool(guard(), 'Glob', { pattern: '{..,x}/config/*', path: project })).toEqual(denied(outside))
-    expect(await decideTool(guard(), 'Grep', { pattern: 'x', glob: '{..,x}/*' })).toEqual(denied(outside))
+    expect(await decideTool(guard(), 'Glob', { pattern: '{..,x}/config/*', path: project })).toEqual(denied(withFolders([project])))
+    expect(await decideTool(guard(), 'Grep', { pattern: 'x', glob: '{..,x}/*' })).toEqual(denied(withFolders([project])))
   })
 
   test('a missing file inside a project is allowed, a missing parent is denied', async () => {
     expect(await decideTool(guard(), 'Read', { file_path: join(project, 'new.md') })).toEqual({ decision: 'allow' })
-    expect(await decideTool(guard(), 'Read', { file_path: join(project, 'nope', 'new.md') })).toEqual(denied(outside))
+    expect(await decideTool(guard(), 'Read', { file_path: join(project, 'nope', 'new.md') })).toEqual(denied(withFolders([project])))
   })
 
   test('a sibling folder sharing the project name prefix is denied', async () => {
     const sibling = `${project}-evil`
     await mkdir(sibling, { recursive: true })
     await writeFile(join(sibling, 'a.txt'), 'x')
-    expect(await decideTool(guard(), 'Read', { file_path: join(sibling, 'a.txt') })).toEqual(denied(outside))
+    expect(await decideTool(guard(), 'Read', { file_path: join(sibling, 'a.txt') })).toEqual(denied(withFolders([project])))
   })
 
   test('a project that does not exist is skipped', async () => {
@@ -201,56 +203,56 @@ describe('path confinement', () => {
   })
 
   test('NotebookRead and LS check their path arguments', async () => {
-    expect(await decideTool(guard(), 'NotebookRead', { notebook_path: join(secret, 'n.ipynb') })).toEqual(denied(outside))
+    expect(await decideTool(guard(), 'NotebookRead', { notebook_path: join(secret, 'n.ipynb') })).toEqual(denied(withFolders([project])))
     expect(await decideTool(guard(), 'LS', { path: project })).toEqual({ decision: 'allow' })
-    expect(await decideTool(guard(), 'LS', { path: secret })).toEqual(denied(outside))
+    expect(await decideTool(guard(), 'LS', { path: secret })).toEqual(denied(withFolders([project])))
   })
 
   test('Glob and Grep default to cwd and check it', async () => {
     expect(await decideTool(guard(), 'Glob', { pattern: '*.md' })).toEqual({ decision: 'allow' })
     expect(await decideTool(guard(), 'Grep', { pattern: 'hi' })).toEqual({ decision: 'allow' })
-    expect(await decideTool(guard({}, { cwd: secret }), 'Glob', { pattern: '*.txt' })).toEqual(denied(outside))
-    expect(await decideTool(guard({}, { cwd: secret }), 'Grep', { pattern: 'x' })).toEqual(denied(outside))
+    expect(await decideTool(guard({}, { cwd: secret }), 'Glob', { pattern: '*.txt' })).toEqual(denied(withFolders([project])))
+    expect(await decideTool(guard({}, { cwd: secret }), 'Grep', { pattern: 'x' })).toEqual(denied(withFolders([project])))
   })
 
   test('Glob and Grep with an outside path are denied', async () => {
-    expect(await decideTool(guard(), 'Glob', { pattern: '*.txt', path: secret })).toEqual(denied(outside))
-    expect(await decideTool(guard(), 'Grep', { pattern: 'x', path: secret })).toEqual(denied(outside))
+    expect(await decideTool(guard(), 'Glob', { pattern: '*.txt', path: secret })).toEqual(denied(withFolders([project])))
+    expect(await decideTool(guard(), 'Grep', { pattern: 'x', path: secret })).toEqual(denied(withFolders([project])))
   })
 
   test('Glob patterns that are absolute, home-based or climb with .. are denied', async () => {
     for (const pattern of [`${secret}/*`, '~/*', '../secret/*', 'a/../../secret/*'])
-      expect(await decideTool(guard(), 'Glob', { pattern, path: project })).toEqual(denied(outside))
+      expect(await decideTool(guard(), 'Glob', { pattern, path: project })).toEqual(denied(withFolders([project])))
   })
 
   test('a Glob pattern is denied when any brace alternative is absolute, home-based or climbs', async () => {
     for (const pattern of ['{/etc/*,x}', '{x,~/y}', '{a,{b,/c}}', '{,x}/etc/*', '{.,x}./y', '{,{c,~/d}}/*', '{-..1}etc/*'])
-      expect(await decideTool(guard(), 'Glob', { pattern, path: project }), pattern).toEqual(denied(outside))
+      expect(await decideTool(guard(), 'Glob', { pattern, path: project }), pattern).toEqual(denied(withFolders([project])))
   })
 
   test('brace alternatives that stay in the project are allowed, and too many alternatives are denied', async () => {
     for (const pattern of ['{a,b}/*.md', 'src/{x,{y,z}}/*', '{a}', '{a,b', '{a{b,/c}'])
       expect(await decideTool(guard(), 'Glob', { pattern, path: project }), pattern).toEqual({ decision: 'allow' })
-    expect(await decideTool(guard(), 'Glob', { pattern: '{a,b}'.repeat(12), path: project })).toEqual(denied(outside))
+    expect(await decideTool(guard(), 'Glob', { pattern: '{a,b}'.repeat(12), path: project })).toEqual(denied(withFolders([project])))
   })
 
   test('a Glob pattern over 1,000 characters or with more than 64 braces is denied before its braces expand', async () => {
     const nested = '{'.repeat(2500) + '}'.repeat(2500)
     const started = performance.now()
-    expect(await decideTool(guard(), 'Glob', { pattern: nested, path: project })).toEqual(denied(outside))
+    expect(await decideTool(guard(), 'Glob', { pattern: nested, path: project })).toEqual(denied(withFolders([project])))
     expect(performance.now() - started).toBeLessThan(50)
-    expect(await decideTool(guard(), 'Glob', { pattern: '{a}'.repeat(65), path: project })).toEqual(denied(outside))
+    expect(await decideTool(guard(), 'Glob', { pattern: '{a}'.repeat(65), path: project })).toEqual(denied(withFolders([project])))
     expect(await decideTool(guard(), 'Glob', { pattern: '{a}'.repeat(64), path: project })).toEqual({ decision: 'allow' })
   })
 
   test('a Grep glob with .. is denied', async () => {
-    expect(await decideTool(guard(), 'Grep', { pattern: 'x', glob: '../secret/*' })).toEqual(denied(outside))
+    expect(await decideTool(guard(), 'Grep', { pattern: 'x', glob: '../secret/*' })).toEqual(denied(withFolders([project])))
     expect(await decideTool(guard(), 'Grep', { pattern: 'x', glob: '*.md' })).toEqual({ decision: 'allow' })
   })
 
   test('a malformed input is denied instead of throwing', async () => {
-    expect(await decideTool(guard(), 'Read', null)).toEqual(denied(outside))
-    expect(await decideTool(guard(), 'Read', { file_path: 42 })).toEqual(denied(outside))
+    expect(await decideTool(guard(), 'Read', null)).toEqual(denied(withFolders([project])))
+    expect(await decideTool(guard(), 'Read', { file_path: 42 })).toEqual(denied(withFolders([project])))
   })
 })
 

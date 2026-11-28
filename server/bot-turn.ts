@@ -1,7 +1,7 @@
 import { PHASE1_ROLE, SHIKIDAN_BOT_ID, botUsableBy, createBotStore, resolveBot, resolveDraftBot, type Bot, type ResolvedBot, type Role } from './bots'
 import { CHAT_STYLE_RULES } from './chat-profile'
-import { effectiveTools, readPolicy, type EffectiveTools } from './tool-policy'
-import { toolGuardFor, toolsSentence, type ToolGuard } from './tool-guard'
+import { effectiveTools, readPolicy } from './tool-policy'
+import { projectFolders, toolGuardFor, toolsSentence, type ToolGuard } from './tool-guard'
 
 export const BOT_UNAVAILABLE = 'This bot is no longer available'
 
@@ -26,10 +26,16 @@ export async function resolveBotTurn(dir: string, botId: string, cwd: string, dr
 export function botRules(rules: string, turn: BotTurn | null): string {
   if (turn === null || turn.builtIn) return rules
   const instructions = turn.bot.instructions.trim()
-  if (turn.guard !== null && !turn.guard.webOnly) return guardedRules(instructions, turn.guard.tools)
+  if (turn.guard !== null && !turn.guard.webOnly) return guardedRules(instructions, turn.guard)
   return instructions === '' ? rules : `${rules}\n\n## This bot\n${turn.bot.instructions}`
 }
 
-function guardedRules(instructions: string, tools: EffectiveTools): string {
-  return [instructions, toolsSentence(tools, 'you'), CHAT_STYLE_RULES].filter(part => part !== '').join('\n\n')
+function guardedRules(instructions: string, guard: ToolGuard): string {
+  return [instructions, toolsLine(guard), CHAT_STYLE_RULES].filter(part => part !== '').join('\n\n')
+}
+
+function toolsLine(guard: ToolGuard): string {
+  const tools = toolsSentence(guard.tools, 'you')
+  if (guard.tools.read === 'off' || guard.projects.length === 0) return tools
+  return `${tools}\nYour project folders: ${projectFolders(guard)}. Always pass one of them as the path for Read, Grep and Glob.`
 }

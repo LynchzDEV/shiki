@@ -1875,11 +1875,11 @@ describe('chats run with a bot', () => {
     expect(calls[0]!.botName).toBe('Reader')
   })
 
-  test('a guarded bot is told only its instructions, its tools and the chat style, never the Shikidan chat rules', async () => {
+  test('a guarded bot is told only its instructions, its tools, its project folders and the chat style, never the Shikidan chat rules', async () => {
     await createBotStore().save(readsBot())
     const calls: EngineResolverParams[] = []
     await startChat(buildApp(createJobManager(), capture(calls)), { bot: 'reader' })
-    expect(calls[0]!.coreRules).toBe(`Be brief.\n\nYour only tool is project files.\n\n${CHAT_STYLE_RULES}`)
+    expect(calls[0]!.coreRules).toBe(`Be brief.\n\nYour only tool is project files.\nYour project folders: ${repo}. Always pass one of them as the path for Read, Grep and Glob.\n\n${CHAT_STYLE_RULES}`)
     for (const cockpit of ['$SKD_URL', 'system chat', 'spawn agents', '## This chat', 'Never push']) expect(calls[0]!.coreRules).not.toContain(cockpit)
   })
 
