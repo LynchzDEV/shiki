@@ -763,6 +763,7 @@ export function createJobManager(options: JobManagerOptions = {}): JobManager {
       ...(turn?.guard ? { toolGuard: turn.guard } : {}),
       ...(turn === null ? {} : { botName: turn.bot.name }),
       ...(ask === undefined ? {} : { ask }),
+      ...(askChatOf(params) === undefined ? {} : { neverAlways: true }),
       ...(params.permissionMode === undefined ? {} : { permissionMode: params.permissionMode }),
       ...(params.forkSession === undefined ? {} : { forkSession: params.forkSession }),
       ...(params.resumeSessionAt === undefined ? {} : { resumeSessionAt: params.resumeSessionAt }),

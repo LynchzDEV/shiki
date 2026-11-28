@@ -116,6 +116,7 @@ describe('allowed and refused', () => {
     expect(manager.getJob(result.thread)).toMatchObject({ bot: 'super-dev', askedBy: 'biz-grill', askChat: root.id, label: 'Asked Super Dev', cwd: join(scratch, 'work') })
     expect(manager.getJob(result.turn)).toMatchObject({ askTurn: root.id })
     expect(calls[0]!.permissionMode).toBe('ask')
+    expect(calls[0]!.neverAlways).toBe(true)
   })
 
   test('asking a bot outside Can ask is refused', async () => {

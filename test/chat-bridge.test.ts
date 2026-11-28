@@ -375,6 +375,16 @@ describe('permission round trip through the fake engine', () => {
     expect(byType(webOnly, 'skd_permission_resolved')[0]).toMatchObject({ decision: 'allow_always', rules: ['Bash(ls -la)'] })
   })
 
+  test('an ask turn never offers or keeps always-allow, even unguarded', async () => {
+    const decisions: PermissionResult[] = []
+    const h = harness()
+    h.controls.push(allow('allow_always'))
+    await bridgeRun(baseLaunch({ neverAlways: true }), h, permissionQuery('Bash', { command: 'ls' }, {}, decisions))
+    expect(byType(h, 'skd_permission_request')[0]).toMatchObject({ suppressAlways: true })
+    expect(byType(h, 'skd_permission_resolved')[0]).toMatchObject({ decision: 'allow_once' })
+    expect(decisions[0]).not.toHaveProperty('updatedPermissions')
+  })
+
   test('controls ending while pending reads as a restart', async () => {
     const h = harness()
     h.controls.end()

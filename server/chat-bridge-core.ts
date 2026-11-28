@@ -44,6 +44,7 @@ export type BridgeLaunch = {
   toolGuard: ToolGuard | null
   botName: string | null
   ask: BridgeAsk | null
+  neverAlways?: boolean
 }
 
 export type BridgeControl = { type: 'permission'; requestId: string; decision: 'allow_once' | 'allow_always' | 'deny' }
@@ -323,7 +324,7 @@ export async function runBridge(launch: BridgeLaunch, deps: BridgeDeps): Promise
   let child = null as SpawnedProcess | null
   const spawner = makeSpawner(write, onStderr)
   const hub = createControlHub(deps.controls, deps.signal)
-  const canUseTool = createPermissionHandler(write, hub, waitMs, launch.toolGuard !== null && !launch.toolGuard.webOnly, launch.botName ?? null)
+  const canUseTool = createPermissionHandler(write, hub, waitMs, launch.neverAlways === true || (launch.toolGuard !== null && !launch.toolGuard.webOnly), launch.botName ?? null)
   const ask = launch.ask
   const tools: BridgeTools = deps.tools ?? (ask === null ? {} : { ask_bot: (args) => askBotCall(ask, args, { fetch, waitMs }) })
   let exitCode = 1
