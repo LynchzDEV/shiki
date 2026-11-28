@@ -32,6 +32,7 @@ import { chatHome, realHome } from '../chat-home'
 import { assembleThread, replySessionId, threadChain, threadIsRunning, threadRootOf } from '../threads'
 import { buildTurnTree, forkPointUuid, nearestSessionId, newestLeaf, type TurnTree } from '../thread-tree'
 import { isLogEvent, mentionsLogEvent } from '../log-events'
+import type { BotAsks } from '../bot-asks'
 import { ASKED_NO_JOBS, BOTS_ASK_ONLY, OWN_CHAT_ONLY, PEOPLE_ONLY, turnPrincipal, type TurnPrincipal } from '../turn-tokens'
 
 export const SSE_TAIL_BYTES = 4096
@@ -411,7 +412,19 @@ export function createLogStreamResponse(path: string, signal: AbortSignal, secre
 }
 
 type TerminalSessions = { list(): Array<{ id: string; sessionId: string | null }>; ended(): Array<{ id: string; sessionId: string | null }> }
-export type JobsRoutesOptions = { attention?: AttentionStore; queue?: ChatQueue; terminals?: TerminalSessions; readLogBytes?: LogBytesReader; knownDirectories?: () => string[] }
+export type JobsRoutesOptions = { attention?: AttentionStore; queue?: ChatQueue; terminals?: TerminalSessions; readLogBytes?: LogBytesReader; knownDirectories?: () => string[]; asks?: Pick<BotAsks, 'asksOfChat'> }
+
+async function botName(id: string): Promise<string> {
+  return (await createBotStore().get(id))?.name ?? id
+}
+
+async function askThreadFields(manager: JobManager, root: JobRecord | undefined): Promise<{ askedBy: { id: string; name: string }; askedIn: { id: string; title: string } } | Record<string, never>> {
+  if (root?.askChat === undefined || root.askedBy === undefined) return {}
+  return {
+    askedBy: { id: root.askedBy, name: await botName(root.askedBy) },
+    askedIn: { id: root.askChat, title: manager.getJob(root.askChat)?.label ?? 'a chat' },
+  }
+}
 
 function terminalSessionIds(terminals: TerminalSessions | undefined): Map<string, string> {
   if (!terminals) return new Map()
@@ -631,6 +644,8 @@ export function jobsRoutes(manager: JobManager, resolver: EngineResolver, option
         ...(tree !== null ? { versions: tree.versions, branchPoints: tree.branchPoints, leaf: leaf === null ? null : leaf } : {}),
         ...(isChat && chatUsesBridge(job.engine, 'chat') ? { live: snapshot?.live ?? null } : {}),
         ...(isChat ? { usage: await chatUsage(chain, manager, threadHead?.engine ?? job.engine) } : {}),
+        ...(isChat && options.asks !== undefined && threadHead !== undefined && !hiddenThread(threadHead) ? { asks: await options.asks.asksOfChat(rootId) } : {}),
+        ...(isChat ? await askThreadFields(manager, threadHead) : {}),
       }
     })
     .post('/api/jobs/:id/reply', async ({ params, body, set, request }) => {
@@ -830,8 +845,9 @@ export function jobsRoutes(manager: JobManager, resolver: EngineResolver, option
         return { error: 'turn not found' }
       }
       const parts: string[] = [`# ${root.label}`, '']
+      const asker = root.askedBy === undefined ? 'You' : await botName(root.askedBy)
       for (const turn of leaf === null ? [] : tree.pathToLeaf(leaf)) {
-        parts.push('## You', '', turn.prompt, '')
+        parts.push(`## ${asker}`, '', turn.prompt, '')
         const log = await readRedactedLog(manager.logPath(turn.id))
         const events = parseThread(log)
         const assistant: string[] = []

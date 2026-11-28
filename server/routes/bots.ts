@@ -5,6 +5,7 @@ import { requireLocal } from '../auth'
 import { NOT_SHARED_ROLE, duplicateName, engineStatus, failureBody, isFailure, testRoleOf, toolNotInPreset, usableNow, validateBotInput, type EngineStatus } from '../bot-validation'
 import { PHASE1_ROLE, RECENT_BOTS_MAX, SHIKIDAN_BOT, createBotStore, readBotRecents, readRemovedBots, readRoster, recordRecentBot, resolveBot, resolveDraftBot, updateRoster, toolSwitches, missingProjects, engineTools, type Bot, type Roster } from '../bots'
 import { hiddenThread, type JobManager } from '../jobs'
+import type { BotAsks } from '../bot-asks'
 import { engineSupportsResume, type EngineResolver } from '../jobs-engine-iface'
 import { PolicyError, effectiveTools, powerTag, readPolicy, setAccess, setReadProjects, type Access, type Policy } from '../tool-policy'
 import { MAX_TERMINAL_PINS, TERMINAL_PIN_KEY, TOO_MANY_TERMINALS } from '../terminal-pin-key'
@@ -58,7 +59,8 @@ function newBotId(): string {
   return `bot-${crypto.randomUUID().slice(0, 8)}`
 }
 
-export function botsRoutes(manager: JobManager, resolver: EngineResolver, knownDirectories: () => string[] = () => []): Elysia {
+export function botsRoutes(manager: JobManager, resolver: EngineResolver, knownDirectories: () => string[] = () => [], asks?: Pick<BotAsks, 'endAsksTo'>): Elysia {
+  const endAsksTo = (id: string) => asks?.endAsksTo(id).catch((error: unknown) => console.error(`ending asks to ${id} failed: ${error instanceof Error ? error.message : String(error)}`))
   const store = () => createBotStore()
   const shownRoster = async ({ pinned, terminals }: Roster): Promise<Roster> => {
     const [bots, removed] = await Promise.all([store().list(), readRemovedBots()])
@@ -115,12 +117,14 @@ export function botsRoutes(manager: JobManager, resolver: EngineResolver, knownD
       const taken = renamed ? await duplicateName(bot, store()) : null
       if (taken) { set.status = taken.status; return { error: taken.error, field: taken.field } }
       const saved = await store().save({ ...bot, updatedAt: new Date().toISOString() })
+      await endAsksTo(saved.id)
       return { bot: (await entries([saved]))[0] }
     })
     .delete('/api/bots/:id', async ({ params, set }) => {
       if (params.id === SHIKIDAN_BOT.id) { set.status = 400; return { error: 'Shiki is built in.' } }
       if (!(await store().stored(params.id))) { set.status = 404; return { error: NOT_FOUND } }
       await store().remove(params.id)
+      await endAsksTo(params.id)
       return { ok: true }
     })
     .get('/api/roster', async () => shownRoster(await readRoster()))

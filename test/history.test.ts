@@ -34,6 +34,11 @@ describe('buildHistory', () => {
     const chat = items.find(item => item.kind === 'chat')
     expect(chat).toEqual({ kind: 'chat', id: 'c1', title: 'Fix login', updatedAt: 2_000, project: '/p', bot: 'shikidan', running: true, agents: [{ id: 'a1', label: 'Build it', status: 'running', chatId: 'c1', startedAt: 1_500, landedAt: null, stoppedAt: null, reviewOf: null }] })
   })
+  test('a chat asking a bot shows who it is asking', () => {
+    const asking = buildHistory({ jobs: [root], terminals: [], ended: [], sessions: [], asking: new Map([[root.id, 'super-dev']]) })
+    expect(asking[0]).toMatchObject({ kind: 'chat', asking: 'super-dev' })
+    expect(buildHistory({ jobs: [root], terminals: [], ended: [], sessions: [] })[0]).not.toHaveProperty('asking')
+  })
   test('a chat names the bot it was started with; an old chat with none belongs to Shikidan', () => {
     const withBot = buildHistory({ jobs: [{ ...root, bot: 'release-captain' }], terminals: [], ended: [], sessions: [] })
     expect(withBot[0]).toMatchObject({ kind: 'chat', id: 'c1', bot: 'release-captain' })

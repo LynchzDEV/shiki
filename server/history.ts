@@ -8,7 +8,7 @@ import type { UserSession } from './transcripts'
 export type HistoryAgent = { id: string; label: string; status: string; chatId: string; startedAt: number; landedAt: number | null; stoppedAt: number | null; reviewOf: string | null }
 
 export type HistoryItem =
-  | { kind: 'chat'; id: string; title: string; updatedAt: number; project: string | null; bot: string; pinned?: boolean; waiting?: true; running: boolean; agents: HistoryAgent[] }
+  | { kind: 'chat'; id: string; title: string; updatedAt: number; project: string | null; bot: string; pinned?: boolean; waiting?: true; asking?: string; running: boolean; agents: HistoryAgent[] }
   | { kind: 'terminal'; id: string; title: string; updatedAt: number; cwd: string; engine: string; sessionId: string | null; live: boolean }
   | { kind: 'claude-history'; id: string; title: string; updatedAt: number; cwd: string; bytes: number }
 
@@ -18,13 +18,14 @@ export type HistoryInput = {
   ended: readonly PastTerminal[]
   sessions: readonly UserSession[]
   waiting?: ReadonlySet<string>
+  asking?: ReadonlyMap<string, string>
 }
 
 export function ownedPids(jobs: readonly JobRecord[], terminals: readonly TerminalRecord[]): Set<number> {
   return new Set([...jobs.map(job => job.pid), ...terminals.map(terminal => terminal.pid)])
 }
 
-function chatItems(jobs: readonly JobRecord[], waiting: ReadonlySet<string>): HistoryItem[] {
+function chatItems(jobs: readonly JobRecord[], waiting: ReadonlySet<string>, asking: ReadonlyMap<string, string>): HistoryItem[] {
   const roots = jobs.filter(job => job.purpose === 'chat' && job.threadRoot === job.id && job.deletedAt === undefined)
   return roots.map(root => {
     const turns = jobs.filter(job => job.purpose === 'chat' && job.threadRoot === root.id)
@@ -38,6 +39,7 @@ function chatItems(jobs: readonly JobRecord[], waiting: ReadonlySet<string>): Hi
       bot: root.bot ?? SHIKIDAN_BOT_ID,
       ...(root.pinned === true ? { pinned: true } : {}),
       ...(waiting.has(root.id) ? { waiting: true as const } : {}),
+      ...(asking.has(root.id) ? { asking: asking.get(root.id) } : {}),
       running: [...turns, ...agents].some(job => job.status === 'running'),
       agents: agents.map(agent => ({ id: agent.id, label: agent.label, status: agent.status, chatId: root.id, startedAt: agent.startedAt, landedAt: agent.landedAt ?? null, stoppedAt: agent.stoppedAt ?? null, reviewOf: agent.reviewOf ?? null })),
     }
@@ -73,7 +75,7 @@ function sessionItems(input: HistoryInput): HistoryItem[] {
 
 export function buildHistory(input: HistoryInput): HistoryItem[] {
   return [
-    ...chatItems(input.jobs, input.waiting ?? new Set()),
+    ...chatItems(input.jobs, input.waiting ?? new Set(), input.asking ?? new Map()),
     ...input.terminals.map(terminalItem),
     ...endedTerminalItems(input),
     ...sessionItems(input),

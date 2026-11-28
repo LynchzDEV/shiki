@@ -12,12 +12,15 @@ import { createAvailabilityCheck } from './engine-availability'
 import { historyRoutes } from './routes/history'
 import { createExternalSessionsCache, ownedPids } from './history'
 import { CONFIG_DIR_NAME, configDir, LEGACY_CONFIG_DIR_NAME, listenTarget, migrateConfigDir, readConfig, readSecrets } from './secrets'
-import { createJobManager } from './jobs'
+import { createJobManager, type OwnerRole } from './jobs'
+import { createBotAsks, type BotAsks } from './bot-asks'
+import { botAsksRoutes } from './routes/bot-asks'
+import { PHASE1_ROLE } from './bots'
 import { attentionEvents } from './attention-events'
 import { createChatFlusher } from './chat-reports'
 import { chatQueuePath, createChatQueue } from './chat-queue'
 import { threadRootOf } from './threads'
-import { redactedTailReader } from './log-redaction'
+import { readRedactedLog, redactedTailReader } from './log-redaction'
 import { createTerminalRegistry } from './terminals'
 import { createTerminalLog } from './terminal-log'
 import { realEngineResolver } from './jobs-engine-iface'
@@ -186,7 +189,10 @@ export async function createApp(): Promise<Elysia> {
   void notifier.resume()
   let queueItems: () => QueueItem[] = () => []
   const notifyOn = createNotifyEvents({ notifier, items: () => queueItems(), run: id => workflowRunner.get(id) })
+  const ownerRole: OwnerRole = async () => PHASE1_ROLE
+  let asks: BotAsks | undefined
   const jobManager = createJobManager({
+    ownerRole,
     onJobSlow: (record) => { notifyOn.slow(record); void attentionOn.slow(record).catch(error => console.error('Attention raise failed', error)) },
     onPermissionRequest: (record, request) => { notifyOn.permission(record, request); void attentionOn.permission(record, request).catch(error => console.error('Attention raise failed', error)) },
     onJobStarted: (record) => { log(jobLine('started', record)); runEvents.changed(); void attentionOn.started(record).catch(() => {}) },
@@ -203,6 +209,7 @@ export async function createApp(): Promise<Elysia> {
         void workflowRunner.onJobSettled(record).catch(error => console.error('Workflow settlement failed', error))
         return
       }
+      if (record.purpose === 'chat' && record.askChat === undefined) void asks?.stopAsksOf(record.id).catch(error => console.error('Stopping asks failed', error))
       if (record.chatId) {
         void chatFlusher.onAgentSettled(record).catch(error => console.error('Chat report failed', error))
         return
@@ -330,6 +337,9 @@ export async function createApp(): Promise<Elysia> {
   await attention.prune(jobId => jobManager.getJob(jobId)?.status === 'running')
   void chatFlusher.recoverAll().catch(error => console.error('Chat catch-up failed', error))
   const knownDirectories = () => [...jobManager.listJobs().map(job => job.baseRepo ?? job.cwd), ...terminalRegistry.list().map(session => session.cwd)]
+  const botAsks = createBotAsks({ dir: configDir(), manager: jobManager, resolver: realEngineResolver, knownDirectories, ownerRole, readLog: (id) => readRedactedLog(jobManager.logPath(id)) })
+  asks = botAsks
+  botAsks.rearm()
   const externalSessionsCache = createExternalSessionsCache(() => ownedPids(jobManager.listJobs(), terminalRegistry.list()))
   const outcomeLedger = createOutcomeLedger({ resolve: createSessionResolver({ terminals: terminalRegistry, jobs: jobManager, runs: workflowRunner }) })
   void outcomeLedger.prune(OUTCOME_RETENTION_MS).catch(error => console.error('Outcome prune failed', error))
@@ -369,8 +379,9 @@ export async function createApp(): Promise<Elysia> {
     .use(healthApi())
     .use(quotaRoutes({ externalSessions: () => externalSessionsCache.get() }))
     .use(metaRoutes(jobManager))
-    .use(jobsRoutes(jobManager, realEngineResolver, { queue: chatQueue, terminals: terminalRegistry, attention, knownDirectories }))
-    .use(botsRoutes(jobManager, realEngineResolver, knownDirectories))
+    .use(jobsRoutes(jobManager, realEngineResolver, { queue: chatQueue, terminals: terminalRegistry, attention, knownDirectories, asks: botAsks }))
+    .use(botsRoutes(jobManager, realEngineResolver, knownDirectories, botAsks))
+    .use(botAsksRoutes(jobManager, botAsks))
     .use(chatRoutes({ knownDirectories, manager: jobManager }))
     .use(historyRoutes({ manager: jobManager, registry: terminalRegistry, attention }))
     .use(terminalsRoutes(terminalRegistry))

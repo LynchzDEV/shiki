@@ -400,3 +400,74 @@ describe('shiki access', () => {
     expect(h.calls[1]!.body).toEqual({ role: 'po', readProjects: [] })
   })
 })
+
+describe('shiki bots ask', () => {
+  const done = { status: 'done', name: 'Super Dev', answer: 'Mostly yes.', error: '', limit: false }
+  const asking = (statuses: Array<Record<string, unknown>>, env: Record<string, string> = {}) => {
+    let polls = 0
+    const h = harness((call) => {
+      if (call.method === 'POST' && call.path === '/api/bots/ask') return Response.json({ thread: 't1', turn: 'u1' })
+      if (call.method === 'GET' && call.path === '/api/bots/asks/u1') return Response.json(statuses[Math.min(polls++, statuses.length - 1)])
+      return undefined
+    })
+    h.deps.pollMs = 1
+    h.deps.env = { ...h.deps.env, ...env }
+    return h
+  }
+
+  test('bots ask posts the bot and question and prints the answer', async () => {
+    const h = asking([{ ...done, status: 'running', answer: '' }, done])
+    expect(await main(['bots', 'ask', 'super-dev', 'Can it import 40k rows?', '--chat', 'c1'], h.deps)).toBe(0)
+    expect(h.calls[0]!.body).toEqual({ bot: 'super-dev', question: 'Can it import 40k rows?', chat: 'c1' })
+    expect(h.out()).toBe('Mostly yes.\n')
+    expect(h.err()).toBe('Turn u1\nAsking super-dev…\n')
+  })
+
+  test('bots ask takes the chat from SKD_CHAT_ID', async () => {
+    const h = asking([done], { SKD_CHAT_ID: 'c9' })
+    expect(await main(['bots', 'ask', 'super-dev', 'q'], h.deps)).toBe(0)
+    expect(h.calls[0]!.body).toMatchObject({ chat: 'c9' })
+  })
+
+  test('bots ask --no-wait prints the thread and turn', async () => {
+    const h = asking([done])
+    expect(await main(['bots', 'ask', 'super-dev', 'q', '--chat', 'c1', '--no-wait'], h.deps)).toBe(0)
+    expect(h.out()).toBe('Asked super-dev. Thread t1, turn u1.\n')
+    expect(h.calls).toHaveLength(1)
+  })
+
+  test('bots ask --turn waits for an ask already started', async () => {
+    const h = asking([{ ...done, status: 'running', answer: '' }, done])
+    expect(await main(['bots', 'ask', '--turn', 'u1'], h.deps)).toBe(0)
+    expect(h.calls.some(call => call.method === 'POST')).toBe(false)
+    expect(h.out()).toBe('Mostly yes.\n')
+  })
+
+  test("bots ask prints the server's refusal and exits 1", async () => {
+    const refusal = "Super Dev isn't in Biz grill's Can ask list. Only a person can add it, in Biz grill's settings."
+    const h = harness(() => Response.json({ error: refusal }, { status: 403 }))
+    expect(await main(['bots', 'ask', 'super-dev', 'q', '--chat', 'c1'], h.deps)).toBe(1)
+    expect(h.err()).toContain(refusal)
+  })
+
+  test('bots ask reports a stopped answer', async () => {
+    const h = asking([{ ...done, status: 'stopped', answer: '' }])
+    expect(await main(['bots', 'ask', 'super-dev', 'q', '--chat', 'c1'], h.deps)).toBe(1)
+    expect(h.err()).toEndWith('Super Dev was stopped before it answered.\n')
+  })
+
+  test("bots asks lists a chat's questions", async () => {
+    const h = harness(() => Response.json({ asks: [
+      { thread: 't1', turn: 'u1', askedIn: 'u1', bot: 'super-dev', question: 'Can it import 40k rows?', status: 'done', permissions: [] },
+      { thread: 't2', turn: 'u2', askedIn: null, bot: 'moni', question: 'Is the pitch clear?', status: 'running', permissions: [] },
+    ] }))
+    expect(await main(['bots', 'asks', '--chat', 'c1'], h.deps)).toBe(0)
+    expect(h.calls[0]!.path).toBe('/api/bots/asks')
+    expect(h.out()).toBe([
+      'THREAD  BOT        ASKED IN  STATUS   QUESTION',
+      't1      super-dev  u1        done     Can it import 40k rows?',
+      't2      moni       -         running  Is the pitch clear?',
+      '',
+    ].join('\n'))
+  })
+})

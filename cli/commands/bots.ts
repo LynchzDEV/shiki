@@ -5,6 +5,7 @@ import { segment } from '../client'
 import { arg, countOpt, emit, expandHome, flag, listOpt, oneOf, records, stringOpt, textArg, UsageError, type Command, type Context, type OptionSpec } from '../command'
 import { cell, keyValue, table } from '../format'
 import { follow } from './jobs'
+import { readEnv } from '../../server/env'
 
 type Json = Record<string, unknown>
 
@@ -272,6 +273,55 @@ async function testBot(ctx: Context): Promise<void> {
   emit(ctx, started, () => `Test chat ${chatId} started (not saved to history). Follow it with: shiki job follow ${chatId}\n`)
 }
 
+const chatOf = (ctx: Context): string | undefined => stringOpt(ctx, 'chat') ?? readEnv('CHAT_ID', ctx.env)
+
+async function waitForAnswer(ctx: Context, turn: string): Promise<number> {
+  for (;;) {
+    const status = await ctx.client.get(`/api/bots/asks/${segment(turn)}`)
+    const ask = isRecord(status) ? status : {}
+    if (ask.status !== 'running') {
+      if (ctx.json) ctx.out(`${JSON.stringify(status)}\n`)
+      const name = cell(ask.name)
+      if (ask.status === 'done') {
+        if (!ctx.json) ctx.out(`${String(ask.answer ?? '')}\n`)
+        return 0
+      }
+      if (ask.status === 'failed') ctx.err(`${name} couldn't answer: ${String(ask.error ?? '')}\n`)
+      else ctx.err(ask.limit === true ? `${name} ran past its longest answer time and was stopped.\n` : `${name} was stopped before it answered.\n`)
+      return 1
+    }
+    await Bun.sleep(ctx.pollMs)
+  }
+}
+
+async function askBot(ctx: Context): Promise<number> {
+  const turn = stringOpt(ctx, 'turn')
+  if (turn !== undefined) return waitForAnswer(ctx, turn)
+  const bot = arg(ctx, 'bot')
+  const question = await textArg(ctx, 'question')
+  const chat = chatOf(ctx)
+  const started = await ctx.client.post('/api/bots/ask', { bot: botId(bot), question, ...(chat === undefined ? {} : { chat }) })
+  const ids = isRecord(started) ? started : {}
+  if (flag(ctx, 'no-wait')) {
+    emit(ctx, started, () => `Asked ${bot}. Thread ${cell(ids.thread)}, turn ${cell(ids.turn)}.\n`)
+    return 0
+  }
+  ctx.err(`Turn ${cell(ids.turn)}\nAsking ${bot}…\n`)
+  return waitForAnswer(ctx, String(ids.turn ?? ''))
+}
+
+async function listAsks(ctx: Context): Promise<void> {
+  const chat = chatOf(ctx)
+  if (chat === undefined) throw new UsageError('give --chat or set SKD_CHAT_ID')
+  emit(ctx, await ctx.client.get(`/api/bots/asks?chat=${encodeURIComponent(chat)}`), (value) => table(records(value, 'asks'), [
+    { header: 'THREAD', value: (ask) => cell(ask.thread) },
+    { header: 'BOT', value: (ask) => cell(ask.bot) },
+    { header: 'ASKED IN', value: (ask) => cell(ask.askedIn) },
+    { header: 'STATUS', value: (ask) => cell(ask.status) },
+    { header: 'QUESTION', value: (ask) => cell(ask.question) },
+  ]))
+}
+
 function policyText(value: unknown): string {
   const policy = isRecord(value) && isRecord(value.policy) ? value.policy : {}
   const member = (role: string): Json => (isRecord(policy[role]) ? policy[role] : {})
@@ -340,6 +390,20 @@ export const botCommands: Command[] = [
       chat: { type: 'string', description: 'test chat to continue, with the bot as saved now', placeholder: 'ID' },
     },
     run: testBot,
+  },
+  {
+    path: ['bots', 'ask'], args: ['bot?', 'question?'], summary: "Ask another bot for a chat and print its answer (- reads stdin); the chat's bot counts as the asker",
+    options: {
+      chat: { type: 'string', description: 'chat the question is for (default: SKD_CHAT_ID; inside a bot turn the chat comes from its token)', placeholder: 'ID' },
+      'no-wait': { type: 'boolean', description: 'print the thread and turn ids instead of waiting' },
+      turn: { type: 'string', description: 'wait for an ask that already started', placeholder: 'ID' },
+    },
+    run: askBot,
+  },
+  {
+    path: ['bots', 'asks'], summary: "The questions a chat's bot asked other bots",
+    options: { chat: { type: 'string', description: 'chat to list (default: SKD_CHAT_ID)', placeholder: 'ID' } },
+    run: listAsks,
   },
   { path: ['access'], summary: 'Show what each role may let bots use', run: showPolicy },
   { path: ['access', 'show'], summary: 'Show what each role may let bots use', run: showPolicy },

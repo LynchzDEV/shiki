@@ -4,6 +4,7 @@ import type { AttentionStore } from '../attention'
 import { requireLocal } from '../auth'
 import { buildHistory } from '../history'
 import { hiddenThread, type JobManager } from '../jobs'
+import { askingByChat } from '../bot-asks'
 import { createQuotaCache } from '../quota'
 import type { TerminalRegistry } from '../terminals'
 import { listUserSessions } from '../transcripts'
@@ -28,6 +29,7 @@ export function historyRoutes(deps: HistoryDeps) {
     .get('/api/history', async () => {
       const sessions = await scan.get().catch(() => [])
       const waiting = new Set((deps.attention?.list() ?? []).flatMap(item => item.kind === 'permission' && item.chatId !== null ? [item.chatId] : []))
-      return { items: buildHistory({ jobs: deps.manager.listJobs().filter((job) => !hiddenThread(job)), terminals: deps.registry.list(), ended: deps.registry.ended(), sessions, waiting }) }
+      const jobs = deps.manager.listJobs()
+      return { items: buildHistory({ jobs: jobs.filter((job) => !hiddenThread(job)), terminals: deps.registry.list(), ended: deps.registry.ended(), sessions, waiting, asking: askingByChat(jobs) }) }
     })
 }

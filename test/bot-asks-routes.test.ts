@@ -1,0 +1,204 @@
+import { afterEach, beforeEach, describe, expect, test } from 'bun:test'
+import { mkdir, mkdtemp, realpath, rm } from 'node:fs/promises'
+import { homedir, tmpdir } from 'node:os'
+import { join } from 'node:path'
+
+import { Elysia } from 'elysia'
+
+import { createBotAsks } from '../server/bot-asks'
+import { createBotStore, type Bot } from '../server/bots'
+import { createJobManager, type JobManager, type JobRecord, type OwnerRole } from '../server/jobs'
+import type { EngineResolver } from '../server/jobs-engine-iface'
+import { logEvent } from '../server/log-events'
+import { readRedactedLog } from '../server/log-redaction'
+import { botAsksRoutes } from '../server/routes/bot-asks'
+import { botsRoutes } from '../server/routes/bots'
+import { jobsRoutes } from '../server/routes/jobs'
+import { readApiToken, writeConfig } from '../server/secrets'
+import { turnToken } from '../server/turn-tokens'
+
+const SESSION_LINE = '{"type":"system","subtype":"init","session_id":"sess-1"}'
+const ANSWER = [SESSION_LINE, '{"type":"assistant","message":{"content":[{"type":"text","text":"Mostly yes."}]}}', '{"type":"result","subtype":"success","result":"Mostly yes."}']
+const PERMISSION_LINE = JSON.stringify({ type: logEvent('permission_request'), requestId: 'req_1', toolName: 'WebSearch', title: 'Super Dev wants to search the web', input: { query: 'x' } })
+
+let configDir: string
+let scratch: string
+const managers: JobManager[] = []
+
+beforeEach(async () => {
+  configDir = await mkdtemp(join(tmpdir(), 'skd-bot-asks-routes-'))
+  process.env.SKD_CONFIG_DIR = configDir
+  scratch = await realpath(await mkdtemp(join(homedir(), 'skd-bot-asks-routes-')))
+  await mkdir(join(scratch, 'home'), { recursive: true })
+  await writeConfig({ chatHome: join(scratch, 'home') })
+  const bot = (overrides: Partial<Bot> & Pick<Bot, 'id' | 'name'>): Bot => ({
+    description: '', kind: 'general', ownerId: 'o', presetId: null, look: { kind: 'mochi', palette: 'sky' }, engine: 'claude', model: null, allowedModels: [],
+    instructions: '', starters: [], tools: { read: false, edit: false, web: false }, projects: [], roles: [], canAsk: [], limits: { maxRunMinutes: 5, answersPerDay: 0, generalAsks: 3 }, ...overrides,
+  })
+  const store = createBotStore()
+  await store.save(bot({ id: 'biz-grill', name: 'Biz grill', kind: 'preset', roles: ['biz'], canAsk: ['super-dev'] }))
+  await store.save(bot({ id: 'super-dev', name: 'Super Dev', roles: ['biz'] }))
+})
+
+afterEach(async () => {
+  for (const manager of managers.splice(0)) for (const job of manager.listJobs()) if (job.status === 'running') await manager.killJob(job.id).catch(() => {})
+  delete process.env.SKD_CONFIG_DIR
+  await rm(configDir, { recursive: true, force: true })
+  await rm(scratch, { recursive: true, force: true })
+})
+
+const lines = (all: string[], tail = '') => ({ cmd: '/bin/sh', args: ['-c', `${all.map(line => `echo '${line}'`).join('; ')}${tail}`], env: {} })
+const byPurpose = (chat: EngineResolver, ask: EngineResolver): EngineResolver => (params) => params.coreRules?.includes('is asking you') ? ask(params) : chat(params)
+const slowChat: EngineResolver = () => lines([SESSION_LINE], '; sleep 5')
+const answer: EngineResolver = () => lines(ANSWER)
+
+function setup(resolver: EngineResolver, ownerRole: OwnerRole = async () => 'admin') {
+  const manager = createJobManager({ ownerRole })
+  managers.push(manager)
+  const asks = createBotAsks({ dir: configDir, manager, resolver, knownDirectories: () => [], ownerRole, readLog: (id) => readRedactedLog(manager.logPath(id)) })
+  const app = new Elysia().use(jobsRoutes(manager, resolver, { asks })).use(botsRoutes(manager, resolver, () => [], asks)).use(botAsksRoutes(manager, asks))
+  return { manager, asks, app }
+}
+
+async function chatRoot(manager: JobManager, resolver: EngineResolver, extra: Record<string, unknown> = {}): Promise<JobRecord> {
+  const created = await manager.createJob({ purpose: 'chat', bot: 'biz-grill', engine: 'claude', cwd: join(scratch, 'home'), prompt: 'Grill my pitch', label: 'Q3 pitch', ...extra }, resolver)
+  if (!created.ok) throw new Error(created.error)
+  return created.job
+}
+
+async function settled(manager: JobManager, id: string): Promise<JobRecord> {
+  const deadline = Date.now() + 8000
+  for (;;) {
+    const job = manager.getJob(id)
+    if (job !== undefined && job.status !== 'running') return job
+    if (Date.now() > deadline) throw new Error(`job ${id} did not settle`)
+    await Bun.sleep(20)
+  }
+}
+
+const call = async (app: Elysia, method: string, path: string, body?: unknown, turn?: string) => app.handle(new Request(`http://localhost${path}`, {
+  method,
+  headers: { 'content-type': 'application/json', ...(turn === undefined ? {} : { authorization: `Bearer ${turnToken(turn, await readApiToken())}` }) },
+  ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+}))
+
+describe('POST /api/bots/ask', () => {
+  test("a running chat turn's token asks for that chat", async () => {
+    const { manager, app } = setup(byPurpose(slowChat, answer))
+    const root = await chatRoot(manager, slowChat)
+    const response = await call(app, 'POST', '/api/bots/ask', { bot: 'super-dev', question: 'q' }, root.id)
+    expect(response.status).toBe(200)
+    const { turn } = await response.json() as { turn: string }
+    expect(manager.getJob(turn)).toMatchObject({ askChat: root.id, askTurn: root.id })
+  })
+
+  test("a finished turn's token can't ask", async () => {
+    const { manager, app } = setup(answer)
+    const root = await chatRoot(manager, answer)
+    await settled(manager, root.id)
+    const response = await call(app, 'POST', '/api/bots/ask', { bot: 'super-dev', question: 'q' }, root.id)
+    expect(response.status).toBe(403)
+    expect(await response.json()).toEqual({ error: "This turn can't ask other bots." })
+  })
+
+  test("a bot-to-bot turn's token can't ask", async () => {
+    const { manager, app } = setup(byPurpose(slowChat, slowChat))
+    const root = await chatRoot(manager, slowChat)
+    const asked = await (await call(app, 'POST', '/api/bots/ask', { bot: 'super-dev', question: 'q' }, root.id)).json() as { turn: string }
+    const nested = await call(app, 'POST', '/api/bots/ask', { bot: 'super-dev', question: 'q' }, asked.turn)
+    expect(nested.status).toBe(403)
+    expect(await nested.json()).toEqual({ error: "This turn can't ask other bots." })
+  })
+
+  test('without a turn token the chat id is required', async () => {
+    const { manager, app } = setup(answer)
+    const root = await chatRoot(manager, answer)
+    const missing = await call(app, 'POST', '/api/bots/ask', { bot: 'super-dev', question: 'q' })
+    expect(missing.status).toBe(400)
+    expect(await missing.json()).toEqual({ error: 'Send chat with the chat id.' })
+    const response = await call(app, 'POST', '/api/bots/ask', { bot: 'super-dev', question: 'q', chat: root.id })
+    expect(response.status).toBe(200)
+    const { turn } = await response.json() as { turn: string }
+    expect(manager.getJob(turn)?.askTurn).toBeUndefined()
+  })
+})
+
+describe('ask status and views', () => {
+  test('the ask status reports the answer', async () => {
+    const { manager, app } = setup(answer)
+    const root = await chatRoot(manager, answer)
+    const { turn } = await (await call(app, 'POST', '/api/bots/ask', { bot: 'super-dev', question: 'q', chat: root.id })).json() as { turn: string }
+    await settled(manager, turn)
+    expect(await (await call(app, 'GET', `/api/bots/asks/${turn}`)).json()).toEqual({ status: 'done', name: 'Super Dev', answer: 'Mostly yes.', error: '', limit: false })
+    expect((await call(app, 'GET', `/api/bots/asks/${crypto.randomUUID()}`)).status).toBe(404)
+  })
+
+  test('the chat thread lists its asks with pending permissions', async () => {
+    const askingPermission: EngineResolver = () => lines([SESSION_LINE, PERMISSION_LINE], '; sleep 5')
+    const { manager, app } = setup(byPurpose(slowChat, askingPermission))
+    const root = await chatRoot(manager, slowChat)
+    const { turn } = await (await call(app, 'POST', '/api/bots/ask', { bot: 'super-dev', question: 'q' }, root.id)).json() as { turn: string }
+    const deadline = Date.now() + 3000
+    let thread: { asks: Array<{ bot: string; status: string; askedIn: string; permissions: unknown[] }> }
+    do {
+      await Bun.sleep(30)
+      thread = await (await call(app, 'GET', `/api/jobs/${root.id}/thread`)).json()
+    } while (thread.asks[0]?.permissions.length === 0 && Date.now() < deadline)
+    expect(thread.asks[0]).toMatchObject({ turn, bot: 'super-dev', status: 'running', askedIn: root.id })
+    expect(thread.asks[0]!.permissions[0]).toMatchObject({ requestId: 'req_1', state: 'pending', title: 'Super Dev wants to search the web' })
+  })
+
+  test('the bot-to-bot thread names who asked and in which chat', async () => {
+    const { manager, app } = setup(answer)
+    const root = await chatRoot(manager, answer)
+    const { thread } = await (await call(app, 'POST', '/api/bots/ask', { bot: 'super-dev', question: 'q', chat: root.id })).json() as { thread: string }
+    const body = await (await call(app, 'GET', `/api/jobs/${thread}/thread`)).json()
+    expect(body.askedBy).toEqual({ id: 'biz-grill', name: 'Biz grill' })
+    expect(body.askedIn).toEqual({ id: root.id, title: 'Q3 pitch' })
+    expect(body.asks).toBeUndefined()
+  })
+
+  test('exporting a bot-to-bot thread credits the asking bot', async () => {
+    const { manager, app } = setup(answer)
+    const root = await chatRoot(manager, answer)
+    const { thread, turn } = await (await call(app, 'POST', '/api/bots/ask', { bot: 'super-dev', question: 'q', chat: root.id })).json() as { thread: string; turn: string }
+    await settled(manager, turn)
+    const text = await (await call(app, 'GET', `/api/jobs/${thread}/export.md`)).text()
+    expect(text).toContain('## Biz grill')
+    expect(text).not.toContain('## You')
+  })
+
+  test("GET /api/bots/asks?chat= lists a chat's asks", async () => {
+    const { manager, app } = setup(answer)
+    const root = await chatRoot(manager, answer)
+    await call(app, 'POST', '/api/bots/ask', { bot: 'super-dev', question: 'q', chat: root.id })
+    const { asks } = await (await call(app, 'GET', `/api/bots/asks?chat=${root.id}`)).json() as { asks: Array<{ question: string }> }
+    expect(asks).toHaveLength(1)
+    expect(asks[0]!.question).toBe('q')
+  })
+})
+
+describe('stopping', () => {
+  test('stopping the asking turn stops its ask', async () => {
+    const holder: { asks?: ReturnType<typeof createBotAsks> } = {}
+    const manager = createJobManager({ onJobSettled: (record) => { if (record.purpose === 'chat' && record.askChat === undefined) void holder.asks?.stopAsksOf(record.id) } })
+    managers.push(manager)
+    const resolver = byPurpose(slowChat, slowChat)
+    holder.asks = createBotAsks({ dir: configDir, manager, resolver, knownDirectories: () => [], ownerRole: async () => 'admin', readLog: (id) => readRedactedLog(manager.logPath(id)) })
+    const app = new Elysia().use(jobsRoutes(manager, resolver, { asks: holder.asks })).use(botAsksRoutes(manager, holder.asks))
+    const root = await chatRoot(manager, slowChat)
+    const { turn } = await (await call(app, 'POST', '/api/bots/ask', { bot: 'super-dev', question: 'q' }, root.id)).json() as { turn: string }
+    await manager.killJob(root.id)
+    expect((await settled(manager, turn)).stoppedAt).toBeNumber()
+  })
+
+  test('editing a bot so it is no longer shared ends its running answer', async () => {
+    const memberRole: OwnerRole = async (owner) => owner === 'u-2' ? 'biz' : 'admin'
+    const { manager, app } = setup(byPurpose(slowChat, slowChat), memberRole)
+    const root = await chatRoot(manager, slowChat, { owner: 'u-2' })
+    const { turn } = await (await call(app, 'POST', '/api/bots/ask', { bot: 'super-dev', question: 'q', chat: root.id })).json() as { turn: string }
+    expect((await call(app, 'PUT', '/api/bots/super-dev', { roles: ['po'] })).status).toBe(200)
+    await settled(manager, turn)
+    expect(await (await call(app, 'GET', `/api/bots/asks/${turn}`)).json()).toMatchObject({ status: 'failed', error: 'Super Dev is no longer shared with Biz.' })
+  })
+})

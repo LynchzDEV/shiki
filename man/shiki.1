@@ -334,6 +334,7 @@ picks which branch of the conversation to export.
 .TP
 .BI "shiki job thread " id " \fR[\fB\-\-leaf\fR \fITURN\fR]"
 Messages of a job's thread.
+A bot-to-bot thread id from shiki bots asks works too; it names the bot that asked.
 .TP
 .BI "shiki job commands " id
 Slash commands the job's engine offers.
@@ -684,6 +685,27 @@ Try the saved bot in a chat that is not kept in history; it starts in the same f
 runs it with that role's tools and projects: admin (the default) or a role the bot is shared with.
 .B \-\-chat
 sends the message to that test chat instead of starting one, with the bot as saved now; while a reply is running the message waits until it finishes.
+.TP
+.BI "shiki bots ask " "bot question" " \fR[\fB\-\-chat\fR \fIid\fR] [\fB\-\-no\-wait\fR]"
+Ask another bot a question for a chat and print its answer
+.RB ( \- " reads stdin)."
+The question counts as asked by the chat's bot: it goes into that chat's thread with the bot, which keeps its earlier questions and answers.
+The server refuses a personal bot, a bot whose Bots switch is off, a bot not shared with the chat owner's role, and a bot not in the chat bot's Can ask list.
+.B \-\-chat
+names the chat (default
+.BR SKD_CHAT_ID );
+inside a bot's turn the chat comes from its token.
+.B \-\-no\-wait
+prints the thread and turn ids instead of waiting.
+.TP
+.BI "shiki bots ask \-\-turn " id
+Wait for an ask that already started and print its answer.
+.TP
+.BI "shiki bots asks " "\fR[\fB\-\-chat\fR \fIid\fR]"
+The questions a chat's bot asked other bots: thread, bot, the turn that asked, status and question.
+.B \-\-chat
+defaults to
+.BR SKD_CHAT_ID .
 .TP
 .BR "shiki access" ", " "shiki access show"
 What each role lets bots use: one row per tool, one column per role, then the projects each role may read.
@@ -1190,6 +1212,7 @@ field of
 in the Shikidan config folder. Only needed for non\-local addresses;
 requests to 127.0.0.1 or localhost need no token. Over a token, only the job,
 Studio run and read\-only status routes are reachable.
+Inside a bot's turn SKD_TOKEN is that turn's own token: it can't start chats, reply in them, answer permission requests or read secrets.
 .TP
 .B SKD_CONFIG_DIR
 Config folder that holds
