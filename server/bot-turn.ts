@@ -1,6 +1,7 @@
 import { readFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { PHASE1_ROLE, SHIKIDAN_BOT_ID, botUsableBy, createBotStore, resolveBot, resolveDraftBot, type Bot, type ResolvedBot, type Role } from './bots'
+import type { AskTarget } from './bot-asks'
 import { CHAT_STYLE_RULES } from './chat-profile'
 import { repoSkillsDir } from './skill-install'
 import { effectiveTools, readPolicy, type EffectiveTools } from './tool-policy'
@@ -42,12 +43,12 @@ export async function shikiInstructions(file = SHIKI_GUIDE): Promise<string> {
   }
 }
 
-export function botRules(rules: string, turn: BotTurn | null): string {
+export function botRules(rules: string, turn: BotTurn | null, askable: AskTarget[] = []): string {
   if (turn === null) return rules
   const name = turn.builtIn ? SHIKI_LINE : `You are ${turn.bot.name}, a bot in Shikidan, talking with its owner.`
   const instructions = turn.bot.instructions.trim()
   const parts = turn.guard !== null && !turn.guard.webOnly
-    ? [name, instructions, toolsLine(turn.guard), CHAT_STYLE_RULES]
+    ? [name, instructions, `${toolsLine(turn.guard)}${askable.length === 0 ? '' : '\nTo ask another bot, use the ask_bot tool.'}`, CHAT_STYLE_RULES]
     : [name, rules, instructions === '' ? '' : `## This bot\n${turn.bot.instructions}`]
   return parts.filter(part => part !== '').join('\n\n')
 }

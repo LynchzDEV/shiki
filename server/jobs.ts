@@ -755,10 +755,11 @@ export function createJobManager(options: JobManagerOptions = {}): JobManager {
     const root = params.threadRoot === undefined ? undefined : jobs.get(params.threadRoot)
     const edit = params.edit ?? root?.edit ?? false
     const project = params.project ?? root?.project ?? null
+    const askable = ask?.bots ?? []
     return {
       purpose: 'chat',
       edit,
-      coreRules: turn !== null && askChatOf(params) !== undefined ? askRules(turn, params.askerName ?? '') : botRules(chatRules({ chatId: params.threadRoot ?? id, home: chatHomePath, project, projects: turn?.guard?.projects ?? turn?.bot.projects ?? [], edit, memory: params.memory ?? '', engine: params.engine, model: typeof params.model === 'string' && params.model !== '' ? params.model : null }), turn),
+      coreRules: turn !== null && askChatOf(params) !== undefined ? askRules(turn, params.askerName ?? '') : botRules(chatRules({ chatId: params.threadRoot ?? id, home: chatHomePath, project, projects: turn?.guard?.projects ?? turn?.bot.projects ?? [], edit, memory: params.memory ?? '', engine: params.engine, model: typeof params.model === 'string' && params.model !== '' ? params.model : null, askable }), turn, askable),
       ...(turn?.guard ? { toolGuard: turn.guard } : {}),
       ...(turn === null ? {} : { botName: turn.bot.name }),
       ...(ask === undefined ? {} : { ask }),

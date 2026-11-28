@@ -2441,6 +2441,22 @@ describe('bot turn tokens', () => {
     startedChats.push({ manager, id: ((await started.json()) as { id: string }).id })
     expect(calls[0]!.ask).toBeUndefined()
   })
+
+  test("Shiki's admin turns get the Other bots section", async () => {
+    const calls: EngineResolverParams[] = []
+    await startChat(createJobManager({ home: homedir() }), capturingResolver(calls))
+    expect(calls[0]!.coreRules).toContain('## Other bots')
+  })
+
+  test("a Codex bot's turn names the ask command", async () => {
+    await createBotStore().save(superDev())
+    await createBotStore().save(bizGrill({ id: 'codex-ops', name: 'Codex ops', engine: 'codex', tools: { read: true, edit: true, web: true }, roles: [], canAsk: ['super-dev'] }))
+    const calls: EngineResolverParams[] = []
+    await startChat(createJobManager({ home: homedir() }), capturingResolver(calls), { bot: 'codex-ops' })
+    expect(calls[0]!.engine).toBe('codex')
+    expect(calls[0]!.coreRules).toContain('bots ask <bot id>')
+    expect(calls[0]!.coreRules).toContain('super-dev (Super Dev)')
+  })
 })
 
 async function waitFor(condition: () => Promise<boolean>, timeoutMs = 3000): Promise<void> {

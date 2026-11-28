@@ -48,6 +48,12 @@ describe('botRules', () => {
     expect(botRules(RULES, turn('The guide.', tools(true, false, true), true))).toBe(`${SHIKI}\n\nThe guide.\n\nYour tools are project files and web search.\n\n${CHAT_STYLE_RULES}`)
   })
 
+  test('a guarded bot that can ask is told to use ask_bot', () => {
+    const askable = [{ id: 'super-dev', name: 'Super Dev', description: '' }]
+    expect(botRules(RULES, turn('Grill my pitch.', tools(false, false, true)), askable)).toBe(`${NAME}\n\nGrill my pitch.\n\nYour only tool is web search.\nTo ask another bot, use the ask_bot tool.\n\n${CHAT_STYLE_RULES}`)
+    expect(botRules(RULES, turn('Grill my pitch.', tools(false, false, true)))).not.toContain('ask_bot')
+  })
+
   test('the real chat rules no longer call every bot the system chat, and every turn names its bot exactly once', () => {
     const rules = chatRules({ chatId: 'c', home: '/home/a/work', project: null, edit: false, memory: '' })
     expect(CHAT_RULES).not.toContain('system chat')

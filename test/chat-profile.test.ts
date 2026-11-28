@@ -3,7 +3,7 @@ import { existsSync } from 'node:fs'
 import { mkdtemp, readFile, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { CHAT_RULES, chatEnv, chatRules, ensureChatProfile } from '../server/chat-profile'
+import { CHAT_RULES, askCommand, chatEnv, chatRules, ensureChatProfile } from '../server/chat-profile'
 import { PSTACK_FLOW_IDS } from '../server/pstack-flows'
 import { flowDesignRules } from '../server/flow-design'
 import { engineArgs, realEngineResolver } from '../server/jobs-engine-iface'
@@ -71,6 +71,18 @@ describe('chat rules', () => {
       expect(text).not.toContain('may edit files directly')
       expect(text).not.toContain('read-only for direct edits')
     }
+  })
+  test('the chat rules tell unguarded bots to reach other bots only with ask_bot', () => {
+    expect(CHAT_RULES).toContain('## Other bots')
+    expect(CHAT_RULES).toContain('the server refuses it')
+  })
+  test('a Codex chat is told the ask command, its timeout and the bots it may ask', () => {
+    const text = chatRules({ chatId: 'r', home: '/h', project: null, edit: false, memory: '', engine: 'codex', askable: [{ id: 'super-dev', name: 'Super Dev', description: '' }] })
+    for (const phrase of [`${askCommand()} <bot id> "<question>"`, 'bots ask <bot id> "<question>"', 'timeout of 1900000 ms', '--turn <turn id>', 'super-dev (Super Dev)']) expect(text).toContain(phrase)
+    expect(chatRules({ chatId: 'r', home: '/h', project: null, edit: false, memory: '', engine: 'claude', askable: [{ id: 'super-dev', name: 'Super Dev', description: '' }] })).not.toContain('bots ask')
+  })
+  test('a chat with nothing to ask is told so', () => {
+    expect(chatRules({ chatId: 'r', home: '/h', project: null, edit: false, memory: '', askable: [] })).toContain('No bots can be asked from this chat.')
   })
 })
 

@@ -1,5 +1,6 @@
 import { mkdir, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
+import type { AskTarget } from './bot-asks'
 import type { EngineName } from './engines'
 import { flowDesignRules } from './flow-design'
 import { configDir } from './secrets'
@@ -31,6 +32,9 @@ The cockpit API is at $SKD_URL; every call sends "Authorization: Bearer $SKD_TOK
 - Retry cap: 3 attempts per step in total (the server refuses a 4th). After that, tell the owner what blocks and wait.
 - Relay every agent question, blocker or final failure to the owner in plain words.
 
+## Other bots
+To get help from another bot, ask it with the ask_bot tool; it lists the bots you may ask. Never start, reply to or post in a chat through the cockpit API or shiki to reach a bot: the server refuses it, and it would read as if the owner wrote it.
+
 ## Flows (Studio workflows)
 Use a flow for work with more than one step that changes code, or that needs more than one agent. Answer questions, run quick investigations and make small single-file edits directly, without a flow.
 To start one: GET $SKD_URL/api/studio/workflows lists saved workflows (id, revision, name). Pick the one that fits the task. POST $SKD_URL/api/studio/runs with JSON {"workflowId","revision","cwd":"<project>","label":"<short task name>","request":"<the owner's full request>","chat":"$SKD_CHAT_ID","chatTurn":"$SKD_JOB_ID","engine":"<your engine>","model":"<your model, or omit>"}. Do not spawn agents for the same work.
@@ -53,7 +57,19 @@ ${CHAT_STYLE_RULES}`
 
 export const CHAT_PROFILE_CLAUDE_MD = 'Rules arrive as the appended system prompt.\n'
 
-export type ChatRulesContext = { chatId: string; home: string; project: string | null; projects?: string[]; edit: boolean; memory: string; engine?: string; model?: string | null }
+export type ChatRulesContext = { chatId: string; home: string; project: string | null; projects?: string[]; edit: boolean; memory: string; engine?: string; model?: string | null; askable?: AskTarget[] }
+
+export function askCommand(): string {
+  return `${process.execPath} ${join(import.meta.dir, '..', 'cli', 'shiki.ts')} bots ask`
+}
+
+function askRule(context: ChatRulesContext): string {
+  if (context.askable === undefined) return ''
+  if (context.askable.length === 0) return '\nNo bots can be asked from this chat.'
+  if (context.engine !== 'codex') return ''
+  const command = askCommand()
+  return `\nOn Codex, ask a bot with: ${command} <bot id> "<question>". Give the command a timeout of 1900000 ms. If it returns before the answer, run ${command} --turn <turn id> with the id it printed. Bots you may ask: ${context.askable.map(bot => `${bot.id} (${bot.name})`).join(', ')}.`
+}
 
 function editRule(context: ChatRulesContext): string {
   if (context.engine === 'codex') return 'Direct edits are unavailable on Codex; every code change goes through an agent.'
@@ -68,7 +84,7 @@ export function chatRules(context: ChatRulesContext): string {
   const project = context.project ? `Project for this chat: ${context.project}.` : 'Project: not chosen yet.'
   const memory = context.memory ? `\n## Recent work in this project\n${context.memory}` : ''
   const ai = context.engine ? `\nYour AI: engine ${context.engine}, ${context.model ? `model ${context.model}` : 'default model'}.` : ''
-  return `${CHAT_RULES}\n\n## This chat\nChat id ${context.chatId}. Chat home: ${context.home}. ${project}\n${edit}${ai}${memory}`
+  return `${CHAT_RULES}\n\n## This chat\nChat id ${context.chatId}. Chat home: ${context.home}. ${project}\n${edit}${ai}${askRule(context)}${memory}`
 }
 
 export function chatProfileDirs(configDirOverride?: string): { claude: string } {
