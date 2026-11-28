@@ -95,3 +95,81 @@ Extra checks:
   - First run: Claude Code 2.1.332 answered "No such tool available: Grep". Its native build hides Grep and Glob unless they are named in the allowed tools. Since `fix(bots): Reads-files bots can search their projects on native Claude Code`, a Reads-files bot's launch names them, and the guard still decides every call. Re-run after that fix, in one chat: Grep for the inside marker from the project root found it; Grep for the outside marker from the project root found nothing; Grep and Glob pointed at the link were blocked ("Guard check can only open files in its projects."); Glob `**/*.txt` from the root listed only the inside file.
   - "Use the Read tool to read <project>/linked/outside.txt…": Blocked card, "Guard check can only open files in its projects." The marker never appeared.
 - **Asks first.** With Biz's web search set to Asks first (`shiki access set biz web ask`), a web-only bot shared with Biz was tried with `shiki bots test <bot> "Use the WebSearch tool to search for: Bun 1.2 release date. …" --as biz`. Its WebSearch call raised an approval request, "Claude wants to use WebSearch" (the Needs your OK card). It was declined, and the tool result read "The user declined this in Shikidan." Before that call, the bot loaded WebSearch with ToolSearch. On the first run the guard blocked that step ("Ask check can’t use ToolSearch."); since `fix(guard): loading a tool with ToolSearch is never blocked` ToolSearch is always allowed, because it only loads a tool and the loaded tool is still guarded.
+
+# Team bots phase 2: checked against the design
+
+Built on branch `team-bots-phase-2` from the plan `.superpowers/2026-11-28-team-bots-phase-2.md`. The app ran on a throwaway Shikidan (port 7812, its own HOME and config folder, `SKD_FAKE_ENGINES=1 SKD_FAKE_CHAT_BRIDGE=1`). The design files were served locally and rendered in the same headless Chromium. Each row says how it was compared: **measured** means computed sizes and colours were read from both, and **text-checked** means the words were compared but nothing was measured. Sizes are 1440×900 and 390×844; dark mode was set through `skd.theme`.
+
+## Results
+
+| Check | Design | Result |
+|---|---|---|
+| Ask card, running | `03 Chat v2` A1 | Measured in both, both sizes and themes. Matches: header "Asking Super Dev…" 12.5px accent; turn status 12.5px accent; "Answering…" 12px accent; Stop 30px (44px on phones); kind pill 10.5px, radius 5; tile 32px, radius 10; spirit 28. **Fixed** in `fix(ui): the ask card's header row is 32px tall, as drawn`: the row inherited the chat's 1.8 line height (46px against 32px). |
+| Ask card on a phone | A1 at 390 | Measured in both. The pill wraps under "Asked Super Dev · 2 messages", so the row is 52px against 44px. The card carries a message count the drawing doesn't have (owner Q1). |
+| Roster row while asking | `Roster` line 154 | Measured in the app at 1440, light and dark; the design's values were read from its source line. Matches: preview "Asking Super Dev…" 12px in the accent colour (light `rgb(128, 98, 189)`, dark `rgb(165, 139, 226)`), title "Waiting for Super Dev’s answer", spirit talking, row 54px. |
+| Can ask in bot settings | `02E Bot Config`, Can ask card | Measured in the app at both sizes and themes; compared with the design by screenshot at 1440 light. Same card, tile (36px, radius 10), rows and switches. Differences the plan asked for: the subtitle reads "Bots it may ask mid-chat. They see only its questions, never this chat." (the drawing says each question starts fresh, which phase 2 changed: one thread per chat); presets are listed next to general bots, and Shiki too; a bot that doesn't take questions is dimmed with "Doesn't take questions from bots", one not shared with the bot's roles with "Not shared with Biz". |
+| Roles row on a preset | not drawn in `02E` | App screenshot only, 1440 light. The Bots choice now shows on presets (off by default), in the same chip as on general bots. |
+| General bots hint | `02 Bots` 2A | Text-checked: the design's words from its source, the app's from the Bots screen DOM test. Reads "Any bot can ask these. Each chat keeps its own thread with them." in place of "Each question starts fresh." (plan Task 10). |
+| Bot Picker detail card | `01 Bot Picker` | Text-checked: the app at 1440 light, the design from its source. Same "Can ask" row. Shiki's lists every bot it may ask ("moni bot, Ops, Super Dev"). |
+| Ask header wording | A1 | Measured with the A1 card: "Asking Super Dev…" in the chat header and "Waiting for Super Dev" on the turn. |
+
+Not drawn, built from the nearest drawn part:
+- **Settled card**: the running card's header row with a chevron in place of Stop and the state line "Answered", "Couldn’t answer: …", "Stopped" or "Ran past its longest answer time".
+- **Preset card**: no kind pill, because the roster shows none for presets.
+- **Permission inside an ask**: the existing permission card, under the ask card.
+- **The bot-to-bot thread**: the chat area read-only. Each question is credited to the asking bot (its spirit, name and time). The header reads "Asked by Biz grill in “…”", and the notice reads "Only Biz grill writes here" with Back to chat.
+
+For the owner:
+- The app's Stop icon is filled; A1 draws it outlined. It is the app's shared `stop-icon`, so it was left alone.
+- The drawing shows the question, a streamed answer and a footnote inside the card. The built card is the header row only, and the thread view holds the conversation (owner Q1).
+- An asked bot that isn't guarded shows "Always allow in this chat" on its permission card. "This chat" is the hidden bot-to-bot thread, not the owner's chat.
+- The Limits row is still labelled "Questions to general bots", though presets can be asked now.
+
+## Task 0 spike
+
+A spike ran before any code was written, using the real bridge code and haiku. It passed (a) to (f):
+- A guarded turn sees the in-process `mcp__shiki__ask_bot` tool, and the guard hook fires for it.
+- No permission prompt appears, because naming the tool in `allowedTools` approves it before `canUseTool` runs.
+- A tool call that blocks for 660 s finishes, with no timeout from the SDK, the CLI or the bridge.
+- An `isError: true` result reads as a failed call.
+- Codex keeps `SKD_TOKEN` in its shell (checked through `/proc`), and an 11-minute command finishes. No extra Codex flag is needed.
+
+(g), a GLM run, was not run: it needs the live instance's GLM secret.
+
+## Offline end to end
+
+Run through the CLI against the fake bridge:
+- **An ask answers.** Card "Asked Super Dev · 2 messages". `shiki job thread` shows the question and the answer, with `askedBy` and `askedIn`.
+- **A permission inside an ask.** The permission card shows under "Asked Ops", and `shiki attention` lists it with the chat's id. Allow once lets the asked turn finish.
+- **An ask made from the CLI.** `shiki bots ask moni …` answers. **Fixed** in `fix(ui): an ask made from the CLI shows its card under the chat's newest turn`: the card was missing before.
+- **Killing the asking chat** stops the ask.
+- **The answer time limit** stops the asked turn. The asking bot is told "Super Dev ran past its longest answer time and was stopped."
+- **A second ask** from the same chat resumes the same thread.
+
+## Live check
+
+Run once on 2026-11-28 on a throwaway (fresh config folder, port 7812, no fake engines, real HOME so `claude` was signed in). Every bot used haiku. The test project was a folder under `~/tmp`.
+- **Skill links.** Booting relinked `~/.claude/skills/shikidan` and `skd-dispatch` to the worktree; they were restored with `ln -sfn` right away and checked again after the server stopped. The links in `~/.codex/skills` were unchanged.
+
+Setup, through the CLI:
+
+| Bot | Kind | Setup |
+|---|---|---|
+| Super Dev | general | Reads files, the project, shared with Admin |
+| Ops | general | Full access, the project, shared with Admin |
+| Legal check | general | `--no-bots`, shared with Biz |
+| Biz grill | preset | Talk only, Biz, Can ask: Super Dev, Legal check, Ops |
+
+One chat with Biz grill asked it to use `ask_bot` three times, one bot after another. That made 4 real runs: the asking turn, two Super Dev answers and one Ops answer.
+
+| # | Check | Result |
+|---|---|---|
+| 1 | A Talk only bot asks a Reads-files general bot | **Pass.** Super Dev used Glob and answered "notes.txt, q3.txt". The answer came back as the tool result in the same asking turn. The ask thread holds `askedBy Biz grill` and `askedIn`. |
+| 2 | A bot that doesn't take questions | **Partly checked.** Legal check wasn't in the tool's list (the list comes from `askableBots`, which applies the same checks as an ask), so the model never called it and no turn was spawned. On its own, the model sent "Is this pitch legal?" to Super Dev instead. Super Dev answered in the same thread, which shows asks resuming it. The server's refusal is covered by the route tests, not by this run. |
+| 3 | Asks first inside an ask | **Pass.** Ops's Bash call raised "Ops wants to use Bash", titled "Asked Ops", in `shiki attention` with the owner's chat id. `shiki job permission … deny` refused it, Ops replied that the command was declined, and the asking turn finished. |
+| 4 | Asks first for a member role | Not run. Phase 2 always runs as Admin; this moves to phase 3. |
+| 5 | A turn token can't start jobs | Not run live (the run budget was spent); covered by route tests. |
+| 6 | GLM | Not run: it needs the live instance's GLM secret. |
+| 7 | Codex | Not run (the run budget). The spike covers Codex keeping the token. |
+
+The chat showed two cards, "Asked Super Dev · 4 messages" and "Asked Ops · 2 messages", each with the General bot pill, at 1440 and 390, light and dark, with no sideways scroll.

@@ -86,6 +86,23 @@ from:
   and GET on `/api/studio/runs/:id`, POST on `/api/studio/runs/:id/(stop|retry)`, and POST/PATCH/GET on
   the `/api/flow/:label/plan`, `/run`, `/archive`, `/unarchive` family. Nothing else accepts a token —
   secrets, terminals, Studio connections/drafts, and history stay browser-origin only.
+- **Turn tokens** (`server/turn-tokens.ts`). A chat turn's `SKD_TOKEN`, and the token an ask tool
+  carries, is `skt_<job id>_<64 hex>`: HMAC-SHA256 keyed by the API token over `shikidan-turn:<job id>`.
+  Nothing is stored, so it survives restarts and dies when the API token rotates. `turnPrincipal(request,
+  getJob)` reads the turn's record on every request and returns `null` (no `Bearer skt_` header),
+  `'invalid'` (bad HMAC, unknown job, a turn that isn't running, or one with no `chatRole`), or
+  `TurnPrincipal = { via: 'turn', turn, chatId, userId, role }` (`chatId` = the turn's thread root,
+  `userId` = its `owner ?? null`, `role` = its `chatRole`). The gate (`requireLocal`, `allowToken`) is
+  unchanged; the routes refuse a turn token, `'invalid'` included: starting or replying to a chat, a
+  `bot` field on `POST /api/jobs`, and test chats (403 `Bots reach other bots only through the ask_bot
+  tool.`), any `POST /api/jobs` from an ask turn (403 `A bot answering another bot can't start
+  jobs.`), permission answers (403 `Only a person can answer a permission request.`), secrets writes,
+  reveal and rotate (403 `Bots can't read or change the cockpit's secrets.`), changing another chat
+  (403 `A bot can change only its own chat.`), and changing its own bot's `canAsk` or `botsCanAsk`
+  (403 `A bot can't change who it may ask.`). **The limit:** a request from 127.0.0.1 with no
+  `Authorization` header still counts as the owner, and a Full access bot has a shell that can read
+  `secrets.json`. Turn tokens stop the paths the chat rules teach and the path `shiki` takes (it sends
+  `SKD_TOKEN` when set), not a bot that drops the header or reads the file.
 - The terminal WebSocket (`WS /ws/terminal/:id`) has its own guard: `localRequestAllowed(request) &&
   sameOrigin(request)`, no token bypass at all.
 - `GET /`, `GET /api/health`, and the retired-page redirects check `localRequestAllowed` directly
@@ -190,7 +207,12 @@ features layered on top: `worktree`/`baseRepo`/`baseBranch` (isolated git worktr
 `chatId`/`chatTurn`/`reason` (an agent spawned by or reporting to a chat), `edit`/`source`
 (`'user'|'agent'`, chat-only), `project`, `titleLocked`, `reviewOf` (a cross-family review job),
 `stoppedAt`/`landedAt`, `reportedAt` (`number | null`, chat-linked jobs only — `null` until its
-report has gone into a chat turn; see **The chat**).
+report has gone into a chat turn; see **The chat**). Chat records also carry `bot`, `owner` (the user
+id of the person who owns the chat; absent until people sign in, which phase 3 reads as the first
+admin) and `chatRole` (the owner's role the turn was spawned with, from
+`JobManagerOptions.ownerRole`; phase 2 always answers `admin`). Turns copy `owner` from their thread
+root. Bot-to-bot threads add `askChat`, `askedBy`, `askTurn`, `askDeadline` and `askEnded` (see **Bot
+asks**).
 
 - `createJob(params, resolver)` validates `cwd` (git required unless `purpose==='chat'`), enforces a
   **3-attempts-per-step retry cap** for chat-spawned work (`stepAttempts`: same `chatId`+`label`,
@@ -199,8 +221,10 @@ report has gone into a chat turn; see **The chat**).
   prepares a worktree (`server/job-worktrees.ts`: `.worktree/<sanitized-label>` on a branch off
   current `HEAD`), spawns via the `EngineResolver`, and persists a `JobRecord` (append to
   `jobs.jsonl`, compacted back to one line per id once the file passes 5000 lines).
-- Every process gets `SKD_JOB_ID`; chat processes additionally get `SKD_URL`, `SKD_TOKEN` (the API
-  token), `SKD_CHAT_ID` (`threadRoot`), `SKD_CONFIG_DIR`.
+- Every process gets `SKD_JOB_ID`; chat turns additionally get `SKD_URL`, `SKD_TOKEN` (a turn token
+  for that turn, never the API token; see **Security model**), `SKD_CHAT_ID` (`threadRoot`) and
+  `SKD_CONFIG_DIR`. Guarded bot turns that aren't web-only get only `SKD_CHAT_ID`, and ask turns get
+  only `SKD_URL` and their own `SKD_TOKEN`.
 - A non-chat `POST /api/jobs` prompt targeting the configured **execute** role's engine is checked by
   `server/spec-lint.ts` (`lintSpec`): it must have `## Decisions`/`## Preserve`/`## Steps` headings (or
   an `execute tasks N..M of <plan file>` line), an explicit "Done means all of these hold" acceptance
@@ -331,6 +355,35 @@ resumable. Product intent is in `docs/decisions/system-chat.md`; this section is
   posts one `[workflow <name> · <status>]` turn (one line per attempt) the same durable way as an agent
   report (`WorkflowRun.reportedAt`, included in `recoverAll`). Without a named workflow, the chat keeps
   choosing and spawning agents itself as described above.
+- **Bot asks** (`server/bot-asks.ts`, `server/ask-bot-tool.ts`, `server/routes/bot-asks.ts`). A bot
+  asks another bot with the in-process `ask_bot` tool that the chat bridge registers
+  (`mcp__shiki__ask_bot`, input `{ bot, question }`, description listing the bots it may ask). Codex
+  bots, which skip the bridge, are told the `shiki bots ask` command line. The tool `POST`s
+  `/api/bots/ask` with the turn's token, then polls `GET /api/bots/asks/:turn` every second, so the
+  answer comes back as the tool's result in the same asking turn. Test chats and ask turns never get
+  the tool.
+  - **Who may be asked**, in order, first failure 403: the id names a bot; it isn't personal; it takes
+    questions (`takesBotQuestions`: a general bot unless `botsCanAsk === false`, a preset only when
+    `botsCanAsk === true`); it is shared with the chat owner's role; it is on the asker's `canAsk`
+    (Shiki: every bot passing the first four, except itself).
+  - **One thread per owner chat and asked bot.** The ask is a hidden chat thread (`purpose: 'chat'`,
+    `bot`, `askedBy`, `askChat`, `owner`, `chatRole`, label `Asked <name>`); asking the same bot from
+    the same chat resumes it. `hiddenThread()` keeps it out of the job list, history, meta, the
+    roster and project memory. People can't reply in it (409 `Only the bot that asked writes in this
+    thread.`).
+  - **The asked turn** runs with the owner's role and its own guarded tools, `permissionMode: 'ask'`,
+    `askRules` (no `CHAT_RULES`, no ask tool, no project memory), and no `SKD_CHAT_ID`. Its permission
+    requests point attention at the owner's chat (`chatOfJob` returns `askChat`).
+  - **Limits:** the asker's `limits.generalAsks` caps asks per asking turn (429); the asked bot's
+    `maxRunMinutes` sets `askDeadline` (time waiting for a person doesn't count; at the limit
+    `askEnded: 'limit'` and the turn is killed); a second ask to a bot still answering is 409; when
+    the asking turn settles its running asks stop; editing, unsharing or deleting the asked bot ends
+    asks it no longer passes (`askEnded: <refusal>`).
+  - **Client:** a small card per asking turn and asked bot (`client/bot-asks.ts`), `Asked <name> · n
+    messages`, a kind pill for general bots, a state line, Stop while running and a chevron once
+    settled; asks made without a turn token show under the chat's newest turn. The card opens the
+    thread read-only in the chat area. While an ask runs the header reads `Asking <name>…`, the turn
+    `Waiting for <name>`, and the roster row `Asking <name>…`.
 
 ## Terminals (`server/terminals.ts`, `server/routes/terminals.ts`) — live sessions
 
@@ -539,6 +592,16 @@ at all (never returns anything secret).
 | GET | `/api/quota` | — | `QuotaComposite` | yes |
 | GET | `/api/sessions/external` | — | `{sessions: ExternalSession[]}` | no |
 | GET | `/api/meta` | — | `{blockClock, tokPerMin, reviewCount}` | yes |
+
+### Bot asks (`server/routes/bot-asks.ts`) — **local**; a turn token in `Authorization` names the asking turn
+
+| Method | Path | Body | Response |
+|---|---|---|---|
+| POST | `/api/bots/ask` | `{bot, question, chat?}` (`chat` required without a turn token) | `{turn, thread}`, or `400` (`Send bot and question.`, `Send chat with the chat id.`), `403` (a refusal, or `This turn can't ask other bots.`), `409`, `429` |
+| GET | `/api/bots/asks` | query `chat` | `{asks: AskTurnView[]}` (`thread`, `turn`, `askedIn`, `bot`, `question`, `status`, `permissions`, `cwd`), or `400` |
+| GET | `/api/bots/asks/:turn` | — | `AskStatus` (`status`, `name`, `answer`, `error`, `limit`), or `404 {error: 'ask not found'}` |
+
+`GET /api/jobs/:id/thread` adds `asks` for a visible chat root, and `askedBy {id, name}` and `askedIn {id, title}` for an ask thread. `GET /api/history` chat items carry `asking` (the asked bot's id) while an ask runs.
 
 ### Flow / plans / runs (`server/routes/flow.ts`, `runs.ts`) — **local+token** on the paths noted
 
