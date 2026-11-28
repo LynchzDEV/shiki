@@ -13,8 +13,6 @@ export const SECTIONS: Array<[Section, string]> = [['identity', 'Identity'], ['i
 const SECTION_FIELDS: Record<Section, Array<keyof Fields>> = { identity: ['name', 'description', 'kind', 'look'], instructions: ['instructions', 'starters'], ai: ['engine', 'model', 'allowedModels'], tools: ['tools', 'projects'], roles: ['roles', 'botsCanAsk'], ask: ['canAsk'], limits: ['limits'] }
 const FIELD_KEYS = Object.values(SECTION_FIELDS).flat()
 export const REACHING: Array<keyof Fields> = ['engine', 'model', 'allowedModels', 'tools', 'projects', 'roles']
-export const onlyBotsAsk = (bot: { kind: string; botsCanAsk?: boolean; power?: string; roles: readonly string[] }): boolean =>
-  bot.kind === 'general' && bot.botsCanAsk === true && bot.power !== 'full' && bot.roles.every(role => role === 'admin')
 export const PERSONAL_FIELDS: Array<keyof Fields> = ['name', 'description', 'look', 'instructions', 'starters', 'tools', 'canAsk']
 export const MEMBER_ROLES = ['biz', 'po', 'dev']
 export const ROLE_NAMES: Record<string, string> = { admin: 'Admin', biz: 'Biz', po: 'PO', dev: 'Dev' }

@@ -302,12 +302,9 @@ test('Chat dispatches quiet:pick-bot and opens New chat', async () => {
   expect(byId('welcome').hidden).toBe(false)
 })
 
-test('a general bot only other bots may ask has no roster row, even with chats', async () => {
+test('a Bots-only general bot keeps its roster row for the admin', async () => {
   historyReply = () => Response.json({ items: history })
   botsReply = () => Response.json({ bots: bots.map(entry => entry.id === 'super-dev' ? { ...entry, botsCanAsk: true, roles: ['admin'], power: 'read' } : entry), recent: [], lastBotId: null })
-  await refresh()
-  expect(botKeys()).not.toContain('bot:super-dev')
-  botsReply = () => Response.json({ bots: bots.map(entry => entry.id === 'super-dev' ? { ...entry, botsCanAsk: true, roles: ['admin', 'dev'], power: 'read' } : entry), recent: [], lastBotId: null })
   await refresh()
   expect(botKeys()).toContain('bot:super-dev')
   botsReply = () => Response.json({ bots, recent: [], lastBotId: null })

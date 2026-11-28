@@ -2110,4 +2110,13 @@ describe('chats run with a bot', () => {
     expect(botUsableBy(personal, 'biz')).toBe(false)
     expect(SHIKIDAN_BOT.id).toBe('shikidan')
   })
+
+  test('Bots doesn\'t change who may use a bot: a Bots-only general bot is the admin\'s, never Biz\'s', async () => {
+    const store = createBotStore()
+    await store.save(readsBot({ id: 'asker', roles: ['admin'], botsCanAsk: true }))
+    const asker = await resolveBot(store, 'asker')
+    if ('unavailable' in asker) throw new Error('unresolved')
+    expect(botUsableBy(asker, 'admin')).toBe(true)
+    expect(botUsableBy(asker, 'biz')).toBe(false)
+  })
 })
