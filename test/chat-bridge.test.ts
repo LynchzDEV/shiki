@@ -385,6 +385,18 @@ describe('permission round trip through the fake engine', () => {
     expect(decisions[0]).not.toHaveProperty('updatedPermissions')
   })
 
+  test('both permission lines carry the time they were written, which the ask limit counts from', async () => {
+    const h = harness()
+    h.controls.push(allow('allow_once'))
+    const before = Date.now()
+    await bridgeRun(baseLaunch(), h, permissionQuery('Bash', { command: 'ls' }, {}, []))
+    const after = Date.now()
+    const requested = byType(h, 'skd_permission_request')[0]!.at as number
+    const resolved = byType(h, 'skd_permission_resolved')[0]!.at as number
+    expect(requested).toBeWithin(before, after + 1)
+    expect(resolved).toBeWithin(requested, after + 1)
+  })
+
   test('controls ending while pending reads as a restart', async () => {
     const h = harness()
     h.controls.end()
