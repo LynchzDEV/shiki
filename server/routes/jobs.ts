@@ -223,7 +223,8 @@ async function projectInChatHome(path: string, root: JobRecord): Promise<string 
 
 function chatSpawnFields(payload: Record<string, unknown>, manager: JobManager): Pick<CreateJobParams, 'chatId' | 'chatTurn' | 'reason' | 'reviewOf'> | Failure {
   const { chat, chatTurn, reason, reviewOf } = payload
-  if (chat !== undefined && (typeof chat !== 'string' || !isChatRoot(manager.getJob(chat)))) return { status: 400, error: 'chat not found' }
+  const chatRoot = typeof chat === 'string' ? manager.getJob(chat) : undefined
+  if (chat !== undefined && (!isChatRoot(chatRoot) || hiddenThread(chatRoot))) return { status: 400, error: 'chat not found' }
   if (reviewOf !== undefined && (typeof reviewOf !== 'string' || manager.getJob(reviewOf) === undefined)) return { status: 400, error: 'reviewOf must name an existing job' }
   if (reason !== undefined && (typeof reason !== 'string' || reason.length > SPAWN_REASON_MAX)) return { status: 400, error: `reason must be at most ${SPAWN_REASON_MAX} characters` }
   return {
@@ -454,6 +455,10 @@ export function jobsRoutes(manager: JobManager, resolver: EngineResolver, option
       if ((isChat || payload?.bot !== undefined) && principal !== null) {
         set.status = 403
         return { error: BOTS_ASK_ONLY }
+      }
+      if (principal !== null && payload?.chat !== undefined && (principal === 'invalid' || payload.chat !== principal.chatId)) {
+        set.status = 403
+        return { error: OWN_CHAT_ONLY }
       }
       if (isChat && payload.bot === SHIKI_ALIAS) payload.bot = SHIKIDAN_BOT_ID
       if (isChat && payload.bot === SHIKIDAN_BOT_ID) {

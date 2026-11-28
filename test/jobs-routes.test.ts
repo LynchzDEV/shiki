@@ -2308,6 +2308,21 @@ describe('bot turn tokens', () => {
     expect(await dequeue.json()).toEqual({ error: OWN_CHAT_ONLY })
   })
 
+  test("a bot turn token reports agents only into its own chat, never another chat or a bot-to-bot thread", async () => {
+    const manager = createJobManager({ home: homedir() })
+    const app = buildApp(manager, slowChats())
+    const root = await startChat(manager, slowChats())
+    const other = await startChat(manager, slowChats())
+    const spawn = (chat: string) => ({ engine: 'codex', cwd: repo, prompt: executionPlan('Build it'), label: `Build ${chat.slice(0, 4)}`, chat })
+    const theirs = await send(app, 'POST', '/api/jobs', await auth(root.id), spawn(other.id))
+    expect(theirs.status).toBe(403)
+    expect(await theirs.json()).toEqual({ error: OWN_CHAT_ONLY })
+    const ask = await startChat(manager, slowChats(), { prompt: 'q', label: 'Asked Super Dev', askChat: root.id, askedBy: 'biz-grill', askTurn: root.id, askerName: 'Biz grill', permissionMode: 'ask' })
+    const hidden = await send(app, 'POST', '/api/jobs', {}, spawn(ask.id))
+    expect(hidden.status).toBe(400)
+    expect(await hidden.json()).toEqual({ error: 'chat not found' })
+  })
+
   const superDev = (overrides: Partial<Bot> = {}): Bot => bizGrill({ id: 'super-dev', name: 'Super Dev', description: 'Answers technical questions', kind: 'general', roles: ['biz'], ...overrides })
   const askThread = async (manager: JobManager, resolver: EngineResolver, rootId: string, extra: Record<string, unknown> = {}) =>
     startChat(manager, resolver, { bot: 'super-dev', prompt: 'q', label: 'Asked Super Dev', askChat: rootId, askedBy: 'biz-grill', askTurn: rootId, askerName: 'Biz grill', permissionMode: 'ask', ...extra })
