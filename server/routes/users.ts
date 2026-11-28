@@ -4,6 +4,7 @@ import { auditAuth, type AuthEvent } from '../audit-log'
 import { CHANGE_UNCONFIRMED, ChangeUnconfirmed, ENTER_A_NAME, PluginDown, Refused, isPersonName, type PublicUser } from '../auth-plugin'
 import type { BotAsks } from '../bot-asks'
 import type { ChatQueue } from '../chat-queue'
+import type { GroupStore } from '../groups'
 import { ROLES, botUsableBy, createBotStore, type Bot, type Role } from '../bots'
 import { gate, principalOf } from '../gate'
 import { hiddenThread, type JobManager, type JobRecord } from '../jobs'
@@ -31,6 +32,7 @@ export type UsersDeps = {
   registry: Pick<TerminalRegistry, 'list' | 'remove'>
   asks?: Pick<BotAsks, 'endAsksTo'>
   queue?: Pick<ChatQueue, 'list' | 'remove'>
+  groups?: Pick<GroupStore, 'get'>
 }
 
 type Set = { status?: number | string }
@@ -61,11 +63,24 @@ export function usersRoutes(team: Team, deps: UsersDeps) {
   }
 
   async function endTurnsOf(userId: string): Promise<void> {
-    const jobs = deps.manager.listJobs()
-    const groupRoots = jobs.filter(job => job.group !== undefined && threadRootOf(job) === job.id)
-    for (const root of groupRoots) if (root.groupAsk?.by === userId && (root.queueBots?.length ?? 0) > 0) await deps.manager.updateJob(root.id, { queueBots: [] })
-    for (const root of groupRoots) for (const item of deps.queue?.list(root.id) ?? []) if (item.by === userId) await deps.queue?.remove(root.id, item.id)
-    await Promise.all(jobs.filter(job => job.status === 'running' && answersTo(job) === userId).map(job => deps.manager.killJob(job.id)))
+    await dropGroupQueueOf(userId, groupRoots())
+    await Promise.all(deps.manager.listJobs().filter(job => job.status === 'running' && answersTo(job) === userId).map(job => deps.manager.killJob(job.id)))
+  }
+
+  const groupRoots = () => deps.manager.listJobs().filter(job => job.group !== undefined && threadRootOf(job) === job.id)
+
+  async function dropGroupQueueOf(userId: string, roots: readonly JobRecord[]): Promise<void> {
+    for (const root of roots) {
+      if (root.groupAsk?.by === userId && (root.queueBots?.length ?? 0) > 0) await deps.manager.updateJob(root.id, { queueBots: [] })
+      for (const item of deps.queue?.list(root.id) ?? []) if (item.by === userId) await deps.queue?.remove(root.id, item.id)
+    }
+  }
+
+  async function dropLostGroupsOf(userId: string, role: Role): Promise<void> {
+    if (role === 'admin') return
+    const roots = groupRoots()
+    const roles = await Promise.all(roots.map(async root => (await deps.groups?.get(root.group!))?.role))
+    await dropGroupQueueOf(userId, roots.filter((_, index) => roles[index] !== undefined && roles[index] !== role))
   }
 
   async function signOutEverywhere(userId: string, why: string, actor: string): Promise<void> {
@@ -84,6 +99,7 @@ export function usersRoutes(team: Team, deps: UsersDeps) {
     closeUser(userId)
     if (!mayOpenTerminal(role, await readPolicy())) endTerminalsOf(userId)
     await stopTurnsOf(userId).catch((error: unknown) => console.error(`Stopping ${userId}'s turns failed`, error))
+    await dropLostGroupsOf(userId, role).catch((error: unknown) => console.error(`Ending ${userId}'s lost groups failed`, error))
   }
 
   async function revokeAccessOf(userId: string, actor: string): Promise<void> {

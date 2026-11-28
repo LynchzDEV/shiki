@@ -437,7 +437,7 @@ export async function createApp(options: AppOptions = {}): Promise<Elysia> {
     .use(retiredPageRedirects())
     .use(healthApi())
     .use(authRoutes(team))
-    .use(usersRoutes(team, { manager: jobManager, registry: terminalRegistry, asks: botAsks, queue: chatQueue }))
+    .use(usersRoutes(team, { manager: jobManager, registry: terminalRegistry, asks: botAsks, queue: chatQueue, groups }))
     .use(quotaRoutes({ externalSessions: () => externalSessionsCache.get() }))
     .use(metaRoutes(jobManager))
     .use(jobsRoutes(jobManager, resolver, { queue: chatQueue, terminals: terminalRegistry, attention, knownDirectories, asks: botAsks, groups, onQueued: chatId => { void chatFlusher.kick(chatId).catch(error => console.error('Chat queue failed', error)) } }))

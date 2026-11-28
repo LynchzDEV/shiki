@@ -204,6 +204,19 @@ describe('askers', () => {
     await until(async () => (await allJobs(t)).some(job => job.threadRoot === chat && job.said?.text === 'lena asks') ? true : undefined, "Lena's message")
   }, 20_000)
 
+  test('a person moved out of the group role loses their queued messages', async () => {
+    const t = await setup()
+    const chat = await startGroupChat(t, 'mai', '@Market research fixture:hold')
+    await t.call('POST', `/api/jobs/${chat}/reply`, { cookie: await t.as('lena'), body: { message: 'lena asks' } })
+    await t.call('POST', `/api/jobs/${chat}/reply`, { cookie: await t.as('ken'), body: { message: 'ken asks' } })
+    expect((await t.call('PUT', '/api/users/u-5/role', { bearer: t.bearer, body: { role: 'dev' } })).status).toBe(200)
+    const queued = ((await (await t.call('GET', `/api/jobs/${chat}/queue`, { bearer: t.bearer })).json()) as { items: Array<{ text: string }> }).items
+    expect(queued.map(item => item.text)).toEqual(['ken asks'])
+    expect((await t.call('POST', `/api/jobs/${chat}/kill`, { cookie: await t.as('mai') })).status).toBe(200)
+    await until(async () => (await allJobs(t)).some(job => job.threadRoot === chat && job.said?.text === 'ken asks') ? true : undefined, "Ken's message")
+    expect((await allJobs(t)).filter(job => job.said?.text === 'lena asks')).toEqual([])
+  }, 20_000)
+
   test('removing a person stops only what they asked', async () => {
     const t = await setup()
     const chat = await startGroupChat(t, 'mai', '@Market research hi')
