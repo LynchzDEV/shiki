@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, test } from 'bun:test'
 import { mkdtemp, rm, stat } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { logSecrets } from '../server/log-redaction'
 import { checkServerUrl, createMcpStore, mcpServerId, mcpViews, parseServerLine } from '../server/mcp-store'
 
 let dir: string
@@ -144,6 +145,18 @@ describe('the store', () => {
     await store.remove(server.id)
     expect(await store.list()).toEqual([])
     expect(await store.secretValues()).toEqual([])
+  })
+
+  test('job logs redact MCP secret values', async () => {
+    const saved = process.env.SKD_CONFIG_DIR
+    process.env.SKD_CONFIG_DIR = dir
+    try {
+      await add(createMcpStore(dir), 'Sentry', [{ kind: 'header', name: 'Authorization', value: 'Bearer s3cr3t-header' }])
+      expect(await logSecrets()).toContain('Bearer s3cr3t-header')
+    } finally {
+      if (saved === undefined) delete process.env.SKD_CONFIG_DIR
+      else process.env.SKD_CONFIG_DIR = saved
+    }
   })
 
   test('a missing file reads as no servers', async () => {
