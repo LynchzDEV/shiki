@@ -172,6 +172,25 @@ describe('the terminal socket in team mode', () => {
     }
   })
 
+  test("signing out closes that browser's socket and streams, not the person's other browsers", async () => {
+    const team = await teamApp()
+    await team.call('PUT', '/api/policy', { bearer: team.bearer, body: { role: 'dev', tool: 'terminal', access: 'allowed' } })
+    const here = await team.signIn('ravi@kumo.co', 'long-password-3')
+    const there = await team.signIn('ravi@kumo.co', 'long-password-3')
+    await withTerminal(team, { cookie: here }, async (port, id) => {
+      const leaving = openSocket(port, id, here)
+      const staying = openSocket(port, id, there)
+      await Promise.all([leaving.opened, staying.opened])
+      const stream = await team.call('GET', '/api/attention/stream', { cookie: here })
+      const reader = stream.body!.getReader()
+      await reader.read()
+      expect((await team.call('POST', '/api/auth/logout', { cookie: here })).status).toBe(200)
+      expect(await leaving.closed).toBe(CLOSE_SIGNED_OUT)
+      expect(await Promise.race([(async () => { while (!(await reader.read()).done) {} return true })(), Bun.sleep(2000).then(() => false)])).toBe(true)
+      expect(await Promise.race([staying.closed.then(() => 'closed'), Bun.sleep(300).then(() => 'open')])).toBe('open')
+    })
+  })
+
   test("a dev's socket closes with 4401 when they are closed", async () => {
     const team = await teamApp()
     await team.call('PUT', '/api/policy', { bearer: team.bearer, body: { role: 'dev', tool: 'terminal', access: 'allowed' } })

@@ -2,12 +2,14 @@ import { principalOf } from './gate'
 
 const controllers = new Map<string, AbortController>()
 const closers = new Map<string, Set<() => void>>()
+const userKey = (userId: string) => `user:${userId}`
+const sessionKey = (sessionId: string) => `session:${sessionId}`
 
-function controllerOf(userId: string): AbortController {
-  let controller = controllers.get(userId)
+function controllerOf(key: string): AbortController {
+  let controller = controllers.get(key)
   if (controller === undefined) {
     controller = new AbortController()
-    controllers.set(userId, controller)
+    controllers.set(key, controller)
   }
   return controller
 }
@@ -15,28 +17,34 @@ function controllerOf(userId: string): AbortController {
 export function liveSignal(request: Request): AbortSignal {
   const principal = principalOf(request)
   if (principal.via !== 'session' || principal.userId === null) return request.signal
-  return AbortSignal.any([request.signal, controllerOf(principal.userId).signal])
+  const session = principal.sessionId === null ? [] : [controllerOf(sessionKey(principal.sessionId)).signal]
+  return AbortSignal.any([request.signal, controllerOf(userKey(principal.userId)).signal, ...session])
 }
 
-export function onUserClosed(userId: string, close: () => void): () => void {
-  const set = closers.get(userId) ?? new Set()
+function onClosed(key: string, close: () => void): () => void {
+  const set = closers.get(key) ?? new Set()
   set.add(close)
-  closers.set(userId, set)
+  closers.set(key, set)
   return () => { set.delete(close) }
 }
 
-export function closeUser(userId: string): void {
-  controllers.get(userId)?.abort()
-  controllers.delete(userId)
-  const set = closers.get(userId)
-  closers.delete(userId)
+function closeKey(key: string): void {
+  controllers.get(key)?.abort()
+  controllers.delete(key)
+  const set = closers.get(key)
+  closers.delete(key)
   for (const close of set ?? []) {
     try { close() } catch (error) { console.error('Closing a connection failed', error) }
   }
 }
 
+export const onUserClosed = (userId: string, close: () => void): (() => void) => onClosed(userKey(userId), close)
+export const onSessionClosed = (sessionId: string, close: () => void): (() => void) => onClosed(sessionKey(sessionId), close)
+export const closeUser = (userId: string): void => closeKey(userKey(userId))
+export const closeSession = (sessionId: string): void => closeKey(sessionKey(sessionId))
+
 export function closeAllUsers(): void {
-  for (const userId of new Set([...controllers.keys(), ...closers.keys()])) closeUser(userId)
+  for (const key of new Set([...controllers.keys(), ...closers.keys()])) closeKey(key)
 }
 
 const terminalClosers = new Map<string, Set<() => void>>()

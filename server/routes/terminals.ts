@@ -7,7 +7,7 @@ const transcriptCache = new Map<string, { key: string; messages: TranscriptMessa
 import type { GuardContext } from '../auth'
 import { gate, gateSocket, principalOf } from '../gate'
 import { firstAdminNow, isMember, ownerOf } from '../ownership'
-import { onTerminalRevoked, onUserClosed } from '../live-connections'
+import { onSessionClosed, onTerminalRevoked, onUserClosed } from '../live-connections'
 import { sameOrigin } from '../local-access'
 import { checkDropSize, findOriginalFile, returnedOriginals, saveDroppedCopy } from '../drops'
 import { MAX_MODEL_LENGTH } from '../engines'
@@ -260,10 +260,12 @@ function terminalSocket(registry: TerminalRegistry, roleOf: (request: Request) =
         ws.close(CLOSE_TERMINAL_NOT_FOUND, NOT_FOUND)
         return
       }
-      const { userId, via } = principalOf(ws.data.request)
-      const stopUser = via === 'session' && userId !== null ? onUserClosed(userId, () => ws.close(CLOSE_SIGNED_OUT, 'signed out')) : () => {}
+      const { userId, via, sessionId } = principalOf(ws.data.request)
+      const signedOut = () => ws.close(CLOSE_SIGNED_OUT, 'signed out')
+      const stopUser = via === 'session' && userId !== null ? onUserClosed(userId, signedOut) : () => {}
+      const stopSession = via === 'session' && sessionId !== null ? onSessionClosed(sessionId, signedOut) : () => {}
       const stopTerminal = onTerminalRevoked(id, () => ws.close(CLOSE_SIGNED_OUT, 'access ended'))
-      const stopWatching = (): void => { stopUser(); stopTerminal() }
+      const stopWatching = (): void => { stopUser(); stopSession(); stopTerminal() }
       const replay = registry.replay(id)
       if (replay !== '') ws.send(replay)
       detach(ws.id)

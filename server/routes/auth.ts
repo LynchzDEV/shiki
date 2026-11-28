@@ -3,7 +3,7 @@ import { Elysia } from 'elysia'
 import { auditAuth, type AuthEvent } from '../audit-log'
 import { ChangeUnconfirmed, PluginDown, Refused, SIGN_IN_UNAVAILABLE, type PublicUser } from '../auth-plugin'
 import { gate, LOCAL_ONLY, principalOf, type Principal } from '../gate'
-import { closeAllUsers, closeUser } from '../live-connections'
+import { closeAllUsers, closeSession, closeUser } from '../live-connections'
 import { localRequestAllowed, peerAddress } from '../local-access'
 import { Busy, type LoginTry } from '../login-limit'
 import { readApiToken } from '../secrets'
@@ -230,6 +230,7 @@ export function authRoutes(team: Team): Elysia {
       const principal = principalOf(request)
       if (principal.via !== 'session' || principal.sessionId === null) return { ok: true }
       await team.sessions.revoke(principal.sessionId)
+      closeSession(principal.sessionId)
       await audit({ actor: actorOf(principal), action: 'sign-out', result: 'ok' })
       set.headers['set-cookie'] = clearedCookie(request)
       return { ok: true }
