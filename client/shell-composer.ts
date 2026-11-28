@@ -1,4 +1,4 @@
-import { pathsFromUriList, shellQuote, uploadDrop } from './shared'
+import { pathsFromUriList, shellQuote, uploadChatFile } from './shared'
 import { attachmentChip, type AttachmentChip } from './attachments'
 
 const $ = (id: string): HTMLElement => document.getElementById(id) as HTMLElement
@@ -43,7 +43,7 @@ async function attach(files: File[], dropped: string[]): Promise<void> {
   let uploaded = false
   if (paths.length === 0) {
     toast(`Adding ${fileCount(files.length)}…`)
-    try { paths = await Promise.all(files.map(uploadDrop)); uploaded = true }
+    try { paths = await Promise.all(files.map(uploadChatFile)); uploaded = true }
     catch (error) { toast(error instanceof Error ? error.message : 'Upload failed'); return }
   }
   message.focus()

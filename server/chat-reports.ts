@@ -3,6 +3,7 @@ import { SHIKIDAN_BOT_ID } from './bots'
 import type { ChatQueue, ChatQueueItem } from './chat-queue'
 import { hiddenThread, type JobManager, type JobRecord } from './jobs'
 import type { EngineResolver } from './jobs-engine-iface'
+import { firstAdminNow, ownerOf } from './ownership'
 import { replySessionId, threadChain, threadIsRunning, threadRootOf } from './threads'
 import { buildTurnTree, nearestSessionId } from './thread-tree'
 import { LIVE_STATUSES, type WorkflowAttempt, type WorkflowRun } from './workflow-runner'
@@ -110,10 +111,11 @@ function agentRoundsSinceUser(chain: readonly JobRecord[]): number {
 
 const newestFirst = (left: JobRecord, right: JobRecord): number => right.startedAt - left.startedAt
 
-export async function projectMemory(jobs: readonly JobRecord[], project: string, exceptRoot: string, readLog: (id: string) => Promise<string>, bot: string): Promise<string> {
+export async function projectMemory(jobs: readonly JobRecord[], project: string, exceptRoot: string, readLog: (id: string) => Promise<string>, bot: string, owner: string | null = null, firstAdmin: string | null = null): Promise<string> {
   const now = Date.now()
+  const mine = (job: JobRecord): boolean => ownerOf(job, firstAdmin) === owner
   const roots = jobs
-    .filter((job) => job.purpose === 'chat' && threadRootOf(job) === job.id && job.project === project && job.id !== exceptRoot && !hiddenThread(job) && (job.bot ?? SHIKIDAN_BOT_ID) === bot)
+    .filter((job) => job.purpose === 'chat' && threadRootOf(job) === job.id && job.project === project && job.id !== exceptRoot && !hiddenThread(job) && (job.bot ?? SHIKIDAN_BOT_ID) === bot && mine(job))
     .sort(newestFirst)
     .slice(0, MEMORY_ITEMS)
   const lines: string[] = []
@@ -122,7 +124,7 @@ export async function projectMemory(jobs: readonly JobRecord[], project: string,
     lines.push(`- ${root.label} (${relativeDay(root.startedAt, now)}): ${oneLine(lastText(await readLog(latest.id)), MEMORY_TEXT_MAX)}`)
   }
   const agents = jobs
-    .filter((job) => job.purpose !== 'chat' && (job.baseRepo ?? job.cwd) === project && job.chatId !== exceptRoot)
+    .filter((job) => job.purpose !== 'chat' && (job.baseRepo ?? job.cwd) === project && job.chatId !== exceptRoot && mine(job))
     .sort(newestFirst)
     .slice(0, MEMORY_ITEMS)
   for (const agent of agents) lines.push(`- agent ${agent.label} (${agent.status})`)
@@ -251,7 +253,8 @@ export function createChatFlusher(manager: JobManager, resolver: EngineResolver,
       attempts.delete(chatId)
       return
     }
-    const memory = root.project ? await projectMemory(manager.listJobs(), root.project, chatId, readLog, root.bot ?? SHIKIDAN_BOT_ID) : ''
+    const firstAdmin = firstAdminNow()
+    const memory = root.project ? await projectMemory(manager.listJobs(), root.project, chatId, readLog, root.bot ?? SHIKIDAN_BOT_ID, ownerOf(root, firstAdmin), firstAdmin) : ''
     const chain = threadChain(manager.listJobs(), chatId)
     if (threadIsRunning(chain)) return wait(root, agents, hasUserMessages)
     const tree = buildTurnTree(chatId, manager.listJobs())

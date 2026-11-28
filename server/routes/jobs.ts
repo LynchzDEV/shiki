@@ -5,7 +5,8 @@ import { basename, join, resolve } from 'node:path'
 
 import { Elysia } from 'elysia'
 
-import { gate, principalOf } from '../gate'
+import { ADMINS_ONLY, gate, principalOf } from '../gate'
+import { canRead, canWrite, firstAdminNow, isMember, onlyOwnerCanReply, ownerOf, recentsKey } from '../ownership'
 import { liveSignal } from '../live-connections'
 import { oneLine, parseActivity, parseThread } from '../activity'
 import type { ChatJobPatch, CreateJobParams, JobManager, JobRecord } from '../jobs'
@@ -45,7 +46,7 @@ export const IMAGE_MAX_BYTES = 3_932_160
 export const IMAGE_MAX_COUNT = 8
 export const CHAT_PERMISSION_MODES = ['settings', 'ask', 'acceptEdits', 'plan', 'bypass'] as const
 
-function imageMediaType(bytes: Uint8Array): BridgeImageMedia | null {
+export function imageMediaType(bytes: Uint8Array): BridgeImageMedia | null {
   const at = (index: number): number => bytes[index] ?? 0
   if (at(0) === 0x89 && at(1) === 0x50 && at(2) === 0x4e && at(3) === 0x47) return 'image/png'
   if (at(0) === 0xff && at(1) === 0xd8 && at(2) === 0xff) return 'image/jpeg'
@@ -54,22 +55,27 @@ function imageMediaType(bytes: Uint8Array): BridgeImageMedia | null {
   return null
 }
 
-async function dropsRoot(): Promise<string | null> {
+async function dropsRoot(folder?: string): Promise<string | null> {
   try {
-    return await realpath(join(configDir(), 'drops'))
+    return await realpath(join(configDir(), 'drops', ...(folder === undefined ? [] : [folder])))
   } catch {
     return null
   }
 }
 
+export const memberDropsFolder = (request: Request): string | undefined => {
+  const principal = principalOf(request)
+  return isMember(principal) ? recentsKey(principal.userId, firstAdminNow()) : undefined
+}
+
 export type ChatImages = { images: BridgeImage[]; tokens: string[] } | Failure
 
-export async function resolveChatImages(payload: Record<string, unknown>): Promise<ChatImages> {
+export async function resolveChatImages(payload: Record<string, unknown>, folder?: string): Promise<ChatImages> {
   const raw = payload.images
   if (raw === undefined) return { images: [], tokens: [] }
   if (!Array.isArray(raw)) return { status: 400, error: 'images must be a list of paths' }
   if (raw.length > IMAGE_MAX_COUNT) return { status: 400, error: `An image list may hold at most ${IMAGE_MAX_COUNT} files` }
-  const root = await dropsRoot()
+  const root = await dropsRoot(folder)
   const images: BridgeImage[] = []
   const tokens: string[] = []
   for (const entry of raw) {
@@ -83,7 +89,7 @@ export async function resolveChatImages(payload: Record<string, unknown>): Promi
       return bad('attach it again')
     }
     if (root === null || (real !== root && !real.startsWith(`${root}/`))) {
-      if (!returnedOriginals.has(real)) return bad('attach it again')
+      if (folder !== undefined || !returnedOriginals.has(real)) return bad('attach it again')
     }
     const info = await stat(real).catch(() => null)
     if (info === null || !info.isFile()) return bad('attach it again')
@@ -199,10 +205,11 @@ function isChatRoot(job: JobRecord | undefined): job is JobRecord {
   return job !== undefined && job.purpose === 'chat' && threadRootOf(job) === job.id
 }
 
-async function chatMemory(manager: JobManager, project: string | null | undefined, rootId: string, bot: string): Promise<Pick<CreateJobParams, 'memory'>> {
+async function chatMemory(manager: JobManager, project: string | null | undefined, rootId: string, bot: string, owner: string | undefined): Promise<Pick<CreateJobParams, 'memory'>> {
   if (!project) return {}
   const read = await redactedTailReader()
-  return { memory: await projectMemory(manager.listJobs(), project, rootId, (id) => read(manager.logPath(id)), bot) }
+  const firstAdmin = firstAdminNow()
+  return { memory: await projectMemory(manager.listJobs(), project, rootId, (id) => read(manager.logPath(id)), bot, ownerOf({ owner }, firstAdmin), firstAdmin) }
 }
 
 function chatTitle(prompt: string): string {
@@ -431,6 +438,47 @@ function terminalSessionIds(terminals: TerminalSessions | undefined): Map<string
   return new Map([...terminals.ended(), ...terminals.list()].flatMap((terminal) => (terminal.sessionId ? [[terminal.id, terminal.sessionId] as const] : [])))
 }
 
+const CHAT_WRITES = new Set(['PATCH /api/jobs/:id', 'POST /api/jobs/:id/reply', 'POST /api/jobs/:id/permission', 'POST /api/jobs/:id/undo', 'DELETE /api/jobs/:id/queue/:itemId'])
+const MEMBER_REFUSED_KEYS = ['chat', 'reviewOf', 'workflowRunId', 'parentJobId', 'terminalId']
+const MEMBER_IGNORED_KEYS = ['engine', 'edit', 'worktree', 'cwd', 'project', 'chatTurn', 'reason', 'owner']
+const MEMBER_PATCH_KEYS = ['label', 'titleLocked', 'pinned', 'deleted']
+
+type ChatOwnership = { isChat: boolean; owner: string | null }
+
+function chatOwnership(manager: JobManager, job: JobRecord): ChatOwnership {
+  const head = manager.getJob(threadRootOf(job)) ?? job
+  return { isChat: job.purpose === 'chat' || head.purpose === 'chat', owner: ownerOf(head, firstAdminNow()) }
+}
+
+type AccessContext = { params?: Record<string, string | undefined>; request: Request; route: string; set: { status?: number | string } }
+
+function chatAccess(manager: JobManager) {
+  return async ({ params, request, route, set }: AccessContext): Promise<{ error: string } | undefined> => {
+    const job = params?.id === undefined ? undefined : manager.getJob(params.id)
+    const principal = principalOf(request)
+    if (job === undefined || principal.via === 'open') return
+    const { isChat, owner } = chatOwnership(manager, job)
+    if (isMember(principal) && (!isChat || !canRead(principal, owner))) {
+      set.status = 404
+      return { error: 'job not found' }
+    }
+    if (isChat && CHAT_WRITES.has(`${request.method} ${route}`) && !canWrite(principal, owner)) {
+      set.status = 403
+      return { error: await onlyOwnerCanReply(owner) }
+    }
+  }
+}
+
+async function memberChatPayload(payload: Record<string, unknown>): Promise<void> {
+  for (const key of MEMBER_IGNORED_KEYS) delete payload[key]
+  const botId = typeof payload.bot === 'string' ? payload.bot : SHIKIDAN_BOT_ID
+  payload.bot = botId
+  const bot = await resolveBot(createBotStore(), botId)
+  const unavailable = 'unavailable' in bot
+  if (unavailable || typeof payload.model !== 'string' || !bot.allowedModels.includes(payload.model)) delete payload.model
+  if (!unavailable && botId === SHIKIDAN_BOT_ID) payload.engine = bot.engine
+}
+
 function notOwnChat(principal: TurnPrincipal | 'invalid' | null, job: JobRecord | undefined, id: string): boolean {
   if (principal === null) return false
   return principal === 'invalid' || principal.chatId !== (job === undefined ? id : threadRootOf(job))
@@ -443,6 +491,7 @@ export function jobsRoutes(manager: JobManager, resolver: EngineResolver, option
   const turnOfRequest = (request: Request) => turnPrincipal(request, manager.getJob)
   return new Elysia()
     .onBeforeHandle(gate)
+    .onBeforeHandle(chatAccess(manager))
     .post('/api/jobs', async ({ body, set, request }) => {
       const payload = body as (Partial<CreateJobParams> & Record<string, unknown>) | null
       const isChat = payload?.purpose === 'chat'
@@ -460,6 +509,13 @@ export function jobsRoutes(manager: JobManager, resolver: EngineResolver, option
         return { error: OWN_CHAT_ONLY }
       }
       if (isChat && payload.bot === SHIKI_ALIAS) payload.bot = SHIKIDAN_BOT_ID
+      if (isMember(principalOf(request))) {
+        if (!isChat || MEMBER_REFUSED_KEYS.some(key => payload[key] !== undefined)) {
+          set.status = 403
+          return { error: ADMINS_ONLY }
+        }
+        await memberChatPayload(payload)
+      }
       if (isChat && payload.bot === SHIKIDAN_BOT_ID) {
         const start = await chatHomeStart(payload.cwd, knownDirectories, await realHome())
         if (isFailure(start)) {
@@ -500,7 +556,7 @@ export function jobsRoutes(manager: JobManager, resolver: EngineResolver, option
       let images: BridgeImage[] = []
       let imageTokens: string[] = []
       if (isChat && chatUsesBridge(payload.engine, 'chat')) {
-        const resolved = await resolveChatImages(payload)
+        const resolved = await resolveChatImages(payload, memberDropsFolder(request))
         if (isFailure(resolved)) {
           set.status = resolved.status
           return { error: resolved.error }
@@ -537,7 +593,7 @@ export function jobsRoutes(manager: JobManager, resolver: EngineResolver, option
           ...chatSpawn,
           ...(isChat && typeof payload.bot === 'string' ? { bot: payload.bot } : {}),
           ...(isChat && principalOf(request).userId !== null ? { owner: principalOf(request).userId! } : {}),
-          ...(chatRoot.purpose === 'chat' ? await chatMemory(manager, chatRoot.project, '', payload.bot ?? SHIKIDAN_BOT_ID) : {}),
+          ...(chatRoot.purpose === 'chat' ? await chatMemory(manager, chatRoot.project, '', payload.bot ?? SHIKIDAN_BOT_ID, principalOf(request).userId ?? undefined) : {}),
         },
         resolver,
       )
@@ -547,13 +603,16 @@ export function jobsRoutes(manager: JobManager, resolver: EngineResolver, option
       }
       return result.job
     })
-    .get('/api/jobs', async ({ query }) => {
+    .get('/api/jobs', async ({ query, request }) => {
       const chat = typeof query.chat === 'string' && query.chat !== '' ? query.chat : null
-      const visible = manager.listJobs().filter((job) => !hiddenThread(job) || job.threadRoot === chat || job.chatId === chat)
-      const jobs = chat === null ? visible : visible.filter((job) => job.chatId === chat || job.threadRoot === chat)
+      const principal = principalOf(request)
+      const owned = manager.listJobs().map((job) => ({ job, ...chatOwnership(manager, job) }))
+      const readable = isMember(principal) ? owned.filter(({ isChat, owner }) => isChat && owner === principal.userId) : owned
+      const visible = readable.filter(({ job }) => !hiddenThread(job) || job.threadRoot === chat || job.chatId === chat)
+      const listed = chat === null ? visible : visible.filter(({ job }) => job.chatId === chat || job.threadRoot === chat)
       const redact = await activityRedactor()
       const sessions = terminalSessionIds(options.terminals)
-      return { jobs: jobs.map((job) => { const terminalSessionId = job.terminalId ? sessions.get(job.terminalId) : undefined; return { ...job, prompt: job.prompt.split('\n', 1)[0], currentActivity: redact(manager.currentActivity(job.id)), ...(terminalSessionId ? { terminalSessionId } : {}) } }) }
+      return { jobs: listed.map(({ job, owner }) => { const terminalSessionId = job.terminalId ? sessions.get(job.terminalId) : undefined; return { ...job, ...(owner === null ? {} : { owner }), prompt: job.prompt.split('\n', 1)[0], currentActivity: redact(manager.currentActivity(job.id)), ...(terminalSessionId ? { terminalSessionId } : {}) } }) }
     })
     .patch('/api/jobs/:id', async ({ params, body, set, request }) => {
       const root = manager.getJob(params.id)
@@ -566,6 +625,10 @@ export function jobsRoutes(manager: JobManager, resolver: EngineResolver, option
         return { error: 'chat not found' }
       }
       const payload = typeof body === 'object' && body !== null ? (body as Record<string, unknown>) : {}
+      if (isMember(principalOf(request)) && Object.keys(payload).some(key => !MEMBER_PATCH_KEYS.includes(key))) {
+        set.status = 403
+        return { error: ADMINS_ONLY }
+      }
       const patch = chatPatch(payload, root)
       if (isFailure(patch)) {
         set.status = patch.status
@@ -718,7 +781,7 @@ export function jobsRoutes(manager: JobManager, resolver: EngineResolver, option
       let replyImages: BridgeImage[] = []
       let replyTokens: string[] = []
       if (isChat && chatUsesBridge(parent.engine, 'chat')) {
-        const resolved = await resolveChatImages(body as Record<string, unknown>)
+        const resolved = await resolveChatImages(body as Record<string, unknown>, memberDropsFolder(request))
         if (isFailure(resolved)) {
           set.status = resolved.status
           return { error: resolved.error }
@@ -739,7 +802,7 @@ export function jobsRoutes(manager: JobManager, resolver: EngineResolver, option
       }
       const model = payloadModel !== '' ? payloadModel : newest?.model ?? parent.model
       const permissionMode = isChat ? ((payloadMode as ChatPermissionMode | undefined) ?? newest?.permissionMode ?? 'settings') : (payloadMode as ChatPermissionMode | undefined)
-      const memory = isChat ? await chatMemory(manager, chatRoot?.project, rootId, chatRoot?.bot ?? SHIKIDAN_BOT_ID) : {}
+      const memory = isChat ? await chatMemory(manager, chatRoot?.project, rootId, chatRoot?.bot ?? SHIKIDAN_BOT_ID, chatRoot?.owner) : {}
       const draftInput = (body as { draft?: unknown } | null)?.draft
       const draftBot = isChat && draftInput !== undefined ? await validateBotInput(draftInput, { id: 'draft', ownerId: 'owner', role: principalOf(request).role }, createBotStore()) : undefined
       if (draftBot !== undefined && botInputFailed(draftBot)) {

@@ -1,13 +1,18 @@
 import { realpath } from 'node:fs/promises'
 import { homedir } from 'node:os'
-import { basename } from 'node:path'
+import { basename, join } from 'node:path'
 import { Elysia } from 'elysia'
-import { gate } from '../gate'
+import { ADMINS_ONLY, gate, principalOf, type Principal } from '../gate'
+import { SHIKIDAN_BOT_ID, createBotStore, resolveBot } from '../bots'
 import { chatHome } from '../chat-home'
 import { rankFiles, listProjectFiles } from '../chat-files'
-import type { JobManager } from '../jobs'
-import { readConfig, writeConfig } from '../secrets'
+import { saveDroppedCopy } from '../drops'
+import type { JobManager, JobRecord } from '../jobs'
+import { firstAdminNow, isMember, ownerOf, recentsKey } from '../ownership'
+import { configDir, readConfig, writeConfig } from '../secrets'
+import { autoStart, effectiveRepos, readPolicy } from '../tool-policy'
 import { validateWorkspaceCwd } from '../workspace'
+import { IMAGE_MAX_BYTES, imageMediaType } from './jobs'
 
 export type ChatDeps = { knownDirectories: () => string[]; home?: string; manager?: Pick<JobManager, 'getJob'> }
 
@@ -17,6 +22,16 @@ async function realHome(home: string): Promise<string> {
   } catch {
     return home
   }
+}
+
+const NOT_AN_IMAGE = 'Only PNG, JPEG, GIF and WebP images can be added to a chat.'
+const IMAGE_TOO_LARGE = 'Images can be up to 3.75 MB.'
+
+async function memberSeesProject(root: JobRecord, principal: Principal, home: string): Promise<boolean> {
+  const bot = await resolveBot(createBotStore(), root.bot ?? SHIKIDAN_BOT_ID)
+  if ('unavailable' in bot || !root.project) return false
+  const policy = await readPolicy()
+  return autoStart(bot, principal.role, policy, home) === root.project || effectiveRepos(bot, principal.role, policy).includes(root.project)
 }
 
 export function chatRoutes(deps: ChatDeps): Elysia {
@@ -33,10 +48,15 @@ export function chatRoutes(deps: ChatDeps): Elysia {
       await writeConfig({ chatHome: check.path })
       return { ok: true, path: check.path }
     })
-    .get('/api/chat/files', async ({ query }) => {
+    .get('/api/chat/files', async ({ query, request, set }) => {
       const rootId = typeof query.root === 'string' ? query.root : ''
       const text = typeof query.q === 'string' ? query.q : ''
       const rootJob = rootId === '' ? undefined : deps.manager?.getJob(rootId)
+      const principal = principalOf(request)
+      if (isMember(principal)) {
+        if (rootJob?.purpose !== 'chat' || ownerOf(rootJob, firstAdminNow()) !== principal.userId) { set.status = 403; return { error: ADMINS_ONLY } }
+        if (!await memberSeesProject(rootJob, principal, await home())) return { files: [] }
+      }
       let project: string | null = rootJob?.project ?? null
       if (project === null) {
         const chat = chatHome(await readConfig(), deps.knownDirectories(), await home())
@@ -47,5 +67,14 @@ export function chatRoutes(deps: ChatDeps): Elysia {
       const files = await listProjectFiles(project)
       const ranked = rankFiles(files, text)
       return { files: ranked, project: name }
+    })
+    .post('/api/chat/drops', async ({ body, request, set }) => {
+      const file = (body as Record<string, unknown> | null)?.file
+      if (!(file instanceof File)) { set.status = 400; return { error: 'file is required' } }
+      if (file.size > IMAGE_MAX_BYTES) { set.status = 413; return { error: IMAGE_TOO_LARGE } }
+      const bytes = new Uint8Array(await file.arrayBuffer())
+      if (imageMediaType(bytes) === null) { set.status = 400; return { error: NOT_AN_IMAGE } }
+      const folder = join(configDir(), 'drops', recentsKey(principalOf(request).userId, firstAdminNow()))
+      return { path: await saveDroppedCopy(file.name, bytes, folder) }
     })
 }

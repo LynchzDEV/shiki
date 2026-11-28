@@ -129,6 +129,19 @@ describe('projectMemory', () => {
     expect(shikidan).not.toContain('Chat legal')
   })
 
+  test('project memory only uses chats with the same owner', async () => {
+    const chat = (id: string, extra: Partial<JobRecord>): JobRecord => ({ ...base, id, purpose: 'chat', project: '/p', label: `Chat ${id}`, threadRoot: id, chatId: undefined, startedAt: 10, ...extra })
+    const jobs = [chat('aiko', { owner: 'u-1' }), chat('mai', { owner: 'u-2' }), chat('legacy', {})]
+    const aiko = await projectMemory(jobs, '/p', 'x', async () => '', 'shikidan', 'u-1', 'u-1')
+    expect(aiko).toContain('Chat aiko')
+    expect(aiko).toContain('Chat legacy')
+    expect(aiko).not.toContain('Chat mai')
+    const mai = await projectMemory(jobs, '/p', 'x', async () => '', 'shikidan', 'u-2', 'u-1')
+    expect(mai).toContain('Chat mai')
+    expect(mai).not.toContain('Chat aiko')
+    expect(mai).not.toContain('Chat legacy')
+  })
+
   test('an empty project has no memory', async () => {
     expect(await projectMemory([], '/p', 'c1', async () => '', 'shikidan')).toBe('')
   })

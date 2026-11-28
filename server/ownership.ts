@@ -31,3 +31,12 @@ export function firstAdminNow(): string | null {
 export function recentsKeyOf(request: Request): string {
   return recentsKey(principalOf(request).userId, firstAdminNow())
 }
+
+export function isMember(principal: Principal): boolean {
+  return principal.via !== 'open' && principal.role !== 'admin'
+}
+
+export async function onlyOwnerCanReply(owner: string | null): Promise<string> {
+  const name = owner === null ? null : await currentTeam()?.userName(owner)
+  return `Only ${name?.split(' ')[0] ?? 'its owner'} can reply.`
+}

@@ -170,15 +170,20 @@ export const isBackground = (event: Event): boolean => (event as Event & { backg
 
 export const terminalEngineName = (engine: string): string => engine === 'claude' ? 'Claude Code' : providerName(engine)
 
-export async function uploadDrop(file: File): Promise<string> {
+const CHAT_IMAGE_TYPES = new Set(['image/png', 'image/jpeg', 'image/gif', 'image/webp'])
+
+async function postDrop(route: string, file: File): Promise<string> {
   const form = new FormData()
   form.append('file', file)
   form.append('lastModified', String(file.lastModified))
-  const response = await fetch('/api/terminals/drops', { method: 'POST', body: form })
+  const response = await fetch(route, { method: 'POST', body: form })
   const payload = (await response.json().catch(() => ({}))) as { error?: string; path?: string }
   if (!response.ok || typeof payload.path !== 'string') throw new Error(payload.error ?? `Upload failed (${response.status})`)
   return payload.path
 }
+
+export const uploadDrop = (file: File): Promise<string> => postDrop('/api/terminals/drops', file)
+export const uploadChatFile = (file: File): Promise<string> => postDrop(CHAT_IMAGE_TYPES.has(file.type) ? '/api/chat/drops' : '/api/terminals/drops', file)
 
 export const PHONE_QUERY = '(max-width: 899px)'
 export const PHONE_TERMINAL_QUERY = '(max-width: 899px), (orientation: landscape) and (max-height: 500px) and (pointer: coarse)'

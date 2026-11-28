@@ -1,0 +1,241 @@
+import { afterEach, describe, expect, test } from 'bun:test'
+import { mkdir, writeFile } from 'node:fs/promises'
+import { join } from 'node:path'
+
+import type { JobRecord } from '../server/jobs'
+import { turnToken } from '../server/turn-tokens'
+import { closeTeamApps, teamApp, type TeamApp } from './support/team-app'
+
+afterEach(closeTeamApps)
+
+type Init = { cookie?: string; bearer?: string }
+const PNG = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 0])
+
+const aiko = (team: TeamApp) => team.signIn('aiko@kumo.co', 'long-password-1')
+const mai = (team: TeamApp) => team.signIn('mai@kumo.co', 'long-password-2')
+
+async function startChat(team: TeamApp, init: Init, body: Record<string, unknown> = {}): Promise<JobRecord> {
+  const response = await team.call('POST', '/api/jobs', { ...init, body: { purpose: 'chat', engine: 'claude', cwd: team.home, prompt: 'hi', ...body } })
+  expect(response.status).toBe(200)
+  return await response.json() as JobRecord
+}
+
+async function jobsOf(team: TeamApp, init: Init): Promise<JobRecord[]> {
+  return ((await (await team.call('GET', '/api/jobs', init)).json()) as { jobs: JobRecord[] }).jobs
+}
+
+async function settled(team: TeamApp, id: string): Promise<void> {
+  const deadline = Date.now() + 5000
+  while (Date.now() < deadline) {
+    const jobs = (await jobsOf(team, { bearer: team.bearer })).filter(job => job.id === id || job.threadRoot === id)
+    if (jobs.every(job => job.status !== 'running')) return
+    await Bun.sleep(25)
+  }
+  throw new Error('chat still running')
+}
+
+async function makeBot(team: TeamApp, extra: Record<string, unknown> = {}): Promise<string> {
+  const body = {
+    name: 'Helper', description: '', presetId: null, look: { kind: 'mochi', palette: 'sky' }, engine: 'claude', model: null, allowedModels: [], instructions: '',
+    starters: [], projects: [], roles: ['biz'], canAsk: [], limits: { maxRunMinutes: 5, answersPerDay: 0, generalAsks: 3 }, kind: 'general', tools: { read: true, edit: false, web: false }, ...extra,
+  }
+  const response = await team.call('POST', '/api/bots', { bearer: team.bearer, body })
+  expect(response.status).toBe(200)
+  return ((await response.json()) as { bot: { id: string } }).bot.id
+}
+
+function imageForm(name: string, bytes: Uint8Array, type: string): FormData {
+  const form = new FormData()
+  form.append('file', new File([bytes], name, { type }))
+  return form
+}
+
+describe('chats belong to a person', () => {
+  test('old chats belong to the first admin', async () => {
+    const team = await teamApp({ on: false })
+    const chat = await startChat(team, {})
+    expect(chat.owner).toBeUndefined()
+    await team.team.setMode({ on: true, firstAdmin: 'u-1' }, 'cli')
+    const listed = (await jobsOf(team, { bearer: team.bearer })).find(job => job.id === chat.id)
+    expect(listed?.owner).toBe('u-1')
+  })
+
+  test("a biz user cannot read the admin's chat", async () => {
+    const team = await teamApp()
+    const chat = await startChat(team, { cookie: await aiko(team) })
+    const cookie = await mai(team)
+    for (const path of ['thread', 'stream', 'log', 'export.md', 'images/0', 'activity', 'commands', 'queue']) {
+      const response = await team.call('GET', `/api/jobs/${chat.id}/${path}`, { cookie })
+      expect({ path, status: response.status }).toEqual({ path, status: 404 })
+      expect(await response.json()).toEqual({ error: 'job not found' })
+    }
+  })
+
+  test("a member's job list holds only their own chats", async () => {
+    const team = await teamApp()
+    const aikoChat = await startChat(team, { cookie: await aiko(team) })
+    const cookie = await mai(team)
+    const maiChat = await startChat(team, { cookie })
+    const ids = (await jobsOf(team, { cookie })).map(job => job.id)
+    expect(ids).toContain(maiChat.id)
+    expect(ids).not.toContain(aikoChat.id)
+    const all = await jobsOf(team, { bearer: team.bearer })
+    expect(all.find(job => job.id === maiChat.id)?.owner).toBe('u-2')
+    expect(all.find(job => job.id === aikoChat.id)?.owner).toBe('u-1')
+  })
+
+  test("an admin reads someone else's chat", async () => {
+    const team = await teamApp()
+    const chat = await startChat(team, { cookie: await mai(team) })
+    expect((await team.call('GET', `/api/jobs/${chat.id}/thread`, { cookie: await aiko(team) })).status).toBe(200)
+  })
+
+  test("an admin cannot reply in someone else's chat", async () => {
+    const team = await teamApp()
+    const chat = await startChat(team, { cookie: await mai(team) })
+    await settled(team, chat.id)
+    for (const init of [{ cookie: await aiko(team) }, { bearer: team.bearer }]) {
+      const reply = await team.call('POST', `/api/jobs/${chat.id}/reply`, { ...init, body: { message: 'hello' } })
+      expect(reply.status).toBe(403)
+      expect(await reply.json()).toEqual({ error: 'Only Mai can reply.' })
+    }
+    const rename = await team.call('PATCH', `/api/jobs/${chat.id}`, { bearer: team.bearer, body: { label: 'Mine now' } })
+    expect(rename.status).toBe(403)
+    const permission = await team.call('POST', `/api/jobs/${chat.id}/permission`, { bearer: team.bearer, body: { id: 'x', allow: true } })
+    expect(permission.status).toBe(403)
+  })
+
+  test("an admin can stop someone else's turn", async () => {
+    const team = await teamApp()
+    const chat = await startChat(team, { cookie: await mai(team) }, { prompt: 'fixture:slow' })
+    const kill = await team.call('POST', `/api/jobs/${chat.id}/kill`, { cookie: await aiko(team) })
+    expect(kill.status).toBe(200)
+  })
+
+  test('members start only bot chats', async () => {
+    const team = await teamApp()
+    const cookie = await mai(team)
+    const agent = await team.call('POST', '/api/jobs', { cookie, body: { purpose: 'agent', engine: 'claude', cwd: team.home, prompt: 'build', label: 'Build' } })
+    expect(agent.status).toBe(403)
+    expect(await agent.json()).toEqual({ error: 'Admins only.' })
+    const linked = await team.call('POST', '/api/jobs', { cookie, body: { purpose: 'chat', engine: 'claude', prompt: 'hi', terminalId: 't-1' } })
+    expect(linked.status).toBe(403)
+    const bot = await makeBot(team)
+    const chat = await startChat(team, { cookie }, { bot, owner: 'u-1' })
+    expect(chat.owner).toBe('u-2')
+  })
+
+  test('a member chat ignores the body folder, engine and worktree', async () => {
+    const team = await teamApp()
+    const outside = join(team.home, 'elsewhere')
+    await mkdir(outside)
+    const chat = await startChat(team, { cookie: await mai(team) }, { engine: 'glm', cwd: outside, worktree: true, edit: true, project: outside })
+    expect(chat.cwd).toBe(team.home)
+    expect(chat.engine).toBe('claude')
+    expect(chat.project ?? null).toBeNull()
+    expect(chat.worktree ?? false).toBe(false)
+  })
+
+  test('chat files need a chat the member owns', async () => {
+    const team = await teamApp()
+    const project = join(team.home, 'site')
+    await mkdir(join(project, '.git'), { recursive: true })
+    await writeFile(join(project, 'index.html'), '<p>hi</p>')
+    const made = await team.call('POST', '/api/projects', { bearer: team.bearer, body: { name: 'Site', description: '', repos: [project] } })
+    expect(made.status).toBe(200)
+    const { project: { id } } = await made.json() as { project: { id: string } }
+    expect((await team.call('PUT', '/api/policy', { bearer: team.bearer, body: { role: 'biz', readProjects: [id] } })).status).toBe(200)
+    const bot = await makeBot(team, { projects: [id] })
+    const cookie = await mai(team)
+    const home = await team.call('GET', '/api/chat/files', { cookie })
+    expect(home.status).toBe(403)
+    expect(await home.json()).toEqual({ error: 'Admins only.' })
+    const chat = await startChat(team, { cookie }, { bot })
+    expect(chat.project).toBe(project)
+    const files = await team.call('GET', `/api/chat/files?root=${chat.id}`, { cookie })
+    expect(files.status).toBe(200)
+    expect(((await files.json()) as { files: Array<string | { path: string }> }).files.map(file => typeof file === 'string' ? file : file.path)).toContain('index.html')
+    const aikoChat = await startChat(team, { cookie: await aiko(team) })
+    expect((await team.call('GET', `/api/chat/files?root=${aikoChat.id}`, { cookie })).status).toBe(403)
+  })
+
+  test("a member's chat with no project lists no files", async () => {
+    const team = await teamApp()
+    const cookie = await mai(team)
+    const chat = await startChat(team, { cookie })
+    const response = await team.call('GET', `/api/chat/files?root=${chat.id}`, { cookie })
+    expect(response.status).toBe(200)
+    expect(await response.json()).toEqual({ files: [] })
+  })
+
+  test('a member cannot point a chat at another folder', async () => {
+    const team = await teamApp()
+    const cookie = await mai(team)
+    const chat = await startChat(team, { cookie })
+    await settled(team, chat.id)
+    const moved = await team.call('PATCH', `/api/jobs/${chat.id}`, { cookie, body: { project: '/home/x' } })
+    expect(moved.status).toBe(403)
+    expect(await moved.json()).toEqual({ error: 'Admins only.' })
+    const renamed = await team.call('PATCH', `/api/jobs/${chat.id}`, { cookie, body: { label: 'New title' } })
+    expect(renamed.status).toBe(200)
+  })
+
+  test('a member uploads a chat image to their own folder', async () => {
+    const team = await teamApp()
+    const cookie = await mai(team)
+    const saved = await team.call('POST', '/api/chat/drops', { cookie, body: imageForm('photo.png', PNG, 'image/png') })
+    expect(saved.status).toBe(200)
+    const { path } = await saved.json() as { path: string }
+    expect(path.startsWith(`${join(team.dir, 'drops', 'u-2')}/`)).toBe(true)
+    const text = await team.call('POST', '/api/chat/drops', { cookie, body: imageForm('notes.txt', new TextEncoder().encode('hello'), 'text/plain') })
+    expect(text.status).toBe(400)
+    const admin = await team.call('POST', '/api/chat/drops', { bearer: team.bearer, body: imageForm('shot.png', PNG, 'image/png') })
+    expect(((await admin.json()) as { path: string }).path.startsWith(`${join(team.dir, 'drops', 'admin')}/`)).toBe(true)
+  })
+
+  test("a member's chat refuses an image path from another person's drops", async () => {
+    const team = await teamApp()
+    const cookie = await mai(team)
+    const chat = await startChat(team, { cookie })
+    await settled(team, chat.id)
+    const foreign = join(team.dir, 'drops', 'u-5')
+    await mkdir(foreign, { recursive: true })
+    await writeFile(join(foreign, 'photo.png'), PNG)
+    const refused = await team.call('POST', `/api/jobs/${chat.id}/reply`, { cookie, body: { message: 'look', images: [{ path: join(foreign, 'photo.png') }] } })
+    expect(refused.status).toBe(400)
+    expect(await refused.json()).toEqual({ error: 'Image photo.png cannot be sent: attach it again' })
+    const own = ((await (await team.call('POST', '/api/chat/drops', { cookie, body: imageForm('mine.png', PNG, 'image/png') })).json()) as { path: string }).path
+    const accepted = await team.call('POST', `/api/jobs/${chat.id}/reply`, { cookie, body: { message: 'look', images: [{ path: own }] } })
+    expect(accepted.status).toBe(200)
+  })
+
+  test("asks of a chat are read only by its owner and by admins", async () => {
+    const team = await teamApp()
+    const target = await makeBot(team, { name: 'Asked', roles: ['admin', 'biz'], tools: { read: false, edit: false, web: false } })
+    const aikoChat = await startChat(team, { cookie: await aiko(team) }, { prompt: 'fixture:slow' })
+    const asked = await team.call('POST', '/api/bots/ask', { bearer: team.bearer, body: { chat: aikoChat.id, bot: target, question: 'hello?' } })
+    expect(asked.status).toBe(200)
+    const { turn } = await asked.json() as { turn: string }
+    const cookie = await mai(team)
+    const maiChat = await startChat(team, { cookie }, { prompt: 'fixture:slow' })
+    expect((await team.call('GET', `/api/bots/asks?chat=${aikoChat.id}`, { cookie })).status).toBe(404)
+    expect((await team.call('GET', `/api/bots/asks/${turn}`, { cookie })).status).toBe(404)
+    expect((await team.call('GET', `/api/bots/asks?chat=${maiChat.id}`, { cookie })).status).toBe(200)
+    const maiTurn = { bearer: turnToken(maiChat.id, team.bearer) }
+    expect((await team.call('GET', `/api/bots/asks?chat=${aikoChat.id}`, maiTurn)).status).toBe(404)
+    expect((await team.call('GET', `/api/bots/asks/${turn}`, maiTurn)).status).toBe(404)
+    expect((await team.call('GET', `/api/bots/asks?chat=${maiChat.id}`, maiTurn)).status).toBe(200)
+    expect((await team.call('GET', `/api/bots/asks/${turn}`, { cookie: await aiko(team) })).status).toBe(200)
+    const intoMai = await team.call('POST', '/api/bots/ask', { bearer: team.bearer, body: { chat: maiChat.id, bot: target, question: 'hi' } })
+    expect(intoMai.status).toBe(403)
+    expect(await intoMai.json()).toEqual({ error: 'Only Mai can reply.' })
+    for (const id of [aikoChat.id, maiChat.id]) await team.call('POST', `/api/jobs/${id}/kill`, { bearer: team.bearer })
+  })
+
+  test('team mode off skips the ownership checks', async () => {
+    const team = await teamApp({ on: false })
+    const chat = await startChat(team, {})
+    await settled(team, chat.id)
+    expect((await team.call('PATCH', `/api/jobs/${chat.id}`, { body: { label: 'Renamed' } })).status).toBe(200)
+  })
+})

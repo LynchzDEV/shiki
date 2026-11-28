@@ -77,12 +77,12 @@ export async function teamApp(options: { seed?: FakeSeed[]; on?: boolean; authJs
   const call: TeamApp['call'] = (method, path, init = {}) => app.handle(new Request(`http://127.0.0.1:7777${path}`, {
     method,
     headers: {
-      ...(init.body === undefined ? {} : { 'content-type': 'application/json' }),
+      ...(init.body === undefined || init.body instanceof FormData ? {} : { 'content-type': 'application/json' }),
       ...(init.cookie === undefined ? {} : { cookie: init.cookie }),
       ...(init.bearer === undefined ? {} : { authorization: `Bearer ${init.bearer}` }),
       ...init.headers,
     },
-    body: init.body === undefined ? undefined : JSON.stringify(init.body),
+    body: init.body === undefined ? undefined : init.body instanceof FormData ? init.body : JSON.stringify(init.body),
   }))
   const signIn = async (email: string, password: string): Promise<string> => {
     const response = await call('POST', '/api/auth/login', { body: { email, password } })
