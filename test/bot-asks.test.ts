@@ -350,7 +350,8 @@ describe('status and stopping', () => {
   })
 
   test('an ask past its longest answer time is stopped', async () => {
-    const { manager, asks } = setup(slow(), { schedule: (run) => run() })
+    let clock = Date.now()
+    const { manager, asks } = setup(slow(), { now: () => clock, schedule: (run, ms) => { clock += ms; run() } })
     const root = await chatRoot(manager)
     const result = await asks.startAsk({ chatId: root.id, askTurn: root.id, targetId: 'super-dev', question: 'q' })
     if (!result.ok) throw new Error(result.error)
@@ -371,10 +372,12 @@ describe('status and stopping', () => {
         await Bun.sleep(20)
       }
     }
+    let clock = Date.now()
     const built = setup(askingPermission(), {
+      now: () => clock,
       schedule: (run, ms) => {
         scheduled.push(ms)
-        if (scheduled.length === 1) void permissionShown().then(run)
+        if (scheduled.length === 1) void permissionShown().then(() => { clock += ms + 1; run() })
       },
     })
     holder.manager = built.manager
@@ -388,6 +391,54 @@ describe('status and stopping', () => {
     }
     expect(scheduled[1]).toBe(60_000)
     expect((await built.asks.askStatus(result.turn))?.status).toBe('running')
+  })
+
+  describe('time spent waiting for the OK', () => {
+    const T0 = 1_800_000_000_000
+    const permissionLine = (type: 'request' | 'resolved', at: number) => JSON.stringify(type === 'request'
+      ? { type: logEvent('permission_request'), requestId: 'req_1', toolName: 'Bash', title: 'Super Dev wants to run a command', input: { command: 'ls' }, at }
+      : { type: logEvent('permission_resolved'), requestId: 'req_1', decision: 'allow_once', at })
+    const scripted = (lines: string[], tail: string): EngineResolver => () => ({ cmd: '/bin/sh', args: ['-c', `${lines.map(line => `echo '${line}'`).join('; ')}; ${tail}`], env: {} })
+    const runAtDeadline = (marker: string, extraMs = 1) => {
+      const scheduled: number[] = []
+      const clock = { at: T0 }
+      const holder: { manager?: JobManager } = {}
+      const schedule = (run: () => void, ms: number) => {
+        scheduled.push(ms)
+        if (scheduled.length > 1) return
+        void (async () => {
+          const turn = holder.manager!.listJobs().find(job => job.askChat !== undefined)!
+          while (!(await readFile(holder.manager!.logPath(turn.id), 'utf8').catch(() => '')).includes(marker)) await Bun.sleep(20)
+          clock.at = turn.askDeadline! + extraMs
+          run()
+        })()
+      }
+      return { scheduled, clock, holder, schedule }
+    }
+
+    test('an OK given just before the old deadline lets the answer finish', async () => {
+      const lines = [SESSION_LINE, permissionLine('request', T0 + 30_000), permissionLine('resolved', T0 + 290_000)]
+      const run = runAtDeadline('permission_resolved')
+      const built = setup(scripted(lines, `sleep 1; ${ANSWER_LINES.map(line => `echo '${line}'`).join('; ')}`), { now: () => run.clock.at, schedule: run.schedule })
+      run.holder.manager = built.manager
+      const root = await chatRoot(built.manager)
+      const result = await built.asks.startAsk({ chatId: root.id, askTurn: root.id, targetId: 'super-dev', question: 'q' })
+      if (!result.ok) throw new Error(result.error)
+      const ended = await settled(built.manager, result.turn)
+      expect(ended.askEnded).toBeUndefined()
+      expect(run.scheduled[1]).toBe(260_000 - 1)
+      expect(await built.asks.askStatus(result.turn)).toEqual({ status: 'done', name: 'Super Dev', answer: 'Mostly yes.', error: '', limit: false })
+    })
+
+    test('waiting counts for 30 minutes at most, even with the card still open', async () => {
+      const run = runAtDeadline('permission_request', 30 * 60_000)
+      const built = setup(scripted([SESSION_LINE, permissionLine('request', T0 + 30_000)], 'sleep 5'), { now: () => run.clock.at, schedule: run.schedule })
+      run.holder.manager = built.manager
+      const root = await chatRoot(built.manager)
+      const result = await built.asks.startAsk({ chatId: root.id, askTurn: root.id, targetId: 'super-dev', question: 'q' })
+      if (!result.ok) throw new Error(result.error)
+      expect((await settled(built.manager, result.turn)).askEnded).toBe('limit')
+    })
   })
 
   test('the answer time survives a restart', async () => {

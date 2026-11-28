@@ -189,7 +189,7 @@ function permissionTitle(toolName: string, botName: string | null, offered: stri
 
 export function createPermissionHandler(write: (line: object) => void, hub: ControlHub, waitMs: (ms: number) => Promise<void>, neverAlways = false, botName: string | null = null): CanUseTool {
   const resolved = (requestId: string, decision: string, reason?: string, rules?: string[]): void => {
-    write({ type: logEvent('permission_resolved'), skd: true, requestId, decision, ...(rules === undefined ? {} : { rules }), ...(reason === undefined ? {} : { reason }) })
+    write({ type: logEvent('permission_resolved'), skd: true, requestId, decision, at: Date.now(), ...(rules === undefined ? {} : { rules }), ...(reason === undefined ? {} : { reason }) })
   }
   return (toolName, input, options) => {
     const suppressAlways = neverAlways || options.suppressAlwaysAllowRule === true
@@ -197,6 +197,7 @@ export function createPermissionHandler(write: (line: object) => void, hub: Cont
       type: logEvent('permission_request'),
       skd: true,
       requestId: options.requestId,
+      at: Date.now(),
       toolUseID: options.toolUseID,
       toolName,
       title: permissionTitle(toolName, botName, options.title),

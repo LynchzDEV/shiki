@@ -7,6 +7,7 @@ import { BOT_UNAVAILABLE } from './bot-turn'
 import { botStartFolder } from './tool-policy'
 import { buildTurnTree, nearestSessionId } from './thread-tree'
 import { hiddenThread, jobMessages, type ThreadMessage, type ThreadMessagePermission } from './threads'
+import { isLogEvent, mentionsLogEvent } from './log-events'
 
 export type AskTarget = { id: string; name: string; description: string }
 export type AskDeps = {
@@ -26,6 +27,7 @@ export type StartAskResult = { ok: true; thread: string; turn: string } | { ok: 
 
 const MAX_QUESTION = 4000
 const PERMISSION_RECHECK_MS = 60_000
+const MAX_PAUSE_MS = 30 * 60_000
 const ROLE_NAMES: Record<Role, string> = { admin: 'Admin', biz: 'Biz', po: 'PO', dev: 'Dev' }
 const fail = (status: number, error: string): StartAskResult => ({ ok: false, status, error })
 
@@ -82,6 +84,28 @@ function textAfterLastTool(messages: readonly ThreadMessage[]): string {
   return messages.slice(lastTool + 1).flatMap(message => message.kind === 'text' && message.partial !== true ? [message.text] : []).join('\n\n')
 }
 
+function pausedMs(log: string, at: number): number {
+  const opened = new Map<string, number>()
+  let total = 0
+  for (const line of log.split('\n')) {
+    if (!mentionsLogEvent(line, 'permission_request') && !mentionsLogEvent(line, 'permission_resolved')) continue
+    try {
+      const event = JSON.parse(line) as { type?: unknown; requestId?: unknown; at?: unknown }
+      if (typeof event.requestId !== 'string' || typeof event.at !== 'number') continue
+      const started = opened.get(event.requestId)
+      if (isLogEvent(event.type, 'permission_request')) opened.set(event.requestId, event.at)
+      else if (started !== undefined) {
+        total += event.at - started
+        opened.delete(event.requestId)
+      }
+    } catch {
+      continue
+    }
+  }
+  for (const started of opened.values()) total += at - started
+  return Math.min(Math.max(0, total), MAX_PAUSE_MS)
+}
+
 function pendingOf(messages: readonly ThreadMessage[]): ThreadMessagePermission[] {
   return messages.flatMap(message => {
     if (message.kind !== 'permission' || message.state !== 'pending') return []
@@ -107,11 +131,12 @@ export function createBotAsks(deps: AskDeps) {
 
   async function expire(turnId: string): Promise<void> {
     const job = manager.getJob(turnId)
-    if (job === undefined || job.status !== 'running') return
-    if ((await pending(job)).length > 0) {
-      schedule(() => void expire(turnId).catch(reportExpiry), PERMISSION_RECHECK_MS)
-      return
-    }
+    if (job === undefined || job.status !== 'running' || job.askDeadline === undefined) return
+    const later = (ms: number) => schedule(() => void expire(turnId).catch(reportExpiry), ms)
+    const due = job.askDeadline + pausedMs(await deps.readLog(turnId), now())
+    if (now() < due) return later(due - now())
+    const cap = job.askDeadline + MAX_PAUSE_MS
+    if (now() < cap && (await pending(job)).length > 0) return later(Math.min(PERMISSION_RECHECK_MS, cap - now()))
     await manager.updateJob(turnId, { askEnded: 'limit' })
     await manager.killJob(turnId)
   }

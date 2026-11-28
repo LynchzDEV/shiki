@@ -380,7 +380,8 @@ resumable. Product intent is in `docs/decisions/system-chat.md`; this section is
     `askRules` (no `CHAT_RULES`, no ask tool, no project memory), and no `SKD_CHAT_ID`. Its permission
     requests point attention at the owner's chat (`chatOfJob` returns `askChat`).
   - **Limits:** the asker's `limits.generalAsks` caps asks per asking turn (429); the asked bot's
-    `maxRunMinutes` sets `askDeadline` (time waiting for a person doesn't count; at the limit
+    `maxRunMinutes` sets `askDeadline` (the clock pauses while a permission card is open, measured
+    from the `at` stamps on the bridge's permission lines, up to 30 minutes in all; at the limit
     `askEnded: 'limit'` and the turn is killed); a second ask to a bot still answering is 409; when
     the asking turn settles its running asks stop; editing, unsharing or deleting the asked bot ends
     asks it no longer passes (`askEnded: <refusal>`).
