@@ -367,6 +367,21 @@ describe('bots CRUD', () => {
     expect((await createBotStore().get('mine'))?.kind).toBe('personal')
   })
 
+  test('a general bot stores Bots as its own field; a missing field lists as true and presets never carry it', async () => {
+    const app = buildApp()
+    await createBotStore().save(storedBot())
+    const listed = async (id: string) => ((await (await send(app, 'GET', '/api/bots')).json()) as { bots: Entry[] }).bots.find(bot => bot.id === id)
+    expect(await listed('reader')).toMatchObject({ kind: 'general', roles: ['admin'], botsCanAsk: true })
+    expect((await send(app, 'PUT', '/api/bots/reader', { botsCanAsk: false })).status).toBe(200)
+    expect(await createBotStore().get('reader')).toMatchObject({ botsCanAsk: false })
+    expect(await listed('reader')).toMatchObject({ botsCanAsk: false })
+    expect((await send(app, 'PUT', '/api/bots/reader', { kind: 'preset', roles: ['admin', 'biz'] })).status).toBe(200)
+    expect(await createBotStore().get('reader')).not.toHaveProperty('botsCanAsk')
+    expect(await listed('reader')).not.toHaveProperty('botsCanAsk')
+    const made = (await (await send(app, 'POST', '/api/bots', botFields({ name: 'Asker', kind: 'preset', roles: ['admin', 'biz'], botsCanAsk: true }))).json()) as { bot: Entry }
+    expect(await createBotStore().get(made.bot.id)).not.toHaveProperty('botsCanAsk')
+  })
+
   test('a preset with bots made from it stays a preset', async () => {
     await createBotStore().save(storedBot({ id: 'biz', kind: 'preset', projects: [] }))
     await createBotStore().save(storedBot({ id: 'mine', kind: 'personal', presetId: 'biz', model: null, roles: [] }))

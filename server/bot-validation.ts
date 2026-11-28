@@ -51,7 +51,8 @@ export async function validateBotInput(input: unknown, identity: BotIdentity, st
     if (!check.ok) return bad(check.error)
     projects.push(check.path)
   }
-  return { ...bot, projects }
+  const { botsCanAsk, ...rest } = bot
+  return bot.kind === 'general' && botsCanAsk !== undefined ? { ...rest, projects, botsCanAsk } : { ...rest, projects }
 }
 
 export const isFailure = (value: Bot | Failure): value is Failure => 'error' in value

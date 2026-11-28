@@ -125,7 +125,7 @@ function retiredModel(): string | null {
 }
 
 function rolesMissing(): boolean {
-  return !personal && !form.tools.edit && form.roles.every(role => role === 'admin')
+  return !personal && !form.tools.edit && form.roles.every(role => role === 'admin') && !(form.kind === 'general' && form.botsCanAsk)
 }
 
 function power(): keyof typeof POWER {
@@ -137,7 +137,10 @@ function draftForTest(): JsonRecord {
 }
 
 function payload(): JsonRecord {
-  if (!personal) return { ...form, name: form.name.trim(), presetId: null }
+  if (!personal) {
+    const { botsCanAsk, ...fields } = form
+    return { ...fields, ...(form.kind === 'general' ? { botsCanAsk } : {}), name: form.name.trim(), presetId: null }
+  }
   const own: JsonRecord = Object.fromEntries(PERSONAL_FIELDS.map(key => [key, form[key]]))
   own.name = form.name.trim()
   return form.model === saved.model ? own : { ...own, model: form.model }
@@ -427,9 +430,17 @@ function paintTools(): void {
   regions.powerTag.replaceChildren('In the picker:', tagElement, ...(allOn || form.tools.web ? ['· Web'] : []))
 }
 
+function botsChip(): HTMLButtonElement {
+  const chip = check('cfg-role', 'Bots', form.botsCanAsk, () => { form.botsCanAsk = !form.botsCanAsk; paint() })
+  chip.dataset.role = 'bots'
+  chip.title = 'Other bots may ask this bot'
+  chip.querySelector('.cfg-box')!.insertAdjacentHTML('afterend', icon('bot-icon', 'cfg-role-icon'))
+  return chip
+}
+
 function paintRoles(): void {
   const full = form.tools.edit
-  regions.roles.replaceChildren(...['admin', ...MEMBER_ROLES].map(role => {
+  regions.roles.replaceChildren(...(form.kind === 'general' ? [botsChip()] : []), ...['admin', ...MEMBER_ROLES].map(role => {
     const admin = role === 'admin'
     const chip = check('cfg-role', ROLE_NAMES[role]!, admin || form.roles.includes(role), () => toggleRole(role))
     chip.dataset.role = role
@@ -590,7 +601,7 @@ function refresh(): void {
   else inputs.name.setAttribute('aria-invalid', 'true')
   starterError.hidden = !form.starters.some(starter => starter.length > STARTER_MAX)
   rolesError.hidden = !rolesShown()
-  rolesError.textContent = form.kind === 'preset' ? 'Pick Biz, PO or Dev. A preset only admins can use has no one to make bots from it.' : 'Pick Biz, PO or Dev.'
+  rolesError.textContent = form.kind === 'preset' ? 'Pick Biz, PO or Dev. A preset only admins can use has no one to make bots from it.' : 'Pick at least one.'
   regions.roles.toggleAttribute('data-error', rolesShown())
   if (dirty()) $('cfg-toast').hidden = true
   paintHeader()

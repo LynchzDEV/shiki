@@ -3,16 +3,18 @@ import { readRecord, type JsonRecord } from './shared'
 
 export type Section = 'identity' | 'instructions' | 'ai' | 'tools' | 'roles' | 'ask' | 'limits'
 export type Limits = { maxRunMinutes: number; answersPerDay: number; generalAsks: number }
-export type Fields = { name: string; description: string; kind: string; look: BotLook; engine: string; model: string | null; allowedModels: string[]; instructions: string; starters: string[]; tools: BotTools; projects: string[]; roles: string[]; canAsk: string[]; limits: Limits }
+export type Fields = { name: string; description: string; kind: string; look: BotLook; engine: string; model: string | null; allowedModels: string[]; instructions: string; starters: string[]; tools: BotTools; projects: string[]; roles: string[]; botsCanAsk: boolean; canAsk: string[]; limits: Limits }
 type Access = 'allowed' | 'ask' | 'off'
 export type RolePolicy = { read: Access; edit: Access; web: Access; readProjects: string[] }
 export type Provider = { id: string; name: string; models: string[]; live: boolean }
 export type Tool = keyof BotTools
 
 export const SECTIONS: Array<[Section, string]> = [['identity', 'Identity'], ['instructions', 'Instructions'], ['ai', 'AI and model'], ['tools', 'Tools'], ['roles', 'Who can use it'], ['ask', 'Can ask'], ['limits', 'Limits']]
-const SECTION_FIELDS: Record<Section, Array<keyof Fields>> = { identity: ['name', 'description', 'kind', 'look'], instructions: ['instructions', 'starters'], ai: ['engine', 'model', 'allowedModels'], tools: ['tools', 'projects'], roles: ['roles'], ask: ['canAsk'], limits: ['limits'] }
+const SECTION_FIELDS: Record<Section, Array<keyof Fields>> = { identity: ['name', 'description', 'kind', 'look'], instructions: ['instructions', 'starters'], ai: ['engine', 'model', 'allowedModels'], tools: ['tools', 'projects'], roles: ['roles', 'botsCanAsk'], ask: ['canAsk'], limits: ['limits'] }
 const FIELD_KEYS = Object.values(SECTION_FIELDS).flat()
 export const REACHING: Array<keyof Fields> = ['engine', 'model', 'allowedModels', 'tools', 'projects', 'roles']
+export const onlyBotsAsk = (bot: { kind: string; botsCanAsk?: boolean; power?: string; roles: readonly string[] }): boolean =>
+  bot.kind === 'general' && bot.botsCanAsk === true && bot.power !== 'full' && bot.roles.every(role => role === 'admin')
 export const PERSONAL_FIELDS: Array<keyof Fields> = ['name', 'description', 'look', 'instructions', 'starters', 'tools', 'canAsk']
 export const MEMBER_ROLES = ['biz', 'po', 'dev']
 export const ROLE_NAMES: Record<string, string> = { admin: 'Admin', biz: 'Biz', po: 'PO', dev: 'Dev' }
@@ -52,7 +54,7 @@ export function fieldsOf(raw: JsonRecord): Fields {
     engine: text(raw.engine) || 'claude', model: typeof raw.model === 'string' ? raw.model : null, allowedModels: strings(raw.allowedModels),
     instructions: text(raw.instructions), starters: strings(raw.starters),
     tools: { read: tools.read === true, edit: tools.edit === true, web: tools.web === true },
-    projects: strings(raw.projects), roles: strings(raw.roles), canAsk: strings(raw.canAsk),
+    projects: strings(raw.projects), roles: strings(raw.roles), botsCanAsk: raw.botsCanAsk !== false, canAsk: strings(raw.canAsk),
     limits: { maxRunMinutes: number(limits.maxRunMinutes, DEFAULT_LIMITS.maxRunMinutes), answersPerDay: number(limits.answersPerDay, DEFAULT_LIMITS.answersPerDay), generalAsks: number(limits.generalAsks, DEFAULT_LIMITS.generalAsks) },
   }
 }

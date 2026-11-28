@@ -1,4 +1,5 @@
 import { opensScreen } from '../server/views/screen-link'
+import { onlyBotsAsk } from './bot-fields'
 import { chatSignal, type HistoryItem } from './chat-view'
 import { readArray, terminalEngineName, type JsonRecord } from './shared'
 
@@ -6,7 +7,7 @@ type ChatItem = Extract<HistoryItem, { kind: 'chat' }>
 export type TerminalItem = Exclude<HistoryItem, ChatItem>
 export type PinnableTerminal = { kind: TerminalItem['kind']; id: string; sessionId?: string | null }
 export type BotLook = { kind: string; palette: string }
-export type RosterBot = { id: string; name: string; description: string; kind: string; look: BotLook; unavailable: boolean; usable: boolean }
+export type RosterBot = { id: string; name: string; description: string; kind: string; look: BotLook; unavailable: boolean; usable: boolean; botsOnly?: boolean }
 export type SpiritState = 'thinking' | 'sleep' | 'idle'
 export type BotRow = { key: string; id: string; name: string; description: string; look: BotLook; general: boolean; unavailable: boolean; needs: boolean; state: SpiritState; latest: ChatItem | null; pinned: boolean; known: boolean }
 
@@ -24,7 +25,7 @@ export function readBots(payload: Record<string, unknown>): RosterBot[] | null {
   return [...readArray(payload.bots), ...removed].flatMap(bot => {
     const look = bot.look as Partial<BotLook> | undefined
     if (typeof bot.id !== 'string' || typeof bot.name !== 'string' || typeof look?.kind !== 'string' || typeof look.palette !== 'string') return []
-    return [{ id: bot.id, name: bot.name, description: typeof bot.description === 'string' ? bot.description : '', kind: String(bot.kind), look: { kind: look.kind, palette: look.palette }, unavailable: typeof bot.unavailable === 'string', usable: bot.usable === true }]
+    return [{ id: bot.id, name: bot.name, description: typeof bot.description === 'string' ? bot.description : '', kind: String(bot.kind), look: { kind: look.kind, palette: look.palette }, unavailable: typeof bot.unavailable === 'string', usable: bot.usable === true, botsOnly: onlyBotsAsk({ kind: String(bot.kind), botsCanAsk: bot.botsCanAsk === true, power: String(bot.power), roles: Array.isArray(bot.roles) ? bot.roles.map(String) : [] }) }]
   })
 }
 
@@ -33,7 +34,8 @@ export function rosterRows(items: readonly HistoryItem[], bots: readonly RosterB
   const newest = new Map<string, ChatItem>()
   for (const chat of chats) if (!newest.has(botOf(chat))) newest.set(botOf(chat), chat)
   const shownPins = pinned.filter(id => newest.has(id) || bots.some(entry => entry.id === id))
-  return [...shownPins, ...[...newest.keys()].filter(id => !shownPins.includes(id))].map(id => {
+  const forPeople = (id: string): boolean => bots.find(entry => entry.id === id)?.botsOnly !== true
+  return [...shownPins, ...[...newest.keys()].filter(id => !shownPins.includes(id))].filter(forPeople).map(id => {
     const found = bots.find(entry => entry.id === id)
     const bot = found ?? REMOVED_BOT
     const latest = newest.get(id) ?? null

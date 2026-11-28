@@ -156,6 +156,22 @@ describe('shiki bots', () => {
     expect(h.calls).toEqual([])
   })
 
+  test('bots add and edit take --bots and --no-bots for a general bot only, and bots show prints the choice', async () => {
+    const h = harness((call) => Response.json({ bot: { ...BOT, kind: 'general', roles: ['admin'], botsCanAsk: call.method === 'PUT' ? false : true } }))
+    expect(await main(['bots', 'add', 'Asker', '--kind', 'general', '--no-bots', '--role', 'biz'], h.deps)).toBe(0)
+    expect(h.calls[0]!.body).toMatchObject({ kind: 'general', roles: ['biz'], botsCanAsk: false })
+    expect(await main(['bots', 'edit', 'bot-1', '--no-bots'], h.deps)).toBe(0)
+    expect(h.calls[2]!.body).toMatchObject({ kind: 'general', botsCanAsk: false })
+    expect(await main(['bots', 'edit', 'bot-1', '--bots'], h.deps)).toBe(0)
+    expect(h.calls[4]!.body).toMatchObject({ botsCanAsk: true })
+    const before = h.calls.length
+    expect(await main(['bots', 'add', 'X', '--kind', 'preset', '--bots'], h.deps)).toBe(2)
+    expect(await main(['bots', 'add', 'X', '--kind', 'general', '--bots', '--no-bots'], h.deps)).toBe(2)
+    expect(h.calls).toHaveLength(before)
+    expect(await main(['bots', 'show', 'bot-1'], h.deps)).toBe(0)
+    expect(h.out()).toContain('bots can ask: yes\n')
+  })
+
   test('bots edit changes one part of the look and keeps the other', async () => {
     const h = harness(() => Response.json({ bot: BOT }))
     expect(await main(['bots', 'edit', 'bot-1', '--colour', 'peach'], h.deps)).toBe(0)

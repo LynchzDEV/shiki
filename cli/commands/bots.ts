@@ -21,7 +21,7 @@ const POWER_LABEL: Record<string, string> = { talk: 'Talk only', read: 'Reads fi
 const ACCESS_LABEL: Record<string, string> = { allowed: 'allowed', ask: 'asks first', off: 'off' }
 const SERVER_ONLY_FIELDS = ['power', 'usable', 'unavailable', 'missingProjects']
 const FROM_PRESET_FIELDS = ['model', 'engine', 'projects', 'tools']
-const SETTINGS_FIELDS = ['description', 'kind', 'look', 'engine', 'model', 'allowedModels', 'instructions', 'starters', 'tools', 'projects', 'roles', 'canAsk', 'limits']
+const SETTINGS_FIELDS = ['description', 'kind', 'look', 'engine', 'model', 'allowedModels', 'instructions', 'starters', 'tools', 'projects', 'roles', 'botsCanAsk', 'canAsk', 'limits']
 const DEFAULT_LOOK = { kind: 'mochi', palette: 'sky' }
 const DEFAULT_LIMITS = { maxRunMinutes: 5, answersPerDay: 0, generalAsks: 3 }
 const TERMINAL_WARNING = "A Dev terminal can read everything on this machine: other people's chats, saved secrets and the API token. Re-run with --yes."
@@ -45,6 +45,8 @@ const BOT_OPTIONS: Record<string, OptionSpec> = {
   starter: { type: 'string', multiple: true, description: 'starter prompt shown on New chat, up to 4; an empty value clears them', placeholder: 'TEXT' },
   'allowed-model': { type: 'string', multiple: true, description: 'model people may switch to; an empty value clears them', placeholder: 'MODEL' },
   'can-ask': { type: 'string', multiple: true, description: 'general bot it may ask mid-chat; an empty value clears them', placeholder: 'ID' },
+  bots: { type: 'boolean', description: 'general bot: other bots may ask it (the default)' },
+  'no-bots': { type: 'boolean', description: 'general bot: no bot may ask it, only people in its roles' },
   'max-minutes': { type: 'string', description: 'longest answer time, 1 to 30 minutes', placeholder: 'N' },
   'answers-per-day': { type: 'string', description: 'answers per person per day, 0 for no limit', placeholder: 'N' },
   'general-asks': { type: 'string', description: 'questions to general bots per answer, 0 to 10', placeholder: 'N' },
@@ -91,6 +93,13 @@ function limitsOpt(ctx: Context, saved: unknown): Json | undefined {
   return given.length === 0 ? undefined : { ...(isRecord(saved) ? saved : DEFAULT_LIMITS), ...Object.fromEntries(given) }
 }
 
+function botsCanAskOpt(ctx: Context, kind: unknown): boolean | undefined {
+  const [on, off] = [flag(ctx, 'bots'), flag(ctx, 'no-bots')]
+  if (on && off) throw new UsageError('give --bots or --no-bots, not both')
+  if ((on || off) && kind !== 'general') throw new UsageError('--bots and --no-bots are for general bots')
+  return on ? true : off ? false : undefined
+}
+
 async function optionFields(ctx: Context, saved: Json = {}): Promise<Json> {
   const model = stringOpt(ctx, 'model')
   const fields: Json = {
@@ -106,6 +115,7 @@ async function optionFields(ctx: Context, saved: Json = {}): Promise<Json> {
     starters: clearableList(ctx, 'starter'),
     allowedModels: clearableList(ctx, 'allowed-model'),
     canAsk: clearableList(ctx, 'can-ask'),
+    botsCanAsk: botsCanAskOpt(ctx, stringOpt(ctx, 'kind') ?? saved.kind),
     limits: limitsOpt(ctx, saved.limits),
   }
   return Object.fromEntries(Object.entries(fields).filter(([, value]) => value !== undefined))
@@ -116,7 +126,7 @@ function limitsText(limits: unknown): string {
   return `${cell(maxRunMinutes)} min · ${answersPerDay === 0 ? 'no daily cap' : `${cell(answersPerDay)} answers a day`} · ${cell(generalAsks)} asks`
 }
 
-function readable({ missingProjects, toolsOff, ...bot }: Json): Json {
+function readable({ missingProjects, toolsOff, botsCanAsk, ...bot }: Json): Json {
   const tools = TOOLS.filter((tool) => isRecord(bot.tools) && bot.tools[tool] === true)
   const look = isRecord(bot.look) ? bot.look : {}
   const list = (value: unknown): string => strings(value).join(', ') || 'none'
@@ -127,6 +137,7 @@ function readable({ missingProjects, toolsOff, ...bot }: Json): Json {
     roles: list(bot.roles), projects: list(bot.projects), starters: list(bot.starters),
     allowedModels: list(bot.allowedModels), canAsk: list(bot.canAsk),
     limits: limitsText(bot.limits),
+    ...(typeof botsCanAsk === 'boolean' ? { 'bots can ask': botsCanAsk ? 'yes' : 'no' } : {}),
     ...(strings(missingProjects).length > 0 ? { 'no longer exists': list(missingProjects) } : {}),
   }
 }

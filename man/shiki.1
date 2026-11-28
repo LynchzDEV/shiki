@@ -589,8 +589,11 @@ One bot in full, with when it was last saved under
 (bots saved before that field existed have none); project folders that no
 longer exist are listed again under
 .BR "no longer exists" .
+A general bot shows
+.B "bots can ask"
+yes or no.
 .TP
-.BI "shiki bots add " name " \fB\-\-kind\fR preset|general|personal \fR[\fB\-\-from\fR \fIpreset\fR] [\fB\-\-engine\fR \fIid\fR] [\fB\-\-model\fR \fImodel\fR] [\fB\-\-tools\fR \fIread,edit,web\fR] [\fB\-\-project\fR \fIpath\fR]... [\fB\-\-role\fR \fIrole\fR]... [\fB\-\-instructions\fR \fItext\fR | \fB\-\-instructions\-file\fR \fIfile\fR] [\fB\-\-character\fR \fIkind\fR] [\fB\-\-colour\fR \fIcolour\fR] [\fB\-\-description\fR \fItext\fR] [\fB\-\-starter\fR \fItext\fR]... [\fB\-\-allowed\-model\fR \fImodel\fR]... [\fB\-\-can\-ask\fR \fIid\fR]... [\fB\-\-max\-minutes\fR \fIn\fR] [\fB\-\-answers\-per\-day\fR \fIn\fR] [\fB\-\-general\-asks\fR \fIn\fR]"
+.BI "shiki bots add " name " \fB\-\-kind\fR preset|general|personal \fR[\fB\-\-from\fR \fIpreset\fR] [\fB\-\-engine\fR \fIid\fR] [\fB\-\-model\fR \fImodel\fR] [\fB\-\-tools\fR \fIread,edit,web\fR] [\fB\-\-project\fR \fIpath\fR]... [\fB\-\-role\fR \fIrole\fR]... [\fB\-\-instructions\fR \fItext\fR | \fB\-\-instructions\-file\fR \fIfile\fR] [\fB\-\-character\fR \fIkind\fR] [\fB\-\-colour\fR \fIcolour\fR] [\fB\-\-description\fR \fItext\fR] [\fB\-\-starter\fR \fItext\fR]... [\fB\-\-allowed\-model\fR \fImodel\fR]... [\fB\-\-can\-ask\fR \fIid\fR]... [\fB\-\-bots\fR | \fB\-\-no\-bots\fR] [\fB\-\-max\-minutes\fR \fIn\fR] [\fB\-\-answers\-per\-day\fR \fIn\fR] [\fB\-\-general\-asks\fR \fIn\fR]"
 Create a bot. It runs on claude and has no tools unless you say so.
 A personal bot needs
 .BR \-\-from ;
@@ -623,6 +626,11 @@ is 1 to 30,
 0 for no limit, and
 .B \-\-general\-asks
 0 to 10.
+On a general bot,
+.B \-\-bots
+(the default) lets other bots ask it and
+.B \-\-no\-bots
+stops them; they are refused on other kinds. A general bot with Bots on and no Biz, PO or Dev role is for bots only: it stays off the bot picker and the sidebar, and shows on Bots.
 .TP
 .BI "shiki bots edit " id " \fR[\fB\-\-name\fR \fIname\fR] [\fB\-\-kind\fR preset|general] [same options as add]"
 Change only the options you give.

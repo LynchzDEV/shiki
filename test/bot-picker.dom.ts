@@ -458,6 +458,23 @@ test('the project tag offers Shikidan any recent project or none, a bot with sev
   expect(tagName()).toBe('kchat')
 })
 
+test('a general bot only other bots may ask (Bots ticked, no Biz, PO or Dev) is left out of the picker unless it has Full access', () => {
+  const only = (id: string, extra: Record<string, unknown>) => bots.map(entry => entry.id === id ? { ...entry, ...extra } : entry)
+  sendBots({ ...feed, bots: only('market', { botsCanAsk: true }) })
+  chip().click()
+  expect(Object.values(groups()).flat()).not.toContain('Market research')
+  key(doc.activeElement!, 'Escape')
+  sendBots({ ...feed, bots: only('market', { botsCanAsk: true, roles: ['admin', 'biz'] }) })
+  chip().click()
+  expect(groups()['General bots']).toContain('Market research')
+  key(doc.activeElement!, 'Escape')
+  sendBots({ ...feed, bots: only('super-dev', { botsCanAsk: true, power: 'full' }) })
+  chip().click()
+  expect(groups()['General bots']).toContain('Super Dev')
+  key(doc.activeElement!, 'Escape')
+  sendBots(feed)
+})
+
 test('the project tag leaves out a bot\'s missing project folders', () => {
   sendBots({ ...feed, bots: bots.map(entry => entry.id === 'dev-builder' ? { ...entry, missingProjects: ['/work/army'] } : entry) })
   chip().click()

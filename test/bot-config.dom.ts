@@ -768,17 +768,36 @@ test('a Full-access bot with no project can save', async () => {
   expect(save().disabled).toBe(true)
 })
 
-test('a general bot with no member role shows the roles error', async () => {
+test('a general bot\'s roles row starts with Bots, ticked when the bot has no Bots field; Bots only is valid and nothing ticked asks for one', async () => {
   await open({ id: 'super-dev' })
+  expect([...card('roles').querySelectorAll<HTMLElement>('.cfg-roles button')].map(chip => chip.dataset.role)).toEqual(['bots', 'admin', 'biz', 'po', 'dev'])
+  expect(role('bots').textContent).toBe('Bots')
+  expect(role('bots').getAttribute('aria-pressed')).toBe('true')
+  expect(role('bots').querySelector('.cfg-role-icon use')?.getAttribute('href')).toBe('#bot-icon')
   for (const name of ['biz', 'po', 'dev']) role(name).click()
+  expect(byId('cfg-roles-error').hidden).toBe(true)
+  expect(save().disabled).toBe(false)
+  role('bots').click()
+  expect(role('bots').getAttribute('aria-pressed')).toBe('false')
   expect(byId('cfg-roles-error').hidden).toBe(false)
-  expect(byId('cfg-roles-error').textContent).toBe('Pick Biz, PO or Dev.')
+  expect(byId('cfg-roles-error').textContent).toBe('Pick at least one.')
   expect(tab('Who can use it').querySelector('.cfg-dot')?.hasAttribute('data-error')).toBe(true)
   expect(save().disabled).toBe(true)
-  switchOf(tool('edit')).click()
+  role('biz').click()
   expect(byId('cfg-roles-error').hidden).toBe(true)
-  expect(tab('Who can use it').querySelector('.cfg-dot')?.hasAttribute('data-error')).toBe(false)
-  expect(save().disabled).toBe(false)
+  save().click()
+  await flush()
+  expect(of('PUT', '/api/bots/super-dev').at(-1)!.body).toMatchObject({ roles: ['admin', 'biz'], botsCanAsk: false })
+})
+
+test('presets have no Bots choice; switching a bot to general shows it ticked', async () => {
+  await open({ id: 'po-preset' })
+  expect(role('bots')).toBeNull()
+  const kind = (label: string): HTMLButtonElement => [...card('identity').querySelectorAll<HTMLButtonElement>('.cfg-kind button')].find(entry => entry.textContent === label)!
+  kind('General bot').click()
+  expect(role('bots').getAttribute('aria-pressed')).toBe('true')
+  kind('Preset').click()
+  expect(role('bots')).toBeNull()
 })
 
 test('ticking a role that can\'t have a tool turns it off with the reason', async () => {

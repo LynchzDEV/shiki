@@ -2286,6 +2286,7 @@ dialog, .access-dialog, .confirm-dialog { max-width: calc(100vw - 32px); max-hei
 .cfg-models, .cfg-roles { display: flex; flex-wrap: wrap; gap: 8px; }
 .cfg-check, .cfg-role { display: inline-flex; align-items: center; gap: 7px; min-height: 32px; padding: 0 12px 0 9px; border: 0; border-radius: var(--r-button); corner-shape: var(--corner); background: var(--paper); box-shadow: var(--raised); font-size: 13px; color: var(--text-soft); }
 .cfg-role { gap: 8px; color: var(--text-strong); }
+.cfg-role-icon { width: 18px; height: 18px; flex: none; }
 :is(.cfg-check, .cfg-role, .cfg-project)[aria-pressed="true"] { box-shadow: var(--inset); color: var(--text-strong); }
 .cfg-box { display: grid; place-items: center; flex: none; width: 16px; height: 16px; border-radius: 5px; box-shadow: inset 0 0 0 1.5px var(--q-line); color: var(--paper); }
 [aria-pressed="true"] > .cfg-box { background: var(--accent); box-shadow: none; }

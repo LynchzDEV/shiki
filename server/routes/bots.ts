@@ -38,8 +38,8 @@ async function entryFor(bot: Bot, store: ReturnType<typeof createBotStore>, poli
     ? effectiveTools({ ...bot, preset: null }, PHASE1_ROLE, policy)
     : effectiveTools(resolved, PHASE1_ROLE, policy)
   const usable = usableNow(resolved, status)
-  const shown = 'unavailable' in resolved ? bot : { ...bot, engine: resolved.engine, model: resolved.model, tools: resolved.tools, projects: resolved.projects }
-  return { ...shown, power: powerTag(tools), usable, unavailable, missingProjects: await missingProjects(shown.projects) }
+  const { botsCanAsk, ...shown } = 'unavailable' in resolved ? bot : { ...bot, engine: resolved.engine, model: resolved.model, tools: resolved.tools, projects: resolved.projects }
+  return { ...shown, ...(bot.kind === 'general' ? { botsCanAsk: botsCanAsk !== false } : {}), power: powerTag(tools), usable, unavailable, missingProjects: await missingProjects(shown.projects) }
 }
 
 function botsWithChats(manager: JobManager): Set<string> {

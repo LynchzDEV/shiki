@@ -36,6 +36,7 @@ export const botSchema = z.object({
   projects: z.array(z.string().min(1).max(1024)).max(100),
   roles: z.array(z.enum(ROLES)),
   canAsk: z.array(identifier).max(100),
+  botsCanAsk: z.boolean().optional(),
   limits: z.object({
     maxRunMinutes: z.number().int().min(1).max(30),
     answersPerDay: z.number().int().min(0),
