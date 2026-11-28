@@ -149,6 +149,16 @@ describe('one connector', () => {
     expect(await bodyOf(unknown)).toEqual({ error: 'There’s no connector called nope.' })
   })
 
+  test('100 list requests in a minute make one ClickUp token check', async () => {
+    await teamApp({ on: false })
+    const { methods, routes } = checking()
+    for (let index = 0; index < 100; index += 1) {
+      const listed = await routes.handle(new Request(`http://127.0.0.1:${PORT}/api/connectors`, { headers: { host: `127.0.0.1:${PORT}` } }))
+      expect(listed.status).toBe(200)
+    }
+    expect(methods).toEqual(['token.check'])
+  })
+
   test('one card is for admins only', async () => {
     const team = await teamApp()
     const mai = await team.signIn('mai@kumo.co', 'long-password-2')
