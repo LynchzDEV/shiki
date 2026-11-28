@@ -29,7 +29,7 @@ function unredactedOnError(what: string, values: Promise<string[]>): Promise<str
 const withoutTurnTokens = (text: string): string => text.replace(TURN_TOKEN_PATTERN, REDACTED)
 
 export const shortSecretWarning = (value: string): string | null =>
-  value.length < MIN_REDACTED_SECRET_LENGTH ? `Values shorter than ${MIN_REDACTED_SECRET_LENGTH} characters aren’t hidden in logs.` : null
+  value.length < MIN_REDACTED_SECRET_LENGTH ? `Values shorter than ${MIN_REDACTED_SECRET_LENGTH} characters aren’t hidden from logs or bots.` : null
 
 function createDigitRedactor(secret: string): LogRedactor {
   let carry = ''

@@ -10,6 +10,7 @@ import type { JsonSchemaType } from '@modelcontextprotocol/sdk/validation/types.
 import { z } from 'zod'
 import { externalText } from './connectors/catalog'
 import { clip } from './fence'
+import { MIN_REDACTED_SECRET_LENGTH } from './jobs'
 import { checkServerUrl, isSecretValue, serverSpec, type McpSecret, type McpStore, type ServerSpec, type ToolInfo } from './mcp-store'
 import { listenTarget } from './secrets'
 
@@ -45,7 +46,7 @@ const noRedirectFetch = async (url: string | URL, init?: RequestInit): Promise<R
 }
 
 function redactor(secrets: readonly McpSecret[]): Redact {
-  const values = secrets.filter(isSecretValue).map(secret => secret.value).filter(value => value !== '').sort((a, b) => b.length - a.length)
+  const values = secrets.filter(isSecretValue).map(secret => secret.value).filter(value => value.length >= MIN_REDACTED_SECRET_LENGTH).sort((a, b) => b.length - a.length)
   return line => values.reduce((text, value) => text.replaceAll(value, '[secret]'), line)
 }
 

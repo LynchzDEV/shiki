@@ -160,16 +160,24 @@ describe('the MCP pool', () => {
   test('settings are never redacted from results, secrets are, longest first', async () => {
     const id = await addFake([{ kind: 'env', name: 'DEBUG', value: 'true' }, { kind: 'env', name: 'LEVEL', value: '1' }, { kind: 'header', name: 'Authorization', value: 'Bearer hdr-secret-1' }])
     expect(bodyOf(await pool.call(id, 'echo', { text: '{"ok":true,"n":1} Bearer hdr-secret-1' }))).toBe('{"ok":true,"n":1} [secret]')
-    const nested = await addFake([{ kind: 'env', name: 'A_TOKEN', value: 's3cr3t' }, { kind: 'env', name: 'B_TOKEN', value: 'xx-s3cr3t-yy' }], 'Nested')
+    const nested = await addFake([{ kind: 'env', name: 'A_TOKEN', value: 's3cr3t-a' }, { kind: 'env', name: 'B_TOKEN', value: 'xx-s3cr3t-a-yy' }], 'Nested')
     expect(bodyOf(await pool.call(nested, 'env', { name: 'B_TOKEN' }))).toBe('[secret]')
   })
 
+  test('a secret shorter than 8 characters is shown as it is, in results and in the log', async () => {
+    const id = await addFake([{ kind: 'env', name: 'PIN_TOKEN', value: '1000' }, { kind: 'env', name: 'FAKE_MCP_SECRET', value: 'abc123' }])
+    const line = '{"limit":10000,"used":1000,"ts":17100001}'
+    expect(bodyOf(await pool.call(id, 'echo', { text: line }))).toBe(line)
+    await eventually(() => pool.log(id).length > 0)
+    expect(pool.log(id)).toContain('secret=abc123')
+  })
+
   test('secret values never reach the log', async () => {
-    const id = await addFake([{ kind: 'env', name: 'FAKE_MCP_SECRET', value: 's3cr3t' }])
+    const id = await addFake([{ kind: 'env', name: 'FAKE_MCP_SECRET', value: 's3cr3t-log' }])
     await pool.call(id, 'echo', { text: 'hi' })
     await eventually(() => pool.log(id).length > 0)
     expect(pool.log(id)).toContain('secret=[secret]')
-    expect(pool.log(id).some(line => line.includes('s3cr3t'))).toBe(false)
+    expect(pool.log(id).some(line => line.includes('s3cr3t-log'))).toBe(false)
   })
 
   test('a secret across the 4096-character log cut is still redacted, in one write or split over two', async () => {
@@ -193,10 +201,10 @@ describe('the MCP pool', () => {
   })
 
   test('results and errors never show a secret', async () => {
-    const fake = await addFake([{ kind: 'env', name: 'FAKE_MCP_SECRET', value: 's3cr3t' }])
+    const fake = await addFake([{ kind: 'env', name: 'FAKE_MCP_SECRET', value: 's3cr3t-res' }])
     const shown = await pool.call(fake, 'env', { name: 'FAKE_MCP_SECRET' })
     expect(shown.text).toContain('[secret]')
-    expect(shown.text).not.toContain('s3cr3t')
+    expect(shown.text).not.toContain('s3cr3t-res')
     const low = await addLowLevel([{ kind: 'env', name: 'LOWLEVEL_KEY', value: 'sk-low-key' }])
     const leaked = await pool.call(low, 'leak', {})
     expect(leaked.isError).toBe(true)

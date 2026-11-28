@@ -71,7 +71,7 @@ describe('logSecrets', () => {
   })
 
   test('a value shorter than 8 characters gets a warning', () => {
-    expect(shortSecretWarning('4f2a9')).toBe('Values shorter than 8 characters aren’t hidden in logs.')
+    expect(shortSecretWarning('4f2a9')).toBe('Values shorter than 8 characters aren’t hidden from logs or bots.')
     expect(shortSecretWarning('48213579')).toBeNull()
   })
 
