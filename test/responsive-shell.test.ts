@@ -155,7 +155,7 @@ describe('real shell at phone, tablet and desktop widths', () => {
     const server = app.listen({ hostname: '127.0.0.1', port: 0 })
     const base = `http://127.0.0.1:${server.server?.port}`
     try {
-      expect((await fetch(`${base}/vendor/neumo-ui.css`)).status, 'public/vendor is missing in this checkout; run bun install').toBe(200)
+      expect((await fetch(`${base}/vendor/neumo-ui.css`)).status, 'public/vendor is missing: run bun install, or in a worktree copy public/vendor from the main checkout, since bun install there relinks ~/.claude/skills').toBe(200)
       const browser = await (await import('playwright')).chromium.launch({ headless: true, executablePath: chromiumPath })
       try {
         for (const run of [1, 2]) {
