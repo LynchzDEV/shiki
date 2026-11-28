@@ -9,6 +9,7 @@ import { createJobManager, type JobManager, type JobRecord } from '../server/job
 import type { EngineResolver, EngineResolverParams } from '../server/jobs-engine-iface'
 import { botsRoutes } from '../server/routes/bots'
 import { jobsRoutes } from '../server/routes/jobs'
+import { jobMessages } from '../server/threads'
 import { createBotStore, recordRecentBot, type Bot } from '../server/bots'
 import { createConnectionStore } from '../server/agent-connections'
 import { decideTool } from '../server/tool-guard'
@@ -718,6 +719,7 @@ describe('POST /api/bots/test', () => {
     const shared = botFields({ roles: ['admin', 'biz'], tools: { read: true, edit: false, web: true } })
     const { id } = (await (await send(app, 'POST', '/api/bots/test', { draft: shared, message: 'one', cwd: repo, role: 'biz' })).json()) as { id: string }
     expect(manager.getJob(id)?.web).toBe(false)
+    expect(jobMessages(manager.getJob(id)!, '')[0]).toMatchObject({ kind: 'prompt', web: false })
     await waitUntil(() => manager.getJob(id)?.status !== 'running')
     const reply = (await (await send(app, 'POST', `/api/jobs/${id}/reply`, { message: 'two', draft: shared, role: 'admin' })).json()) as { id: string }
     expect(manager.getJob(reply.id)?.web).toBe(true)
