@@ -32,7 +32,7 @@ async function viewer(ctx: Context): Promise<string | null> {
 }
 
 async function listGroups(ctx: Context): Promise<void> {
-  const listed = await ctx.client.get('/api/groups')
+  const listed = await ctx.client.get(flag(ctx, 'deleted') ? '/api/groups?deleted=1' : '/api/groups')
   const me = ctx.json ? null : await viewer(ctx)
   emit(ctx, listed, value => table(records(value, 'groups'), [
     { header: 'NAME', value: group => cell(group.name) },
@@ -104,9 +104,11 @@ const GROUP_OPTIONS: Record<string, OptionSpec> = {
   people: { type: 'string', description: "people's emails or ids, comma separated (team mode); you are always in", placeholder: 'EMAILS' },
 }
 
+const LIST_OPTIONS: Record<string, OptionSpec> = { deleted: { type: 'boolean', description: 'list deleted groups instead; their chats stay readable' } }
+
 export const groupCommands: Command[] = [
-  { path: ['groups'], summary: 'List the group chats you are in (admins see every group)', run: listGroups },
-  { path: ['groups', 'list'], summary: 'List the group chats you are in (admins see every group)', run: listGroups },
+  { path: ['groups'], summary: 'List the group chats you are in (admins see every group)', options: LIST_OPTIONS, run: listGroups },
+  { path: ['groups', 'list'], summary: 'List the group chats you are in (admins see every group)', options: LIST_OPTIONS, run: listGroups },
   { path: ['groups', 'show'], args: ['id'], summary: 'Show one group', run: async ctx => emit(ctx, await ctx.client.get(groupPath(arg(ctx, 'id'))), value => keyValue(readable(isRecord(value) ? value : {}))) },
   { path: ['groups', 'add'], summary: 'Make a group of bots for your role', options: GROUP_OPTIONS, run: addGroup },
   {

@@ -64,7 +64,7 @@ export function canReadChat(principal: Principal, root: JobRecord, group: Group 
 
 export function canWriteChat(principal: Principal, root: JobRecord, group: Group | null): boolean {
   if (root.group === undefined) return canWrite(principal, ownerOf(root, firstAdminNow()))
-  return group !== null && canUseGroup(principal, group)
+  return group !== null && group.deletedAt === undefined && canUseGroup(principal, group)
 }
 
 export function memberReadsJob(principal: Principal, job: JobRecord, getJob: GetJob, groupOf: (id: string) => Group | null, firstAdmin = firstAdminNow()): boolean {
@@ -143,7 +143,7 @@ export function attentionFor(principal: Principal, items: readonly AttentionItem
     if (chat === undefined || chat.purpose !== 'chat') return !isMember(principal)
     if (chat.group === undefined) return ownerOf(chat, firstAdmin) === principal.userId
     const group = groupOf(chat.group)
-    if (group === null || !canUseGroup(principal, group)) return false
+    if (group === null || group.deletedAt !== undefined || !canUseGroup(principal, group)) return false
     const job = item.kind === 'permission' && item.jobId !== null ? getJob(item.jobId) : undefined
     const asker = job === undefined ? null : groupAsker(job, chat, getJob)
     return asker === null || asker === principal.userId

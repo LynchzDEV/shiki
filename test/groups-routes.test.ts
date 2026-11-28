@@ -318,7 +318,31 @@ describe('group routes', () => {
     expect((await t.call('DELETE', `/api/groups/${id}`, { cookie: await t.as('mai') })).status).toBe(200)
     expect(await json(await t.call('POST', `/api/jobs/${chat}/reply`, { cookie: await t.as('mai'), body: { message: 'still there?' } })))
       .toEqual({ status: 409, body: { error: 'This group was removed. You can read this chat but not continue it.' } })
-    expect((await t.call('GET', `/api/jobs/${chat}/thread`, { cookie: await t.as('aiko') })).status).toBe(200)
+    expect((await t.call('GET', `/api/jobs/${chat}/thread`, { cookie: await t.as('mai') })).status).toBe(200)
+  })
+
+  test("a deleted group's chats stay readable to its people and admins, and nobody writes in them", async () => {
+    const t = await setup()
+    const id = await makeGroup(t, 'mai', { bots: ['m', 'b', 's'], people: ['lena@kumo.co', 'ken@kumo.co'], name: 'Q3 launch review' })
+    const chat = await openChat(t, id, 'lena')
+    expect((await t.call('DELETE', `/api/groups/${id}`, { cookie: await t.as('mai') })).status).toBe(200)
+    const removed = 'This group was removed. You can read this chat but not continue it.'
+    for (const who of ['ken', 'mai', 'lena', 'aiko']) expect([who, (await t.call('GET', `/api/jobs/${chat}/thread`, { cookie: await t.as(who) })).status]).toEqual([who, 200])
+    expect((await t.call('GET', `/api/jobs/${chat}/thread`, { cookie: await t.as('ravi') })).status).toBe(404)
+    expect(((await json(await t.call('GET', '/api/history', { cookie: await t.as('ken') }))).body.items as Array<{ id: string }>).map(item => item.id)).toContain(chat)
+    expect(((await json(await t.call('GET', '/api/jobs', { cookie: await t.as('ken') }))).body.jobs as Array<{ id: string }>).map(job => job.id)).toContain(chat)
+    expect(await json(await t.call('PATCH', `/api/jobs/${chat}`, { cookie: await t.as('lena'), body: { label: 'mine now' } }))).toEqual({ status: 409, body: { error: removed } })
+    expect(await json(await t.call('PATCH', `/api/jobs/${chat}`, { bearer: t.bearer, body: { label: 'mine now' } }))).toEqual({ status: 409, body: { error: removed } })
+    expect(await json(await t.call('POST', `/api/jobs/${chat}/reply`, { bearer: t.bearer, body: { message: 'still there?' } }))).toEqual({ status: 409, body: { error: removed } })
+    expect(await json(await t.call('POST', `/api/jobs/${chat}/reply`, { cookie: await t.as('ken'), body: { message: 'still there?' } }))).toEqual({ status: 409, body: { error: removed } })
+    expect((await t.call('POST', `/api/groups/${id}/chats`, { cookie: await t.as('mai'), body: { message: 'again' } })).status).toBe(404)
+    expect(t.team.getJob(chat)?.label).not.toBe('mine now')
+    expect(((await json(await t.call('GET', '/api/groups', { cookie: await t.as('mai') }))).body.groups as unknown[])).toEqual([])
+    expect(((await json(await t.call('GET', '/api/groups?deleted=1', { cookie: await t.as('mai') }))).body.groups as Array<{ id: string; deletedAt: number }>).map(group => [group.id, typeof group.deletedAt])).toEqual([[id, 'number']])
+    expect(((await json(await t.call('GET', '/api/groups?deleted=1', { cookie: await t.as('ravi') }))).body.groups as unknown[])).toEqual([])
+    expect((await t.call('PUT', '/api/users/u-5/role', { bearer: t.bearer, body: { role: 'dev' } })).status).toBe(200)
+    expect((await t.call('GET', `/api/jobs/${chat}/thread`, { cookie: await t.as('lena') })).status).toBe(404)
+    expect((await t.call('PATCH', `/api/jobs/${chat}`, { cookie: await t.as('lena'), body: { label: 'mine now' } })).status).toBe(409)
   })
 
   test('a group chat refuses agents and workflows', async () => {

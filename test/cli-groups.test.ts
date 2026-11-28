@@ -15,7 +15,7 @@ afterEach(async () => {
   await rm(configDir, { recursive: true, force: true })
 })
 
-type Call = { method: string; path: string; body: Record<string, unknown> | undefined }
+type Call = { method: string; path: string; body: Record<string, unknown> | undefined; search?: string }
 
 const GROUP = {
   id: 'g-1', name: 'Q3 launch review', bots: ['m', 'b'], lead: 'm', people: ['u-2', 'u-5'], role: 'biz', owner: 'u-2', createdAt: 1, updatedAt: 1,
@@ -31,7 +31,7 @@ function harness(reply: (call: Call) => Response | undefined = () => undefined) 
     fetch: async (request) => {
       const url = new URL(request.url)
       const text = await request.text()
-      const call = { method: request.method, path: url.pathname, body: text === '' ? undefined : JSON.parse(text) as Record<string, unknown> }
+      const call = { method: request.method, path: url.pathname, body: text === '' ? undefined : JSON.parse(text) as Record<string, unknown>, ...(url.search === '' ? {} : { search: url.search }) }
       calls.push(call)
       if (call.path === '/api/auth/me') return Response.json({ userId: 'u-2' })
       return reply(call) ?? Response.json({ ok: true })
@@ -52,6 +52,15 @@ describe('shiki groups', () => {
     const [head, row] = h.out().split('\n')
     expect(head).toMatch(/^NAME\s+BOTS\s+PEOPLE\s+CHATS$/)
     for (const part of ['Q3 launch review', 'Market research, Biz grill bot', 'you and Lena', '1 chat']) expect(row).toContain(part)
+  })
+
+  test('shiki groups lists deleted groups only with --deleted', async () => {
+    const h = harness(call => call.path === '/api/groups' ? Response.json({ groups: call.search === '?deleted=1' ? [{ ...GROUP, deletedAt: 5 }] : [], peopleChoices: [] }) : undefined)
+    expect(await main(['groups', 'list'], h.deps)).toBe(0)
+    expect(h.out()).not.toContain('Q3 launch review')
+    expect(await main(['groups', '--deleted'], h.deps)).toBe(0)
+    expect(h.out()).toContain('Q3 launch review')
+    expect(h.calls.filter(call => call.path === '/api/groups').map(call => call.search ?? '')).toEqual(['', '?deleted=1'])
   })
 
   test('shiki groups add sends bots, people and name', async () => {

@@ -19,7 +19,7 @@ export type HistoryDeps = {
   manager: Pick<JobManager, 'listJobs'> & Partial<Pick<JobManager, 'getJob'>>
   registry: Pick<TerminalRegistry, 'list' | 'ended'>
   attention?: Pick<AttentionStore, 'list'>
-  groups?: Pick<GroupStore, 'list'>
+  groups?: Pick<GroupStore, 'listAny'>
   projectsDir?: string
   scanTtlMs?: number
   now?: () => number
@@ -43,8 +43,9 @@ export function historyRoutes(deps: HistoryDeps) {
       const jobs = deps.manager.listJobs()
       const firstAdmin = firstAdminNow()
       const getJob = deps.manager.getJob ?? (() => undefined)
-      const groups = await deps.groups?.list() ?? []
-      const groupMap = new Map(groups.map(group => [group.id, group]))
+      const everyGroup = await deps.groups?.listAny() ?? []
+      const groupMap = new Map(everyGroup.map(group => [group.id, group]))
+      const groups = everyGroup.filter(group => group.deletedAt === undefined)
       const waiting = waitingChats(principal, deps.attention?.list() ?? [], getJob, firstAdmin, groupMap)
       const owners = new Map([...jobs, ...deps.registry.list(), ...deps.registry.ended()].map((record) => [record.id, ownerOf(record, firstAdmin)]))
       const owned = (items: HistoryItem[]) => items.map((item) => {

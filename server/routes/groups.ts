@@ -60,7 +60,7 @@ export function groupsRoutes(deps: GroupsDeps) {
   async function view(principal: Principal, group: Group): Promise<GroupView> {
     const team = deps.team()
     const peopleNames = Object.fromEntries(await Promise.all(groupPeople(group).map(async id => [id, await team?.userName(id) ?? id] as const)))
-    const canEdit = canEditGroup(principal, group, await groupOwnerGone(group))
+    const canEdit = group.deletedAt === undefined && canEditGroup(principal, group, await groupOwnerGone(group))
     return {
       ...group,
       botViews: await groupBotViews(group, deps.bots),
@@ -89,9 +89,11 @@ export function groupsRoutes(deps: GroupsDeps) {
     .onBeforeHandle(async ({ request, set }) => {
       if (await turnPrincipal(request, deps.flush.manager.getJob) !== null) return refused(set, 403, GROUPS_PEOPLE_ONLY)
     })
-    .get('/api/groups', async ({ request }) => {
+    .get('/api/groups', async ({ query, request }) => {
       const principal = principalOf(request)
-      const visible = (await deps.groups.list()).filter(group => canSeeGroup(principal, group)).sort((left, right) => left.createdAt - right.createdAt)
+      const deleted = query.deleted === '1' || query.deleted === 'true'
+      const listed = deleted ? (await deps.groups.listAny()).filter(group => group.deletedAt !== undefined) : await deps.groups.list()
+      const visible = listed.filter(group => canSeeGroup(principal, group)).sort((left, right) => left.createdAt - right.createdAt)
       const choices = (await users()).filter(user => user.id !== principal.userId && (user.role === principal.role || user.role === 'admin'))
       return { groups: await Promise.all(visible.map(group => view(principal, group))), peopleChoices: choices.map(user => ({ id: user.id, name: user.name })) }
     })

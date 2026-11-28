@@ -10,8 +10,8 @@ import { turnPrincipal } from '../turn-tokens'
 const TURN_CANT_ASK = "This turn can't ask other bots."
 const ASK_NOT_FOUND = 'ask not found'
 
-export function botAsksRoutes(manager: JobManager, asks: BotAsks, groups?: Pick<GroupStore, 'get'>): Elysia {
-  const groupOf = async (root: JobRecord) => root.group === undefined ? null : await groups?.get(root.group) ?? null
+export function botAsksRoutes(manager: JobManager, asks: BotAsks, groups?: Pick<GroupStore, 'getAny'>): Elysia {
+  const groupOf = async (root: JobRecord) => root.group === undefined ? null : await groups?.getAny(root.group) ?? null
   const mayReadAsksOf = async (request: Request, chatId: string | undefined): Promise<boolean> => {
     const principal = principalOf(request)
     if (!isMember(principal)) return true

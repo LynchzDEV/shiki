@@ -15,7 +15,7 @@ import { autoStart, effectiveRepos, readPolicy } from '../tool-policy'
 import { validateWorkspaceCwd } from '../workspace'
 import { IMAGE_MAX_BYTES, imageMediaType } from './jobs'
 
-export type ChatDeps = { knownDirectories: () => string[]; home?: string; manager?: Pick<JobManager, 'getJob'>; groups?: Pick<GroupStore, 'get'> }
+export type ChatDeps = { knownDirectories: () => string[]; home?: string; manager?: Pick<JobManager, 'getJob'>; groups?: Pick<GroupStore, 'getAny'> }
 
 async function realHome(home: string): Promise<string> {
   try {
@@ -55,7 +55,7 @@ export function chatRoutes(deps: ChatDeps): Elysia {
       const rootJob = rootId === '' ? undefined : deps.manager?.getJob(rootId)
       const principal = principalOf(request)
       if (isMember(principal)) {
-        const group = rootJob?.group === undefined ? null : await deps.groups?.get(rootJob.group) ?? null
+        const group = rootJob?.group === undefined ? null : await deps.groups?.getAny(rootJob.group) ?? null
         if (rootJob?.purpose !== 'chat' || !canReadChat(principal, rootJob, group)) { set.status = 403; return { error: ADMINS_ONLY } }
         if (!await memberSeesProject(rootJob, principal, await home())) return { files: [] }
       }

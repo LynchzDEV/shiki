@@ -1,5 +1,5 @@
 import { randomBytes } from 'node:crypto'
-import { mkdir, readFile, readdir, rename, rm } from 'node:fs/promises'
+import { mkdir, readFile, readdir } from 'node:fs/promises'
 import { join } from 'node:path'
 import { z, ZodError } from 'zod'
 
@@ -23,15 +23,14 @@ const groupSchema = z.object({
   owner: z.string().min(1).max(200).nullable(),
   createdAt: z.number(),
   updatedAt: z.number(),
+  deletedAt: z.number().optional(),
 })
 export type Group = z.infer<typeof groupSchema>
 export type NewGroup = { name?: string; bots: string[]; people?: string[] }
 export type GroupPatch = { name?: string; bots?: string[]; lead?: string; people?: string[] }
-export type RemovedGroup = { name: string; removedAt: number }
 
 export class GroupError extends Error {}
 
-const removedSchema = z.object({ name: z.string(), removedAt: z.number() })
 const unique = (ids: readonly string[]): string[] => [...new Set(ids)]
 
 export function joinNames(names: readonly string[]): string {
@@ -83,7 +82,6 @@ function groupName(name: string): string {
 
 export function createGroupStore(dir = configDir()) {
   const root = join(dir, 'groups')
-  const removedFile = join(dir, 'groups-removed.json')
   const fileOf = (id: string) => join(root, `${id}.json`)
   let writes: Promise<unknown> = Promise.resolve()
 
@@ -102,14 +100,23 @@ export function createGroupStore(dir = configDir()) {
     }
   }
 
-  async function get(id: string): Promise<Group | null> {
+  async function getAny(id: string): Promise<Group | null> {
     return GROUP_ID.test(id) ? read(fileOf(id)) : null
   }
 
-  async function list(): Promise<Group[]> {
+  async function get(id: string): Promise<Group | null> {
+    const group = await getAny(id)
+    return group?.deletedAt === undefined ? group : null
+  }
+
+  async function listAny(): Promise<Group[]> {
     const files = await readdir(root).catch((error: NodeJS.ErrnoException) => { if (error.code === 'ENOENT') return []; throw error })
     const groups = await Promise.all(files.filter(file => GROUP_ID.test(file.replace(/\.json$/, '')) && file.endsWith('.json')).map(file => read(join(root, file))))
     return groups.filter((group): group is Group => group !== null)
+  }
+
+  async function list(): Promise<Group[]> {
+    return (await listAny()).filter(group => group.deletedAt === undefined)
   }
 
   async function write(group: Group): Promise<Group> {
@@ -144,35 +151,14 @@ export function createGroupStore(dir = configDir()) {
     })
   }
 
-  async function removed(): Promise<Record<string, RemovedGroup>> {
-    const raw = await readFile(removedFile, 'utf8').catch(() => null)
-    if (raw === null) return {}
-    try {
-      const parsed: unknown = JSON.parse(raw)
-      if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) return {}
-      return Object.fromEntries(Object.entries(parsed).flatMap(([key, entry]) => {
-        const valid = removedSchema.safeParse(entry)
-        return valid.success ? [[key, valid.data]] : []
-      }))
-    } catch {
-      const aside = `${removedFile}.bad-${Date.now()}`
-      await rename(removedFile, aside).catch(() => {})
-      console.error(`${removedFile} could not be read, so it was moved to ${aside}`)
-      return {}
-    }
-  }
-
   async function remove(id: string): Promise<void> {
     await serial(async () => {
       const group = await get(id)
-      if (group === null) return
-      await mkdir(dir, { recursive: true, mode: 0o700 })
-      await atomicJson(removedFile, { ...(await removed()), [id]: { name: group.name, removedAt: Date.now() } })
-      await rm(fileOf(id), { force: true })
+      if (group !== null) await write({ ...group, deletedAt: Date.now() })
     })
   }
 
-  return { list, get, create, update, remove, removed }
+  return { list, listAny, get, getAny, create, update, remove }
 }
 
 export type GroupStore = ReturnType<typeof createGroupStore>

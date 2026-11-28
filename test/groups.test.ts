@@ -71,12 +71,15 @@ describe('group store', () => {
     expect((await store.update(id, { bots: ['b', 's'] })).lead).toBe('b')
   })
 
-  test('remove remembers the name', async () => {
+  test('remove marks the group deleted and keeps its record', async () => {
     const store = createGroupStore(dir)
-    const { id } = await store.create({ bots: ['m', 'b'] }, { userId: 'u-2', role: 'biz' }, NAMES)
+    const { id } = await store.create({ bots: ['m', 'b'], people: ['u-5'] }, { userId: 'u-2', role: 'biz' }, NAMES)
     await store.remove(id)
-    expect((await store.removed())[id]?.name).toBe('Market research and Biz grill bot')
     expect(await store.get(id)).toBeNull()
+    expect(await store.list()).toEqual([])
+    expect(await store.getAny(id)).toMatchObject({ id, name: 'Market research and Biz grill bot', role: 'biz', owner: 'u-2', people: ['u-2', 'u-5'], deletedAt: expect.any(Number) })
+    expect((await store.listAny()).map(group => group.id)).toEqual([id])
+    await expect(store.update(id, { name: 'back' })).rejects.toThrow('That group was removed.')
   })
 
   test('a file that does not parse is skipped and named once', async () => {
