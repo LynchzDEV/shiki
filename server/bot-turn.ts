@@ -1,5 +1,6 @@
 import { readFile } from 'node:fs/promises'
 import { join } from 'node:path'
+import { APPS_RULE, appGrantFor, type AppGrant, type AppsAvailable } from './app-grant'
 import { ROLE_NAMES, SHIKIDAN_BOT_ID, botUsableBy, createBotStore, resolveBot, resolveDraftBot, type Bot, type ResolvedBot, type Role } from './bots'
 import type { AskTarget } from './bot-asks'
 import { CHAT_STYLE_RULES } from './chat-profile'
@@ -18,9 +19,12 @@ const SHIKI_GUIDE = join(repoSkillsDir(), 'shikidan', 'SKILL.md')
 
 export type BotOverrides = { engine: string; model?: string; edit: boolean; worktree: false }
 export type ChatPerson = { name: string; role: Role }
-export type BotTurn = { id: string; bot: ResolvedBot; builtIn: boolean; guard: ToolGuard | null; overrides: BotOverrides; web: boolean; tools: EffectiveTools; projects: TurnProject[] }
+export type BotTurn = { id: string; bot: ResolvedBot; builtIn: boolean; guard: ToolGuard | null; overrides: BotOverrides; web: boolean; tools: EffectiveTools; projects: TurnProject[]; grant: AppGrant }
+export type TurnApps = { available: () => Promise<AppsAvailable>; askTurn: boolean }
 
-export async function resolveBotTurn(dir: string, botId: string, cwd: string, draft: Bot | undefined, role: Role, drops?: string): Promise<BotTurn | null> {
+const NO_GRANT: AppGrant = { tools: [], notes: [] }
+
+export async function resolveBotTurn(dir: string, botId: string, cwd: string, draft: Bot | undefined, role: Role, apps?: TurnApps, drops?: string): Promise<BotTurn | null> {
   const store = createBotStore(dir)
   const bot = draft ? await resolveDraftBot(store, draft) : await resolveBot(store, botId)
   if ('unavailable' in bot || !botUsableBy(bot, role)) return null
@@ -34,7 +38,8 @@ export async function resolveBotTurn(dir: string, botId: string, cwd: string, dr
     edit: tools.edit !== 'off',
     worktree: false as const,
   }
-  return { id: botId, bot: turnBot, builtIn, guard: toolGuardFor(bot, role, policy, cwd, drops), overrides, web: tools.web === 'allowed', tools, projects: builtIn ? [] : turnProjects(bot, role, policy) }
+  const grant = apps === undefined || bot.apps.length === 0 ? NO_GRANT : appGrantFor({ bot, role, policy, ...(await apps.available()), askTurn: apps.askTurn })
+  return { id: botId, bot: turnBot, builtIn, guard: toolGuardFor(bot, role, policy, cwd, grant, drops), overrides, web: tools.web === 'allowed', tools, projects: builtIn ? [] : turnProjects(bot, role, policy), grant }
 }
 
 export async function shikiInstructions(file = SHIKI_GUIDE): Promise<string> {
@@ -47,14 +52,19 @@ export async function shikiInstructions(file = SHIKI_GUIDE): Promise<string> {
   }
 }
 
+function appsPart(grant: AppGrant | undefined): string {
+  if (grant === undefined) return ''
+  return [grant.tools.length === 0 ? '' : APPS_RULE, ...grant.notes].filter(part => part !== '').join('\n')
+}
+
 export function botRules(rules: string, turn: BotTurn | null, askable: AskTarget[] = [], person: ChatPerson | null = null): string {
   if (turn === null) return rules
   const withWhom = person === null ? 'its owner' : `${person.name.replace(/[\p{Cc}\p{Zl}\p{Zp}]+/gu, ' ')}, who has the ${ROLE_NAMES[person.role]} role`
   const name = `${turn.builtIn ? 'You are Shiki, the built-in guide to Shikidan' : `You are ${turn.bot.name}, a bot in Shikidan`}, talking with ${withWhom}.`
   const instructions = turn.bot.instructions.trim()
   const parts = turn.guard !== null && !turn.guard.webOnly
-    ? [name, instructions, projectsBlock(turn.projects), `${toolsSentence(turn.guard.tools, 'you')}${askable.length === 0 ? '' : '\nTo ask another bot, use the ask_bot tool.'}`, CHAT_STYLE_RULES]
-    : [name, rules, instructions === '' ? '' : `## This bot\n${turn.bot.instructions}`, projectsSection(turn.projects)]
+    ? [name, instructions, projectsBlock(turn.projects), `${toolsSentence(turn.guard.tools, 'you')}${askable.length === 0 ? '' : '\nTo ask another bot, use the ask_bot tool.'}`, appsPart(turn.grant), CHAT_STYLE_RULES]
+    : [name, rules, instructions === '' ? '' : `## This bot\n${turn.bot.instructions}`, projectsSection(turn.projects), appsPart(turn.grant)]
   return parts.filter(part => part !== '').join('\n\n')
 }
 
@@ -67,6 +77,7 @@ export function groupRules(turn: BotTurn, tools: EffectiveTools, askable: readon
     guarded ? projectsBlock(turn.projects) : projectsSection(turn.projects),
     toolsSentence(tools, 'you'),
     asks ? 'To ask another bot, use the ask_bot tool.' : '',
+    appsPart(turn.grant),
     GROUP_RULE,
     CHAT_STYLE_RULES,
   ].filter(part => part !== '').join('\n\n')
@@ -76,5 +87,5 @@ export function askRules(turn: BotTurn, askerName: string): string {
   const name = turn.builtIn ? 'You are Shiki, the built-in guide to Shikidan.' : `You are ${turn.bot.name}, a bot in Shikidan.`
   const who = `${name} ${askerName}, another bot in Shikidan, is asking you on behalf of its owner. You can't see that chat; answer what you are asked.`
   const tools = toolsSentence(turn.guard !== null && !turn.guard.webOnly ? turn.guard.tools : turn.tools, 'you')
-  return [who, turn.bot.instructions.trim(), projectsBlock(turn.projects), tools, CHAT_STYLE_RULES].filter(part => part !== '').join('\n\n')
+  return [who, turn.bot.instructions.trim(), projectsBlock(turn.projects), tools, appsPart(turn.grant), CHAT_STYLE_RULES].filter(part => part !== '').join('\n\n')
 }

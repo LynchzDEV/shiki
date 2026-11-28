@@ -184,7 +184,23 @@ function createControlHub(controls: AsyncIterable<BridgeControl>, signal: AbortS
 
 const BOT_TOOL_WORDS: Record<string, string> = { WebSearch: 'search the web', WebFetch: 'open a web page' }
 
-function permissionTitle(toolName: string, botName: string | null, offered: string | undefined): string {
+const APP_PREFIX = 'mcp__shiki_apps__'
+
+function appWish(short: string, input: Record<string, unknown>): string {
+  const text = (key: string) => String(input[key] ?? '')
+  if (short === 'slack_read_channel' || short === 'slack_read_thread') return `read Slack #${text('channel').replace(/^#/, '')}`
+  if (short.startsWith('slack_')) return 'read Slack'
+  if (short === 'drive_search') return 'search Google Drive'
+  if (short.startsWith('drive_')) return 'read Google Drive'
+  if (short.startsWith('clickup_')) return `read ClickUp ${text('task')}`
+  if (short === 'github_read') return `read GitHub ${text('repo')}#${text('number')}`
+  if (short.startsWith('github_')) return 'search GitHub'
+  const [server = short, tool = ''] = short.replace(/^m_/, '').split('__')
+  return `use ${server} · ${tool}`
+}
+
+export function permissionTitle(toolName: string, input: Record<string, unknown>, botName: string | null, offered?: string): string {
+  if (toolName.startsWith(APP_PREFIX)) return `${botName ?? 'Claude'} wants to ${appWish(toolName.slice(APP_PREFIX.length), input)}`
   if (botName === null) return offered ?? `Claude wants to use ${toolName}`
   if (BOT_TOOL_WORDS[toolName] !== undefined) return `${botName} wants to ${BOT_TOOL_WORDS[toolName]}`
   if (offered === undefined) return `${botName} wants to use ${toolName}`
@@ -204,7 +220,7 @@ export function createPermissionHandler(write: (line: object) => void, hub: Cont
       at: Date.now(),
       toolUseID: options.toolUseID,
       toolName,
-      title: permissionTitle(toolName, botName, options.title),
+      title: permissionTitle(toolName, input, botName, options.title),
       description: options.description ?? '',
       decisionReason: options.decisionReason ?? '',
       suppressAlways,

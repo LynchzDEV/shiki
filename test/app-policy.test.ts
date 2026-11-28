@@ -44,7 +44,7 @@ const resolved = (overrides: Partial<ResolvedBot> = {}) => ({ ...stored(), apps:
 
 const view = (id: ConnectorView['id'], status: ConnectorView['status'] = 'connected'): ConnectorView =>
   ({ id, name: id, mono: id[0]!.toUpperCase(), tone: 'sky', status, as: null, what: '', failedAt: null, failure: null })
-const ALL_CONNECTED = { connectors: [view('slack'), view('drive'), view('clickup'), view('github')], mcp: ['army-db'] }
+const ALL_CONNECTED = { connectors: [view('slack'), view('drive'), view('clickup'), view('github')], mcp: [{ id: 'army-db', name: 'army-db', tools: [], lastError: null }] }
 const withApps = (role: 'biz' | 'po' | 'dev', apps: Policy['biz']['apps']): Policy => ({ ...DEFAULT_POLICY, [role]: { ...DEFAULT_POLICY[role], apps } })
 const OFF = { read: 'off', write: 'off' }
 

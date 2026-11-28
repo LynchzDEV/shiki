@@ -21,6 +21,7 @@ import type { EngineResolver, EngineResolverParams, EngineSpawn } from './jobs-e
 import { envNames, exportEnv } from './env'
 import { SHIKIDAN_BOT_ID, recordRecentBot, type Role } from './bots'
 import { firstAdminNow, recentsKey } from './ownership'
+import type { AppsAvailable, GrantedUse } from './app-grant'
 import { BOT_UNAVAILABLE, askRules, botRules, groupRules, resolveBotTurn, type BotTurn, type ChatPerson } from './bot-turn'
 import { isLogEvent, mentionsLogEvent } from './log-events'
 import { turnToken } from './turn-tokens'
@@ -105,6 +106,7 @@ export type JobRecord = {
   group?: string
   speaker?: string
   said?: GroupSaid
+  appGrant?: GrantedUse[]
   queueBots?: string[]
   groupAsk?: GroupAsk
   skipped?: string[]
@@ -368,6 +370,7 @@ export type JobManagerOptions = {
   ownerName?: (owner: string | undefined) => Promise<string | null>
   recentsKey?: (owner: string | undefined) => string
   groups?: GroupStore
+  appsAvailable?: () => Promise<AppsAvailable>
 }
 
 export type OwnerRole = (owner: string | undefined) => Promise<Role | { refused: string }>
@@ -878,7 +881,8 @@ export function createJobManager(options: JobManagerOptions = {}): JobManager {
       role = scope !== null ? scope.group.role : ephemeralTurn && ownerAnswer === 'admin' ? input.testRole ?? 'admin' : ownerAnswer
       const botId = speaking ? input.speaker! : root === undefined ? input.bot ?? SHIKIDAN_BOT_ID : root.bot ?? SHIKIDAN_BOT_ID
       const drops = scope === null ? join(dir, 'drops', recentsKey(chatOwner ?? null, firstAdminNow())) : undefined
-      turn = await resolveBotTurn(dir, botId, cwdCheck.path, scope === null ? input.draftBot : undefined, role, drops)
+      const apps = options.appsAvailable === undefined ? undefined : { available: options.appsAvailable, askTurn: askChatOf(input) !== undefined }
+      turn = await resolveBotTurn(dir, botId, cwdCheck.path, scope === null ? input.draftBot : undefined, role, apps, drops)
       if (turn === null) return { ok: false, status: 409, error: BOT_UNAVAILABLE }
       const name = await ownerName(chatOwner)
       person = name === null ? null : { name, role }
@@ -997,6 +1001,7 @@ export function createJobManager(options: JobManagerOptions = {}): JobManager {
       ...(params.versionOf === undefined ? {} : { versionOf: params.versionOf }),
       ...(params.branchFrom === undefined ? {} : { branchFrom: params.branchFrom }),
       ...chatRecordFields(params, chatContext.edit, turn?.web === true, role),
+      ...(turn === null || turn.grant.tools.length === 0 ? {} : { appGrant: turn.grant.tools.map(({ name, app, action, kind, decision }) => ({ name, app, action, kind, decision })) }),
       ...(params.workflowRunId ? { workflowRunId: params.workflowRunId, workflowNodeId: params.workflowNodeId, workflowAttempt: params.workflowAttempt } : {}),
     }
     sessionScans.set(id, '')

@@ -1,11 +1,12 @@
 import { realpath } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { basename, dirname, isAbsolute, join, resolve, sep } from 'node:path'
+import type { AppGrant } from './app-grant'
 import { ASK_TOOL } from './ask-bot-tool'
 import type { ResolvedBot, Role } from './bots'
 import { effectiveRepos, effectiveTools, powerTag, type Access, type EffectiveTools, type Policy } from './tool-policy'
 
-export type ToolGuard = { botName: string; tools: EffectiveTools; projects: string[]; cwd: string; drops?: string; webOnly?: true }
+export type ToolGuard = { botName: string; tools: EffectiveTools; projects: string[]; cwd: string; drops?: string; webOnly?: true; apps?: Record<string, 'allow' | 'ask'> }
 export type GuardDecision = { decision: 'allow' } | { decision: 'ask' } | { decision: 'deny'; reason: string } | { decision: 'pass' }
 
 type Capability = keyof EffectiveTools
@@ -16,9 +17,10 @@ const FREE_TOOLS = new Set(['TodoWrite', 'ToolSearch', 'ExitPlanMode', 'EnterPla
 const PATH_FIELDS: Record<string, string> = { Read: 'file_path', NotebookRead: 'notebook_path', LS: 'path', Glob: 'path', Grep: 'path' }
 const TOOL_LABELS: [Capability, string][] = [['read', 'project files'], ['edit', 'commands and file changes'], ['web', 'web search']]
 
-export function toolGuardFor(bot: ResolvedBot, role: Role, policy: Policy, cwd: string, drops?: string): ToolGuard | null {
+export function toolGuardFor(bot: ResolvedBot, role: Role, policy: Policy, cwd: string, grant?: AppGrant, drops?: string): ToolGuard | null {
   const tools = effectiveTools(bot, role, policy)
-  const guard: ToolGuard = { botName: bot.name, tools, projects: effectiveRepos(bot, role, policy), cwd, ...(drops === undefined ? {} : { drops }) }
+  const apps = grant === undefined || grant.tools.length === 0 ? undefined : Object.fromEntries(grant.tools.map(entry => [entry.name, entry.decision === 'ask' ? 'ask' as const : 'allow' as const]))
+  const guard: ToolGuard = { botName: bot.name, tools, projects: effectiveRepos(bot, role, policy), cwd, ...(drops === undefined ? {} : { drops }), ...(apps === undefined ? {} : { apps }) }
   if (role !== 'admin' || powerTag(tools) !== 'full') return guard
   return tools.web === 'off' ? { ...guard, webOnly: true } : null
 }
@@ -27,11 +29,14 @@ export async function decideTool(guard: ToolGuard, toolName: string, input: unkn
   const capability = capabilityFor(toolName)
   if (guard.webOnly) return capability === 'web' ? deny(`${offReason(guard.botName, 'web')} ${toolsSentence(guard.tools)}`) : { decision: 'pass' }
   if (FREE_TOOLS.has(toolName)) return { decision: 'allow' }
+  const granted = guard.apps?.[toolName]
+  if (granted !== undefined) return { decision: granted }
   if (!capability) return deny(`Blocked: ${guard.botName} can’t use ${toolName}.`)
   const access = guard.tools[capability]
   if (access === 'off') return deny(`${offReason(guard.botName, capability)} ${toolsSentence(guard.tools)}`)
   if (capability === 'read' && !(await readsStayInProjects(guard, toolName, input)))
     return deny(`Blocked: ${guard.botName} can only open files in its projects.${guard.projects.length === 0 ? '' : ' Pass a repo folder from your Projects list as the path.'}`)
+  if (toolName === 'WebFetch' && guard.apps !== undefined) return { decision: 'ask' }
   return verdict(access)
 }
 

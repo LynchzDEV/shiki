@@ -2,7 +2,7 @@ import { z } from 'zod'
 import type { SourceDeps } from '../queue-source'
 import { configDir } from '../secrets'
 import { ConnectorSignedOut, INPUTS, externalText, taskIdOf } from './catalog'
-import { clearFailure, markFailure, type ClickUpStatus } from './token-store'
+import { clearFailure, markFailure, readConnectorTokens, type ClickUpStatus } from './token-store'
 
 export type PluginCaller = { installed(id: string): boolean; enabled(id: string): boolean; call(id: string, method: string, params: unknown): Promise<unknown> }
 
@@ -49,6 +49,13 @@ export async function clickupCaller(deps: SourceDeps): Promise<PluginCaller> {
       return outcome.result
     },
   }
+}
+
+export async function clickupQuickStatus(runtime: PluginCaller, dir = configDir()): Promise<ClickUpStatus> {
+  if (!runtime.installed(CLICKUP_PLUGIN) || !runtime.enabled(CLICKUP_PLUGIN)) return { status: 'not-connected', reason: 'plugin' }
+  const failure = (await readConnectorTokens(dir)).clickup?.failure?.message
+  if (failure === SIGNED_OUT) return { status: 'signed-out' }
+  return failure === NOT_CONNECTED ? { status: 'not-connected', reason: 'settings' } : { status: 'connected', as: null, what: '' }
 }
 
 export async function clickupStatus(runtime: PluginCaller, dir = configDir()): Promise<ClickUpStatus> {

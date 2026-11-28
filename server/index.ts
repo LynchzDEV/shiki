@@ -89,7 +89,8 @@ import { createBotStore } from './bots'
 import type { GroupFlushDeps } from './group-flush'
 import { firstNameOf, ownerOf, pingsServerOwner, recentsKey } from './ownership'
 import { revokeTerminal } from './live-connections'
-import { clickupCaller } from './connectors/clickup'
+import { clickupCaller, clickupQuickStatus } from './connectors/clickup'
+import { connectorViews } from './connectors/token-store'
 import { createMcpPool } from './mcp-pool'
 import { createMcpStore } from './mcp-store'
 import { connectorsRoutes } from './routes/connectors'
@@ -238,8 +239,15 @@ export async function createApp(options: AppOptions = {}): Promise<Elysia> {
   const ownerRole: OwnerRole = team.ownerRole
   const resolver = options.resolver ?? realEngineResolver
   let asks: BotAsks | undefined
+  const mcpStore = createMcpStore()
+  const mcpPool = createMcpPool({ store: mcpStore })
+  const shikidanPort = () => listenTarget().port
+  const connectorFetch = options.fetch ?? fetch
+  const plugins = () => clickupCaller({ installed: getInstalled, runtimes: defaultRuntimes })
+  const appsAvailable = async () => ({ connectors: await connectorViews(undefined, await clickupQuickStatus(await plugins())), mcp: await mcpStore.list() })
   const jobManager = createJobManager({
     groups,
+    appsAvailable,
     ownerRole,
     ownerName: async (owner) => {
       const id = owner ?? team.mode().firstAdmin
@@ -404,11 +412,6 @@ export async function createApp(options: AppOptions = {}): Promise<Elysia> {
   asks = botAsks
   botAsks.rearm()
   const externalSessionsCache = createExternalSessionsCache(() => ownedPids(jobManager.listJobs(), terminalRegistry.list()))
-  const mcpStore = createMcpStore()
-  const mcpPool = createMcpPool({ store: mcpStore })
-  const shikidanPort = () => listenTarget().port
-  const connectorFetch = options.fetch ?? fetch
-  const plugins = () => clickupCaller({ installed: getInstalled, runtimes: defaultRuntimes })
   const outcomeLedger = createOutcomeLedger({ resolve: createSessionResolver({ terminals: terminalRegistry, jobs: jobManager, runs: workflowRunner }) })
   void outcomeLedger.prune(OUTCOME_RETENTION_MS).catch(error => console.error('Outcome prune failed', error))
 
