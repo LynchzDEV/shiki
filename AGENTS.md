@@ -61,7 +61,7 @@ A queue card that is stuck or was handled wrong is fixed with `shiki queue` comm
 
 ## Working on this repo
 
-- Tests: `bun test` runs the full suite offline with no AI CLIs needed; `CHROMIUM_PATH=/usr/bin/chromium bun test` also runs the real-browser tests, which skip without Chromium. Run one file with `bun test test/<name>.test.ts`. Type checks: `bun run typecheck:studio`, `bun run typecheck:cli` and `bunx tsc -p tsconfig.shell.json`.
+- Tests: `bun test` runs the full suite offline with no AI CLIs needed; `CHROMIUM_PATH=/usr/bin/chromium bun test` also runs the real-browser tests, which skip without Chromium. Run one file with `bun test test/<name>.test.ts`. Type checks: `bun run typecheck:studio`, `bun run typecheck:cli`, `bun run typecheck:server` and `bunx tsc -p tsconfig.shell.json`.
 - Never test against the user's real instance (port 7777, `~/.config/shikidan`). Every server start links Shikidan's skills into `$HOME/.claude/skills` from the folder it runs in, so give a throwaway copy its own home as well: `HOME=$(mktemp -d) SKD_CONFIG_DIR=$(mktemp -d) SKD_PORT=7790 SKD_FAKE_ENGINES=1 bun server/index.ts`. Stop it by its PID.
 - Never run `bun install` in a git worktree: its postinstall relinks `~/.claude/skills` and `~/.codex` to that worktree. Link `node_modules` and copy `public/vendor` from the main checkout instead.
 - The real instance serves the client from the clone, so new client code shows up as soon as `main` moves, but server code changes only on a restart. Tell the user to restart it; if it runs as a service, restart the service.

@@ -1,0 +1,25 @@
+{
+  "compilerOptions": {
+    "target": "ESNext",
+    "module": "preserve",
+    "moduleResolution": "bundler",
+    "types": [
+      "bun"
+    ],
+    "strict": true,
+    "skipLibCheck": true,
+    "noEmit": true
+  },
+  "include": [
+    "server/audit-log.ts",
+    "server/auth-plugin.ts",
+    "server/login-limit.ts",
+    "server/sessions.ts",
+    "server/team-mode.ts",
+    "test/support/fake-auth-plugin.ts",
+    "test/auth-plugin.test.ts",
+    "test/login-limit.test.ts",
+    "test/sessions.test.ts",
+    "test/team-mode.test.ts"
+  ]
+}

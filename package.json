@@ -11,7 +11,8 @@
     "test": "bun test",
     "postinstall": "bun scripts/postinstall.ts",
     "typecheck:studio": "tsc -p tsconfig.studio.json",
-    "typecheck:cli": "tsc -p tsconfig.cli.json"
+    "typecheck:cli": "tsc -p tsconfig.cli.json",
+    "typecheck:server": "tsc -p tsconfig.server.json"
   },
   "dependencies": {
     "@agentclientprotocol/sdk": "1.5.0",
