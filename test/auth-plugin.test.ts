@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, jest, test } from 'bun:test'
 import { GATE_CALL_MS, PluginDown, Refused, USER_CACHE_MS, authPlugin, createUserCache, type AuthPluginDeps } from '../server/auth-plugin'
-import { createVerifySlots } from '../server/login-limit'
+import { createLoginLimiter, createVerifySlots } from '../server/login-limit'
 import type { CallOutcome } from '../server/plugins/runtime-trusted'
 import { fakeAuthPlugin, type FakeAuth, type FakeSeed } from './support/fake-auth-plugin'
 
@@ -310,6 +310,32 @@ describe('sign-in check', () => {
     const deps = wrapped(fake, async (method, params, call) => method === 'users.get' ? { ok: false, status: 500, error: 'The plugin stopped' } : call(method, params))
     const cache = createUserCache(() => authPlugin('auth', deps), () => START)
     await expectDown(cache.verifyFresh('aiko@kumo.co', 'long-password-1'), 'The plugin stopped')
+  })
+
+  test('ten concurrent wrong guesses reach the plugin exactly five times', async () => {
+    const fake = fakeAuthPlugin([AIKO])
+    fake.slowVerify(30)
+    const cache = createUserCache(() => authPlugin('auth', fake.deps), () => START)
+    const limiter = createLoginLimiter(() => START)
+    const slots = createVerifySlots()
+    const signIn = async (password: string) => {
+      const attempt = limiter.reserve('aiko@kumo.co', null)
+      if (!attempt.ok) return `wait ${attempt.waitMs}`
+      try {
+        const user = await slots.run(() => cache.verifyFresh('aiko@kumo.co', password))
+        if (user !== null) return attempt.matched(), 'signed in'
+        return attempt.failed().locked ? 'locked' : 'no match'
+      } catch (error) {
+        attempt.cancel()
+        throw error
+      }
+    }
+    const answers = await Promise.all(Array.from({ length: 10 }, (_, n) => signIn(`wrong-password-${n}`)))
+    expect(answers.filter(answer => answer === 'wait 60000')).toHaveLength(5)
+    expect(answers.filter(answer => answer === 'no match')).toHaveLength(4)
+    expect(answers.filter(answer => answer === 'locked')).toHaveLength(1)
+    expect(fake.calls.filter(call => call.method === 'auth.verify')).toHaveLength(5)
+    expect(await signIn('long-password-1')).toBe('wait 60000')
   })
 
   test('at most 2 password checks reach the plugin at once', async () => {

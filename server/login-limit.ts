@@ -4,19 +4,18 @@ export const LIMITER_MAX_KEYS = 1000
 export const VERIFY_SLOTS = 2
 export const VERIFY_QUEUE = 8
 
-type Entry = { fails: number; lastFailAt: number; lockedUntil: number }
+type Entry = { fails: number; pending: number; lastFailAt: number; lockedUntil: number }
 
-export type LoginLimiter = {
-  waitMs(email: string, login: string | null): number
-  fail(email: string, login: string | null): { locked: boolean }
-  succeed(email: string, login: string | null): void
-}
+export type LoginTry =
+  | { ok: true; matched(): void; failed(): { locked: boolean }; cancel(): void }
+  | { ok: false; waitMs: number }
+
+export type LoginLimiter = { reserve(email: string, login: string | null): LoginTry }
 
 export function createLoginLimiter(clock: () => number = Date.now): LoginLimiter {
   const entries = new Map<string, Entry>()
   const keyOf = (email: string, login: string | null): string => JSON.stringify([email.trim().toLowerCase(), login])
-  const droppable = (entry: Entry, now: number): boolean => entry.lockedUntil <= now && now - entry.lastFailAt >= LOGIN_LOCK_MS
-  const hasRoom = (now: number): boolean => entries.size < LIMITER_MAX_KEYS || [...entries.values()].some(entry => droppable(entry, now))
+  const droppable = (entry: Entry, now: number): boolean => entry.pending === 0 && entry.lockedUntil <= now && now - entry.lastFailAt >= LOGIN_LOCK_MS
 
   function makeRoom(now: number): boolean {
     if (entries.size < LIMITER_MAX_KEYS) return true
@@ -24,28 +23,46 @@ export function createLoginLimiter(clock: () => number = Date.now): LoginLimiter
     return entries.size < LIMITER_MAX_KEYS
   }
 
-  return {
-    waitMs(email, login) {
-      const now = clock()
-      const entry = entries.get(keyOf(email, login))
-      if (entry === undefined) return hasRoom(now) ? 0 : LOGIN_LOCK_MS
-      return Math.max(0, entry.lockedUntil - now)
-    },
-    fail(email, login) {
-      const now = clock()
-      const key = keyOf(email, login)
-      const entry = entries.get(key)
-      if (entry !== undefined && entry.lockedUntil > now) return { locked: true }
-      if (entry === undefined && !makeRoom(now)) return { locked: true }
-      const fails = (entry?.lockedUntil === 0 ? entry.fails : 0) + 1
-      const lockedUntil = fails >= LOGIN_FAILS ? now + LOGIN_LOCK_MS : 0
-      entries.set(key, { fails, lastFailAt: now, lockedUntil })
-      return { locked: lockedUntil !== 0 }
-    },
-    succeed(email, login) {
-      entries.delete(keyOf(email, login))
-    },
+  function settle(key: string, change: (entry: Entry, now: number) => Entry): void {
+    const entry = entries.get(key)
+    if (entry === undefined) return
+    const next = change(entry, clock())
+    if (next.fails === 0 && next.pending === 0) entries.delete(key)
+    else entries.set(key, next)
   }
+
+  function reserve(email: string, login: string | null): LoginTry {
+    const now = clock()
+    const key = keyOf(email, login)
+    const found = entries.get(key)
+    if (found !== undefined && found.lockedUntil > now) return { ok: false, waitMs: found.lockedUntil - now }
+    if (found === undefined && !makeRoom(now)) return { ok: false, waitMs: LOGIN_LOCK_MS }
+    const entry = found === undefined ? { fails: 0, pending: 0, lastFailAt: 0, lockedUntil: 0 } : found.lockedUntil === 0 ? found : { ...found, fails: 0, lockedUntil: 0 }
+    if (entry.fails + entry.pending >= LOGIN_FAILS) return { ok: false, waitMs: LOGIN_LOCK_MS }
+    entries.set(key, { ...entry, pending: entry.pending + 1 })
+    let settled = false
+    const once = (change: (entry: Entry, now: number) => Entry): void => {
+      if (settled) return
+      settled = true
+      settle(key, change)
+    }
+    return {
+      ok: true,
+      matched: () => { once(current => ({ ...current, pending: current.pending - 1, fails: 0, lockedUntil: 0 })) },
+      cancel: () => { once(current => ({ ...current, pending: current.pending - 1 })) },
+      failed: () => {
+        let locked = false
+        once((current, at) => {
+          const fails = current.fails + 1
+          locked = fails >= LOGIN_FAILS
+          return { fails, pending: current.pending - 1, lastFailAt: at, lockedUntil: locked ? at + LOGIN_LOCK_MS : 0 }
+        })
+        return { locked }
+      },
+    }
+  }
+
+  return { reserve }
 }
 
 export class Busy extends Error {
