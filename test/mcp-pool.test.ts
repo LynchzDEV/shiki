@@ -53,6 +53,7 @@ function httpMcp(answer: CallAnswer, toolsJson = '[]'): { url: string; server: {
     if (message.id === undefined) return new Response(null, { status: 202 })
     if (message.method === 'tools/list') return new Response(`{"jsonrpc":"2.0","id":${message.id},"result":{"tools":${toolsJson}}}`, { headers: { 'content-type': 'application/json' } })
     const response = await answer(message.params?.name ?? '')
+    if (response.headers.get('x-raw') === '1') return response
     return response.status === 200 ? Response.json({ jsonrpc: '2.0', id: message.id, result: await response.json() }) : response
   } })
   servers.push(server)
@@ -60,6 +61,29 @@ function httpMcp(answer: CallAnswer, toolsJson = '[]'): { url: string; server: {
 }
 
 const toolText = (value: string) => Response.json({ content: [{ type: 'text', text: value }] })
+
+function sseMcp(answer: (tool: string) => 'boom' | 'slow' | 'ok'): string {
+  let push: ((event: string) => void) | null = null
+  const server = Bun.serve({ port: 0, hostname: '127.0.0.1', idleTimeout: 0, fetch: async request => {
+    if (request.method === 'GET' && new URL(request.url).pathname === '/sse') {
+      return new Response(new ReadableStream({ start(controller) {
+        push = event => controller.enqueue(new TextEncoder().encode(event))
+        push('event: endpoint\ndata: /messages?s=1\n\n')
+      } }), { headers: { 'content-type': 'text/event-stream' } })
+    }
+    const message = await request.json() as { id?: number; method: string; params?: { protocolVersion?: string; name?: string } }
+    const send = (result: unknown) => push?.(`event: message\ndata: ${JSON.stringify({ jsonrpc: '2.0', id: message.id, result })}\n\n`)
+    if (message.method === 'initialize') send({ protocolVersion: message.params?.protocolVersion, capabilities: { tools: {} }, serverInfo: { name: 'sse-stub', version: '1.0.0' } })
+    else if (message.id !== undefined) {
+      const kind = answer(message.params?.name ?? '')
+      if (kind === 'boom') return new Response('down', { status: 500 })
+      setTimeout(() => send({ content: [{ type: 'text', text: `${kind} done` }] }), kind === 'slow' ? 500 : 0)
+    }
+    return new Response(null, { status: 202 })
+  } })
+  servers.push(server)
+  return `http://127.0.0.1:${server.port}/sse`
+}
 
 const schemaTools = (count: number, schema: (index: number) => Record<string, unknown>) =>
   JSON.stringify(Array.from({ length: count }, (_, index) => ({ name: `tool_${index}`, inputSchema: schema(index) })))
@@ -322,6 +346,45 @@ describe('the MCP pool', () => {
     expect(bodyOf(await parallel)).toBe('slow done')
     expect(pool.running(id)).toBe(true)
     expect(statusLabel((await store.get(id))!)).toBe('Running')
+  })
+
+  test('a 200 whose body isn’t JSON fails only that call, in words', async () => {
+    const { url } = httpMcp(async tool => tool === 'garbage' ? new Response('not json at all', { headers: { 'content-type': 'application/json', 'x-raw': '1' } }) : (await Bun.sleep(500), toolText('slow done')))
+    const id = (await store.add({ name: 'Garbage', line: url, tools: [], by: 'u-1', secrets: [] })).id
+    await pool.call(id, 'warm', {})
+    const parallel = pool.call(id, 'slow', {})
+    await Bun.sleep(50)
+    const bad = await pool.call(id, 'garbage', {})
+    expect(bad.isError).toBe(true)
+    expect(bodyOf(bad)).toBe('The server sent a result Shikidan can’t read.')
+    expect(bodyOf(await parallel)).toBe('slow done')
+    expect(pool.running(id)).toBe(true)
+    expect(statusLabel((await store.get(id))!)).toBe('Running')
+  })
+
+  test('an HTTP 500 on one SSE call fails only that call', async () => {
+    const url = sseMcp(tool => tool === 'boom' ? 'boom' : tool === 'slow' ? 'slow' : 'ok')
+    const id = (await store.add({ name: 'SseFlaky', line: url, tools: [], by: 'u-1', secrets: [] })).id
+    await pool.call(id, 'warm', {})
+    const parallel = pool.call(id, 'slow', {})
+    await Bun.sleep(50)
+    expect((await pool.call(id, 'boom', {})).isError).toBe(true)
+    expect(bodyOf(await parallel)).toBe('slow done')
+    expect(pool.running(id)).toBe(true)
+    expect(statusLabel((await store.get(id))!)).toBe('Running')
+  })
+
+  test('a listing past its deadline fails only that listing, never the calls in flight', async () => {
+    const quick = createMcpPool({ store, port: 7798, listMs: 500 })
+    const id = await addLowLevel([{ kind: 'env', name: 'LOWLEVEL_PAGES', value: '1' }])
+    await quick.call(id, 'echo', {})
+    const bystander = quick.call(id, 'slow1', {})
+    await Bun.sleep(50)
+    await expect(quick.tools(id)).rejects.toThrow('Listing its tools took longer than 0.5 s.')
+    expect(await bystander).toEqual(reply(id, 'slow1', 'slow1 done'))
+    expect(quick.running(id)).toBe(true)
+    expect(statusLabel((await store.get(id))!)).toBe('Running')
+    await quick.stopAll()
   })
 
   test('a server that goes away, or forgets the session, is Failing and stopped', async () => {

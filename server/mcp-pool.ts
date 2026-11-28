@@ -75,7 +75,7 @@ function toolInfo(tool: ListedTool): ToolInfo {
 const UNREADABLE_RESULT = 'The server sent a result Shikidan can’t read.'
 const SESSION_GONE = 404
 
-const isUnreadableResult = (error: unknown) => Array.isArray((error as { issues?: unknown } | null)?.issues)
+const isUnreadableResult = (error: unknown) => error instanceof SyntaxError || Array.isArray((error as { issues?: unknown } | null)?.issues)
 
 function httpStatusOf(error: unknown): number | null {
   if (error instanceof StreamableHTTPError) return error.code ?? null
@@ -85,7 +85,7 @@ function httpStatusOf(error: unknown): number | null {
 
 function failsOnlyTheCall(error: unknown): boolean {
   const status = httpStatusOf(error)
-  return error instanceof McpError || isUnreadableResult(error) || (status !== null && status !== SESSION_GONE)
+  return error instanceof McpError || error instanceof SlowListing || isUnreadableResult(error) || (status !== null && status !== SESSION_GONE)
 }
 
 function settleWithin<T>(work: Promise<T>, ms: number, late: Error, signal?: AbortSignal): Promise<T> {
