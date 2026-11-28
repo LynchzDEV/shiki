@@ -11,7 +11,7 @@ import { logEvent } from '../server/log-events'
 import { readRedactedLog } from '../server/log-redaction'
 import { writeConfig } from '../server/secrets'
 import { decideTool } from '../server/tool-guard'
-import { effectiveTools, readPolicy, setAccess } from '../server/tool-policy'
+import { effectiveTools, readPolicy, setAccess, setReadProjects } from '../server/tool-policy'
 import { seedProject } from './support/projects'
 
 const SESSION_LINE = '{"type":"system","subtype":"init","session_id":"sess-1"}'
@@ -228,6 +228,35 @@ describe('owner and role', () => {
     const superDev = fixtures()[1]!
     expect(calls[0]!.toolGuard!.tools).toEqual(effectiveTools({ ...superDev, preset: null }, 'biz', await readPolicy()))
     expect(calls[0]!.toolGuard!.tools.edit).toBe('off')
+  })
+
+  test('an asked bot that reads files is told its projects, and its guard opens only their repos', async () => {
+    const calls: EngineResolverParams[] = []
+    const { manager, asks } = setup(answering(calls))
+    const root = await chatRoot(manager)
+    const result = await asks.startAsk({ chatId: root.id, askTurn: root.id, targetId: 'super-dev', question: 'q' })
+    if (!result.ok) throw new Error(result.error)
+    expect(calls[0]!.coreRules).toContain('## Projects')
+    expect(calls[0]!.coreRules).toContain(`- api\n  - api: ${p1}`)
+    expect(calls[0]!.coreRules).toContain(`- web\n  - web: ${p2}`)
+    expect(calls[0]!.toolGuard!.projects).toEqual([p1, p2])
+    expect(await decideTool(calls[0]!.toolGuard!, 'Read', { file_path: join(p1, 'README.md') })).toEqual({ decision: 'allow' })
+    expect((await decideTool(calls[0]!.toolGuard!, 'Read', { file_path: join(configDir, 'secrets.json') })).decision).toBe('deny')
+  })
+
+  test("a member's ask names only the projects the member's role may read, and opens only their repos", async () => {
+    await setAccess('biz', 'read', 'allowed')
+    await setReadProjects('biz', ['proj-api'])
+    const calls: EngineResolverParams[] = []
+    const { manager, asks } = setup(answering(calls), {}, memberRole)
+    const root = await chatRoot(manager, { owner: 'u-2' })
+    const result = await asks.startAsk({ chatId: root.id, askTurn: root.id, targetId: 'super-dev', question: 'q' })
+    if (!result.ok) throw new Error(result.error)
+    expect(calls[0]!.coreRules).toContain(`  - api: ${p1}`)
+    expect(calls[0]!.coreRules).not.toContain(p2)
+    expect(calls[0]!.toolGuard!.projects).toEqual([p1])
+    expect((await decideTool(calls[0]!.toolGuard!, 'Read', { file_path: join(p2, 'README.md') })).decision).toBe('deny')
+    expect(await decideTool(calls[0]!.toolGuard!, 'Read', { file_path: join(p1, 'README.md') })).toEqual({ decision: 'allow' })
   })
 
   test("an Asks first tool inside a member's ask waits for the person's OK", async () => {
