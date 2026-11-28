@@ -133,6 +133,7 @@ test('a reader who scrolled up 300px stays put while the reply grows', async () 
 })
 
 test('a reader who scrolls back down is followed again', async () => {
+  await sleep(450)
   readerScrolls(bottom())
   await stream(' The wind swept up the streets and rattled along the housetops. '.repeat(8))
   expect(scrollTop()).toBe(bottom())

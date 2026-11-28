@@ -97,6 +97,21 @@ describe('the chat follows a fast stream only while the reader stays at the bott
     }
   }, 20_000)
 
+  test.skipIf(chromiumPath === undefined)('up keys that do not move the chat leave it following', async () => {
+    const page = await streamingChat(250)
+    try {
+      for (const target of ['#new-chat', '#message', 'body']) {
+        if (target === 'body') await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur())
+        else await page.focus(target)
+        await page.keyboard.press(target === '#message' ? 'PageUp' : 'ArrowUp')
+        await sleep(900)
+        expect(Math.max(...await samples(page, gap)), target).toBeLessThan(5)
+      }
+    } finally {
+      await page.close()
+    }
+  }, 20_000)
+
   test.skipIf(chromiumPath === undefined)('another screen on the shared stage never moves while a reply streams', async () => {
     const page = await streamingChat(20)
     try {

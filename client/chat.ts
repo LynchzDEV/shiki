@@ -945,15 +945,12 @@ const READER_FLING_MS = 1200
 function toBottom(behavior: ScrollBehavior = 'smooth'): void {
   if (fromBottom() < 1) return
   stage.scrollTo({ top: stage.scrollHeight, behavior })
+  lastTop = stage.scrollTop
 }
 
-const following = (): boolean => stick && !readerHolds && !$('conversation').hidden
+const readerActive = (): boolean => readerHolds || performance.now() < readerUntil
+const following = (): boolean => stick && !readerActive() && !$('conversation').hidden
 const readerInput = (ms = READER_INPUT_MS): void => { readerUntil = performance.now() + ms }
-
-function readerLeaves(): void {
-  readerInput()
-  stick = false
-}
 
 function assistantRow(turn: Turn, rows: TeamRow[], project: string | null): HTMLElement {
   const row = ($('assistant-row') as HTMLTemplateElement).content.firstElementChild!.cloneNode(true) as HTMLElement
@@ -1781,18 +1778,15 @@ stage.addEventListener('scroll', () => {
   const top = stage.scrollTop
   if (!$('conversation').hidden) {
     if (top > lastTop && fromBottom() < 80) stick = true
-    else if (top < lastTop && (readerHolds || performance.now() < readerUntil)) stick = false
+    else if (top < lastTop && readerActive()) stick = false
   }
   lastTop = top
 }, { passive: true })
-stage.addEventListener('wheel', (event) => { if (event.deltaY < 0) readerLeaves() }, { passive: true })
+stage.addEventListener('wheel', (event) => { if (event.deltaY < 0) readerInput() }, { passive: true })
 stage.addEventListener('touchstart', () => { readerHolds = true }, { passive: true })
 stage.addEventListener('pointerdown', (event) => { if (event.pointerType !== 'touch') readerHolds = true })
 for (const name of ['touchend', 'touchcancel', 'pointerup', 'pointercancel', 'blur'] as const) addEventListener(name, () => { if (readerHolds) readerInput(READER_FLING_MS); readerHolds = false }, { passive: true })
-document.addEventListener('keydown', (event) => {
-  if (event.target instanceof HTMLElement && event.target.closest('input, textarea, select, [contenteditable="true"]')) return
-  if (UP_KEYS.has(event.key) || (event.key === ' ' && event.shiftKey)) readerLeaves()
-})
+document.addEventListener('keydown', (event) => { if (UP_KEYS.has(event.key) || (event.key === ' ' && event.shiftKey)) readerInput() })
 void getJson('/api/providers').then(result => {
   if (result.ok) providers = (readArray(result.data.providers) as unknown as LaunchProvider[]).filter(item => typeof item.id === 'string')
 })
