@@ -72,7 +72,7 @@ async function gateExceptFrameAssets(context: GuardContext): Promise<void | { er
   return gate(context)
 }
 
-export function pluginsRoutes(deps: { installer?: Installer; runtimes?: Runtimes } = {}) {
+export function pluginsRoutes(deps: { installer?: Installer; runtimes?: Runtimes; onChanged?: (id: string) => void } = {}) {
   const installer = deps.installer ?? createInstaller()
   const runtimesPromise = deps.runtimes === undefined ? defaultRuntimes() : Promise.resolve(deps.runtimes)
   return new Elysia()
@@ -148,6 +148,7 @@ export function pluginsRoutes(deps: { installer?: Installer; runtimes?: Runtimes
       if (typeof enabled !== 'boolean') { set.status = 400; return { error: 'enabled must be true or false' } }
       const result = await installer.setEnabled(params.id, enabled, { force: force === true })
       if (!result.ok) { set.status = result.status; return failureBody(result) }
+      deps.onChanged?.(params.id)
       return successBody(result)
     })
     .get('/api/plugins/:id/settings', async ({ params, set }) => {
@@ -161,6 +162,7 @@ export function pluginsRoutes(deps: { installer?: Installer; runtimes?: Runtimes
       if (parsed.value !== null && typeof parsed.value !== 'string') { set.status = 400; return { error: 'value must be a string or null' } }
       const result = await setSetting(params.id, parsed.key, parsed.value)
       if (!result.ok) { set.status = result.status; return { error: result.error } }
+      deps.onChanged?.(params.id)
       const refreshed = await refreshContributions(params.id, { sync: syncEngineAssets })
       if (!refreshed.ok) { set.status = 409; return { error: `Setting saved, but the plugin's agents and skills could not be updated: ${refreshed.error}` } }
       return result.value

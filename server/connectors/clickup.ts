@@ -51,15 +51,46 @@ export async function clickupCaller(deps: SourceDeps): Promise<PluginCaller> {
   }
 }
 
+const STATUS_TTL_MS = 60_000
+const PLUGIN_OFF: ClickUpStatus = { status: 'not-connected', reason: 'plugin' }
+const pluginOn = (runtime: PluginCaller) => runtime.installed(CLICKUP_PLUGIN) && runtime.enabled(CLICKUP_PLUGIN)
+const recordedFailure = async (dir: string) => (await readConnectorTokens(dir)).clickup?.failure?.message
+
+export type ClickUpStatusCache = { status(runtime: PluginCaller, dir?: string): Promise<ClickUpStatus>; forget(): void }
+
+export function createClickupStatusCache(clock: () => number = Date.now): ClickUpStatusCache {
+  let held: { at: number; failure: string | undefined; status: ClickUpStatus } | null = null
+  let checking: Promise<ClickUpStatus> | null = null
+  const check = async (runtime: PluginCaller, dir: string) => {
+    try {
+      const status = await clickupStatus(runtime, dir)
+      held = { at: clock(), failure: await recordedFailure(dir), status }
+      return status
+    } finally {
+      checking = null
+    }
+  }
+  return {
+    async status(runtime, dir = configDir()) {
+      if (!pluginOn(runtime)) return PLUGIN_OFF
+      const failure = await recordedFailure(dir)
+      if (held !== null && held.failure === failure && clock() - held.at < STATUS_TTL_MS) return held.status
+      checking ??= check(runtime, dir)
+      return checking
+    },
+    forget: () => { held = null },
+  }
+}
+
 export async function clickupQuickStatus(runtime: PluginCaller, dir = configDir()): Promise<ClickUpStatus> {
-  if (!runtime.installed(CLICKUP_PLUGIN) || !runtime.enabled(CLICKUP_PLUGIN)) return { status: 'not-connected', reason: 'plugin' }
-  const failure = (await readConnectorTokens(dir)).clickup?.failure?.message
+  if (!pluginOn(runtime)) return PLUGIN_OFF
+  const failure = await recordedFailure(dir)
   if (failure === SIGNED_OUT) return { status: 'signed-out' }
   return failure === NOT_CONNECTED ? { status: 'not-connected', reason: 'settings' } : { status: 'connected', as: null, what: '' }
 }
 
 export async function clickupStatus(runtime: PluginCaller, dir = configDir()): Promise<ClickUpStatus> {
-  if (!runtime.installed(CLICKUP_PLUGIN) || !runtime.enabled(CLICKUP_PLUGIN)) return { status: 'not-connected', reason: 'plugin' }
+  if (!pluginOn(runtime)) return PLUGIN_OFF
   try {
     const checked = await callPlugin(runtime, 'token.check', {}, checkResult)
     await clearFailure('clickup', dir)

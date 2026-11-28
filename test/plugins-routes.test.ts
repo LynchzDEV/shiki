@@ -217,6 +217,19 @@ describe('settings', () => {
   test('an unknown plugin 404s', async () => {
     expect((await json('GET', '/api/plugins/nope/settings')).status).toBe(404)
   })
+
+  test('a saved setting or an on/off switch tells the server, and a refused one does not', async () => {
+    const fixture = await makeFixture('isolated')
+    await json('POST', '/api/plugins/install', { repo: fixture.url, ref: 'v1.0.0', commit: fixture.sha })
+    const changed: string[] = []
+    const routes = new Elysia().use(pluginsRoutes({ onChanged: id => changed.push(id) }))
+    const send = (method: string, path: string, body: unknown) => routes.handle(new Request(`http://127.0.0.1:7777${path}`, local({ method, headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) })))
+    expect((await send('PUT', '/api/plugins/fixture-plugin/settings', { key: 'unknown', value: 'x' })).status).toBe(400)
+    expect(changed).toEqual([])
+    await send('PUT', '/api/plugins/fixture-plugin/settings', { key: 'token', value: 'pk-new' })
+    await send('PATCH', '/api/plugins/fixture-plugin', { enabled: false })
+    expect(changed).toEqual(['fixture-plugin', 'fixture-plugin'])
+  })
 })
 
 describe('marketplaces', () => {

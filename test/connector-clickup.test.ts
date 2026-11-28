@@ -3,7 +3,7 @@ import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { ConnectorSignedOut, externalText } from '../server/connectors/catalog'
-import { clickupAction, clickupPreCheck, clickupStatus, type PluginCaller } from '../server/connectors/clickup'
+import { clickupAction, clickupPreCheck, clickupQuickStatus, clickupStatus, createClickupStatusCache, type PluginCaller } from '../server/connectors/clickup'
 import { markFailure, readConnectorTokens } from '../server/connectors/token-store'
 
 let dir: string
@@ -59,6 +59,59 @@ describe('ClickUp status', () => {
     expect(failed).toBeInstanceOf(ConnectorSignedOut)
     expect((failed as Error).message).toBe('ClickUp isn’t connected')
     expect(await failure()).toBe('ClickUp isn’t connected')
+  })
+})
+
+describe('the ClickUp status cache', () => {
+  const healthy = () => ({ ok: true, user: { username: 'aiko', email: 'aiko@kumo.co' }, workspace: 'Kumo' })
+  const checks = (calls: Seen[]) => calls.filter(call => call.method === 'token.check').length
+
+  test('100 status calls in a minute make at most one token.check', async () => {
+    const clock = { now: 1_000 }
+    const cache = createClickupStatusCache(() => clock.now)
+    const { caller, calls } = runtime(healthy)
+    const answers = await Promise.all(Array.from({ length: 50 }, () => cache.status(caller, dir)))
+    for (let index = 0; index < 50; index += 1) { clock.now += 1_000; answers.push(await cache.status(caller, dir)) }
+    expect(answers).toHaveLength(100)
+    expect(new Set(answers.map(answer => JSON.stringify(answer)))).toEqual(new Set([JSON.stringify({ status: 'connected', as: 'aiko@kumo.co', what: 'Workspace: Kumo' })]))
+    expect(checks(calls)).toBe(1)
+    clock.now += 10_000
+    await cache.status(caller, dir)
+    expect(checks(calls)).toBe(2)
+  })
+
+  test('a signed-out token is checked once, not again each call', async () => {
+    const cache = createClickupStatusCache(() => 1_000)
+    const { caller, calls } = runtime(fail("ClickUp didn't accept this token"))
+    for (let index = 0; index < 5; index += 1) expect(await cache.status(caller, dir)).toEqual({ status: 'signed-out' })
+    expect(checks(calls)).toBe(1)
+  })
+
+  test('forget, a newly recorded failure and a turned-off plugin take effect at once', async () => {
+    const cache = createClickupStatusCache(() => 1_000)
+    const plugin = { enabled: true }
+    const { caller, calls } = runtime(healthy, plugin)
+    await cache.status(caller, dir)
+    cache.forget()
+    await cache.status(caller, dir)
+    expect(checks(calls)).toBe(2)
+    await markFailure('clickup', 'ClickUp is signed out', dir)
+    await cache.status(caller, dir)
+    expect(checks(calls)).toBe(3)
+    plugin.enabled = false
+    expect(await cache.status(caller, dir)).toEqual({ status: 'not-connected', reason: 'plugin' })
+    expect(checks(calls)).toBe(3)
+  })
+
+  test('the quick status never calls the plugin and reads the recorded failure', async () => {
+    const { caller, calls } = runtime(healthy)
+    expect(await clickupQuickStatus(caller, dir)).toEqual({ status: 'connected', as: null, what: '' })
+    await markFailure('clickup', 'ClickUp is signed out', dir)
+    expect(await clickupQuickStatus(caller, dir)).toEqual({ status: 'signed-out' })
+    await markFailure('clickup', 'ClickUp isn’t connected', dir)
+    expect(await clickupQuickStatus(caller, dir)).toEqual({ status: 'not-connected', reason: 'settings' })
+    expect(await clickupQuickStatus(runtime(healthy, { enabled: false }).caller, dir)).toEqual({ status: 'not-connected', reason: 'plugin' })
+    expect(calls).toEqual([])
   })
 })
 

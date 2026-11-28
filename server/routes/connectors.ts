@@ -4,7 +4,7 @@ import { z } from 'zod'
 import { auditSettings } from '../audit-log'
 import { createBotStore, resolveBot, type Bot } from '../bots'
 import { CATALOG, ROW_LABELS, type ConnectorId } from '../connectors/catalog'
-import { clickupStatus, type PluginCaller } from '../connectors/clickup'
+import { createClickupStatusCache, type ClickUpStatusCache, type PluginCaller } from '../connectors/clickup'
 import { driveSignInUrl, finishDriveSignIn, revokeDrive } from '../connectors/drive'
 import { connectGitHub } from '../connectors/github'
 import { createPendingSignIns, pkcePair, type PendingSignIn } from '../connectors/oauth'
@@ -20,6 +20,7 @@ import { APPS_PEOPLE_ONLY, turnPrincipal } from '../turn-tokens'
 export type ConnectorDeps = {
   fetch: typeof fetch
   plugins: () => Promise<PluginCaller>
+  clickup?: ClickUpStatusCache
   port: () => number
   getJob: (id: string) => JobRecord | undefined
 }
@@ -79,7 +80,8 @@ const failed = (set: Status, status: number, error: string) => {
 
 export function connectorsRoutes(deps: ConnectorDeps) {
   const pending = createPendingSignIns()
-  const views = async (): Promise<ConnectorView[]> => connectorViews(undefined, await clickupStatus(await deps.plugins()))
+  const clickup = deps.clickup ?? createClickupStatusCache()
+  const views = async (): Promise<ConnectorView[]> => connectorViews(undefined, await clickup.status(await deps.plugins()))
   const viewOf = async (id: ConnectorId) => (await views()).find(view => view.id === id)!
 
   async function users(): Promise<Map<string, Pick<Bot, 'id' | 'look'>[]>> {

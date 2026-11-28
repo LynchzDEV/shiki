@@ -89,7 +89,7 @@ import { createBotStore } from './bots'
 import type { GroupFlushDeps } from './group-flush'
 import { firstNameOf, ownerOf, pingsServerOwner, recentsKey } from './ownership'
 import { revokeTerminal } from './live-connections'
-import { clickupCaller, clickupQuickStatus } from './connectors/clickup'
+import { CLICKUP_PLUGIN, clickupCaller, clickupQuickStatus, createClickupStatusCache } from './connectors/clickup'
 import { connectorViews } from './connectors/token-store'
 import { createMcpPool } from './mcp-pool'
 import { createMcpStore } from './mcp-store'
@@ -244,6 +244,7 @@ export async function createApp(options: AppOptions = {}): Promise<Elysia> {
   const shikidanPort = () => listenTarget().port
   const connectorFetch = options.fetch ?? fetch
   const plugins = () => clickupCaller({ installed: getInstalled, runtimes: defaultRuntimes })
+  const clickupStatusCache = createClickupStatusCache()
   const appsAvailable = async () => ({ connectors: await connectorViews(undefined, await clickupQuickStatus(await plugins())), mcp: await mcpStore.list() })
   const jobManager = createJobManager({
     groups,
@@ -470,10 +471,10 @@ export async function createApp(options: AppOptions = {}): Promise<Elysia> {
     .use(flowApprovalRoutes)
     .use(modelsRoutes)
     .use(providersRoutes)
-    .use(pluginsRoutes())
+    .use(pluginsRoutes({ onChanged: id => { if (id === CLICKUP_PLUGIN) clickupStatusCache.forget() } }))
     .use(humanSettingsRoutes())
     .use(queueRoutes(queueStore, queueEngine, () => queueTree(queueStore.list()), { get: id => workflowRunner.get(id), subscribe: runEvents.subscribe }, settings => sweepRepliesEvery(settings.replyPollMinutes), toolbox, doctor))
-    .use(connectorsRoutes({ fetch: connectorFetch, plugins, port: shikidanPort, getJob: jobManager.getJob }))
+    .use(connectorsRoutes({ fetch: connectorFetch, plugins, clickup: clickupStatusCache, port: shikidanPort, getJob: jobManager.getJob }))
     .use(mcpRoutes({ store: mcpStore, pool: mcpPool, port: shikidanPort, getJob: jobManager.getJob }))
     .onStop(() => mcpPool.stopAll())
 
