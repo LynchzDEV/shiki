@@ -66,4 +66,21 @@ These are build calls on top of the owner's picks, not owner picks.
 
 Kept as built: K4 (five phone screens follow their desktop frame), K5 (the look while dragging a row), K7 (seven Bots screen details) and K9 (Tools and access details).
 
-Still open, for the second decision round: Q1 (the message box in a Shikidan chat, owner decision D1), K1 (each chat's own menu left the sidebar, build ruling R18), K2 (four chat extras the design doesn't draw), K8 (five bot settings details) and the K9 icons question (should connectors get an icon too?).
+The second round (below) answered Q1, K1, K2, the K8 roles error and the K9 icons question.
+
+### Round 2, 2026-11-28
+
+The owner's answers: `R1: B · R2a: A · R2b: keep toolbar, keep ⋯, keep fold, keep session — R3: A · R4: A`.
+
+| # | Question | Pick | What it means in the app |
+|---|---|---|---|
+| R1 (was Q1) | Where a chat's project comes from | B | A separate project tag next to the bot tag in the message box. Shikidan offers any recent project or none (Chat home), a bot with 2 or more projects offers its own (first by default), a one-project bot shows its project fixed, Talk only bots and bots with no projects show no tag. Once a chat has started the tag shows its project, fixed. |
+| R2a (was K1) | Several conversations per bot, or one | A | As built: each bot keeps several conversations, and the chat header's "N chats" button lists them with Rename, Export and Delete. |
+| R2b (was K2) | Four extras the design doesn't draw | Keep all four | The desktop toolbar above the chat header, the phone ⋯ button, the fold card for turns with more than 3 tools, and the "This session" strip with the context meter all stay. |
+| R3 (was the K8 roles error) | A "Bots" choice on general bots | A | On a general bot the roles row starts with "Bots", ticked by default: other bots may ask it (phase 2). Biz, PO and Dev still let those people chat with it. Bots only is valid. The error becomes "Pick at least one." |
+| R4 (was the K9 icons question) | Icons for connectors | A | Connectors swap their letter tile for the app's connector icon, the link icon on the sidebar's Connectors button. Tools keep their icons and MCP servers keep their letter. The design draws letter tiles for connectors; the owner chose the icon knowing that, so this is an owner decision, not a design match. |
+
+How the build applies round 2 (build calls, not owner picks):
+- R1: Shikidan's list is the old composer project picker's list, the recent folders saved in the browser (`skd.term.recentCwd`); its default is the last project picked for Shikidan, else No project. A bot's pick must be one of the bot's projects for the role (the server refuses others with "Pick one of this bot's projects."), and the tool guard keeps the bot's own project list. `shiki bots chat --project` picks it from the CLI.
+
+Still open after round 2: the other four K8 details (Kind can switch between preset and general, phone bot settings has Back only, Instructions can't show paragraph gaps, the Codex copy).

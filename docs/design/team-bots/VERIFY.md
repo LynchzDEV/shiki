@@ -52,10 +52,10 @@ Results:
 | Sidebar | Bot row menu (Unpin, Move up) | 1440, 390 | light, dark | Not drawn | Owner decisions D5 and D7 ask for it. Uses the app's row menu style |
 | Sidebar | Terminal row menu | 1440 | light, dark | Not drawn | Owner decision D7 |
 | Sidebar | Terminal row menu near the bottom of the list | 390 | light, dark | Fixed | `fix(ui): a row menu near the bottom of the bot list scrolls fully into view`: the second item was hidden under the footer |
-| Chat | Header with bot, tools and "2 chats" | 1440 | light, dark | Match, with listed differences | Task 11 owner checks: desktop toolbar stays above the header (D1); "This session" strip and context meter stay (D4) |
+| Chat | Header with bot, tools and "2 chats" | 1440 | light, dark | Match, with listed differences | Owner check R2b: desktop toolbar stays above the header; "This session" strip and context meter stay |
 | Chat | Header | 390 | light, dark | Match, with listed differences | Task 11 D2 (owner check): a ⋯ button the mock doesn't draw. It takes room, so a long status wraps under the name, by the mock's own wrap rule |
 | Chat | Old chat with no bot | 1440, 390 | light, dark | Match | Opens as the built-in Shikidan |
-| Chat | N chats menu | 1440 | light, dark | Not drawn | Only the "N chats" button is drawn, and it matches. Build ruling R18: Rename and Delete moved into this menu from the sidebar. Hidden on phones, as drawn |
+| Chat | N chats menu | 1440 | light, dark | Not drawn | Only the "N chats" button is drawn, and it matches. Build ruling R18, kept by owner check R2a: Rename and Delete moved into this menu from the sidebar. Hidden on phones, as drawn |
 | Chat | Blocked card | 1440, 390 | light, dark | Match | |
 | Chat | Blocked card with real Claude Code (live check) | 1440 | light | Fixed | `fix(ui): a blocked call shows the Blocked card with real Claude Code`: real Claude Code wraps the reason as "PreToolUse:<tool> hook error: Blocked: …", so the chat showed a plain failed tool card |
 | Chat | No longer available, preset removed | 1440, 390 | light, dark | Match | |
@@ -65,13 +65,9 @@ Results:
 
 These are not defects. The design doesn't decide them, or a build ruling was written and still needs your OK.
 
-The owner answered the first round on 2026-11-28 ("Owner checks, 2026-11-28" in the decisions file named at the end of this section). These are still open:
-- K2, Task 11: desktop toolbar above the chat header (D1); phone ⋯ button (D2); the fold card when a turn used more than 3 tools; the "This session" strip and context meter (D4).
-- K8, Task 13: Kind can switch between preset and general; phone bot settings has Back only; Instructions can't show paragraph gaps; general-bot roles error "Pick Biz, PO or Dev."; Codex copy "Always on for Codex bots" and "Codex bots always have all of them on."
+The owner answered two rounds on 2026-11-28 ("Owner checks, 2026-11-28" in the decisions file named at the end of this section). These are still open:
+- K8, Task 13: Kind can switch between preset and general; phone bot settings has Back only; Instructions can't show paragraph gaps; Codex copy "Always on for Codex bots" and "Codex bots always have all of them on."
 - Upgrading Claude Code: re-run the live guard check below on every Claude Code upgrade. Glob and Grep safety relies on Claude Code not following links, and on it reading brace alternatives the way the guard expands them.
-- K1, build ruling R18: the per-chat row menu left the sidebar. Rename and Delete moved to the chat header's chat list. Pin to top was dropped.
-- Q1, owner decision D1 ("isn't the project picked with the bot?"). The build follows option A meanwhile.
-- K9 icons: should connectors get an icon too? Today tools have icon tiles and connectors have letter tiles, as drawn.
 
 Owner decisions and build rulings this check relied on are listed in the table above. Plugin and queue rows and Terminals "Clear all" stay in the sidebar (owner decision D6). The owner decisions are in `docs/decisions/2026-11-26-team-bots-owner-decisions.md`.
 
