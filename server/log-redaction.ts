@@ -2,6 +2,7 @@ import { MIN_REDACTED_SECRET_LENGTH, createLogRedactor, readLogFile, readLogTail
 import type { LogRedactor } from './jobs'
 import { readSecrets } from './secrets'
 import { TURN_TOKEN_PATTERN } from './turn-tokens'
+import { secretValues as connectorSecretValues } from './connectors/token-store'
 
 export const LOG_TAIL_READ_BYTES = 65_536
 const ELLIPSIS = '…'
@@ -9,7 +10,11 @@ const REDACTED = '[REDACTED]'
 
 export async function logSecrets(): Promise<Array<string | null>> {
   const secrets = await readSecrets()
-  return [secrets.zaiAuthToken, secrets.apiToken, secrets.notifyWebhookKey]
+  const connectors = await connectorSecretValues().catch((error: unknown) => {
+    console.error(`connector secrets are not redacted from logs: ${error instanceof Error ? error.message : String(error)}`)
+    return []
+  })
+  return [secrets.zaiAuthToken, secrets.apiToken, secrets.notifyWebhookKey, ...connectors]
 }
 
 const withoutTurnTokens = (text: string): string => text.replace(TURN_TOKEN_PATTERN, REDACTED)
