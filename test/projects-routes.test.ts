@@ -271,5 +271,8 @@ describe('bot turn tokens', () => {
     expect(bizTurn?.guard).not.toBeNull()
     expect((await decideTool(bizTurn!.guard!, 'Read', { file_path: join(payroll, 'salaries.csv') })).decision).toBe('deny')
     expect((await decideTool(bizTurn!.guard!, 'Read', { file_path: join(api, '.git') })).decision).not.toBe('deny')
+    expect((await send('PUT', `/api/projects/${project.id}`, { repos: [api, payroll] })).status).toBe(200)
+    const widened = await resolveBotTurn(configDir, 'reader', api, undefined, 'biz')
+    expect((await decideTool(widened!.guard!, 'Read', { file_path: join(payroll, 'salaries.csv') })).decision).not.toBe('deny')
   })
 })
