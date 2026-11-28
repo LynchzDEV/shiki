@@ -173,6 +173,18 @@ describe('Users list', () => {
     expect(row('Mai Tanaka').querySelector<HTMLButtonElement>('.users-reset')!.title).toBe('Reset password')
   })
 
+  test('your own row offers no reset and points to the account menu instead', () => {
+    const reset = row('Aiko Sato').querySelector<HTMLButtonElement>('.users-reset')!
+    expect(reset.disabled).toBe(true)
+    expect(reset.title).toBe('Change your own password from your account menu.')
+    row('Aiko Sato').querySelector<HTMLButtonElement>('.users-more')!.click()
+    const entry = [...screen().querySelectorAll<HTMLButtonElement>('.users-row-menu [role="menuitem"]')].find(item => item.textContent === 'Reset password')!
+    expect(entry.disabled).toBe(true)
+    expect(entry.title).toBe('Change your own password from your account menu.')
+    row('Aiko Sato').querySelector<HTMLButtonElement>('.users-more')!.click()
+    expect(row('Mai Tanaka').querySelector<HTMLButtonElement>('.users-reset')!.disabled).toBe(false)
+  })
+
   test('on another admin’s screen the owner’s row is locked', async () => {
     users = [...TEAM, person('u-7', 'Kenji Ito', 'kenji@kumo.co', 'admin', 0, NOW)]
     status = { ...status, admins: 2 }

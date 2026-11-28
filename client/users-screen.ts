@@ -7,7 +7,7 @@ import { createUndoToast, type UndoToast } from './undo-toast'
 type User = { id: string; name: string; email: string; role: Role; tempPassword: boolean; chats: number; lastActive: number | null; pending: string | null }
 type Status = { on: boolean; pluginState: string; admins: number | null; firstAdmin: string | null }
 type List = { kind: 'loading' } | { kind: 'ready'; users: User[] } | { kind: 'failed'; reason: string | null } | { kind: 'admins-only' }
-type Locks = { role: string | null; remove: string | null }
+type Locks = { role: string | null; remove: string | null; reset: string | null }
 type Menu = { user: User; element: HTMLElement; opener: HTMLElement }
 type DialogParts = { head: string; body?: string; content?: HTMLElement[]; actions: HTMLButtonElement[] }
 
@@ -25,6 +25,7 @@ const EMAIL_PATTERN = /^[^\s@<>"']+@[^\s@<>"']+\.[^\s@<>"']+$/
 const PLUGIN_FIRST = 'Install and turn on the sign-in plugin first.'
 const OWNER_STAYS = 'The owner stays admin.'
 const NOT_YOURSELF = 'You can’t remove yourself'
+const RESET_YOURSELF = 'Change your own password from your account menu.'
 const MAKE_ADMIN = 'Make someone else admin first'
 const TEAM_FAILED = 'Couldn’t change team mode. Nothing changed.'
 const ADMINS_ONLY = 'Only admins can see people.'
@@ -88,6 +89,7 @@ function locksOf(user: User): Locks {
   return {
     role: lastAdmin ? MAKE_ADMIN : owner ? OWNER_STAYS : null,
     remove: user.id === viewer.userId ? NOT_YOURSELF : owner ? OWNER_STAYS : lastAdmin ? MAKE_ADMIN : null,
+    reset: user.id === viewer.userId ? RESET_YOURSELF : null,
   }
 }
 
@@ -138,7 +140,7 @@ function rowElement(user: User, now: number): HTMLElement {
   more.setAttribute('aria-haspopup', 'menu')
   more.setAttribute('aria-expanded', 'false')
   actions.append(
-    actionButton('users-act users-reset', 'key-icon', 'Reset password', null, () => void resetPassword(user)),
+    actionButton('users-act users-reset', 'key-icon', 'Reset password', locks.reset, () => void resetPassword(user)),
     actionButton('users-act users-remove', 'trash-icon', 'Remove', locks.remove, () => void confirmRemove(user)),
     more,
   )
@@ -326,7 +328,7 @@ function openRowMenu(user: User, opener: HTMLButtonElement): void {
   }
   element.append(
     entry('Change role', 'users-icon', locks.role, () => openRoleMenu(user, opener)),
-    entry('Reset password', 'key-icon', null, () => void resetPassword(user)),
+    entry('Reset password', 'key-icon', locks.reset, () => void resetPassword(user)),
     entry('Remove', 'trash-icon', locks.remove, () => void confirmRemove(user), true),
   )
   menuKeys(element, '[role="menuitem"]')

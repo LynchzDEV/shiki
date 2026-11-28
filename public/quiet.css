@@ -2746,7 +2746,7 @@ body:not([data-role="admin"]) .toolbar { min-height: 82px; }
 .users-act { display: grid; place-items: center; width: 32px; height: 32px; padding: 0; border: 0; border-radius: var(--r-sm); corner-shape: var(--corner); background: transparent; color: var(--text-soft); }
 .users-act svg { width: 16px; height: 16px; }
 .users-remove, .users-remove:hover { color: var(--danger); }
-.users-remove:disabled { opacity: .35; }
+.users-remove:disabled, .users-reset:disabled { opacity: .35; }
 .users-more { display: none; }
 .users-menu { width: 300px; z-index: 6; }
 .users-menu-item { display: grid; grid-template-columns: minmax(0, 1fr) 16px; gap: 2px 10px; padding: 8px 10px; border: 0; border-radius: var(--r-sm); corner-shape: var(--corner); background: transparent; text-align: left; }
