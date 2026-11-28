@@ -183,6 +183,19 @@ describe('shiki users', () => {
     expect(h.out()).toBe('New password for mai@kumo.co: cedar-lamp-17. They are signed out everywhere.\n')
   })
 
+  test('users list marks a removal or reset that was not confirmed, and remove sends it again', async () => {
+    const pending = { users: [{ ...PEOPLE[1], resetUnconfirmed: true }, { id: 'u-5', name: 'Lena Park', email: 'lena@kumo.co', role: 'po', tempPassword: false, chats: 3, lastActive: null, removalUnconfirmed: true }], removed: [] }
+    const reply = (call: Call) => call.method === 'GET' && call.path === '/api/users' ? Response.json(pending) : call.method === 'DELETE' ? Response.json({ ok: true, removedBots: [] }) : undefined
+    const h = harness(reply)
+    expect(await main(['users'], h.deps)).toBe(0)
+    const lines = h.out().trimEnd().split('\n')
+    expect(lines.find(line => line.startsWith('Lena Park'))).toMatch(/never \(removal not confirmed\)$/)
+    expect(lines.find(line => line.startsWith('Mai Tanaka'))).toMatch(/1m ago \(reset not confirmed\)$/)
+    const again = harness(reply)
+    expect(await main(['users', 'remove', 'lena@kumo.co', '--yes'], again.deps)).toBe(0)
+    expect(again.calls.find(call => call.method === 'DELETE')?.path).toBe('/api/users/u-5')
+  })
+
   test('users remove needs --yes', async () => {
     const h = harness()
     expect(await main(['users', 'remove', 'u-4'], h.deps)).toBe(2)

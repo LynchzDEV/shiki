@@ -47,7 +47,8 @@ async function turnOff(ctx: Context): Promise<void> {
 }
 
 function usersText(value: unknown): string {
-  const lastActive = (row: Row) => `${typeof row.lastActive === 'number' ? `${relativeAge(row.lastActive)} ago` : 'never'}${row.tempPassword === true ? ' (temporary password)' : ''}`
+  const marks = (row: Row) => [row.tempPassword === true ? ' (temporary password)' : '', row.removalUnconfirmed === true ? ' (removal not confirmed)' : '', row.resetUnconfirmed === true ? ' (reset not confirmed)' : ''].join('')
+  const lastActive = (row: Row) => `${typeof row.lastActive === 'number' ? `${relativeAge(row.lastActive)} ago` : 'never'}${marks(row)}`
   return table(records(value, 'users'), [
     { header: 'NAME', value: (row) => String(row.name) },
     { header: 'EMAIL', value: (row) => String(row.email) },

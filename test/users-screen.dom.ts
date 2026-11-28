@@ -380,6 +380,19 @@ describe('dialogs', () => {
     expect(dialog().open).toBe(false)
   })
 
+  test('a removal or reset that was not confirmed shows a muted line, and Remove sends it again', async () => {
+    users = [...TEAM.slice(0, 4), person('u-5', 'Lena Weber', 'lena@kumo.co', 'biz', 6, NOW - 60 * MIN, { removalUnconfirmed: true }), person('u-6', 'Jun Mori', 'jun.mori@kumo.co', 'dev', 0, null, { tempPassword: true, resetUnconfirmed: true })]
+    await show()
+    expect(row('Lena Weber').querySelector('.users-pending')!.textContent).toBe('Removal not confirmed. Remove again.')
+    expect(row('Jun Mori').querySelector('.users-pending')!.textContent).toBe('Reset not confirmed. Reset again.')
+    expect(row('Mai Tanaka').querySelector('.users-pending')).toBeNull()
+    row('Lena Weber').querySelector<HTMLButtonElement>('.users-remove')!.click()
+    await flush()
+    button('Remove Lena').click()
+    await flush()
+    expect(sent).toEqual([{ method: 'DELETE', url: '/api/users/u-5', body: {} }])
+  })
+
   test('turning team mode on asks for your sign-in the first time', async () => {
     status = { on: false, plugin: 'auth', pluginState: 'ok', users: 0, admins: 0, sessions: 0, firstAdmin: null }
     users = []

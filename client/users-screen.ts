@@ -4,7 +4,7 @@ import { readViewer } from './viewer'
 import { getJson, postJson, putJson, readArray, readRecord, type ApiResult, type JsonRecord } from './shared'
 import { createUndoToast, type UndoToast } from './undo-toast'
 
-type User = { id: string; name: string; email: string; role: Role; tempPassword: boolean; chats: number; lastActive: number | null }
+type User = { id: string; name: string; email: string; role: Role; tempPassword: boolean; chats: number; lastActive: number | null; pending: string | null }
 type Status = { on: boolean; pluginState: string; admins: number | null; firstAdmin: string | null }
 type List = { kind: 'loading' } | { kind: 'ready'; users: User[] } | { kind: 'failed'; reason: string | null } | { kind: 'admins-only' }
 type Locks = { role: string | null; remove: string | null }
@@ -59,9 +59,14 @@ export function lastSeen(at: number | null, now: number): string {
   return `${plural(Math.floor(hours / 24), 'day')} ago`
 }
 
+function pendingOf(entry: JsonRecord): string | null {
+  if (entry.removalUnconfirmed === true) return 'Removal not confirmed. Remove again.'
+  return entry.resetUnconfirmed === true ? 'Reset not confirmed. Reset again.' : null
+}
+
 function readUsers(data: JsonRecord): User[] {
   return readArray(data.users).flatMap(entry => typeof entry.id === 'string' && typeof entry.name === 'string' && isRole(entry.role)
-    ? [{ id: entry.id, name: entry.name, email: String(entry.email ?? ''), role: entry.role, tempPassword: entry.tempPassword === true, chats: typeof entry.chats === 'number' ? entry.chats : 0, lastActive: typeof entry.lastActive === 'number' ? entry.lastActive : null }]
+    ? [{ id: entry.id, name: entry.name, email: String(entry.email ?? ''), role: entry.role, tempPassword: entry.tempPassword === true, chats: typeof entry.chats === 'number' ? entry.chats : 0, lastActive: typeof entry.lastActive === 'number' ? entry.lastActive : null, pending: pendingOf(entry) }]
     : [])
 }
 
@@ -110,6 +115,7 @@ function rowElement(user: User, now: number): HTMLElement {
   ini.dataset.role = user.role
   const who = tag('span', 'users-who')
   who.append(tag('span', 'users-name', user.name))
+  if (user.pending !== null) who.append(tag('span', 'users-note users-pending', user.pending))
   const note = noteOf(user)
   if (note !== '') who.append(tag('span', 'users-note', note))
   who.append(tag('span', 'users-sub', `${ROLE_NAME[user.role]} · ${user.email} · ${lastSeen(user.lastActive, now)}`))

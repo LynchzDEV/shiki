@@ -8,7 +8,7 @@ import { atomicJson } from './workflows'
 
 export const USERS_REMOVED_FILE = 'users-removed.json'
 
-const removedUserSchema = z.object({ name: z.string(), email: z.string(), role: z.enum(ROLES), removedAt: z.string() })
+const removedUserSchema = z.object({ name: z.string(), email: z.string(), role: z.enum(ROLES), removedAt: z.string(), unconfirmed: z.literal(true).optional() })
 export type RemovedUser = z.infer<typeof removedUserSchema>
 
 export async function readRemovedUsers(base = configDir()): Promise<Record<string, RemovedUser>> {
@@ -46,4 +46,11 @@ function changeRemoved(base: string, change: (entries: Record<string, RemovedUse
 export const recordRemovedUser = (id: string, entry: RemovedUser, base = configDir()): Promise<void> => changeRemoved(base, entries => ({ ...entries, [id]: entry }))
 
 export const forgetRemovedUser = (id: string, base = configDir()): Promise<void> => changeRemoved(base, ({ [id]: _kept, ...rest }) => rest)
+
+export const confirmRemovedUser = (id: string, base = configDir()): Promise<void> => changeRemoved(base, entries => {
+  const entry = entries[id]
+  if (entry === undefined) return entries
+  const { unconfirmed: _pending, ...confirmed } = entry
+  return { ...entries, [id]: confirmed }
+})
 

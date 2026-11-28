@@ -230,9 +230,9 @@ Team mode files, all mode 0600 in the config folder:
   unknown keys and reads a corrupt file as empty, which would turn team mode off without a word.
 - `sessions.json`: `{ sessions: { [sha256 of token]: { userId, epoch, login, createdAt, expiresAt,
   lastSeenAt } }, lastActive: { [userId]: ms } }`.
-- `users-removed.json`: `{ [userId]: { name, email, role, removedAt } }`, so a removed person's chats
-  keep their name. It is written before the plugin removes the person and taken back if the plugin
-  refuses.
+- `users-removed.json`: `{ [userId]: { name, email, role, removedAt, unconfirmed? } }`, so a removed
+  person's chats keep their name. It is written with `unconfirmed: true` before the plugin is asked,
+  loses the flag once the removal is confirmed, and is taken back if the plugin refuses.
 - `server.lock`: `{ pid, startedAt }` of the running server.
 
 ## Engines (`server/engines.ts`)
@@ -667,7 +667,7 @@ at all (never returns anything secret).
 | GET | `/api/auth/status` | — | `{on, plugin, pluginState, users, admins, sessions, firstAdmin}` | gate |
 | POST | `/api/auth/on` | `{email?, password?, name?, owner?}` | team mode on, or `401`/`409` | gate |
 | POST | `/api/auth/off` | — | team mode off, every session ended, or `409` | gate |
-| GET | `/api/users` | — | `{users: (PublicUser & {chats, lastActive})[], removed}` | gate |
+| GET | `/api/users` | — | `{users: (PublicUser & {chats, lastActive, removalUnconfirmed?, resetUnconfirmed?})[], removed}` | gate |
 | GET | `/api/users/password` | — | `{password}`, a generated one | gate |
 | POST | `/api/users` | `{name, email, role, password}` | `{user}` or `400`/`409` with `field` | gate |
 | GET | `/api/users/:id/impact` | query `role` | `{stops: {id, name, preset}[], chats}` | gate |
@@ -679,7 +679,13 @@ Every `/api/users*` write, `GET /api/users/password` and `/api/auth/on|off` refu
 `PEOPLE_LOCKED`). While team
 mode is off the users routes work once the plugin is installed and on, else 409 `Install and turn on
 the sign-in plugin first.`. A write the plugin may have applied without answering gets 503 `The
-change may still have gone through. Check the list.`.
+change may still have gone through. Check the list.`. Access is revoked anyway: an unconfirmed removal
+signs the person out, closes their streams and sockets, ends their terminals and kills their running
+turns, and keeps them in `users` with `removalUnconfirmed: true` (built from their `users-removed.json`
+entry if the plugin no longer lists them) until a repeated `DELETE` is confirmed, which then removes
+their personal bots. An unconfirmed reset signs them out and sets `resetUnconfirmed: true` (in memory)
+until a reset is confirmed; an unconfirmed role change closes their streams and applies the new role's
+terminal rule.
 
 ### Jobs (`server/routes/jobs.ts`) — all **local**; GET and POST anywhere under `/api/jobs*` also accept the Bearer token (PATCH and DELETE do not — those two routes below are browser-origin only)
 
