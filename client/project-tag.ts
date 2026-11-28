@@ -19,7 +19,7 @@ function tagFor(bot: PickerBot | null, chosen: string | null): Tag {
     const recents = readRecentDirectories(read(RECENT_KEY))
     return { kind: 'pick', options: chosen === null || recents.includes(chosen) ? recents : [chosen, ...recents], current: chosen, noProject: true }
   }
-  const projects = readableProjects(bot)
+  const projects = readableProjects(bot).filter(project => !bot.missingProjects?.includes(project))
   if (projects.length === 0) return HIDDEN
   if (projects.length === 1) return { kind: 'fixed', path: projects[0]!, why: `${bot.name} works only in ${projects[0]}.` }
   return { kind: 'pick', options: projects, current: chosen !== null && projects.includes(chosen) ? chosen : projects[0]!, noProject: false }

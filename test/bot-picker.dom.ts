@@ -458,6 +458,15 @@ test('the project tag offers Shikidan any recent project or none, a bot with sev
   expect(tagName()).toBe('kchat')
 })
 
+test('the project tag leaves out a bot\'s missing project folders', () => {
+  sendBots({ ...feed, bots: bots.map(entry => entry.id === 'dev-builder' ? { ...entry, missingProjects: ['/work/army'] } : entry) })
+  chip().click()
+  rowOf('Dev builder').click()
+  expect(tagName()).toBe('kchat')
+  expect(tagChip().hasAttribute('data-fixed')).toBe(true)
+  sendBots(feed)
+})
+
 test('starting a chat sends the picked project, then the tag shows the chat\'s project fixed; a Shikidan chat with no project sends none and shows no tag', async () => {
   newChat()
   chip().click()
