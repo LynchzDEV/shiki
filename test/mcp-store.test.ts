@@ -56,6 +56,14 @@ describe('checkServerUrl', () => {
     expect(checkServerUrl(http('http://127.0.0.1/mcp'), 80, false)).toBe('That address is Shikidan itself.')
   })
 
+  test('refuses Shikidan behind IPv6 forms', () => {
+    for (const url of ['http://[::ffff:127.0.0.1]:7798/', 'http://[::ffff:7f00:2]:7798/', 'http://[::ffff:169.254.169.254]:7798/', 'http://[::ffff:0.0.0.0]:7798/', 'http://[::]:7798/', 'http://[0:0:0:0:0:0:0:1]:7798/']) {
+      expect(checkServerUrl(http(url), 7798, false)).toBe('That address is Shikidan itself.')
+    }
+    expect(checkServerUrl(http('http://[::ffff:8.8.8.8]:7798/'), 7798, false)).toBeNull()
+    expect(checkServerUrl(http('http://[::ffff:127.0.0.1]:9000/mcp'), 7798, true)).toBeNull()
+  })
+
   test('wants https with a token', () => {
     expect(checkServerUrl(http('http://mcp.example.com/mcp'), 7798, true)).toBe('Use https:// for a server that needs a token.')
     expect(checkServerUrl(http('http://127.0.0.1:9000/mcp'), 7798, true)).toBeNull()
