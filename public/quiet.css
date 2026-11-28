@@ -1467,7 +1467,7 @@ body:has(#welcome:not([hidden])) :is(.phone-logo, .sb-strip-logo) { display: non
 .chat-perm-note svg { width: 12px; height: 12px; }
 .ask-card { display: grid; gap: 10px; padding: 12px 14px; border-radius: 14px; background: color-mix(in srgb, var(--tone) 14%, var(--paper)); border: 1px solid color-mix(in srgb, var(--tone) 40%, transparent); }
 .msg-body > .ask-card { margin-top: 10px; }
-.ask-row { display: flex; align-items: center; gap: 10px; }
+.ask-row { display: flex; align-items: center; gap: 10px; line-height: normal; }
 .ask-open { display: flex; align-items: center; gap: 10px; flex: 1; min-width: 0; padding: 0; border: 0; background: none; box-shadow: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
 .ask-tile { display: grid; place-items: center; flex: none; width: 32px; height: 32px; border-radius: 10px; background: color-mix(in srgb, var(--tone) 36%, var(--paper)); }
 .ask-text { flex: 1; min-width: 0; display: grid; gap: 1px; }
