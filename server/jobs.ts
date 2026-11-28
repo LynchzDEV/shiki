@@ -734,7 +734,7 @@ export function createJobManager(options: JobManagerOptions = {}): JobManager {
 
   async function chatSpawnEnv(params: CreateJobParams, id: string, turn: BotTurn | null): Promise<Record<string, string>> {
     if (params.purpose !== 'chat') return {}
-    if (turn?.guard) return exportEnv({ CHAT_ID: params.threadRoot ?? id })
+    if (turn?.guard && !turn.guard.webOnly) return exportEnv({ CHAT_ID: params.threadRoot ?? id })
     return exportEnv({
       URL: `http://127.0.0.1:${listenTarget().port}`,
       TOKEN: await readApiToken(),
