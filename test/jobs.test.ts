@@ -134,6 +134,15 @@ describe('job lifecycle', () => {
     expect(result).toEqual({ ok: false, status: 400, error: 'engine resolver failed: glm engine requested but zaiAuthToken is not configured' })
   })
 
+  test('a gone folder reads in plain words for a chat and keeps the raw text for other jobs', async () => {
+    const manager = createJobManager({ home })
+    const gone = join(home, 'gone')
+    const job = await manager.createJob({ engine: 'glm', cwd: gone, prompt: 'hi', label: 'job' }, () => { throw new Error('not reached') })
+    const chat = await manager.createJob({ engine: 'claude', cwd: gone, prompt: 'hi', label: 'chat', purpose: 'chat' }, () => { throw new Error('not reached') })
+    expect(job).toEqual({ ok: false, status: 400, error: 'cwd does not exist' })
+    expect(chat).toEqual({ ok: false, status: 400, error: 'That folder no longer exists.' })
+  })
+
   test('a job runs to completion and is recorded as done', async () => {
     const repo = join(home, 'repo')
     await initGitRepo(repo)
