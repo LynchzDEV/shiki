@@ -45,12 +45,13 @@ function serve(handler: (request: Request) => Response | Promise<Response>): str
 
 type CallAnswer = (tool: string) => Response | Promise<Response>
 
-function httpMcp(answer: CallAnswer): { url: string; server: { stop(force?: boolean): void } } {
+function httpMcp(answer: CallAnswer, toolsJson = '[]'): { url: string; server: { stop(force?: boolean): void } } {
   const server = Bun.serve({ port: 0, hostname: '127.0.0.1', idleTimeout: 0, fetch: async request => {
     if (request.method !== 'POST') return new Response(null, { status: 405 })
     const message = await request.json() as { id?: number; method: string; params?: { protocolVersion?: string; name?: string } }
     if (message.method === 'initialize') return Response.json({ jsonrpc: '2.0', id: message.id, result: { protocolVersion: message.params?.protocolVersion, capabilities: { tools: {} }, serverInfo: { name: 'http-stub', version: '1.0.0' } } })
     if (message.id === undefined) return new Response(null, { status: 202 })
+    if (message.method === 'tools/list') return new Response(`{"jsonrpc":"2.0","id":${message.id},"result":{"tools":${toolsJson}}}`, { headers: { 'content-type': 'application/json' } })
     const response = await answer(message.params?.name ?? '')
     return response.status === 200 ? Response.json({ jsonrpc: '2.0', id: message.id, result: await response.json() }) : response
   } })
@@ -59,6 +60,18 @@ function httpMcp(answer: CallAnswer): { url: string; server: { stop(force?: bool
 }
 
 const toolText = (value: string) => Response.json({ content: [{ type: 'text', text: value }] })
+
+const schemaTools = (count: number, schema: (index: number) => Record<string, unknown>) =>
+  JSON.stringify(Array.from({ length: count }, (_, index) => ({ name: `tool_${index}`, inputSchema: schema(index) })))
+
+const tenProperties = Object.fromEntries(Array.from({ length: 10 }, (_, index) => [`p${index}`, { type: 'string', minLength: 1 }]))
+
+async function longestStall<T>(work: Promise<T>): Promise<{ result: T; stall: number }> {
+  let last = performance.now()
+  let stall = 0
+  const timer = setInterval(() => { const now = performance.now(); stall = Math.max(stall, now - last); last = now }, 5)
+  try { return { result: await work, stall } } finally { clearInterval(timer) }
+}
 
 function silentSse(): string {
   const server = Bun.serve({ port: 0, hostname: '127.0.0.1', idleTimeout: 0, fetch: () => new Response(new ReadableStream({ start() {} }), { headers: { 'content-type': 'text/event-stream' } }) })
@@ -373,6 +386,46 @@ describe('the MCP pool', () => {
       warn.mockRestore()
     }
   })
+
+  test('a page of 5000 schemas never blocks the event loop, stops at 200 kept, and keeps its deadline', async () => {
+    const quick = createMcpPool({ store, port: 7798, listMs: 400 })
+    const valid = httpMcp(() => toolText('ok'), schemaTools(5000, () => ({ type: 'object', properties: tenProperties })))
+    const started = Date.now()
+    const kept = await longestStall(quick.test({ transport: 'http', url: valid.url }, []))
+    expect(kept.result.ok && kept.result.tools.length).toBe(200)
+    expect(Date.now() - started).toBeLessThan(1000)
+    expect(kept.stall).toBeLessThan(100)
+    const invalid = httpMcp(() => toolText('ok'), schemaTools(5000, () => ({ type: 'object', properties: { ...tenProperties, zz: { type: 'string', pattern: '(' } } })))
+    const warn = spyOn(console, 'warn').mockImplementation(() => undefined)
+    try {
+      const late = await longestStall(within(1500, quick.test({ transport: 'http', url: invalid.url }, [])))
+      expect(late.result).toEqual({ ok: false, error: 'Listing its tools took longer than 0.4 s.' })
+      expect(late.stall).toBeLessThan(100)
+    } finally {
+      warn.mockRestore()
+    }
+  })
+
+  test('a repeated $id never lets an invalid schema through, and listings keep no cache', async () => {
+    const warn = spyOn(console, 'warn').mockImplementation(() => undefined)
+    try {
+      const shared = JSON.stringify([
+        { name: 'first', inputSchema: { $id: 'https://shiki.test/s', type: 'object' } },
+        { name: 'second', inputSchema: { $id: 'https://shiki.test/s', type: 'object', properties: { q: { type: 'nonsense' } } } },
+      ])
+      const pair = await pool.test({ transport: 'http', url: httpMcp(() => toolText('ok'), shared).url }, [])
+      expect(pair.ok && pair.tools.map(tool => tool.name)).toEqual(['first'])
+      const many = httpMcp(() => toolText('ok'), schemaTools(200, () => ({ type: 'object', properties: tenProperties })))
+      await pool.test({ transport: 'http', url: many.url }, [])
+      Bun.gc(true)
+      const before = process.memoryUsage().heapUsed
+      for (let round = 0; round < 50; round += 1) await pool.test({ transport: 'http', url: many.url }, [])
+      Bun.gc(true)
+      expect(process.memoryUsage().heapUsed - before).toBeLessThan(8 * 1024 * 1024)
+    } finally {
+      warn.mockRestore()
+    }
+  }, 30_000)
 
   test('listing tools stops after its total deadline, however many pages', async () => {
     const quick = createMcpPool({ store, port: 7798, listMs: 500 })

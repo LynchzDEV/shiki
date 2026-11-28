@@ -20,6 +20,7 @@ const MAX_TOOL_PAGES = 20
 const MAX_LOG_LINE = 4096
 const MAX_TOOLS = 200
 const MAX_SCHEMA_BYTES = 65_536
+const CHECKS_PER_TURN = 25
 
 export type McpPoolOptions = { store: McpStore; idleMs?: number; startMs?: number; callMs?: number; listMs?: number; port?: number }
 type Redact = (text: string) => string
@@ -51,7 +52,9 @@ function redactor(secrets: readonly McpSecret[]): Redact {
 type ListedTool = { name?: unknown; description?: unknown; inputSchema?: unknown; annotations?: { readOnlyHint?: unknown } }
 
 const toolList = z.object({ tools: z.array(z.record(z.string(), z.unknown())), nextCursor: z.string().optional() })
-const schemaValidator = new AjvJsonSchemaValidator()
+const nextTurn = () => new Promise<void>(resolve => setImmediate(resolve))
+
+class SlowListing extends Error {}
 
 function toolProblem(tool: ListedTool): string | null {
   const schema = tool.inputSchema as { type?: unknown } | undefined
@@ -60,7 +63,7 @@ function toolProblem(tool: ListedTool): string | null {
   let json: string
   try { json = JSON.stringify(schema) } catch { return 'its input schema can’t be serialised' }
   if (Buffer.byteLength(json) > MAX_SCHEMA_BYTES) return 'its input schema is over 64 KB'
-  try { schemaValidator.getValidator(schema as JsonSchemaType) } catch (error) { return `its input schema isn’t valid: ${firstLine(error)}` }
+  try { new AjvJsonSchemaValidator().getValidator(schema as JsonSchemaType) } catch (error) { return `its input schema isn’t valid: ${firstLine(error)}` }
   return null
 }
 
@@ -85,11 +88,11 @@ function failsOnlyTheCall(error: unknown): boolean {
   return error instanceof McpError || isUnreadableResult(error) || (status !== null && status !== SESSION_GONE)
 }
 
-function settleWithin<T>(work: Promise<T>, ms: number, late: string, signal?: AbortSignal): Promise<T> {
+function settleWithin<T>(work: Promise<T>, ms: number, late: Error, signal?: AbortSignal): Promise<T> {
   return new Promise((resolve, reject) => {
     const stopped = () => reject(new Error('It was stopped before it started.'))
     if (signal?.aborted) return stopped()
-    const timer = setTimeout(() => reject(new Error(late)), ms)
+    const timer = setTimeout(() => reject(late), ms)
     signal?.addEventListener('abort', stopped, { once: true })
     work.then(resolve, reject).finally(() => {
       clearTimeout(timer)
@@ -141,7 +144,7 @@ export function createMcpPool(opts: McpPoolOptions) {
     }
     const client = new Client({ name: 'shikidan', version: '1.0.0' })
     try {
-      await settleWithin(client.connect(transport, { timeout: startMs }), startMs, `It didn’t start within ${startMs / 1000} s.`, signal)
+      await settleWithin(client.connect(transport, { timeout: startMs }), startMs, new Error(`It didn’t start within ${startMs / 1000} s.`), signal)
     } catch (error) {
       await Promise.all([client.close(), transport.close()].map(closing => closing.catch(() => undefined)))
       throw error
@@ -151,22 +154,28 @@ export function createMcpPool(opts: McpPoolOptions) {
 
   async function listTools(client: Client, label: string): Promise<ToolInfo[]> {
     const deadline = Date.now() + listMs
+    const late = new SlowListing(`Listing its tools took longer than ${listMs / 1000} s.`)
+    const inTime = () => { if (Date.now() >= deadline) throw late }
     const listing = async () => {
       const tools: ToolInfo[] = []
       let cursor: string | undefined
-      for (let page = 0; page < MAX_TOOL_PAGES && tools.length < MAX_TOOLS && Date.now() < deadline; page += 1) {
+      for (let page = 0; page < MAX_TOOL_PAGES && tools.length < MAX_TOOLS; page += 1) {
         const result = await client.request({ method: 'tools/list', params: cursor === undefined ? {} : { cursor } }, toolList, { timeout: startMs })
-        for (const tool of result.tools as ListedTool[]) {
+        for (const [index, tool] of (result.tools as ListedTool[]).entries()) {
+          if (tools.length === MAX_TOOLS) break
+          if (index % CHECKS_PER_TURN === CHECKS_PER_TURN - 1) await nextTurn()
+          inTime()
           const problem = toolProblem(tool)
           if (problem === null) tools.push(toolInfo(tool))
           else console.warn(`MCP server ${label}: dropped tool "${String(tool.name)}": ${problem}.`)
         }
         cursor = result.nextCursor
         if (cursor === undefined) break
+        inTime()
       }
-      return tools.slice(0, MAX_TOOLS)
+      return tools
     }
-    return settleWithin(listing(), listMs, `Listing its tools took longer than ${listMs / 1000} s.`)
+    return settleWithin(listing(), listMs, late)
   }
 
   function keepLine(id: string, line: string): void {
