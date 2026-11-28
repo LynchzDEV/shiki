@@ -14,11 +14,12 @@ const firstFew = (names: string[], count: number): string => [...names.slice(0, 
 const toolCount = (count: number): string => `${count} tool${count === 1 ? '' : 's'}`
 
 const SAFE_WORD = /^[A-Za-z0-9_@%+=:,./-]+$/
+const URL_WORD = /^https?:\/\/\S+$/i
 const quoted = (word: string): string => SAFE_WORD.test(word) ? word : `'${word.replaceAll("'", `'\\''`)}'`
 
 function lineOf(words: readonly string[]): string {
   if (words.length === 0) throw new UsageError('put the command or URL after --, for example: -- npx @kumo/army-db-mcp')
-  return words.map(quoted).join(' ')
+  return words.length === 1 && URL_WORD.test(words[0]!) ? words[0]! : words.map(quoted).join(' ')
 }
 
 async function secretsOpt(ctx: Context): Promise<McpSecret[]> {

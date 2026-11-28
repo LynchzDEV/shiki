@@ -385,6 +385,13 @@ describe('shiki access', () => {
     expect(biz('mcp:army-db')[4]).toBe('allowed')
   })
 
+  test('access still lists the MCP rows it knows when the server list is refused', async () => {
+    const policy = { ...POLICY, dev: { ...POLICY.dev, apps: { 'mcp:army-db': 'ask' } } }
+    const h = harness((call) => call.path === '/api/mcp' ? Response.json({ error: "Bots can't connect apps or change MCP servers." }, { status: 403 }) : Response.json({ policy }))
+    expect(await main(['access'], h.deps)).toBe(0)
+    expect(h.out()).toMatch(/^mcp:army-db\s+allowed\s+off\s+off\s+asks first$/m)
+  })
+
   test('access set refuses Allowed on Slack posting', async () => {
     const h = harness(() => Response.json({ error: 'Posting always asks first.' }, { status: 400 }))
     expect(await main(['access', 'set', 'biz', 'slack-post', 'allowed'], h.deps)).toBe(1)

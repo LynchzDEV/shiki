@@ -121,6 +121,14 @@ describe('shiki mcp', () => {
     expect(parseServerLine(line)).toEqual({ transport: 'stdio', command: 'node', args: ['my server.js', '--x', 'a b', "it's", ''] })
   })
 
+  test('a URL with a query string goes as a URL, unquoted', async () => {
+    const h = harness(() => added(SENTRY))
+    expect(await main(['mcp', 'add', 'sentry', '--', 'https://mcp.example.com/mcp?project=1&x=2'], h.deps)).toBe(0)
+    const { line } = h.calls[0]!.body as { line: string }
+    expect(line).toBe('https://mcp.example.com/mcp?project=1&x=2')
+    expect(parseServerLine(line)).toEqual({ transport: 'http', url: 'https://mcp.example.com/mcp?project=1&x=2' })
+  })
+
   test('shiki mcp test', async () => {
     const h = harness(() => Response.json({ ok: true, tools: ARMY.tools }))
     expect(await main(['mcp', 'test', '--', 'npx', '@kumo/army-db-mcp'], h.deps)).toBe(0)

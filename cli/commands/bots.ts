@@ -1,7 +1,7 @@
 import { readFile } from 'node:fs/promises'
 import { resolve } from 'node:path'
 
-import { segment } from '../client'
+import { ApiError, segment } from '../client'
 import { arg, countOpt, emit, expandHome, flag, listOpt, oneOf, records, stringOpt, textArg, UsageError, type Command, type Context, type OptionSpec } from '../command'
 import { cell, keyValue, table } from '../format'
 import { OWNER_OPTION, ownersOf, type Owners } from '../owners'
@@ -365,9 +365,18 @@ function policyText(value: unknown, names: Map<string, string>, servers: string[
   return `${matrix}\n${projects.join('')}`
 }
 
+function mcpRowsIn(value: unknown): string[] {
+  const policy = isRecord(value) && isRecord(value.policy) ? value.policy : {}
+  const rows = MEMBER_ROLES.flatMap((role) => isRecord(policy[role]) && isRecord(policy[role].apps) ? Object.keys(policy[role].apps) : [])
+  return [...new Set(rows.filter((row) => MCP_APP.test(row)).map((row) => row.slice(4)))]
+}
+
 async function emitPolicy(ctx: Context, policy: unknown, projects?: Json[]): Promise<void> {
-  const [list, mcp] = await Promise.all([projects ?? projectList(ctx), ctx.client.get('/api/mcp')])
-  const servers = records(mcp, 'servers').map((server) => String(server.id))
+  const [list, mcp] = await Promise.all([projects ?? projectList(ctx), ctx.client.get('/api/mcp').catch((error: unknown) => {
+    if (error instanceof ApiError && error.status === 403) return null
+    throw error
+  })])
+  const servers = mcp === null ? mcpRowsIn(policy) : records(mcp, 'servers').map((server) => String(server.id))
   emit(ctx, policy, (value) => policyText(value, namesIn(list), servers))
 }
 
