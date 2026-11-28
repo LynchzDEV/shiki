@@ -8,7 +8,7 @@ export const FOR_ADMINS = 'That page is for admins.'
 const isRole = (value: unknown): value is Role => typeof value === 'string' && value in ROLE_LABELS
 let cached: Viewer | null = null
 
-function read(): Viewer {
+export function readViewer(): Viewer {
   const open: Viewer = { teamMode: false, role: 'admin', user: null, terminal: true, listen: typeof location === 'undefined' ? '' : location.host }
   if (typeof document === 'undefined') return open
   try {
@@ -21,7 +21,7 @@ function read(): Viewer {
 }
 
 export function viewer(): Viewer {
-  cached ??= read()
+  cached ??= readViewer()
   return cached
 }
 

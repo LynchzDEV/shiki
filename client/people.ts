@@ -1,4 +1,5 @@
-import { getJson, readArray, readRecord, type JsonRecord } from './shared'
+import { getJson, readArray, type JsonRecord } from './shared'
+import { readViewer } from './viewer'
 
 export type Role = 'admin' | 'biz' | 'po' | 'dev'
 export type Me = { teamMode: boolean; role: Role; userId: string | null }
@@ -14,22 +15,9 @@ const text = (value: unknown): string => typeof value === 'string' ? value : ''
 export const initials = (name: string): string => name.trim().split(/\s+/).slice(0, 2).map(word => word[0]?.toUpperCase() ?? '').join('')
 export const firstName = (name: string): string => name.trim().split(/\s+/)[0] ?? name
 
-export function viewerListen(): string {
-  try {
-    const listen = readRecord(JSON.parse(document.getElementById('skd-viewer')?.textContent ?? 'null')).listen
-    if (typeof listen === 'string' && listen !== '') return listen
-  } catch {}
-  return location.host
-}
-
-function readMe(data: JsonRecord): Me {
-  return { teamMode: data.teamMode === true, role: isRole(data.role) ? data.role : 'admin', userId: typeof data.userId === 'string' ? data.userId : null }
-}
-
-let asked: Promise<Me> | null = null
-export function me(fresh = false): Promise<Me> {
-  if (fresh || asked === null) asked = getJson('/api/auth/me').then(result => readMe(result.ok ? result.data : {}))
-  return asked
+export async function me(): Promise<Me> {
+  const { teamMode, role, user } = readViewer()
+  return { teamMode, role, userId: user?.id ?? null }
 }
 
 export const seesEveryone = (viewer: Me): boolean => viewer.teamMode && viewer.role === 'admin'

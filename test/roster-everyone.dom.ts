@@ -8,7 +8,9 @@ const page = ShellPage({ workspaceDir: '/work' })
 const body = page.slice(page.indexOf('<body>') + 6, page.indexOf('</body>'))
 const virtualConsole = new VirtualConsole()
 virtualConsole.on('jsdomError', () => {})
-const { window } = new JSDOM(`<body>${body}</body>`, { url: 'http://127.0.0.1:7777/', pretendToBeVisual: true, virtualConsole })
+const ME = { admin: { teamMode: true, role: 'admin', userId: 'u-1' }, off: { teamMode: false, role: 'admin', userId: null }, member: { teamMode: true, role: 'biz', userId: 'u-2' } }[VIEWER]!
+const viewerScript = `<script type="application/json" id="skd-viewer">${JSON.stringify({ teamMode: ME.teamMode, role: ME.role, user: ME.userId === null ? null : { id: ME.userId, name: '', email: '' }, terminal: true, listen: '127.0.0.1:7777' })}</script>`
+const { window } = new JSDOM(`<body>${viewerScript}${body}</body>`, { url: 'http://127.0.0.1:7777/', pretendToBeVisual: true, virtualConsole })
 const doc = window.document
 
 type Json = Record<string, unknown>
@@ -16,7 +18,6 @@ const NOW = Date.now()
 const MIN = 60_000
 const HOUR = 60 * MIN
 const XSS = '<img src=x onerror=alert(1)>'
-const ME = { admin: { teamMode: true, role: 'admin', userId: 'u-1' }, off: { teamMode: false, role: 'admin', userId: null }, member: { teamMode: true, role: 'biz', userId: 'u-2' } }[VIEWER]!
 const person = (id: string, name: string, role: string): Json => ({ id, name, email: `${id}@kumo.co`, role, tempPassword: false, createdAt: '2026-11-28T00:00:00.000Z', epoch: 1, chats: 0, lastActive: null })
 const USERS = { users: [person('u-1', 'Aiko Sato', 'admin'), person('u-2', 'Mai Tanaka', 'biz'), person('u-3', 'Ravi Patel', 'dev'), person('u-4', 'Tom Reyes', 'po')], removed: [{ id: 'u-5', name: 'Lena Weber', email: 'lena@kumo.co', role: 'biz', removedAt: '2026-11-28T00:00:00.000Z' }] }
 const bot = (id: string, name: string, kind: string, look: [string, string], owner: string, extra: Json = {}): Json => ({ id, name, description: '', kind, presetId: kind === 'personal' ? 'biz-preset' : null, look: { kind: look[0], palette: look[1] }, engine: 'claude', model: null, allowedModels: [], tools: { read: true, edit: false, web: false }, roles: kind === 'personal' ? [] : ['biz'], power: 'talk', usable: true, unavailable: null, owner, mine: owner === 'u-1', ...extra })

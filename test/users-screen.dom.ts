@@ -58,6 +58,7 @@ const button = (label: string): HTMLButtonElement => buttons().find(entry => ent
 const type = (input: HTMLInputElement, value: string): void => { input.value = value; input.dispatchEvent(new window.Event('input', { bubbles: true })) }
 const toast = (): HTMLElement => byId('users-toast')
 const show = async (): Promise<void> => {
+  doc.getElementById('skd-viewer')!.textContent = JSON.stringify({ teamMode: status.on === true, role: myRole, user: { id: myId, name: '', email: '' }, terminal: true, listen: '127.0.0.1:7798' })
   dispatchEvent(new window.CustomEvent('quiet:show', { detail: 'users' }))
   await flush()
 }

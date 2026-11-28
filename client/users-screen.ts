@@ -1,5 +1,6 @@
 import { icon, tag } from './bot-picker'
-import { ROLES, ROLE_NAME, firstName, forgetPeople, initials, me, viewerListen, type Me, type Role } from './people'
+import { ROLES, ROLE_NAME, firstName, forgetPeople, initials, me, type Me, type Role } from './people'
+import { readViewer } from './viewer'
 import { getJson, postJson, putJson, readArray, readRecord, type ApiResult, type JsonRecord } from './shared'
 import { createUndoToast, type UndoToast } from './undo-toast'
 
@@ -197,7 +198,7 @@ function render(): void {
 
 async function load(): Promise<void> {
   const mine = ++loading
-  const who = await me(true)
+  const who = await me()
   if (mine !== loading) return
   viewer = who
   if (who.teamMode && who.role !== 'admin') { list = { kind: 'admins-only' }; render(); return }
@@ -558,7 +559,7 @@ function confirmTeamOff(): void {
   const turnOff = dialogButton('Turn off', 'danger', () => void submit())
   const error = openDialog({
     head: 'Turn off team mode?',
-    body: `Everyone is signed out. Shikidan opens without sign-in, and anyone who can reach ${viewerListen()} gets full access, as before. Users, roles and owners are kept for when you turn it back on.`,
+    body: `Everyone is signed out. Shikidan opens without sign-in, and anyone who can reach ${readViewer().listen} gets full access, as before. Users, roles and owners are kept for when you turn it back on.`,
     actions: [dialogButton('Cancel', 'plain', closeDialog), turnOff],
   })
   async function submit(): Promise<void> {
