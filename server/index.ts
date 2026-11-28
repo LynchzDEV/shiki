@@ -377,7 +377,7 @@ export async function createApp(): Promise<Elysia> {
     .use(outcomesRoutes(outcomeLedger))
     .use(attentionRoutes(attention))
     .use(studioRoutes(workflowStore, workflowRunner, workflowBuilder, runEvents, () => jobManager.listJobs()))
-    .use(secretsRoutes(() => notifier.clear()))
+    .use(secretsRoutes(() => notifier.clear(), jobManager.getJob))
     .use(notifyRoutes(notifier, () => queueStore.list()))
     .use(rolesRoutes)
     .use(flowApprovalRoutes)

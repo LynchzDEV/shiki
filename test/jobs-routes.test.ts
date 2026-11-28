@@ -21,6 +21,8 @@ import { botUsableBy, createBotStore, readBotRecents, resolveBot, SHIKIDAN_BOT, 
 import { CHAT_RULES, CHAT_STYLE_RULES } from '../server/chat-profile'
 import { initScratchGitRepo, runGit } from './support/scratch-git-repo'
 import { executionPlan } from './support/execution-plan'
+import { BOTS_ASK_ONLY, OWN_CHAT_ONLY, turnPrincipal, turnToken } from '../server/turn-tokens'
+import { effectiveTools, readPolicy } from '../server/tool-policy'
 
 const echoResolver: EngineResolver = ({ prompt }) => ({ cmd: 'echo', args: [prompt], env: {} })
 const sleepResolver: EngineResolver = () => ({ cmd: 'sleep', args: ['30'], env: {} })
@@ -2160,5 +2162,148 @@ describe('chats run with a bot', () => {
     if ('unavailable' in asker) throw new Error('unresolved')
     expect(botUsableBy(asker, 'admin')).toBe(true)
     expect(botUsableBy(asker, 'biz')).toBe(false)
+  })
+})
+
+describe('bot turn tokens', () => {
+  const bizGrill = (overrides: Partial<Bot> = {}): Bot => ({
+    id: 'biz-grill', name: 'Biz grill', description: 'Grills pitches', kind: 'preset', ownerId: 'o', presetId: null,
+    look: { kind: 'mochi', palette: 'peach' }, engine: 'claude', model: null, allowedModels: [], instructions: '',
+    starters: [], tools: { read: true, edit: false, web: false }, projects: [], roles: ['biz'], canAsk: [],
+    limits: { maxRunMinutes: 5, answersPerDay: 0, generalAsks: 3 }, ...overrides,
+  })
+  const slowChats = (calls: EngineResolverParams[] = []): EngineResolver => (params) => {
+    calls.push(params)
+    return params.purpose === 'chat' ? { cmd: 'sleep', args: ['30'], env: {} } : { cmd: 'echo', args: [SESSION_LINE], env: {} }
+  }
+  const auth = async (jobId: string) => ({ authorization: `Bearer ${turnToken(jobId, await readApiToken())}` })
+  const send = async (app: Elysia, method: string, path: string, headers: Record<string, string>, body?: unknown) =>
+    app.handle(new Request(`http://127.0.0.1:7777${path}`, { method, headers: { host: '127.0.0.1:7777', 'content-type': 'application/json', ...headers }, ...(body === undefined ? {} : { body: JSON.stringify(body) }) }))
+  const chatBody = (extra: Record<string, unknown> = {}) => ({ engine: 'claude', cwd: repo, prompt: 'Fix the login bug', purpose: 'chat', ...extra })
+  const startedChats: Array<{ manager: JobManager; id: string }> = []
+  const startChat = async (manager: JobManager, resolver: EngineResolver, extra: Record<string, unknown> = {}) => {
+    const created = await manager.createJob({ purpose: 'chat', engine: 'claude', cwd: repo, prompt: 'hi', label: 'Chat', ...extra }, resolver)
+    if (!created.ok) throw new Error(created.error)
+    startedChats.push({ manager, id: created.job.id })
+    return created.job
+  }
+  afterEach(async () => {
+    for (const { manager, id } of startedChats.splice(0)) await manager.killJob(id).catch(() => {})
+  })
+  const memberRole = async (owner: string | undefined) => owner === 'u-2' ? 'biz' as const : 'admin' as const
+
+  test("every chat turn records the chat's owner and the role it ran with", async () => {
+    await createBotStore().save(bizGrill())
+    const calls: EngineResolverParams[] = []
+    const manager = createJobManager({ home: homedir(), ownerRole: memberRole })
+    const root = await startChat(manager, capturingResolver(calls), { bot: 'biz-grill', owner: 'u-2' })
+    expect(root).toMatchObject({ owner: 'u-2', chatRole: 'biz' })
+    expect(calls[0]!.toolGuard!.tools).toEqual(effectiveTools({ ...bizGrill(), preset: null }, 'biz', await readPolicy()))
+    const app = buildApp(manager, capturingResolver(calls))
+    await pollUntilDone(app, root.id)
+    const reply = await manager.createJob({ purpose: 'chat', engine: 'claude', cwd: repo, prompt: 'again', label: 'Chat', threadRoot: root.id, parentJobId: root.id, resumeSessionId: 'sess-1' }, capturingResolver(calls))
+    expect(reply.ok && reply.job).toMatchObject({ owner: 'u-2', chatRole: 'biz' })
+    const plain = await startChat(manager, capturingResolver(calls))
+    expect('owner' in plain).toBe(false)
+    expect(plain.chatRole).toBe('admin')
+  })
+
+  test('a refused owner stops the turn', async () => {
+    const manager = createJobManager({ home: homedir(), ownerRole: async () => ({ refused: "This chat's owner was removed." }) })
+    const created = await manager.createJob({ purpose: 'chat', engine: 'claude', cwd: repo, prompt: 'hi', label: 'Chat', owner: 'gone' }, echoResolver)
+    expect(created).toEqual({ ok: false, status: 409, error: "This chat's owner was removed." })
+  })
+
+  test("a turn token's principal names its turn, chat, owner and role", async () => {
+    await createBotStore().save(bizGrill())
+    const manager = createJobManager({ home: homedir(), ownerRole: memberRole })
+    const root = await startChat(manager, slowChats(), { bot: 'biz-grill', owner: 'u-2' })
+    const request = async () => new Request('http://x', { headers: await auth(root.id) })
+    expect(await turnPrincipal(await request(), manager.getJob)).toEqual({ via: 'turn', turn: root.id, chatId: root.id, userId: 'u-2', role: 'biz' })
+    await manager.killJob(root.id)
+    await pollUntilDone(buildApp(manager, echoResolver), root.id, 8000)
+    expect(await turnPrincipal(await request(), manager.getJob)).toBe('invalid')
+  })
+
+  test('an unguarded chat turn carries a turn token, not the API token', async () => {
+    const token = await readApiToken()
+    const envResolver: EngineResolver = () => ({ cmd: '/bin/sh', args: ['-c', 'echo "token=$SKD_TOKEN"; case "$SKD_TOKEN" in skt_*) echo kind=turn;; esac'], env: {} })
+    const app = buildApp(createJobManager({ home: homedir() }), envResolver)
+    const root = await (await send(app, 'POST', '/api/jobs', {}, chatBody())).json()
+    await pollUntilDone(app, root.id)
+    const log = await (await app.handle(get(`/api/jobs/${root.id}/log`))).text()
+    expect(log).toContain('token=[REDACTED]')
+    expect(log).toContain('kind=turn')
+    expect(log).not.toContain(token)
+  })
+
+  test('a bot turn token cannot start a chat', async () => {
+    const manager = createJobManager({ home: homedir() })
+    const app = buildApp(manager, slowChats())
+    const root = await startChat(manager, slowChats())
+    const refused = await send(app, 'POST', '/api/jobs', await auth(root.id), chatBody())
+    expect(refused.status).toBe(403)
+    expect(await refused.json()).toEqual({ error: 'Bots reach other bots only through the ask_bot tool.' })
+    expect((await send(app, 'POST', '/api/jobs', await auth(root.id), { engine: 'claude', cwd: repo, prompt: 'hi', label: 'x', bot: 'moni' })).status).toBe(403)
+    const listed = await (await app.handle(get('/api/jobs'))).json() as { jobs: Array<{ purpose?: string }> }
+    expect(listed.jobs.filter(job => job.purpose === 'chat')).toHaveLength(1)
+  })
+
+  test('a token from before a rotation is still refused', async () => {
+    const manager = createJobManager({ home: homedir() })
+    const app = buildApp(manager, slowChats())
+    const root = await startChat(manager, slowChats())
+    const refused = await send(app, 'POST', '/api/jobs', { authorization: `Bearer ${turnToken(root.id, 'x'.repeat(64))}` }, chatBody())
+    expect(refused.status).toBe(403)
+    expect(await refused.json()).toEqual({ error: BOTS_ASK_ONLY })
+  })
+
+  test('a bot turn token cannot reply to a chat', async () => {
+    const manager = createJobManager({ home: homedir() })
+    const app = buildApp(manager, slowChats())
+    const root = await startChat(manager, slowChats())
+    const refused = await send(app, 'POST', `/api/jobs/${root.id}/reply`, await auth(root.id), { message: 'hi' })
+    expect(refused.status).toBe(403)
+    expect(await refused.json()).toEqual({ error: BOTS_ASK_ONLY })
+  })
+
+  test('a bot turn token still spawns and answers its agents', async () => {
+    const manager = createJobManager({ home: homedir() })
+    const app = buildApp(manager, slowChats())
+    const root = await startChat(manager, slowChats())
+    const spawned = await send(app, 'POST', '/api/jobs', await auth(root.id), { engine: 'codex', cwd: repo, prompt: executionPlan('Build it'), label: 'Build it', chat: root.id })
+    expect(spawned.status).toBe(200)
+    const agent = await spawned.json() as { id: string }
+    await pollUntilDone(app, agent.id)
+    const reply = await send(app, 'POST', `/api/jobs/${agent.id}/reply`, await auth(root.id), { message: 'go on' })
+    expect(reply.status).toBe(200)
+    expect((await reply.json()).threadRoot).toBe(agent.id)
+  })
+
+  test('a bot turn token cannot answer a permission request', async () => {
+    const manager = createJobManager({ home: homedir() })
+    const app = buildApp(manager, slowChats())
+    const root = await startChat(manager, slowChats())
+    const refused = await send(app, 'POST', `/api/jobs/${root.id}/permission`, await auth(root.id), { requestId: 'req_1', decision: 'allow_once' })
+    expect(refused.status).toBe(403)
+    expect(await refused.json()).toEqual({ error: 'Only a person can answer a permission request.' })
+  })
+
+  test('a bot turn token changes only its own chat', async () => {
+    const manager = createJobManager({ home: homedir() })
+    const app = buildApp(manager, slowChats())
+    const root = await startChat(manager, slowChats())
+    const other = await startChat(manager, slowChats())
+    const headers = await auth(root.id)
+    expect((await send(app, 'PATCH', `/api/jobs/${root.id}`, headers, { label: 'Mine' })).status).toBe(200)
+    const theirs = await send(app, 'PATCH', `/api/jobs/${other.id}`, headers, { label: 'Theirs' })
+    expect(theirs.status).toBe(403)
+    expect(await theirs.json()).toEqual({ error: 'A bot can change only its own chat.' })
+    const undo = await send(app, 'POST', `/api/jobs/${other.id}/undo`, headers, { toolUseId: 't1' })
+    expect(undo.status).toBe(403)
+    expect(await undo.json()).toEqual({ error: OWN_CHAT_ONLY })
+    const dequeue = await send(app, 'DELETE', `/api/jobs/${other.id}/queue/q1`, headers)
+    expect(dequeue.status).toBe(403)
+    expect(await dequeue.json()).toEqual({ error: OWN_CHAT_ONLY })
   })
 })

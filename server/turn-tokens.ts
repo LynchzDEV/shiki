@@ -1,0 +1,41 @@
+import { createHmac, timingSafeEqual } from 'node:crypto'
+
+import type { JobRecord } from './jobs'
+import type { Role } from './bots'
+import { readApiToken } from './secrets'
+
+export const TURN_TOKEN_PATTERN = /skt_[0-9a-f-]{36}_[0-9a-f]{64}/g
+const TURN_HEADER = /^Bearer skt_([0-9a-f-]{36})_([0-9a-f]{64})$/
+
+export const BOTS_ASK_ONLY = 'Bots reach other bots only through the ask_bot tool.'
+export const PEOPLE_ONLY = 'Only a person can answer a permission request.'
+export const SECRETS_PEOPLE_ONLY = "Bots can't read or change the cockpit's secrets."
+export const OWN_CHAT_ONLY = 'A bot can change only its own chat.'
+export const OWN_ASKS_LOCKED = "A bot can't change who it may ask."
+export const ASKED_NO_JOBS = "A bot answering another bot can't start jobs."
+
+export type TurnPrincipal = { via: 'turn'; turn: string; chatId: string; userId: string | null; role: Role }
+
+const mac = (jobId: string, apiToken: string): string => createHmac('sha256', apiToken).update(`shikidan-turn:${jobId}`).digest('hex')
+
+export function turnToken(jobId: string, apiToken: string): string {
+  return `skt_${jobId}_${mac(jobId, apiToken)}`
+}
+
+export function turnOf(authorization: string | null, apiToken: string): string | 'invalid' | null {
+  if (authorization === null || !authorization.startsWith('Bearer skt_')) return null
+  const match = TURN_HEADER.exec(authorization)
+  if (match === null) return 'invalid'
+  const [, jobId, sent] = match as unknown as [string, string, string]
+  return timingSafeEqual(Buffer.from(sent), Buffer.from(mac(jobId, apiToken))) ? jobId : 'invalid'
+}
+
+export async function turnPrincipal(request: Request, getJob: (id: string) => JobRecord | undefined): Promise<TurnPrincipal | 'invalid' | null> {
+  const authorization = request.headers.get('authorization')
+  if (authorization === null || !authorization.startsWith('Bearer skt_')) return null
+  const turn = turnOf(authorization, await readApiToken())
+  if (turn === null || turn === 'invalid') return 'invalid'
+  const job = getJob(turn)
+  if (job === undefined || job.status !== 'running' || job.chatRole === undefined) return 'invalid'
+  return { via: 'turn', turn, chatId: job.threadRoot, userId: job.owner ?? null, role: job.chatRole }
+}

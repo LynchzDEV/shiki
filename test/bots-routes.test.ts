@@ -15,6 +15,8 @@ import { createConnectionStore } from '../server/agent-connections'
 import { decideTool } from '../server/tool-guard'
 import { initScratchGitRepo } from './support/scratch-git-repo'
 import { main } from '../cli/shiki'
+import { BOTS_ASK_ONLY, turnToken } from '../server/turn-tokens'
+import { readApiToken } from '../server/secrets'
 
 type Entry = Bot & { power: 'talk' | 'read' | 'full'; usable: boolean; unavailable: string | null }
 
@@ -895,5 +897,35 @@ describe('bot names and new personal bots', () => {
     const body = (await (await send(app, 'GET', '/api/bots')).json()) as { recent: string[]; lastBotId: string | null }
     expect(body.lastBotId).toBe(bot.id)
     expect(body.recent).toEqual([bot.id])
+  })
+})
+
+describe('bot turn tokens', () => {
+  const tokenHeaders = async (jobId: string) => ({ authorization: `Bearer ${turnToken(jobId, await readApiToken())}`, 'content-type': 'application/json' })
+  const sendAs = async (app: Elysia, method: string, path: string, jobId: string, body: unknown) =>
+    app.handle(new Request(`http://localhost${path}`, { method, headers: await tokenHeaders(jobId), body: JSON.stringify(body) }))
+
+  test('a bot turn token cannot start a test chat', async () => {
+    const response = await sendAs(buildApp(), 'POST', '/api/bots/test', crypto.randomUUID(), { draft: botFields(), message: 'hi' })
+    expect(response.status).toBe(403)
+    expect(await response.json()).toEqual({ error: BOTS_ASK_ONLY })
+  })
+
+  test("a bot can't widen who it may ask", async () => {
+    const store = createBotStore()
+    await store.save(storedBot({ id: 'moni', name: 'moni bot', projects: [] }))
+    await store.save(storedBot({ id: 'super-dev', name: 'Super Dev', projects: [] }))
+    const manager = createJobManager()
+    const created = await manager.createJob({ purpose: 'chat', bot: 'moni', engine: 'claude', cwd: repo, prompt: 'hi', label: 'Chat' }, () => ({ cmd: 'sleep', args: ['30'], env: {} }))
+    if (!created.ok) throw new Error(created.error)
+    const app = buildApp(manager)
+    try {
+      const widened = await sendAs(app, 'PUT', '/api/bots/moni', created.job.id, { canAsk: ['super-dev'] })
+      expect(widened.status).toBe(403)
+      expect(await widened.json()).toEqual({ error: "A bot can't change who it may ask." })
+      expect((await sendAs(app, 'PUT', '/api/bots/super-dev', created.job.id, { description: 'x' })).status).toBe(200)
+    } finally {
+      await manager.killJob(created.job.id)
+    }
   })
 })

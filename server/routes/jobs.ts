@@ -32,6 +32,7 @@ import { autoStart, readPolicy } from '../tool-policy'
 import { assembleThread, replySessionId, threadChain, threadIsRunning, threadRootOf } from '../threads'
 import { buildTurnTree, forkPointUuid, nearestSessionId, newestLeaf, type TurnTree } from '../thread-tree'
 import { isLogEvent, mentionsLogEvent } from '../log-events'
+import { BOTS_ASK_ONLY, OWN_CHAT_ONLY, PEOPLE_ONLY, turnPrincipal, type TurnPrincipal } from '../turn-tokens'
 
 export const SSE_TAIL_BYTES = 4096
 export const HEARTBEAT_MS = 15_000
@@ -428,15 +429,25 @@ function terminalSessionIds(terminals: TerminalSessions | undefined): Map<string
   return new Map([...terminals.ended(), ...terminals.list()].flatMap((terminal) => (terminal.sessionId ? [[terminal.id, terminal.sessionId] as const] : [])))
 }
 
+function notOwnChat(principal: TurnPrincipal | 'invalid' | null, job: JobRecord | undefined, id: string): boolean {
+  if (principal === null) return false
+  return principal === 'invalid' || principal.chatId !== (job === undefined ? id : threadRootOf(job))
+}
+
 export function jobsRoutes(manager: JobManager, resolver: EngineResolver, options: JobsRoutesOptions = {}): Elysia {
   const queue = options.queue ?? createChatQueue(chatQueuePath())
   const readLogBytes = options.readLogBytes ?? readWholeLog
   const knownDirectories = options.knownDirectories ?? (() => [])
+  const principalOf = (request: Request) => turnPrincipal(request, manager.getJob)
   return new Elysia()
     .onBeforeHandle(requireLocal)
-    .post('/api/jobs', async ({ body, set }) => {
+    .post('/api/jobs', async ({ body, set, request }) => {
       const payload = body as (Partial<CreateJobParams> & Record<string, unknown>) | null
       const isChat = payload?.purpose === 'chat'
+      if ((isChat || payload?.bot !== undefined) && (await principalOf(request)) !== null) {
+        set.status = 403
+        return { error: BOTS_ASK_ONLY }
+      }
       if (isChat && payload.bot === SHIKI_ALIAS) payload.bot = SHIKIDAN_BOT_ID
       if (isChat && payload.bot === SHIKIDAN_BOT_ID) {
         const start = await chatHomeStart(payload.cwd, knownDirectories, await realHome())
@@ -532,8 +543,12 @@ export function jobsRoutes(manager: JobManager, resolver: EngineResolver, option
       const sessions = terminalSessionIds(options.terminals)
       return { jobs: jobs.map((job) => { const terminalSessionId = job.terminalId ? sessions.get(job.terminalId) : undefined; return { ...job, prompt: job.prompt.split('\n', 1)[0], currentActivity: redact(manager.currentActivity(job.id)), ...(terminalSessionId ? { terminalSessionId } : {}) } }) }
     })
-    .patch('/api/jobs/:id', async ({ params, body, set }) => {
+    .patch('/api/jobs/:id', async ({ params, body, set, request }) => {
       const root = manager.getJob(params.id)
+      if (notOwnChat(await principalOf(request), root, params.id)) {
+        set.status = 403
+        return { error: OWN_CHAT_ONLY }
+      }
       if (!isChatRoot(root)) {
         set.status = 404
         return { error: 'chat not found' }
@@ -624,7 +639,7 @@ export function jobsRoutes(manager: JobManager, resolver: EngineResolver, option
         ...(isChat ? { usage: await chatUsage(chain, manager, threadHead?.engine ?? job.engine) } : {}),
       }
     })
-    .post('/api/jobs/:id/reply', async ({ params, body, set }) => {
+    .post('/api/jobs/:id/reply', async ({ params, body, set, request }) => {
       const payload = body as { message?: unknown } | null
       const message = typeof payload?.message === 'string' ? payload.message.trim() : ''
       if (message === '') {
@@ -651,6 +666,10 @@ export function jobsRoutes(manager: JobManager, resolver: EngineResolver, option
 
       const threadHead = manager.getJob(rootId)
       const isChat = parent.purpose === 'chat' || threadHead?.purpose === 'chat'
+      if (isChat && (await principalOf(request)) !== null) {
+        set.status = 403
+        return { error: BOTS_ASK_ONLY }
+      }
       if (isChat && threadIsRunning(chain)) {
         const branching = (body as { from?: unknown } | null)?.from
         if (branching !== undefined) {
@@ -832,7 +851,11 @@ export function jobsRoutes(manager: JobManager, resolver: EngineResolver, option
         },
       })
     })
-    .post('/api/jobs/:id/undo', async ({ params, body, set }) => {
+    .post('/api/jobs/:id/undo', async ({ params, body, set, request }) => {
+      if (notOwnChat(await principalOf(request), manager.getJob(params.id), params.id)) {
+        set.status = 403
+        return { error: OWN_CHAT_ONLY }
+      }
       const toolUseId = typeof (body as { toolUseId?: unknown } | null)?.toolUseId === 'string' ? String((body as { toolUseId: string }).toolUseId) : ''
       if (toolUseId === '') {
         set.status = 400
@@ -900,8 +923,12 @@ export function jobsRoutes(manager: JobManager, resolver: EngineResolver, option
       }
       return { items: queue.list(threadRootOf(job)) }
     })
-    .delete('/api/jobs/:id/queue/:itemId', async ({ params, set }) => {
+    .delete('/api/jobs/:id/queue/:itemId', async ({ params, set, request }) => {
       const job = manager.getJob(params.id)
+      if (notOwnChat(await principalOf(request), job, params.id)) {
+        set.status = 403
+        return { error: OWN_CHAT_ONLY }
+      }
       if (job === undefined || !(await queue.remove(threadRootOf(job), params.itemId))) {
         set.status = 404
         return { error: 'queued message not found' }
@@ -926,7 +953,11 @@ export function jobsRoutes(manager: JobManager, resolver: EngineResolver, option
       }
       return result.job
     })
-    .post('/api/jobs/:id/permission', async ({ params, body, set }) => {
+    .post('/api/jobs/:id/permission', async ({ params, body, set, request }) => {
+      if ((await principalOf(request)) !== null) {
+        set.status = 403
+        return { error: PEOPLE_ONLY }
+      }
       const payload = body as { requestId?: unknown; decision?: unknown } | null
       const requestId = typeof payload?.requestId === 'string' ? payload.requestId : ''
       const decision = payload?.decision

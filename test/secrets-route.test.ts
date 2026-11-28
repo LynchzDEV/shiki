@@ -7,6 +7,7 @@ import type { Elysia } from 'elysia'
 
 import { createApp } from '../server/index'
 import { configPath } from '../server/secrets'
+import { turnToken } from '../server/turn-tokens'
 
 const TOKEN = 'zai-token-must-never-be-echoed'
 
@@ -192,5 +193,21 @@ describe('POST /api/secrets', () => {
     const response = await app.handle(post({ bind: '0.0.0.0:7788', confirmAnyInterface: true }))
     expect(response.status).toBe(400)
     expect(await response.json()).toEqual({ error: 'nothing to update' })
+  })
+})
+
+describe('turn tokens', () => {
+  test('a bot turn token cannot reveal or rotate the API token', async () => {
+    const before = (await (await app.handle(new Request('http://localhost/api/secrets/api-token/reveal', { method: 'POST' }))).json()) as { apiToken: string }
+    const headers = { authorization: `Bearer ${turnToken(crypto.randomUUID(), before.apiToken)}` }
+    for (const path of ['/api/secrets/api-token/reveal', '/api/secrets/api-token/rotate']) {
+      const response = await app.handle(new Request(`http://localhost${path}`, { method: 'POST', headers }))
+      expect(response.status).toBe(403)
+      expect(await response.json()).toEqual({ error: "Bots can't read or change the cockpit's secrets." })
+    }
+    expect((await app.handle(new Request('http://localhost/api/secrets', { method: 'POST', headers: { ...headers, 'content-type': 'application/json' }, body: JSON.stringify({ zaiAuthToken: TOKEN }) }))).status).toBe(403)
+    const after = await app.handle(new Request('http://localhost/api/secrets/api-token/reveal', { method: 'POST' }))
+    expect(after.status).toBe(200)
+    expect(((await after.json()) as { apiToken: string }).apiToken).toBe(before.apiToken)
   })
 })

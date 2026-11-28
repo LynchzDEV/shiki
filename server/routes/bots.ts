@@ -9,6 +9,7 @@ import { engineSupportsResume, type EngineResolver } from '../jobs-engine-iface'
 import { PolicyError, effectiveTools, powerTag, readPolicy, setAccess, setReadProjects, type Access, type Policy } from '../tool-policy'
 import { MAX_TERMINAL_PINS, TERMINAL_PIN_KEY, TOO_MANY_TERMINALS } from '../terminal-pin-key'
 import { botChatStart, realHome } from './jobs'
+import { BOTS_ASK_ONLY, OWN_ASKS_LOCKED, turnPrincipal, type TurnPrincipal } from '../turn-tokens'
 
 const OWNER = 'owner'
 const NOT_FOUND = 'bot not found'
@@ -45,6 +46,12 @@ async function entryFor(bot: Bot, store: ReturnType<typeof createBotStore>, poli
 function botsWithChats(manager: JobManager): Set<string> {
   const roots = manager.listJobs().filter(job => job.purpose === 'chat' && job.threadRoot === job.id && job.deletedAt === undefined && job.ephemeral !== true)
   return new Set(roots.map(root => root.bot ?? SHIKIDAN_BOT.id))
+}
+
+function changesOwnAsks(principal: TurnPrincipal | 'invalid', manager: JobManager, stored: Bot, body: Record<string, unknown>): boolean {
+  if (principal !== 'invalid' && (manager.getJob(principal.chatId)?.bot ?? SHIKIDAN_BOT.id) !== stored.id) return false
+  const canAskChanged = body.canAsk !== undefined && JSON.stringify(body.canAsk) !== JSON.stringify(stored.canAsk)
+  return canAskChanged || (body.botsCanAsk !== undefined && body.botsCanAsk !== stored.botsCanAsk)
 }
 
 function newBotId(): string {
@@ -91,9 +98,11 @@ export function botsRoutes(manager: JobManager, resolver: EngineResolver, knownD
       if (saved.kind === 'personal') await recordRecentBot(PHASE1_ROLE, saved.id).catch((error: unknown) => console.error(`recent bots not saved: ${error instanceof Error ? error.message : String(error)}`))
       return { bot: (await entries([saved]))[0] }
     })
-    .put('/api/bots/:id', async ({ params, body, set }) => {
+    .put('/api/bots/:id', async ({ params, body, set, request }) => {
       const stored = await store().get(params.id)
       if (stored === null) { set.status = 404; return { error: NOT_FOUND } }
+      const principal = await turnPrincipal(request, manager.getJob)
+      if (principal !== null && changesOwnAsks(principal, manager, stored, typeof body === 'object' && body !== null ? body as Record<string, unknown> : {})) { set.status = 403; return { error: OWN_ASKS_LOCKED } }
       const merged: Record<string, unknown> = { ...stored, ...(stored.kind === 'personal' ? { tools: toolSwitches(stored) } : {}), ...(typeof body === 'object' && body !== null ? body : {}) }
       const kind = stored.kind !== 'personal' && (merged.kind === 'preset' || merged.kind === 'general') ? merged.kind : stored.kind
       if (stored.kind === 'preset' && kind === 'general' && (await store().list()).some(other => other.kind === 'personal' && other.presetId === stored.id)) { set.status = 400; return { error: STAYS_PRESET } }
@@ -139,7 +148,8 @@ export function botsRoutes(manager: JobManager, resolver: EngineResolver, knownD
         return { error: error instanceof ZodError ? error.issues[0]?.message ?? POLICY_SHAPE : error.message }
       }
     })
-    .post('/api/bots/test', async ({ body, set }) => {
+    .post('/api/bots/test', async ({ body, set, request }) => {
+      if ((await turnPrincipal(request, manager.getJob)) !== null) { set.status = 403; return { error: BOTS_ASK_ONLY } }
       const payload = (typeof body === 'object' && body !== null ? body : {}) as Record<string, unknown>
       if (typeof payload.message !== 'string' || payload.message.trim() === '') { set.status = 400; return { error: 'message is required' } }
       const draft = await validateBotInput(payload.draft, { id: TEST_BOT_ID, ownerId: OWNER }, store(), realHome)

@@ -117,3 +117,31 @@ Still open after round 2: the other four K8 details (Kind can switch between pre
 - Q15 (coordinator decision): Shiki's sidebar row shows the General badge like any general bot, now that Shiki is a general bot.
 - Q16 (coordinator decision, was a build call): with Shiki a general bot, an install with no presets has no Presets section, so the empty My bots card says "Make one with New bot, or start a chat with a bot below." and has no Browse presets button, which had nothing to go to.
 - Q17 (review 2, C-1): Previews run on their own only for bots with web access; others get Run preview (owner default, 2026-11-28). A preview can send data out through an image or by navigating itself, which only a turn that could already reach the web may do unasked. Web access is the turn's own effective web tool, after the role's and the bot's limits, recorded on the turn when it starts, and an old turn with no record counts as no web. Build call, not part of the ruling: only "Allowed" counts; "Ask" counts as no web, because an Ask turn needs the owner's OK for every web call and an unasked preview would skip that. Run preview renders that one block with the same sandbox and CSP, and nothing is remembered.
+
+## Owner requirements, 2026-11-28: phase 2
+
+The owner's phase 2 requirements, the answers to the eight questions ("yes"), and the coordinator's rulings. They win over the spec and the drawings where they differ.
+
+- **R1** A bot can't act as its owner. Bot turns stop carrying the owner's API token; each turn gets its own token, which the server refuses for starting chats, replying in chats, test chats, permission answers and secrets.
+- **R2** A bot-to-bot conversation is hidden from every list. The owner's chat shows one small card that opens it.
+- **R3** Each pair of an owner's chat and an asked bot is its own conversation that keeps its context.
+- **R4** Only bots on the asker's Can ask list, with their Bots switch on and shared with the chat owner's role, can be asked. Asks first applies inside an ask.
+- **R5** Bots are told to reach other bots only through the ask tool.
+
+| # | Question | Answer built |
+|---|---|---|
+| Q1 | Nested streaming card or a small card? | One small card with the nested card's header row (tile, name, kind pill, Answering…, Stop). The question box, streamed answer and footnote live only in the opened conversation. |
+| Q2 | "Starts fresh" copy | Bots hint: `Any bot can ask these. Each chat keeps its own thread with them.` Can ask subtitle: `Bots it may ask mid-chat. They see only its questions, never this chat.` No footnote. |
+| Q3 | Shiki's ask list | Shiki may ask every bot that takes questions from bots and is shared with the chat owner's role; its Can ask section shows them on, read-only. |
+| Q4 | Which bots can be asked (changed by the owner) | Any preset or general bot whose Bots switch is on and that is shared with the chat owner's role. The switch shows for presets too and defaults off for them; general bots keep their default. |
+| Q5 | Asks first card | The existing permission card, titled with the bot's name. The pink card comes with Slack posting in phase 4. |
+| Q6 | The same bot asked again in a later turn | A new card in that turn, counting that turn's messages. Both cards open the same conversation. |
+| Q7 | Where the conversation opens | In the chat area, read-only, with Back to chat. |
+| Q8 | Test chats and asking | Test chats can't ask other bots in this phase. |
+
+Coordinator decisions:
+- **C1** An asked preset's card shows the bot's usual roster kind pill: none for a preset. No new style.
+- **C2** Personal bots can't be asked by other bots.
+- **C3** Asks first inside an ask is proven in phase 2 with Full access bots plus unit and fake-bridge tests; the live member check moves to phase 3.
+- **C4** A spike with real Claude Code and Codex checks the tool before any code (passed, 2026-11-28).
+- **C5** Turn tokens are principals that carry the chat owner and role, and ask threads record their owner. The asked bot runs with that owner's role.

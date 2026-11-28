@@ -1,6 +1,8 @@
 import { Elysia } from 'elysia'
 
 import { requireLocal } from '../auth'
+import type { JobRecord } from '../jobs'
+import { SECRETS_PEOPLE_ONLY, turnPrincipal } from '../turn-tokens'
 import {
   type PublicSecretsView,
   publicView,
@@ -85,9 +87,14 @@ export async function applyPatch(
   return { ok: true, view: await currentView() }
 }
 
-export function secretsRoutes(webhookCleared: () => Promise<void>): Elysia {
+export function secretsRoutes(webhookCleared: () => Promise<void>, getJob: (id: string) => JobRecord | undefined = () => undefined): Elysia {
   return new Elysia()
     .onBeforeHandle(requireLocal)
+    .onBeforeHandle(async ({ request, set }) => {
+      if (request.method === 'GET' || (await turnPrincipal(request, getJob)) === null) return
+      set.status = 403
+      return { error: SECRETS_PEOPLE_ONLY }
+    })
     .get('/api/secrets', () => currentView())
     .post('/api/secrets', async ({ body, set }) => {
       const patch = (body ?? {}) as SecretsPatch
