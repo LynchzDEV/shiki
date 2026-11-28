@@ -197,6 +197,8 @@ async function stopReply(): Promise<void> {
 type QueuedItem = { id: string; text: string; queuedAt: number }
 const queued = $('queued')
 function paintQueue(items: QueuedItem[]): void {
+  const ids = new Set(items.map(item => item.id))
+  for (const row of messages.querySelectorAll<HTMLElement>(':scope > .pending')) if (ids.has(row.dataset.awaits ?? '')) row.remove()
   const signature = items.map(item => item.id).join()
   if (queued.dataset.sig === signature) return
   queued.dataset.sig = signature
@@ -1023,7 +1025,8 @@ function paint(turns: Turn[], project: string | null): void {
     } else if (patchReply(reply, turn)) grew = true
     ordered.push(reply)
   }
-  ordered.push(...messages.querySelectorAll<HTMLElement>(':scope > .pending'))
+  const painted = new Set(turns.map(turn => turn.id))
+  ordered.push(...[...messages.querySelectorAll<HTMLElement>(':scope > .pending')].filter(row => !painted.has(row.dataset.awaits ?? '')))
   const reordered = ordered.some((node, index) => messages.children[index] !== node) || messages.children.length !== ordered.length
   if (reordered) messages.replaceChildren(...ordered)
   if (detail !== null && !detail.link.isConnected) closeDetail(false)
@@ -1280,7 +1283,7 @@ async function sendMessage(prompt: string, images: string[] = []): Promise<void>
     const draft = pendingRow(prompt, images)
     messages.replaceChildren(draft); setRunning(true); toBottom()
     await startChat(prompt, images)
-    if (root) { draft.remove(); return }
+    if (root) { awaitTurn(draft, root); return }
     setRunning(false)
     messages.replaceChildren(...messages.querySelectorAll('.chat-error'))
     restoreComposer(prompt, images)
@@ -1308,9 +1311,16 @@ async function sendMessage(prompt: string, images: string[] = []): Promise<void>
   paintComposerBanner()
   if (result.status !== 202 && typeof result.data.id === 'string') storeLeaf(result.data.id)
   if (result.status !== 202) setRunning(true)
+  const awaited = result.status === 202 ? (result.data.item as { id?: unknown } | undefined)?.id : result.data.id
+  if (typeof awaited === 'string') pending.dataset.awaits = awaited
   await refresh()
-  pending.remove()
+  if (typeof awaited !== 'string') pending.remove()
   toBottom()
+}
+
+function awaitTurn(row: HTMLElement, id: string): void {
+  row.dataset.awaits = id
+  if ([...messages.querySelectorAll<HTMLElement>(':scope > [data-turn]')].some(node => node.dataset.turn === id)) row.remove()
 }
 
 function replyChoices(): { model?: string; permissionMode?: string } {

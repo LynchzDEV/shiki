@@ -166,11 +166,35 @@ test('a failed send drops the pending row, shows the error and gives the text ba
 test('a queued send drops the pending row once the queued row shows', async () => {
   message().value = ''
   chats['c-idle']!.queue = [{ id: 'q-1', text: 'After this one', queuedAt: 1 }]
-  answerReply = async () => Response.json({ ok: true, queued: true, id: 'q-1' }, { status: 202 })
+  answerReply = async () => Response.json({ queued: true, item: { id: 'q-1', text: 'After this one', queuedAt: 1 } }, { status: 202 })
   await send('After this one')
   await flush()
   expect(pendingRows()).toHaveLength(0)
   expect([...doc.querySelectorAll('#queued .queued-row .user-message')].map(row => row.textContent)).toEqual(['After this one'])
+})
+
+test('a queued send keeps its pending row until a newer refresh paints the queued row, with no gap', async () => {
+  await openChat('c-live')
+  const slow = deferred()
+  answerReply = () => slow.promise
+  await send('Then summarise it')
+  const openFirst = gate('c-live')
+  chats['c-live']!.queue = [{ id: 'q-2', text: 'Then summarise it', queuedAt: 2 }]
+  slow.resolve(Response.json({ queued: true, item: { id: 'q-2', text: 'Then summarise it', queuedAt: 2 } }, { status: 202 }))
+  await flush()
+  const openSecond = gate('c-live')
+  sources.at(-1)!.onmessage!({ data: JSON.stringify({ type: 'assistant', message: { content: [{ type: 'text', text: 'Chapter one.' }] } }) })
+  await sleep(200)
+  openFirst()
+  await flush(20)
+  expect(pendingRows().map(row => row.querySelector('.user-message')?.textContent)).toEqual(['Then summarise it'])
+  expect(doc.querySelectorAll('#queued .queued-row')).toHaveLength(0)
+  openSecond()
+  await flush(20)
+  expect(pendingRows()).toHaveLength(0)
+  expect([...doc.querySelectorAll('#queued .queued-row .user-message')].map(row => row.textContent)).toEqual(['Then summarise it'])
+  delete chats['c-live']!.queue
+  delete threadGates['c-live']
 })
 
 test('a send refused because the bot is gone drops the pending row', async () => {
