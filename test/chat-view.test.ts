@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test'
 import { join } from 'node:path'
-import { TOOLS_SHOWN_INLINE, chatBot, chatModeChoice, chatSignal, costText, foldLine, settledLine, toolFold, turnStatus, filterSlashCommands, historyAction, historyDay, historyLabel, historyOpen, mentionMarks, mentionToken, parseAgentReport, runningLabel, slashQuery, stepText, teamRows, titleFrom, turnTime, turnsFrom } from '../client/chat-view'
+import { TOOLS_SHOWN_INLINE, chatBot, chatModeChoice, chatSignal, costText, foldLine, settledLine, toolFold, turnStatus, filterSlashCommands, headStatus, historyAction, historyDay, historyLabel, historyOpen, mentionMarks, mentionToken, parseAgentReport, runningLabel, slashQuery, stepText, teamRows, titleFrom, turnTime, turnsFrom } from '../client/chat-view'
 
 // Own process: client/shell.ts and chat.ts bind to the shell markup when they load, so they need their own DOM and module cache.
 test('bot header, tool cards, Blocked card and the unavailable notice in an open chat (own process)', () => {
@@ -62,6 +62,26 @@ describe('turn steps and running label', () => {
     const [, running] = turnsFrom(thread as never, jobs as never)
     expect(runningLabel({ ...running!, text: '', started: 1000 }, 5000)).toBe('Thinking · 4s')
     expect(runningLabel({ ...running!, text: 'Hi', started: 1000 }, 5000)).toBe('Writing · 4s')
+  })
+})
+
+describe('chat header status', () => {
+  const ask = (state: string) => ({ role: 'assistant', kind: 'permission', jobId: 't2', requestId: 'r1', toolName: 'WebSearch', title: 'Grill wants to search the web', description: '', command: null, target: null, plan: null, suppressAlways: false, state })
+  const turns = (extra: unknown[] = []) => turnsFrom([...thread, ...extra] as never, jobs as never)
+
+  test('a running turn with a pending permission waits for your OK in the soft tone', () => {
+    expect(headStatus(turns([ask('pending')]), 9000)).toEqual({ text: 'Waiting for your OK', tone: 'waiting' })
+  })
+
+  test('a running turn without a pending permission is answering in the accent tone', () => {
+    expect(headStatus(turns(), 9000)).toEqual({ text: 'Answering…', tone: 'live' })
+    expect(headStatus(turns([ask('allow_once')]), 9000)).toEqual({ text: 'Answering…', tone: 'live' })
+  })
+
+  test('a settled chat shows the last turn\'s line, and an empty chat shows nothing', () => {
+    const settled = turnsFrom(thread.slice(0, 3) as never, jobs as never)
+    expect(headStatus(settled, 9000)).toEqual({ text: 'Answered · read 1 file', tone: 'settled' })
+    expect(headStatus([], 9000)).toEqual({ text: '', tone: 'settled' })
   })
 })
 

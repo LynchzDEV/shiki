@@ -4,7 +4,7 @@ import { PHONE_QUERY, copyButton, enterIntent, errorText, getJson, postJson, rea
 import { type LaunchProvider } from './shell-launch'
 import { POWER, botCardParts, readFeed, type BotAsk, type BotLook, type BotsFeed } from './bot-picker'
 import { createOutcomeStrip } from './outcome-strip'
-import { BOT_GONE, SHIKIDAN_BOT_ID, chatBot, foldLine, toolFold, turnStatus, type ChatBot, chatModeChoice, chatSignal, costText, filterSlashCommands, historyAction, historyDay, historyLabel, historyOpen, mentionMarks, mentionToken, parseAgentReport, runningLabel, slashQuery, teamRows, titleFrom, turnTime, turnsFrom, type AgentJob, type ChatCommand, type HistoryItem, type PermissionView, type TeamRow, type ThreadMessage, type Turn, type TurnJob } from './chat-view'
+import { BOT_GONE, SHIKIDAN_BOT_ID, chatBot, foldLine, toolFold, turnStatus, type ChatBot, chatModeChoice, chatSignal, costText, filterSlashCommands, headStatus, historyAction, historyDay, historyLabel, historyOpen, mentionMarks, mentionToken, parseAgentReport, runningLabel, slashQuery, teamRows, titleFrom, turnTime, turnsFrom, type AgentJob, type ChatCommand, type HistoryItem, type PermissionView, type TeamRow, type ThreadMessage, type Turn, type TurnJob } from './chat-view'
 import { ansiHtml, capOutput, type ToolCard, type ToolCardKind } from './tool-cards'
 import { collectRowStates, rowScrollOf, setRowScroll, trackRowScroll, type RowState } from './tool-row-scroll'
 import { createLiveFeed, steadyLiveText, type LiveFeed } from './live-text'
@@ -93,8 +93,8 @@ function paintNotice(bot: ChatBot | null): void {
 function paintHead(): void {
   const bot = shownBot()
   const live = shownTurns.some(turn => turn.running)
-  const last = shownTurns.at(-1)
-  const status = bot?.unavailable ? 'No longer available' : live ? 'Thinking…' : last === undefined ? '' : turnStatus(last, Date.now())
+  const heading = headStatus(shownTurns, Date.now())
+  const status = bot?.unavailable ? 'No longer available' : heading.text
   const chats = bot === null ? 0 : botChats.filter(chat => chat.bot === bot.id).length
   const signature = JSON.stringify([bot, status, chats, phone.matches])
   if (signature === headSignature) return
@@ -107,7 +107,7 @@ function paintHead(): void {
   $('chat-head-name').textContent = bot.name
   const line = $('chat-head-status')
   line.textContent = status
-  line.dataset.tone = bot.unavailable ? 'gone' : live ? 'live' : 'settled'
+  line.dataset.tone = bot.unavailable ? 'gone' : heading.tone
   $('chat-head-about').replaceChildren(...aboutParts(bot))
   const button = $('chat-chats')
   button.hidden = chats === 0

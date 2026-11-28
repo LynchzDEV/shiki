@@ -43,7 +43,9 @@ const threads: Record<string, unknown[]> = {
 const ranTool = (jobId: string, index: number) => ({ role: 'assistant', kind: 'tool', jobId, title: 'Read', detail: `notes/${index}.md`, input: JSON.stringify({ file_path: `/work/notes/${index}.md` }), result: 'ok', resultIsError: false })
 const blockedTool = (jobId: string) => ({ role: 'assistant', kind: 'tool', jobId, title: 'Bash', detail: 'rm -rf build', input: JSON.stringify({ command: 'rm -rf build' }), result: 'Blocked: Shikidan can’t delete files here.', resultIsError: true })
 threads['c-fold'] = [prompt('c-fold', 'Read my notes.'), ...[1, 2, 3, 4, 5].map(index => ranTool('c-fold', index)), blockedTool('c-fold'), { role: 'assistant', kind: 'text', jobId: 'c-fold', text: 'Read them all.' }]
-threads['c-three'] = [prompt('c-three', 'Read three notes.'), ...[1, 2, 3].map(index => ranTool('c-three', index)), blockedTool('c-three'), { role: 'assistant', kind: 'text', jobId: 'c-three', text: 'Done.' }]
+roots['c-wait'] = { ...root('c-wait', 'grill'), status: 'running', endedAt: null }
+threads['c-wait'] = [prompt('c-wait', 'Search the web for rival pricing.'), { role: 'assistant', kind: 'permission', jobId: 'c-wait', requestId: 'r1', toolName: 'WebSearch', title: 'Biz grill bot wants to search the web', description: '', command: null, target: null, plan: null, suppressAlways: false, state: 'pending' }]
+threads['c-three'] =[prompt('c-three', 'Read three notes.'), ...[1, 2, 3].map(index => ranTool('c-three', index)), blockedTool('c-three'), { role: 'assistant', kind: 'text', jobId: 'c-three', text: 'Done.' }]
 const chatItem = (id: string, title: string, botId: string, updatedAt: number) => ({ kind: 'chat', id, title, updatedAt, project: null, bot: botId, running: false, agents: [] })
 const historyItems = [chatItem('c-grill', 'Pricing page objections', 'grill', Date.now() - 60_000), chatItem('c-grill-2', 'Grill the Q3 pitch', 'grill', Date.now() - 3_600_000), chatItem('c-old', 'Old chat', 'shikidan', Date.now() - 7_200_000), chatItem('c-churn', 'Churn reasons', 'churn', Date.now() - 9_000_000)]
 const requests: Array<{ url: string; method: string; body: Record<string, unknown> }> = []
@@ -378,6 +380,12 @@ test('opening an unavailable chat never shows the composer', async () => {
   watch.disconnect()
   expect(shown).not.toContain(true)
   expect(composer.hidden).toBe(true)
+})
+
+test('a pending permission makes the header wait for your OK in the soft tone', async () => {
+  await openChat('c-wait')
+  expect(byId('chat-head-status').textContent).toBe('Waiting for your OK')
+  expect(byId('chat-head-status').dataset.tone).toBe('waiting')
 })
 
 test('moving from one row menu to another keeps the deferred repaint waiting', async () => {

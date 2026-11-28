@@ -674,6 +674,7 @@ body[data-live="true"] #agents > .activity-empty, body[data-live="true"] #agents
 #chat-head-name { font-size: 18px; font-weight: 700; letter-spacing: -.2px; color: var(--text-strong); white-space: nowrap; }
 #chat-head-status { font-size: 12.5px; color: var(--muted); white-space: nowrap; }
 #chat-head-status[data-tone="live"] { color: var(--accent); }
+#chat-head-status[data-tone="waiting"] { color: var(--text-soft); }
 #chat-head-status[data-tone="gone"] { color: var(--danger); }
 .chat-head-l2 { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; font-size: 12.5px; color: var(--text-soft); }
 .chat-head-l2:empty { display: none; }

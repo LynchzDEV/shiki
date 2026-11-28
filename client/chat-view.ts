@@ -141,6 +141,16 @@ export function turnStatus(turn: Turn, now: number): string {
   return settledLine(turn.cards)
 }
 
+export type HeadStatus = { text: string; tone: 'live' | 'waiting' | 'settled' }
+
+export function headStatus(turns: readonly Turn[], now: number): HeadStatus {
+  const running = turns.filter(turn => turn.running)
+  if (running.some(turn => turn.permissions.some(permission => permission.state === 'pending'))) return { text: 'Waiting for your OK', tone: 'waiting' }
+  if (running.length > 0) return { text: 'Answering…', tone: 'live' }
+  const last = turns.at(-1)
+  return { text: last === undefined ? '' : turnStatus(last, now), tone: 'settled' }
+}
+
 export const TOOLS_SHOWN_INLINE = 3
 
 export function toolFold(turn: Turn): { folded: ToolCard[]; inline: ToolCard[] } {
