@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
 import { main, type MainDeps } from '../cli/shiki'
+import { externalText } from '../server/connectors/catalog'
 
 let configDir: string
 
@@ -154,5 +155,53 @@ describe('shiki connectors', () => {
     const github = harness()
     expect(await main(['connectors', 'disconnect', 'github', '--yes'], github.deps)).toBe(0)
     expect(github.out()).toBe('Disconnected GitHub. Also delete the token on GitHub.\n')
+  })
+})
+
+describe('shiki apps', () => {
+  const POSTED = externalText('slack', '#sales', 'Posted to #sales in Slack: https://x')
+
+  test('shiki apps approve posts once and prints what was sent', async () => {
+    const h = harness(() => Response.json({ state: 'posted', result: POSTED }))
+    expect(await main(['apps', 'approve', 'ap-1'], h.deps)).toBe(0)
+    expect(h.calls).toEqual([{ method: 'POST', path: '/api/apps/approvals/ap-1', body: { decision: 'post' } }])
+    expect(h.out()).toBe('Posted to #sales in Slack: https://x\n')
+  })
+
+  test('shiki apps skip skips', async () => {
+    const h = harness(() => Response.json({ state: 'skipped' }))
+    expect(await main(['apps', 'skip', 'ap-1'], h.deps)).toBe(0)
+    expect(h.calls).toEqual([{ method: 'POST', path: '/api/apps/approvals/ap-1', body: { decision: 'skip' } }])
+    expect(h.out()).toBe('Not posted.\n')
+  })
+
+  test('a failed post exits 1 with the reason, and a test chat says nothing was sent', async () => {
+    const failed = harness(() => Response.json({ state: 'failed', error: 'Slack is signed out.' }))
+    expect(await main(['apps', 'approve', 'ap-1'], failed.deps)).toBe(1)
+    expect(failed.err()).toContain('Sending failed: Slack is signed out.')
+    const test = harness(() => Response.json({ state: 'test' }))
+    expect(await main(['apps', 'approve', 'ap-1'], test.deps)).toBe(0)
+    expect(test.out()).toBe('Test chat: nothing was sent.\n')
+  })
+
+  test('shiki apps approve --edit opens the card text in $EDITOR and sends the edit', async () => {
+    const editor = join(configDir, 'editor.sh')
+    await Bun.write(editor, '#!/bin/sh\ngrep -q "Acme is at 38 seats" "$1" && printf "Edited\\n" > "$1"\n')
+    await Bun.$`chmod +x ${editor}`
+    const h = harness((call) => {
+      if (call.method === 'GET') return Response.json({ items: [{ key: 'approval:job-1:ap-1', kind: 'approval', title: 'Biz research wants to: Post to #sales in Slack', detail: 'Acme is at 38 seats', command: 'shiki apps approve ap-1', chatId: 'c1', jobId: 'job-1', requestId: 'ap-1', createdAt: 1 }] })
+      return Response.json({ state: 'posted', result: POSTED })
+    })
+    h.deps.env.EDITOR = editor
+    expect(await main(['apps', 'approve', 'ap-1', '--edit'], h.deps)).toBe(0)
+    expect(h.calls).toEqual([{ method: 'GET', path: '/api/attention', body: undefined }, { method: 'POST', path: '/api/apps/approvals/ap-1', body: { decision: 'post', text: 'Edited' } }])
+  })
+
+  test('--edit on a request that is not waiting says so and sends nothing', async () => {
+    const h = harness(() => Response.json({ items: [] }))
+    h.deps.env.EDITOR = 'true'
+    expect(await main(['apps', 'approve', 'ap-9', '--edit'], h.deps)).toBe(1)
+    expect(h.err()).toContain('Nothing is waiting under ap-9.')
+    expect(h.calls.map(call => call.method)).toEqual(['GET'])
   })
 })

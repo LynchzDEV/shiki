@@ -1,3 +1,7 @@
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+
 import { segment } from '../client'
 import { arg, emit, flag, oneOf, records, stringOpt, UsageError, type Command, type Context, type OptionSpec } from '../command'
 import { cell, table } from '../format'
@@ -114,6 +118,54 @@ async function disconnect(ctx: Context): Promise<void> {
   emit(ctx, result, () => `Disconnected ${nameOf(id)}.${id === 'github' ? ' Also delete the token on GitHub.' : ''}\n`)
 }
 
+const fencedBody = (text: string): string => {
+  const lines = text.split('\n')
+  const end = lines.indexOf('</external>')
+  return lines[0]?.startsWith('<external ') && end > 0 ? lines.slice(1, end).join('\n') : text
+}
+
+async function waitingText(ctx: Context, id: string): Promise<string> {
+  const item = records(await ctx.client.get('/api/attention'), 'items').find(entry => entry.kind === 'approval' && String(entry.key).endsWith(`:${id}`))
+  if (item === undefined) throw new Error(`Nothing is waiting under ${id}.`)
+  return String(item.detail ?? '')
+}
+
+async function edited(ctx: Context, text: string): Promise<string> {
+  const dir = await mkdtemp(join(tmpdir(), 'shiki-approval-'))
+  const file = join(dir, 'approval.txt')
+  try {
+    await writeFile(file, `${text}\n`)
+    const editor = ctx.env.VISUAL ?? ctx.env.EDITOR ?? 'vi'
+    const exit = await Bun.spawn(['sh', '-c', `${editor} "$1"`, 'sh', file], { stdin: 'inherit', stdout: 'inherit', stderr: 'inherit' }).exited
+    if (exit !== 0) throw new Error(`The editor exited with ${exit}; nothing was sent.`)
+    return (await readFile(file, 'utf8')).replace(/\r?\n$/, '')
+  } finally {
+    await rm(dir, { recursive: true, force: true })
+  }
+}
+
+function answerText(answer: unknown): string {
+  const result = isRecord(answer) ? answer : {}
+  switch (result.state) {
+    case 'posted': return `${fencedBody(String(result.result ?? 'Posted.'))}\n`
+    case 'skipped': return 'Not posted.\n'
+    case 'test': return 'Test chat: nothing was sent.\n'
+    default: throw new Error(`Sending failed: ${String(result.error ?? result.state)}`)
+  }
+}
+
+async function approve(ctx: Context): Promise<void> {
+  const id = arg(ctx, 'id')
+  const text = flag(ctx, 'edit') ? await edited(ctx, await waitingText(ctx, id)) : undefined
+  const answer = await ctx.client.post(`/api/apps/approvals/${segment(id)}`, { decision: 'post', ...(text === undefined ? {} : { text }) })
+  emit(ctx, answer, () => answerText(answer))
+}
+
+async function skip(ctx: Context): Promise<void> {
+  const answer = await ctx.client.post(`/api/apps/approvals/${segment(arg(ctx, 'id'))}`, { decision: 'skip' })
+  emit(ctx, answer, () => answerText(answer))
+}
+
 const ROLES_OPTION: Record<string, OptionSpec> = { roles: { type: 'string', description: 'roles that get the connector: biz,po,dev (default: none)', placeholder: 'LIST' } }
 
 export const connectorCommands: Command[] = [
@@ -127,4 +179,6 @@ export const connectorCommands: Command[] = [
   { path: ['connectors', 'slack-manifest'], summary: 'Print the Slack app manifest', run: manifest },
   { path: ['connectors', 'drives'], args: ['name...'], summary: 'Limit Google Drive to these shared drives', run: drives },
   { path: ['connectors', 'disconnect'], args: ['id'], summary: 'Revoke and forget a connector token (needs --yes)', options: { yes: { type: 'boolean', description: 'confirm' } }, run: disconnect },
+  { path: ['apps', 'approve'], args: ['id'], summary: 'Post a connector write that waits for an OK', options: { edit: { type: 'boolean', description: 'edit the text in $EDITOR first' } }, run: approve },
+  { path: ['apps', 'skip'], args: ['id'], summary: 'Skip a connector write that waits for an OK', run: skip },
 ]

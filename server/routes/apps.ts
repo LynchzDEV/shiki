@@ -130,6 +130,6 @@ export function appsRoutes(deps: AppsDeps) {
       if (approval.approver !== null && principal.userId !== approval.approver) return failed(set, 403, `Only ${await firstNameOf(approval.approver) ?? 'the person who asked'} can answer this.`)
       const decided = await approvals.decide(approval.id, parsed.data.decision, parsed.data.text)
       if ('refused' in decided) return failed(set, decided.refused, decided.error)
-      return { state: decided.state, ...(decided.error === undefined ? {} : { error: decided.error }) }
+      return { state: decided.state, ...(decided.result === undefined ? {} : { result: decided.result }), ...(decided.error === undefined ? {} : { error: decided.error }) }
     })
 }
