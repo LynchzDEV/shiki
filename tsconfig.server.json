@@ -20,6 +20,8 @@
     "server/ownership.ts",
     "server/removed-users.ts",
     "server/routes/auth.ts",
+    "server/routes/terminals.ts",
+    "server/routes/users.ts",
     "server/sessions.ts",
     "server/team-mode.ts",
     "server/team.ts",

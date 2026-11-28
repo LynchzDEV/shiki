@@ -70,7 +70,7 @@ function seesTerminal(request: Request, terminal: { owner?: string } | undefined
 const TERMINALS_OFF = 'Terminals are off for your role.'
 const terminalAllowed = async (roleOf: (request: Request) => Role, request: Request) => mayOpenTerminal(roleOf(request), await readPolicy())
 
-function terminalApi(registry: TerminalRegistry, helpers: TerminalHelpers): Elysia {
+function terminalApi(registry: TerminalRegistry, helpers: TerminalHelpers) {
   const find = helpers.find ?? findOriginalFile
   const save = helpers.save ?? saveDroppedCopy
   const sessionsFor = helpers.listSessions ?? listSessions
@@ -229,7 +229,7 @@ function terminalApi(registry: TerminalRegistry, helpers: TerminalHelpers): Elys
     })
 }
 
-function terminalSocket(registry: TerminalRegistry, roleOf: (request: Request) => Role): Elysia {
+function terminalSocket(registry: TerminalRegistry, roleOf: (request: Request) => Role) {
   const detachers = new Map<string, () => void>()
 
   function detach(key: string): void {
@@ -297,5 +297,5 @@ function terminalSocket(registry: TerminalRegistry, roleOf: (request: Request) =
 }
 
 export function terminalsRoutes(registry: TerminalRegistry, helpers: TerminalHelpers = {}): Elysia {
-  return new Elysia().use(terminalApi(registry, helpers)).use(terminalSocket(registry, helpers.roleOf ?? defaultRoleOf))
+  return new Elysia().use(terminalApi(registry, helpers)).use(terminalSocket(registry, helpers.roleOf ?? defaultRoleOf)) as unknown as Elysia
 }
