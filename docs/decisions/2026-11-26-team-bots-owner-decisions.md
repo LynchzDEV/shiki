@@ -145,3 +145,39 @@ Coordinator decisions:
 - **C3** Asks first inside an ask is proven in phase 2 with Full access bots plus unit and fake-bridge tests; the live member check moves to phase 3.
 - **C4** A spike with real Claude Code and Codex checks the tool before any code (passed, 2026-11-28).
 - **C5** Turn tokens are principals that carry the chat owner and role, and ask threads record their owner. The asked bot runs with that owner's role.
+
+### Named projects, 2026-11-28
+
+The owner: "The project is 'project', not dir. User will tell which are what. I hate to config the dir since one feature touches many dirs."
+
+The approved model: a project is a name the owner picks ("KlangTech", "MoNi"), a short description, and the git repos it covers. Projects are made once in bot settings and shared by many bots; a bot lists project names. The owner never types or sees a folder path. Shikidan finds the repos under Chat home, and each bot is told its projects and where their repos live.
+
+- D1 Storage: one file per project at `<configDir>/projects/<id>.json` (folder `0o700`, written atomically, read through zod); a bad file is skipped with one log line.
+- D2 Shape: `{ id, name, description, repos, updatedAt? }`; name 1–40 characters on one line, unique ignoring case; description up to 200 on one line; 1–50 repos stored as real paths.
+- D3 Ids: `proj-` plus 8 characters of a random UUID; renaming changes only the name.
+- D4 Bots reference ids: `Bot.projects` holds project ids; a personal bot copies its preset's ids that still exist; a preset or general bot with an unknown id is refused.
+- D5 Migration: at startup, under a PID lock, every folder a bot lists becomes a project named after the folder; files are backed up first, written in the order backup, projects, tool policy, bots, so a crash at any step recovers; later starts do nothing.
+- D6 Role grants: `readProjects` holds project ids; an old folder grant maps to every project whose repos all sit under it, so a grant never widens.
+- D7 Effective projects: admin gets the bot's projects; a member role gets the bot's projects its grant lists; their repos feed the guard, the start folder and the prompt.
+- D8 Resolution: each turn resolves a bot's project ids to repos that exist, sit under home, aren't home, aren't hidden and aren't Shikidan's config folder.
+- D9 Prompt: one module builds the `## Projects` block, so every prompt takes it with a one-line call.
+- D10 Discovery: repos are found under Chat home, three folders down, skipping hidden folders, `node_modules`, `vendor` and links, with caps on repos, folders and time.
+- D11 Missing repos: a repo that no longer resolves stays in the project and shows "No longer exists" until the owner unticks it.
+- D12 Removing a project takes it off every bot and role, after a confirm that names them (the CLI needs `--yes`).
+- D13 Adding repos to a project that bots use, or that a role may read, asks first and names those bots and roles.
+- D14 A new repo must be an absolute folder under home, not home, not hidden, not the config folder, with a `.git` entry.
+- D15 Projects are made only in bot settings (New project, Manage projects) and with `shiki projects`; Tools and access only picks which a role may read.
+- D16 The bot feed carries project ids, project names, whether any repo resolves, and ids no longer in the store.
+- D17 Folder-based helpers are removed: `reposIn`, `missingProjects`, `projectFolders` and the guarded folder line.
+- D18 A chat's recorded project stays its start folder, so project memory doesn't change.
+- D19 A Full access bot's prompt ends with its projects and the line that they come before the Project section; its edit line limits edits to its projects' repos.
+- D20 Change to Q12: the out-of-projects refusal is now "Blocked: <bot> can only open files in its projects. Pass a repo folder from your Projects list as the path." It names no folder, and the guarded prompt's folder line moves into the `## Projects` block.
+- D21 An asked bot (team bots phase 2) gets its projects block too.
+
+Owner questions, answered "yes" (the defaults stand):
+1. Removing a project that bots use takes it off those bots after a confirm that names them.
+2. Adding repos to a shared project asks first, naming every bot that gains them and every role that can read them.
+3. Only Chat home is scanned, three folders down; widen Chat home to see more.
+4. The description is optional, up to 200 characters, and its hint says bots read it.
+5. Parts the design doesn't draw are built from existing components only.
+6. Migration makes one project per folder; the owner merges them later.
