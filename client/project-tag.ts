@@ -10,7 +10,6 @@ const SHIKIDAN_PROJECT_KEY = 'skd.chat.shikidanProject'
 const NO_PROJECT = 'No project'
 const HIDDEN: Tag = { kind: 'hidden' }
 
-
 function tagFor(bot: PickerBot | null, chosen: string | null, gone: ReadonlySet<string>): Tag {
   if (bot === null) return HIDDEN
   if (bot.id === SHIKIDAN_BOT_ID) {
