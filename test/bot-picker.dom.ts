@@ -352,6 +352,21 @@ test('quiet:pick-bot preselects that bot', () => {
   expect(toasts).toEqual(['Hidden helper is no longer available', 'Old helper is no longer available', 'This bot is no longer available'])
 })
 
+test('the recent pills show on the generic New chat only, not on a new chat opened for one bot', async () => {
+  const { startChat } = await import('../client/sidebar')
+  const pills = byId('recent-bots')
+  newChat()
+  expect(pills.hidden).toBe(false)
+  startChat('biz-grill')
+  expect(chipName()).toBe('Biz grill bot')
+  expect(pills.hidden).toBe(true)
+  sendBots({ ...feed, recent: ['review-buddy', 'dev-builder'] })
+  expect(pills.hidden).toBe(true)
+  newChat()
+  expect(pills.hidden).toBe(false)
+  sendBots(feed)
+})
+
 test('a bot removed while the list is open disappears with a toast', () => {
   chip().click()
   sendBots({ ...feed, bots: bots.filter(entry => entry.id !== 'test-triage') })

@@ -131,6 +131,7 @@ export function initBotPicker(): void {
   let held: string | null = null
   let inChat = false
   let chatBot: string | null = null
+  let forBot = false
   let names = new Map<string, string>()
 
   const provider = (engine: string): string => names.get(engine) ?? providerName(engine)
@@ -184,7 +185,7 @@ export function initBotPicker(): void {
   function paintPills(): void {
     const bots = listed()
     const recent = (feed?.recent ?? []).slice(0, RECENT_PILLS).flatMap(id => bots.filter(bot => bot.id === id))
-    pills.hidden = bots.length < 2 || recent.length === 0
+    pills.hidden = forBot || bots.length < 2 || recent.length === 0
     const all = tag('button', 'recent-all')
     all.type = 'button'
     all.innerHTML = `All bots${icon('chevron-icon')}`
@@ -337,7 +338,7 @@ export function initBotPicker(): void {
     feed = next
     if (isOpen()) for (const bot of before) if (!isListed(bot.id)) toast(`${bot.name} is no longer available`)
     if (isListed(held)) picked = held
-    else if (held !== null) goneToast(held)
+    else if (held !== null) { goneToast(held); forBot = false }
     held = null
     if (!isListed(picked)) picked = defaultPick()
     paintChip()
@@ -400,6 +401,7 @@ export function initBotPicker(): void {
   addEventListener('quiet:new-chat', () => {
     inChat = false
     chatBot = null
+    forBot = false
     close(false)
     if (feed !== null) picked = defaultPick()
     paintChip()
@@ -408,6 +410,7 @@ export function initBotPicker(): void {
   addEventListener('quiet:pick-bot', (event) => {
     const id = (event as CustomEvent<{ botId?: unknown }>).detail?.botId
     if (typeof id !== 'string') return
+    forBot = feed === null || isListed(id)
     if (feed === null) held = id
     else if (isListed(id)) pick(id)
     else goneToast(id)

@@ -106,3 +106,4 @@ Still open after round 2: the other four K8 details (Kind can switch between pre
 ### Owner requests, 2026-11-28 evening
 
 - No streaming caret: a reply grows without the 2px accent bar after its text. The owner read it as a thick purple line under "Thinking". The chat design may draw a caret; this is an owner decision, not a design match.
+- The recent bot pills and "All bots" show only on the generic New chat (the sidebar's New chat button and its shortcut). A new chat opened for one bot (its sidebar row's Chat, a bot row with no conversation yet, the Bots screen's Chat) hides the row, since the bot chip already names the bot. The owner: "why open bot chat still suggestion the bots to talk to?" Design 01 frame 1E draws the pills on the new-chat screen; this narrows it, an owner decision.
