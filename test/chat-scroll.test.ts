@@ -12,7 +12,7 @@ const CHAT = 'c-live'
 const OTHER = 'c-two'
 const chart = { role: 'assistant', kind: 'text', jobId: 'c-chart', text: 'Here:\n\n```html\n<!doctype html><h1>Sales</h1>\n```' }
 const threadOf = (id: string, preview: boolean) => ({
-  messages: [...(preview ? [{ role: 'user', kind: 'prompt', jobId: 'c-chart', ts: 900, text: 'Chart sales' }, chart] : []), { role: 'user', kind: 'prompt', jobId: id, ts: 1000, text: 'Write a long story' }],
+  messages: [...(preview ? [{ role: 'user', kind: 'prompt', jobId: 'c-chart', ts: 900, text: 'Chart sales', web: true }, chart] : []), { role: 'user', kind: 'prompt', jobId: id, ts: 1000, text: 'Write a long story' }],
   versions: {}, branchPoints: [], running: true, live: { jobId: id, offset: 0, partial: false },
 })
 const jobsOf = (id: string, preview: boolean) => ({ jobs: [...(preview ? [{ id: 'c-chart', threadRoot: id, purpose: 'chat', engine: 'claude', cwd: '/tmp', label: 'chart', status: 'done', startedAt: 900, endedAt: 950 }] : []), { id, threadRoot: id, purpose: 'chat', engine: 'claude', cwd: '/tmp', label: 'story', status: 'running', startedAt: 1000, endedAt: null }] })

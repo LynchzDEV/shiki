@@ -55,7 +55,7 @@ describe('the server refuses what an HTML preview frame asks of it (real Chromiu
       '```html', `<!doctype html><script>location.href = '${origin}/api/bots?via=frame'</script>`, '```',
       '```html', `<!doctype html><script>location.href = 'http://outside.test:${outside!.port}/attack'</script>`, '```',
     ].join('\n')
-    const thread = { messages: [{ role: 'user', kind: 'prompt', jobId: CHAT, ts: 1000, text: 'pages' }, { role: 'assistant', kind: 'text', jobId: CHAT, text }], versions: {}, branchPoints: [], running: false, live: null }
+    const thread = { messages: [{ role: 'user', kind: 'prompt', jobId: CHAT, ts: 1000, text: 'pages', web: true }, { role: 'assistant', kind: 'text', jobId: CHAT, text }], versions: {}, branchPoints: [], running: false, live: null }
     const jobs = { jobs: [{ id: CHAT, threadRoot: CHAT, purpose: 'chat', engine: 'claude', cwd: '/tmp', label: 'pages', status: 'done', startedAt: 1000, endedAt: 2000 }] }
     const browser = await (await import('playwright')).chromium.launch({ headless: true, executablePath: chromiumPath, args: ['--host-resolver-rules=MAP outside.test 127.0.0.1'] })
     try {

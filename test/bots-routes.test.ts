@@ -711,6 +711,26 @@ describe('POST /api/bots/test', () => {
     expect(calls[1]!.toolGuard).toMatchObject({ tools: { read: 'allowed', edit: 'off', web: 'allowed' }, projects: [await realpath(repo)] })
   })
 
+  test('each turn records whether it had web access, from its effective tools, and the thread shows it', async () => {
+    const manager = createJobManager()
+    const app = buildApp(manager, capture([]))
+    expect((await send(app, 'PUT', '/api/policy', { role: 'biz', tool: 'web', access: 'off' })).status).toBe(200)
+    const shared = botFields({ roles: ['admin', 'biz'], tools: { read: true, edit: false, web: true } })
+    const { id } = (await (await send(app, 'POST', '/api/bots/test', { draft: shared, message: 'one', cwd: repo, role: 'biz' })).json()) as { id: string }
+    expect(manager.getJob(id)?.web).toBe(false)
+    await waitUntil(() => manager.getJob(id)?.status !== 'running')
+    const reply = (await (await send(app, 'POST', `/api/jobs/${id}/reply`, { message: 'two', draft: shared, role: 'admin' })).json()) as { id: string }
+    expect(manager.getJob(reply.id)?.web).toBe(true)
+    const store = createBotStore()
+    await store.save(storedBot({ id: 'webby', tools: { read: true, edit: false, web: true } }))
+    await store.save(storedBot({ id: 'quiet', tools: { read: true, edit: false, web: false } }))
+    for (const [bot, web] of [['webby', true], ['quiet', false], ['shikidan', true]] as const) {
+      const chat = (await (await send(app, 'POST', '/api/jobs', { purpose: 'chat', bot, engine: 'claude', cwd: repo, prompt: 'hi' })).json()) as { id: string }
+      const thread = (await (await send(app, 'GET', `/api/jobs/${chat.id}/thread`)).json()) as { messages: Array<{ kind: string; web?: boolean }> }
+      expect(thread.messages[0], bot).toMatchObject({ kind: 'prompt', web })
+    }
+  })
+
   test('a Full-access bot with web off cannot search the web', async () => {
     const calls: EngineResolverParams[] = []
     const manager = createJobManager()

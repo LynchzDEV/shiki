@@ -74,6 +74,7 @@ export type JobRecord = {
   titleLocked?: boolean
   source?: 'user' | 'agent'
   edit?: boolean
+  web?: boolean
   stoppedAt?: number
   landedAt?: number
   reportedAt?: number | null
@@ -743,14 +744,14 @@ export function createJobManager(options: JobManagerOptions = {}): JobManager {
     })
   }
 
-  function chatRecordFields(params: CreateJobParams, edit: boolean | undefined): Partial<JobRecord> {
+  function chatRecordFields(params: CreateJobParams, edit: boolean | undefined, web: boolean): Partial<JobRecord> {
     const isChat = params.purpose === 'chat'
     return {
       ...(params.chatId ? { chatId: params.chatId } : {}),
       ...(params.chatId && !params.workflowRunId ? { reportedAt: null } : {}),
       ...(params.chatTurn ? { chatTurn: params.chatTurn } : {}),
       ...(params.reason ? { reason: params.reason } : {}),
-      ...(isChat ? { edit: edit ?? false, source: params.source ?? 'user' } : {}),
+      ...(isChat ? { edit: edit ?? false, web, source: params.source ?? 'user' } : {}),
       ...(isChat && params.threadRoot === undefined ? { project: params.project ?? null, titleLocked: false, bot: params.bot ?? SHIKIDAN_BOT_ID } : {}),
       ...(params.ephemeral || jobs.get(params.threadRoot ?? params.chatId ?? '')?.ephemeral ? { ephemeral: true as const } : {}),
     }
@@ -880,7 +881,7 @@ export function createJobManager(options: JobManagerOptions = {}): JobManager {
       ...(params.prevTurnId === undefined ? {} : { prevTurnId: params.prevTurnId }),
       ...(params.versionOf === undefined ? {} : { versionOf: params.versionOf }),
       ...(params.branchFrom === undefined ? {} : { branchFrom: params.branchFrom }),
-      ...chatRecordFields(params, chatContext.edit),
+      ...chatRecordFields(params, chatContext.edit, turn?.web === true),
       ...(params.workflowRunId ? { workflowRunId: params.workflowRunId, workflowNodeId: params.workflowNodeId, workflowAttempt: params.workflowAttempt } : {}),
     }
     sessionScans.set(id, '')

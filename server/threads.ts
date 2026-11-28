@@ -14,7 +14,7 @@ export type ThreadMessagePermission = {
 }
 
 export type ThreadMessage =
-  | { role: 'user'; kind: 'prompt'; jobId: string; ts: number; text: string; images?: string[] }
+  | { role: 'user'; kind: 'prompt'; jobId: string; ts: number; text: string; images?: string[]; web: boolean }
   | { role: 'assistant'; kind: 'thinking'; jobId: string; text: string; partial?: true }
   | { role: 'assistant'; kind: 'text'; jobId: string; text: string; partial?: true }
   | {
@@ -90,7 +90,7 @@ const baseName = (path: string): string => path.replace(/\/+$/, '').split('/').p
 
 export function jobMessages(job: JobRecord, log: string): ThreadMessage[] {
   const turn: ThreadMessage[] = [
-    { role: 'user', kind: 'prompt', jobId: job.id, ts: job.startedAt, text: job.prompt, ...(job.images && job.images.length > 0 ? { images: job.images.map((image) => baseName(image.path)) } : {}) },
+    { role: 'user', kind: 'prompt', jobId: job.id, ts: job.startedAt, text: job.prompt, ...(job.images && job.images.length > 0 ? { images: job.images.map((image) => baseName(image.path)) } : {}), web: job.web === true },
   ]
   for (const event of parseThread(log)) {
     const message = eventToMessage(event, job.id)

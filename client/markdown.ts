@@ -45,9 +45,21 @@ function wrapCodeCard(pre: HTMLElement, lang: string | undefined): HTMLElement {
   return card
 }
 
-function wrapHtmlPreview(pre: HTMLElement): void {
+type HtmlPreview = 'auto' | 'click'
+
+function wrapHtmlPreview(pre: HTMLElement, mode: HtmlPreview): void {
   const card = wrapCodeCard(pre, 'html')
   card.querySelector('.code-lang')!.textContent = 'HTML'
+  if (mode === 'auto') return addPreview(card, pre)
+  const run = document.createElement('button')
+  run.type = 'button'
+  run.className = 'text-button preview-run'
+  run.textContent = 'Run preview'
+  run.onclick = () => { run.remove(); addPreview(card, pre) }
+  card.querySelector('.copy-button')!.before(run)
+}
+
+function addPreview(card: HTMLElement, pre: HTMLElement): void {
   const frame = document.createElement('div')
   frame.className = 'html-frame'
   const page = document.createElement('iframe')
@@ -73,7 +85,7 @@ function wrapHtmlPreview(pre: HTMLElement): void {
   show(false)
 }
 
-export function renderMarkdown(source: string, options: { htmlPreview?: boolean } = {}): DocumentFragment {
+export function renderMarkdown(source: string, options: { htmlPreview?: HtmlPreview } = {}): DocumentFragment {
   const html = marked.parse(source, { gfm: true, async: false })
   const fragment = DOMPurify.sanitize(html, {
     RETURN_DOM_FRAGMENT: true,
@@ -85,7 +97,7 @@ export function renderMarkdown(source: string, options: { htmlPreview?: boolean 
   for (const pre of fragment.querySelectorAll<HTMLElement>('pre')) {
     const lang = /language-([\w+-]+)/.exec(pre.querySelector('code')?.className ?? '')?.[1]
     if (lang) pre.dataset.lang = lang
-    if (options.htmlPreview && lang === 'html') wrapHtmlPreview(pre)
+    if (options.htmlPreview !== undefined && lang === 'html') wrapHtmlPreview(pre, options.htmlPreview)
     else wrapCodeCard(pre, lang)
   }
   for (const link of fragment.querySelectorAll('a')) {

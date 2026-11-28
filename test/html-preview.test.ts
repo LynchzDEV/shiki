@@ -41,7 +41,7 @@ describe('an HTML preview in real Chromium', () => {
     await writeFile(entry, `import { renderMarkdown } from ${JSON.stringify(join(import.meta.dir, '../client/markdown'))}
 addEventListener('message', event => { (window as unknown as { probe: unknown }).probe = event.data })
 const md = document.createElement('div')
-md.append(renderMarkdown(new URLSearchParams(location.search).get('reply') ?? '', { htmlPreview: true }))
+md.append(renderMarkdown(new URLSearchParams(location.search).get('reply') ?? '', { htmlPreview: 'auto' }))
 document.body.append(md)
 `)
     const built = await Bun.build({ entrypoints: [entry], target: 'browser' })

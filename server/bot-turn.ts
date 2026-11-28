@@ -13,7 +13,7 @@ const SHIKI_LEAD = 'Help people use the app: make and edit bots, find out why so
 const SHIKI_GUIDE = join(repoSkillsDir(), 'shikidan', 'SKILL.md')
 
 export type BotOverrides = { engine: string; model?: string; edit: boolean; worktree: false }
-export type BotTurn = { id: string; bot: ResolvedBot; builtIn: boolean; guard: ToolGuard | null; overrides: BotOverrides }
+export type BotTurn = { id: string; bot: ResolvedBot; builtIn: boolean; guard: ToolGuard | null; overrides: BotOverrides; web: boolean }
 
 export async function resolveBotTurn(dir: string, botId: string, cwd: string, draft?: Bot, role: Role = PHASE1_ROLE): Promise<BotTurn | null> {
   const store = createBotStore(dir)
@@ -22,13 +22,14 @@ export async function resolveBotTurn(dir: string, botId: string, cwd: string, dr
   const policy = await readPolicy(dir)
   const builtIn = draft === undefined && botId === SHIKIDAN_BOT_ID
   const turnBot = builtIn ? { ...bot, instructions: await shikiInstructions() } : bot
+  const tools = effectiveTools(bot, role, policy)
   const overrides = {
     engine: bot.engine,
     ...(bot.model === null ? {} : { model: bot.model }),
-    edit: effectiveTools(bot, role, policy).edit !== 'off',
+    edit: tools.edit !== 'off',
     worktree: false as const,
   }
-  return { id: botId, bot: turnBot, builtIn, guard: toolGuardFor(bot, role, policy, cwd), overrides }
+  return { id: botId, bot: turnBot, builtIn, guard: toolGuardFor(bot, role, policy, cwd), overrides, web: tools.web === 'allowed' }
 }
 
 export async function shikiInstructions(file = SHIKI_GUIDE): Promise<string> {

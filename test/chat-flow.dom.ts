@@ -13,13 +13,16 @@ type Chat = { thread: unknown[]; jobs: unknown[]; running?: boolean; live?: { jo
 type Deferred = { promise: Promise<Response>; resolve: (response: Response) => void }
 
 const feed = { bots: [{ id: 'shikidan', name: 'Shiki', description: '', kind: 'general', presetId: null, look: { kind: 'mochi', palette: 'lilac' }, engine: 'claude', model: null, projects: [], canAsk: [], instructions: '', tools: { read: true, edit: true, web: true }, power: 'full', usable: true, unavailable: null }], recent: [], lastBotId: 'shikidan', removed: [] }
-const prompt = (jobId: string, text: string) => ({ role: 'user', kind: 'prompt', jobId, ts: 1000, text })
+const prompt = (jobId: string, text: string, web?: boolean) => ({ role: 'user', kind: 'prompt', jobId, ts: 1000, text, ...(web === undefined ? {} : { web }) })
+const chart = (jobId: string) => ({ role: 'assistant', kind: 'text', jobId, text: 'Here:\n\n```html\n<!doctype html><h1>Sales</h1>\n```' })
 const job = (id: string, root: string, status: string) => ({ id, threadRoot: root, purpose: 'chat', engine: 'claude', cwd: '/work', label: id, status, startedAt: 1000, endedAt: status === 'running' ? null : 2000 })
 const chats: Record<string, Chat> = {
   'c-live': { thread: [prompt('c-live', 'Write a long story')], jobs: [job('c-live', 'c-live', 'running')], running: true, live: { jobId: 'c-live', offset: 0, partial: false } },
   'c-idle': { thread: [prompt('c-idle', 'Plan the release'), { role: 'assistant', kind: 'text', jobId: 'c-idle', text: 'Here is the plan.' }], jobs: [job('c-idle', 'c-idle', 'done')] },
   'c-gone': { thread: [prompt('c-gone', 'Hi')], jobs: [job('c-gone', 'c-gone', 'done')] },
-  'c-chart': { thread: [prompt('c-chart', 'Chart sales'), { role: 'assistant', kind: 'text', jobId: 'c-chart', text: 'Here:\n\n```html\n<!doctype html><h1>Sales</h1>\n```' }], jobs: [job('c-chart', 'c-chart', 'done')] },
+  'c-chart': { thread: [prompt('c-chart', 'Chart sales', true), chart('c-chart')], jobs: [job('c-chart', 'c-chart', 'done')] },
+  'c-chart-no-web': { thread: [prompt('c-chart-no-web', 'Chart sales', false), chart('c-chart-no-web')], jobs: [job('c-chart-no-web', 'c-chart-no-web', 'done')] },
+  'c-chart-old': { thread: [prompt('c-chart-old', 'Chart sales'), chart('c-chart-old')], jobs: [job('c-chart-old', 'c-chart-old', 'done')] },
   'c-chart-live': { thread: [prompt('c-chart-live', 'Chart sales')], jobs: [job('c-chart-live', 'c-chart-live', 'running')], running: true, live: { jobId: 'c-chart-live', offset: 0, partial: false } },
 }
 const deferred = (): Deferred => { let resolve: (response: Response) => void = () => {}; const promise = new Promise<Response>(done => { resolve = done }); return { promise, resolve } }
@@ -331,6 +334,19 @@ test('an html block in a finished reply shows as a sandboxed preview', async () 
   const frame = liveReply().querySelector('.md iframe')
   expect(frame?.getAttribute('sandbox')).toBe('allow-scripts')
   expect((frame as HTMLIFrameElement).srcdoc).toContain('<h1>Sales</h1>')
+})
+
+test('a reply from a turn without web access, or from an old turn, waits for Run preview, then shows exactly one preview', async () => {
+  for (const chat of ['c-chart-no-web', 'c-chart-old']) {
+    await openChat(chat)
+    expect(liveReply().querySelector('iframe'), chat).toBeNull()
+    const run = liveReply().querySelector<HTMLButtonElement>('.code-head .preview-run')
+    expect(run?.textContent, chat).toBe('Run preview')
+    run!.click()
+    expect(liveReply().querySelectorAll('.md iframe'), chat).toHaveLength(1)
+    expect(liveReply().querySelector('.md iframe')!.getAttribute('sandbox')).toBe('allow-scripts')
+    expect(liveReply().querySelector('.preview-run')).toBeNull()
+  }
 })
 
 test('a new turn leaves an earlier preview in place, so its frame never reloads', async () => {

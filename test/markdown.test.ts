@@ -91,7 +91,7 @@ describe('HTML previews in finished replies', () => {
   const page = '<!doctype html><h1>Sales</h1><script>document.title = "x"</script>'
   const preview = (source: string): HTMLElement => {
     const host = document.createElement('div')
-    host.append(renderMarkdown(source, { htmlPreview: true }))
+    host.append(renderMarkdown(source, { htmlPreview: 'auto' }))
     return host
   }
 
@@ -127,6 +127,22 @@ describe('HTML previews in finished replies', () => {
     const plain = render(`\`\`\`html\n${page}\n\`\`\``)
     expect(plain.querySelector('iframe')).toBeNull()
     expect(plain.querySelector('.code-lang')!.textContent).toBe('html')
+  })
+
+  test('on click, an html block is a code card with Run preview, which renders this block\'s preview once', () => {
+    const host = document.createElement('div')
+    host.append(renderMarkdown(`\`\`\`html\n${page}\n\`\`\`\n\n\`\`\`html\n<p>two</p>\n\`\`\``, { htmlPreview: 'click' }))
+    const [first, second] = [...host.querySelectorAll<HTMLElement>('.code-card')]
+    expect(host.querySelector('iframe')).toBeNull()
+    expect(first!.querySelector<HTMLElement>('pre.md-code')!.hidden).toBe(false)
+    const run = first!.querySelector<HTMLButtonElement>('.code-head .preview-run')!
+    expect([run.textContent, run.classList.contains('text-button')]).toEqual(['Run preview', true])
+    run.click()
+    expect(host.querySelectorAll('iframe')).toHaveLength(1)
+    const frame = first!.querySelector('iframe')!
+    expect([frame.getAttribute('sandbox'), frame.srcdoc]).toEqual(['allow-scripts', `<!doctype html>${CSP}${page}\n`])
+    expect([...first!.querySelectorAll('.code-head button')].map(button => button.textContent)).toEqual(['Code', 'Copy'])
+    expect(second!.querySelector('.preview-run')).not.toBeNull()
   })
 
   test('raw HTML in the reply text itself still never becomes a frame', () => {

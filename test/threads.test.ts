@@ -262,13 +262,21 @@ describe('assembleThread', () => {
       jobId: 'a',
       ts: 100,
       text: 'say alpha',
+      web: false,
     })
     expect(messages[7]?.text).toBe('what word did you say?')
   })
 
+  test('a prompt says whether its turn had web access, and an old job without the flag had none', async () => {
+    const [withWeb] = jobMessages(job({ id: 'a', web: true }), '')
+    const [old] = jobMessages(job({ id: 'b' }), '')
+    expect(withWeb).toMatchObject({ kind: 'prompt', web: true })
+    expect(old).toMatchObject({ kind: 'prompt', web: false })
+  })
+
   test('a job with an empty log contributes only its user turn', async () => {
     const messages = await assembleThread([job({ id: 'a', prompt: 'hi' })], async () => '')
-    expect(messages).toEqual([{ role: 'user', kind: 'prompt', jobId: 'a', ts: 1_000, text: 'hi' }])
+    expect(messages).toEqual([{ role: 'user', kind: 'prompt', jobId: 'a', ts: 1_000, text: 'hi', web: false }])
   })
 
   test('a tool message carries its input and result through to the client', async () => {
