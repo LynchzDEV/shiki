@@ -1857,6 +1857,14 @@ describe('chats run with a bot', () => {
     expect(job).toMatchObject({ bot: 'shikidan', project: await realpath(repo) })
   })
 
+  test.each(['shikidan', 'shiki'])('a chat with the built-in bot as %s and no folder starts in Chat home, or asks for one', async (name) => {
+    const job = (await (await buildApp(createJobManager(), capture([]), () => [join(repo, 'a'), join(repo, 'b')]).handle(post('/api/jobs', { purpose: 'chat', bot: name, engine: 'claude', prompt: 'hi' }))).json()) as { bot?: string; cwd?: string }
+    expect(job).toMatchObject({ bot: 'shikidan', cwd: await realpath(repo) })
+    const none = await buildApp(createJobManager(), capture([]), () => []).handle(post('/api/jobs', { purpose: 'chat', bot: name, engine: 'claude', prompt: 'hi' }))
+    expect(none.status).toBe(400)
+    expect(await none.json()).toEqual({ error: 'Set your projects folder in Chat home first.' })
+  })
+
   test('the built-in Shikidan bot refuses a project outside home', async () => {
     const calls: EngineResolverParams[] = []
     const response = await startChat(buildApp(createJobManager(), capture(calls)), { bot: SHIKIDAN_BOT.id, engine: 'claude', project: tmpdir() })

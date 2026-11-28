@@ -25,7 +25,7 @@ import { MAX_MODEL_LENGTH } from '../engines'
 import { lintSpec } from '../spec-lint'
 import { findEditCall, serializeTurnUndo, UNDO_ALREADY, UNDO_CHANGED, UNDO_UNSUPPORTED, undoEditContent } from '../chat-undo'
 import { readRoles } from './roles'
-import { PHASE1_ROLE, SHIKIDAN_BOT_ID, botUsableBy, createBotStore, resolveBot, type ResolvedBot, type Role } from '../bots'
+import { PHASE1_ROLE, SHIKIDAN_BOT_ID, SHIKI_ALIAS, botUsableBy, createBotStore, resolveBot, type ResolvedBot, type Role } from '../bots'
 import { BOT_UNAVAILABLE } from '../bot-turn'
 import { NOT_SHARED_ROLE, isFailure as botInputFailed, testRoleOf, validateBotInput } from '../bot-validation'
 import { autoStart, readPolicy } from '../tool-policy'
@@ -248,14 +248,16 @@ async function botChatFields(payload: Record<string, unknown>, knownDirectories:
   return 'error' in start ? start : { engine: resolved.engine, ...start }
 }
 
+async function chatHomeStart(sentCwd: unknown, knownDirectories: () => string[], home: string): Promise<{ cwd: string } | Failure> {
+  if (typeof sentCwd === 'string' && sentCwd !== '') return { cwd: sentCwd }
+  const chat = chatHome(await readConfig(), knownDirectories(), home)
+  return chat.ok ? { cwd: chat.path } : { status: 400, error: NO_CHAT_HOME }
+}
+
 export async function botChatStart(bot: ResolvedBot, role: Role, sentCwd: unknown, knownDirectories: () => string[]): Promise<{ cwd: string; project?: string } | Failure> {
   const home = await realHome()
   const start = await autoStart(bot, role, await readPolicy(), home)
-  if (start === undefined) {
-    if (typeof sentCwd === 'string' && sentCwd !== '') return { cwd: sentCwd }
-    const chat = chatHome(await readConfig(), knownDirectories(), home)
-    return chat.ok ? { cwd: chat.path } : { status: 400, error: NO_CHAT_HOME }
-  }
+  if (start === undefined) return chatHomeStart(sentCwd, knownDirectories, home)
   const check = await validateWorkspaceCwd(start, home, { requireGit: false })
   if (!check.ok) return { status: 400, error: plainFolderError(check.error) }
   return { cwd: check.path, project: check.path }
@@ -435,7 +437,15 @@ export function jobsRoutes(manager: JobManager, resolver: EngineResolver, option
     .post('/api/jobs', async ({ body, set }) => {
       const payload = body as (Partial<CreateJobParams> & Record<string, unknown>) | null
       const isChat = payload?.purpose === 'chat'
-      if (isChat && payload.bot !== undefined && payload.bot !== SHIKIDAN_BOT_ID) {
+      if (isChat && payload.bot === SHIKI_ALIAS) payload.bot = SHIKIDAN_BOT_ID
+      if (isChat && payload.bot === SHIKIDAN_BOT_ID) {
+        const start = await chatHomeStart(payload.cwd, knownDirectories, await realHome())
+        if (isFailure(start)) {
+          set.status = start.status
+          return { error: start.error }
+        }
+        payload.cwd = start.cwd
+      } else if (isChat && payload.bot !== undefined) {
         const botFields = await botChatFields(payload, knownDirectories)
         if (isFailure(botFields)) {
           set.status = botFields.status

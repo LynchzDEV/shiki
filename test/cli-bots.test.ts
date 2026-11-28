@@ -204,10 +204,10 @@ describe('shiki bots', () => {
     expect(h.out()).toBe('Bot bot-1 removed.\n')
   })
 
-  test.each(['bot-1', 'shikidan'])('bots chat with %s sends purpose chat, the bot and its engine, never the shell\'s folder', async (id) => {
-    const h = harness((call) => (call.method === 'GET' ? Response.json({ bot: { ...BOT, id } }) : Response.json({ id: 'job-4', status: 'running' })))
+  test.each([['bot-1', 'bot-1'], ['shikidan', 'shikidan'], ['shiki', 'shikidan']])('bots chat with %s sends purpose chat, the bot %s and its engine, never the shell\'s folder', async (id, sent) => {
+    const h = harness((call) => (call.method === 'GET' ? Response.json({ bot: { ...BOT, id: sent } }) : Response.json({ id: 'job-4', status: 'running' })))
     expect(await main(['bots', 'chat', id, 'hello'], { ...h.deps, cwd: '/w' })).toBe(0)
-    expect(h.calls[1]).toEqual({ method: 'POST', path: '/api/jobs', body: { purpose: 'chat', bot: id, engine: 'claude', prompt: 'hello' } })
+    expect(h.calls[1]).toEqual({ method: 'POST', path: '/api/jobs', body: { purpose: 'chat', bot: sent, engine: 'claude', prompt: 'hello' } })
     expect(h.out()).toBe(`Chat job-4 started with ${id}. Follow it with: shiki job follow job-4\n`)
   })
 

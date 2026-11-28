@@ -27,7 +27,8 @@ const DEFAULT_LIMITS = { maxRunMinutes: 5, answersPerDay: 0, generalAsks: 3 }
 const TERMINAL_WARNING = "A Dev terminal can read everything on this machine: other people's chats, saved secrets and the API token. Re-run with --yes."
 
 const isRecord = (value: unknown): value is Json => value !== null && typeof value === 'object' && !Array.isArray(value)
-const botPath = (id: string): string => `/api/bots/${segment(id === 'shiki' ? 'shikidan' : id)}`
+const botId = (id: string): string => id === 'shiki' ? 'shikidan' : id
+const botPath = (id: string): string => `/api/bots/${segment(botId(id))}`
 const botOf = (value: unknown): Json => (isRecord(value) && isRecord(value.bot) ? value.bot : {})
 const strings = (value: unknown): string[] => (Array.isArray(value) ? value.map(String) : [])
 
@@ -238,7 +239,7 @@ async function chatWithBot(ctx: Context): Promise<number> {
   const id = arg(ctx, 'id')
   const prompt = await textArg(ctx, 'prompt')
   const bot = await savedBot(ctx, id)
-  const job = await ctx.client.post('/api/jobs', { purpose: 'chat', bot: id, engine: bot.engine, prompt })
+  const job = await ctx.client.post('/api/jobs', { purpose: 'chat', bot: botId(id), engine: bot.engine, prompt })
   const chatId = String(isRecord(job) ? job.id : '')
   if (!flag(ctx, 'follow')) {
     emit(ctx, job, () => `Chat ${chatId} started with ${id}. Follow it with: shiki job follow ${chatId}\n`)

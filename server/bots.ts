@@ -62,6 +62,7 @@ export async function missingProjects(paths: string[]): Promise<string[]> {
 }
 
 export const SHIKIDAN_BOT_ID = 'shikidan'
+export const SHIKI_ALIAS = 'shiki'
 export const SHIKIDAN_BOT: Bot = {
   id: SHIKIDAN_BOT_ID, name: 'Shiki', description: 'Knows all of Shikidan. Makes bots, finds problems, explains anything.', kind: 'general', ownerId: 'system', presetId: null,
   look: { kind: 'mochi', palette: 'lilac' }, engine: 'claude', model: null, allowedModels: [], instructions: '', starters: [],
