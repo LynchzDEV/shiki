@@ -30,6 +30,13 @@ describe('chat home routes', () => {
     expect(put.status).toBe(200)
     expect((await readConfig()).chatHome).toBe(project)
   })
+  test('folders/missing names the folders that no longer exist', async () => {
+    const ask = (body: unknown) => app([]).handle(new Request('http://127.0.0.1:7777/api/folders/missing', local({ method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) })))
+    const reply = await ask({ paths: [project, join(project, 'gone'), 'relative/path'] })
+    expect(await reply.json()).toEqual({ missing: [join(project, 'gone'), 'relative/path'] })
+    expect((await ask({ paths: 'not a list' })).status).toBe(400)
+    expect((await ask({ paths: Array.from({ length: 101 }, () => project) })).status).toBe(400)
+  })
   test('PUT rejects ~, a missing folder and a folder outside $HOME', async () => {
     for (const path of [homedir(), join(project, 'missing'), tmpdir()]) {
       const response = await app([]).handle(new Request('http://127.0.0.1:7777/api/chat/home', local({ method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ path }) })))

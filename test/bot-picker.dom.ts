@@ -112,7 +112,9 @@ beforeAll(async () => {
     if (url === '/api/chat/home') return chatHome()
     if (init?.method === 'POST') {
       const sent = JSON.parse(String(init.body)) as Record<string, unknown>
+      if (url === '/api/folders/missing') return Response.json({ missing: (sent.paths as string[]).filter(path => path.endsWith('/gone')) })
       posts.push({ url, body: sent })
+      if (url === '/api/jobs' && sent.prompt === 'Refuse me') return Response.json({ error: 'Pick one of this bot\'s projects.' }, { status: 400 })
       if (url === '/api/jobs') roots['c-new'] = { id: 'c-new', threadRoot: 'c-new', purpose: 'chat', engine: sent.engine, cwd: sent.cwd, label: 'New', status: 'running', bot: sent.bot ?? 'shikidan', project: sent.project ?? null }
       return Response.json({ id: url === '/api/jobs' ? 'c-new' : 'turn-2' })
     }
@@ -587,4 +589,31 @@ test('with no known projects, Shikidan and a bot with no projects don\'t start: 
   expect(doc.activeElement).toBe(byId('access-home'))
   ;(byId('settings') as HTMLDialogElement).open = false
   chatHome = HOME_SET
+})
+
+test('a start the server refuses keeps its error in the chat and gives the text back', async () => {
+  newChat()
+  chip().click()
+  rowOf('Dev builder').click()
+  await submit('Refuse me')
+  expect(views.at(-1)).toBe('conversation')
+  expect([...doc.querySelectorAll('#messages > *')].map(line => [line.className, line.textContent])).toEqual([['chat-error', 'Pick one of this bot\'s projects.']])
+  expect(message().value).toBe('Refuse me')
+})
+
+test('the Shikidan tag drops a saved or recent folder that no longer exists, so the chat starts with no project', async () => {
+  window.localStorage.setItem('skd.term.recentCwd', JSON.stringify(['/work/gone', '/work/kchat']))
+  window.localStorage.setItem('skd.chat.shikidanProject', '/work/gone')
+  newChat()
+  chip().click()
+  rowOf('Shikidan').click()
+  await flush()
+  expect(tagName()).toBe('No project')
+  tagChip().click()
+  expect(projectRows()).toEqual(['kchat', 'No project'])
+  tagChip().click()
+  const before = posts.length
+  await submit('Hello stale')
+  expect(posts.slice(before).find(post => post.url === '/api/jobs')?.body).not.toHaveProperty('project')
+  expect(window.localStorage.getItem('skd.chat.shikidanProject')).toBeNull()
 })

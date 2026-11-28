@@ -1201,14 +1201,14 @@ async function createChat(start: ChatStart): Promise<void> {
   await refresh()
 }
 
-async function startChat(prompt: string, images: string[]): Promise<'no-chat-home' | undefined> {
+async function startChat(prompt: string, images: string[]): Promise<void> {
   const { bot, project } = askBot()
   if (bot === null) { chatError('Pick a bot to start'); return }
   const start = { bot: bot.id, engine: bot.engine, prompt, images, project }
   if (bot.ownProject) { await createChat({ ...start, cwd: '' }); return }
   const home = await getJson('/api/chat/home')
   if (!home.ok) { chatError(errorText(home)); return }
-  if (home.data.ok !== true) return 'no-chat-home'
+  if (home.data.ok !== true) { messages.append(chatHomeLine()); return }
   await createChat({ ...start, cwd: String(home.data.path) })
 }
 
@@ -1248,12 +1248,11 @@ async function sendMessage(prompt: string, images: string[] = []): Promise<void>
   show('conversation')
   if (!root) {
     messages.replaceChildren(userRow(draftTurn(prompt, images))); setRunning(true); toBottom()
-    const missing = await startChat(prompt, images)
+    await startChat(prompt, images)
     if (root) return
     setRunning(false)
-    messages.replaceChildren(...(missing ? [chatHomeLine()] : []))
+    messages.replaceChildren(...messages.querySelectorAll('.chat-error'))
     restoreComposer(prompt, images)
-    if (!missing) show('welcome')
     return
   }
   const result = await postJson(`/api/jobs/${encodeURIComponent(root)}/reply`, {
