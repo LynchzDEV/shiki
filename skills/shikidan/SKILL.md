@@ -47,9 +47,9 @@ description: Use when the user wants to set up, start, check, configure or opera
 | Human settings | `shiki messages list\|show\|set\|reset` (ClickUp texts), `shiki studio overlay show\|set\|clear` (plugin flow step text). See section 8. |
 | Plugins | `shiki marketplace add <url>`, `shiki plugin catalog`, `shiki plugin add <git url>`, `shiki plugin list`, `shiki plugin settings <id>` |
 | Terminals and history | `shiki terminals`, `shiki terminal new`, `shiki history` |
-| Projects | `shiki projects`, `shiki projects repos`, `shiki projects add <name> --repo <repo>... [--description "<text>"]`, `shiki bots edit <id> --project <name>` |
+| Projects | `shiki projects`, `shiki projects repos`, `shiki projects add <name> --repo <repo>... [--description "<text>"]`, `shiki projects edit <name> [--name <new name>] [--description "<text>"]` |
 
-Before adding repos to a project that bots use, or that a role may read, name those bots and roles to the owner and wait for yes.
+From a bot's turn you can make, rename and describe projects, nothing more. Adding or removing a project's repos, removing a project, and giving a project to a bot are the owner's: tell them to do it in that bot's settings (Manage projects).
 
 Run `shiki` for every command and `shiki <group> --help` for options. Add `--json` when you parse the output (`job follow` prints NDJSON). Exit codes: `0` ok, `1` API error, `2` usage error, `3` unreachable. Target another instance with `--url` or `SKD_URL`. Non-local URLs need `SKD_TOKEN`.
 
