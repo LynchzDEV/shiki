@@ -57,6 +57,7 @@ let readerUntil = 0
 let readerHolds = false
 let readerDragged = false
 let gliding = false
+let pinned = true
 let loaderTimer = 0
 const head = $('chat-head')
 const notice = $('chat-notice')
@@ -949,6 +950,7 @@ function toBottom(behavior: ScrollBehavior = 'smooth'): void {
   stage.scrollTo({ top: stage.scrollHeight, behavior })
   lastTop = stage.scrollTop
   gliding = behavior === 'smooth' && 'onscrollend' in stage
+  pinned = !gliding
 }
 
 const readerActive = (): boolean => readerHolds || performance.now() < readerUntil
@@ -1440,6 +1442,8 @@ export function openChat(id: string): void {
   messages.replaceChildren()
   readerUntil = 0
   readerHolds = false
+  gliding = false
+  pinned = true
   lastTop = stage.scrollTop
   showLoader()
   paintHead()
@@ -1810,12 +1814,14 @@ stage.addEventListener('scroll', () => {
     if (top > lastTop && fromBottom() < 80) stick = true
     else if (top < lastTop && readerActive() && fromBottom() > 1) stick = false
   }
+  if (top !== lastTop) pinned = fromBottom() < 1
   lastTop = top
 }, { passive: true })
 stage.addEventListener('wheel', (event) => { if (event.deltaY < 0) readerInput() }, { passive: true })
-stage.addEventListener('scrollend', () => { gliding = false; if (following()) toBottom('auto') })
+stage.addEventListener('scrollend', () => { if (!gliding) return; gliding = false; if (following()) toBottom('auto') })
+messages.addEventListener('click', () => { pinned = false })
 if (typeof ResizeObserver === 'function') {
-  const keepBottom = new ResizeObserver(() => { if (following() && !gliding) toBottom('auto') })
+  const keepBottom = new ResizeObserver(() => { if (following() && pinned) toBottom('auto') })
   keepBottom.observe(stage)
   keepBottom.observe(messages)
 }

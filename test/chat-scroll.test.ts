@@ -160,14 +160,14 @@ describe('the chat follows a fast stream only while the reader stays at the bott
     expect(await openDone(true)).toBe(plain)
   }, 30_000)
 
-  async function finishedChat(imageDelayMs: number): Promise<Page> {
+  async function finishedChat(imageDelayMs: number, lastReply = `${sentence.repeat(8)}\n\nThat is all.`): Promise<Page> {
     const done = 'c-shot'
     const thread = {
       messages: [
         { role: 'user', kind: 'prompt', jobId: done, ts: 900, text: 'Tell it all' },
         { role: 'assistant', kind: 'text', jobId: done, text: `${sentence.repeat(120)}\n\nThe end.` },
         { role: 'user', kind: 'prompt', jobId: 'j2', ts: 1000, text: 'And this one?', images: ['chart.svg'] },
-        { role: 'assistant', kind: 'text', jobId: 'j2', text: `${sentence.repeat(8)}\n\nThat is all.` },
+        { role: 'assistant', kind: 'text', jobId: 'j2', text: lastReply },
       ],
       versions: {}, branchPoints: [], running: false, live: null,
     }
@@ -202,6 +202,58 @@ describe('the chat follows a fast stream only while the reader stays at the bott
       await page.waitForFunction(() => document.querySelector<HTMLImageElement>('.chat-shot')?.complete === true && document.querySelector<HTMLImageElement>('.chat-shot')!.naturalHeight > 0)
       await sleep(300)
       expect(await gap(page)).toBeGreaterThan(200)
+    } finally {
+      await page.close()
+    }
+  }, 20_000)
+
+  const imageLoaded = (page: Page) => page.waitForFunction(() => document.querySelector<HTMLImageElement>('.chat-shot')?.complete === true && document.querySelector<HTMLImageElement>('.chat-shot')!.naturalHeight > 0)
+
+  test.skipIf(chromiumPath === undefined)('a settled chat moved by something other than the reader, then resized, stays where it was moved', async () => {
+    const page = await finishedChat(0)
+    try {
+      await imageLoaded(page)
+      await sleep(300)
+      expect(await gap(page)).toBeLessThanOrEqual(1)
+      await page.evaluate(() => document.querySelector('[data-turn="c-shot"][data-part="prompt"]')!.scrollIntoView())
+      await sleep(400)
+      await page.setViewportSize({ width: 1000, height: 540 })
+      await sleep(400)
+      expect(await gap(page)).toBeGreaterThan(1000)
+    } finally {
+      await page.close()
+    }
+  }, 20_000)
+
+  test.skipIf(chromiumPath === undefined)('a reader who wheels back down and stops short of the end is not snapped to it', async () => {
+    const page = await finishedChat(0)
+    try {
+      await imageLoaded(page)
+      await sleep(300)
+      await page.mouse.move(500, 300)
+      await page.mouse.wheel(0, -600)
+      await sleep(600)
+      await page.mouse.wheel(0, 560)
+      await sleep(800)
+      const short = await gap(page)
+      expect(short).toBeGreaterThan(20)
+      expect(short).toBeLessThan(80)
+    } finally {
+      await page.close()
+    }
+  }, 20_000)
+
+  test.skipIf(chromiumPath === undefined)('clicking Run preview at the end of a settled chat leaves the card where it was', async () => {
+    const page = await finishedChat(0, 'Here:\n\n```html\n<!doctype html><h1>Sales</h1>\n```')
+    try {
+      await imageLoaded(page)
+      await sleep(300)
+      const head = () => page.evaluate(() => Math.round(document.querySelector('[data-turn="j2"][data-part="reply"] .code-head')!.getBoundingClientRect().top))
+      const before = await head()
+      await page.locator('[data-turn="j2"][data-part="reply"] .preview-run').click()
+      await sleep(500)
+      expect(await page.locator('[data-turn="j2"][data-part="reply"] iframe').count()).toBe(1)
+      expect(Math.abs(await head() - before)).toBeLessThanOrEqual(2)
     } finally {
       await page.close()
     }
