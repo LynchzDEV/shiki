@@ -34,6 +34,7 @@ chat('c-moni', [ask('u3', 'c-moni', 'moni', 'done')])
 chat('c-done', [ask('u4', 'c-done', 'super-dev', 'done')])
 chat('c-fail', [ask('u6', 'c-fail', 'super-dev', 'failed')])
 chat('c-gone', [ask('u7', 'c-gone', 'gone-bot', 'done')])
+chat('c-cli', [{ ...ask('u8', 'c-cli', 'moni', 'done'), askedIn: null }])
 chat('c-perm', [ask('u2', 'c-perm', 'super-dev', 'running', [permission])], true)
 const extras: Record<string, Record<string, unknown>> = {}
 roots['t1'] = { ...root('t1'), bot: 'super-dev', label: 'Asked Super Dev', askChat: 'c-done', askedBy: 'grill' }
@@ -138,6 +139,14 @@ test("a failed ask reads Couldn't answer", async () => {
   await openChat('c-fail')
   expect(card().querySelector('.ask-state')?.textContent).toBe('Couldn’t answer')
   expect(card().querySelector<HTMLElement>('.ask-state')?.dataset.tone).toBe('failed')
+})
+
+test('an ask made from the CLI shows under the newest turn', async () => {
+  await openChat('c-cli')
+  const cards = [...document.querySelectorAll('.ask-card')]
+  expect(cards).toHaveLength(1)
+  expect(cards[0]!.querySelector('.ask-who')?.textContent).toBe('Asked moni bot · 2 messages')
+  expect(cards[0]!.querySelector('.ask-kind')).toBeNull()
 })
 
 test('an ask to a removed bot shows its id', async () => {

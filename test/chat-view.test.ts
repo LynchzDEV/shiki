@@ -130,6 +130,12 @@ describe('asking another bot', () => {
     expect(headStatus([turn], 9000, 'Super Dev', true)).toEqual({ text: 'Waiting for your OK', tone: 'waiting' })
   })
 
+  test('an ask made without an asking turn groups only under the newest turn', () => {
+    const unplaced = [{ ...ask('a1', 'moni', 'done'), askedIn: null }] as never
+    expect(askGroups(unplaced, 'u1')).toEqual([])
+    expect(askGroups(unplaced, 'u1', true).map(group => [group.bot, group.messages])).toEqual([['moni', 2]])
+  })
+
   test('askGroups makes one group per asked bot in a turn', () => {
     const groups = askGroups([ask('a1', 'super-dev', 'done'), ask('a2', 'market-research', 'running'), ask('a3', 'super-dev', 'done'), { ...ask('a4', 'super-dev', 'done'), askedIn: 'u9' }] as never, 'u1')
     expect(groups.map(group => [group.bot, group.thread, group.messages, group.running])).toEqual([['super-dev', 'th-super-dev', 4, false], ['market-research', 'th-market-research', 1, true]])

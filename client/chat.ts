@@ -1006,7 +1006,7 @@ function assistantRow(turn: Turn, rows: TeamRow[], project: string | null): HTML
   body.append(card)
   paintTools(body, turn)
   const md = document.createElement('div'); md.className = 'md'; md.append(renderMarkdown(turn.text, turn.running ? {} : { htmlPreview: turn.web ? 'auto' : 'click' })); body.append(md)
-  for (const group of askGroups(asks, turn.id)) body.append(askCard(group, askCardBot(feed, group.bot), askActions))
+  for (const group of turnAsks(turn)) body.append(askCard(group, askCardBot(feed, group.bot), askActions))
   for (const permission of turn.permissions) {
     if (permission.state === 'pending') body.append(permissionCard(turn.id, permission, rootCwd))
   }
@@ -1014,8 +1014,10 @@ function assistantRow(turn: Turn, rows: TeamRow[], project: string | null): HTML
   return row
 }
 
+const turnAsks = (turn: Turn): ReturnType<typeof askGroups> => askGroups(asks, turn.id, turn.id === shownTurns.at(-1)?.id)
+
 function askSignature(turn: Turn): unknown[] {
-  return askGroups(asks, turn.id).map(group => [askCardBot(feed, group.bot), group.thread, group.messages, group.running, group.failed, group.stopped, group.turns.map(ask => [ask.turn, ask.status, ask.cwd, ask.permissions.map(permission => [permission.requestId, permission.state])])])
+  return turnAsks(turn).map(group => [askCardBot(feed, group.bot), group.thread, group.messages, group.running, group.failed, group.stopped, group.turns.map(ask => [ask.turn, ask.status, ask.cwd, ask.permissions.map(permission => [permission.requestId, permission.state])])])
 }
 
 function signature(turn: Turn, rows: TeamRow[], botKey: string): string {

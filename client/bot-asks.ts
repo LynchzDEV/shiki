@@ -15,9 +15,9 @@ export type AskCardActions = {
 
 const REMOVED_LOOK: BotLook = { kind: 'mochi', palette: 'paper' }
 
-export function askGroups(asks: readonly AskTurnView[], turnId: string): AskGroup[] {
+export function askGroups(asks: readonly AskTurnView[], turnId: string, newest = false): AskGroup[] {
   const groups = new Map<string, AskTurnView[]>()
-  for (const ask of asks) if (ask.askedIn === turnId) groups.set(ask.bot, [...(groups.get(ask.bot) ?? []), ask])
+  for (const ask of asks) if (ask.askedIn === turnId || (newest && ask.askedIn === null)) groups.set(ask.bot, [...(groups.get(ask.bot) ?? []), ask])
   return [...groups].map(([bot, turns]) => {
     const newest = turns.at(-1)!
     return {
