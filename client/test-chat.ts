@@ -1,6 +1,6 @@
 import { ROLE_NAMES, listed, plural } from './bot-fields'
 import { basename, icon, spirit, tag, type BotLook } from './bot-picker'
-import { turnStatus, turnsFrom, type PermissionView, type ThreadMessage, type Turn, type TurnJob } from './chat-view'
+import { turnStatus, turnsFrom, waitsForOk, WAITING_FOR_OK, type PermissionView, type ThreadMessage, type Turn, type TurnJob } from './chat-view'
 import { createLiveFeed, type LiveFeed } from './live-text'
 import { enterIntent, errorText, getJson, postJson, readArray, type JsonRecord } from './shared'
 import type { ToolCard } from './tool-cards'
@@ -266,7 +266,7 @@ export function createTestChat(host: HTMLElement): TestChat {
       ...text.split(/\n{2,}/).filter(paragraph => paragraph.trim() !== '').map(paragraph => tag('p', 'tc-text', paragraph)),
     ]
     const state = turn.running ? 'thinking' : failed ? 'blocked' : 'happy'
-    return [tag('div', 'tc-user', turn.prompt), botTurn(state, failed ? 'Didn’t answer' : turnStatus(turn, Date.now()), failed, parts)]
+    return [tag('div', 'tc-user', turn.prompt), botTurn(state, failed ? 'Didn’t answer' : waitsForOk(turn) ? WAITING_FOR_OK : turnStatus(turn, Date.now()), failed, parts)]
   }
 
   function emptyState(): HTMLElement {

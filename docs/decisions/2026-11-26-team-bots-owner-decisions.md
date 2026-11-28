@@ -55,9 +55,10 @@ On 2026-11-28 the owner answered the first round of owner checks from `docs/desi
 | K3 | Recent bot pills on a phone | Change ("only one row allow") | On a phone the recent pills and "All bots" stay on one row. Pills that don't fit are left out. |
 | K6 | Shikidan's second line in the bot picker | Change ("remove ai name") | The built-in Shikidan row drops the AI name. |
 
-### How the build applies Q3, Q6 and K6
+### How the build applies Q2, Q3, Q6 and K6
 
 These are build calls on top of the owner's picks, not owner picks.
+- Q2: the same wording reaches the Test chat and the sidebar (coordinator ruling, 2026-11-28). A Test chat turn with a pending permission reads "Waiting for your OK" instead of "Thinking · Ns"; the chat's own per-turn line is unchanged. The sidebar "Needs your OK" badge now also lights while the bot's latest chat has a pending permission request (the server's open permission alerts, so it clears when the request is answered or the turn ends). It still lights for a failed agent the chat has not retried once nothing is running: the bot has stopped and nothing moves until the owner retries or drops it, so that chat really waits on the owner.
 - Q3: "limited" means a turn with a tool guard: Talk only, Reads files, or used by a member role. A Full access admin bot with web off (its web-only guard) counts as Full access and keeps `CHAT_RULES`, the project line and project memory (coordinator ruling, 2026-11-28). Its environment still has no `SKD_URL` or token, as for every guarded turn.
 - Q3: two generic parts of `CHAT_RULES` stay for limited bots: the Style section (Markdown subset, no emoji, no tables), always, and "What always needs the owner's click … Never push.", only when the bot can run commands.
 - Q6: the built-in Shikidan bot is named too, for consistency: "Shikidan wants to search the web", "Shikidan wants to use Bash" (coordinator ruling, 2026-11-28). Only a launch with no bot name keeps "Claude wants to …".

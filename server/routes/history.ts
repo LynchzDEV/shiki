@@ -1,5 +1,6 @@
 import { Elysia } from 'elysia'
 
+import type { AttentionStore } from '../attention'
 import { requireLocal } from '../auth'
 import { buildHistory } from '../history'
 import type { JobManager } from '../jobs'
@@ -13,6 +14,7 @@ const SESSION_LIMIT = 60
 export type HistoryDeps = {
   manager: Pick<JobManager, 'listJobs'>
   registry: Pick<TerminalRegistry, 'list' | 'ended'>
+  attention?: Pick<AttentionStore, 'list'>
   projectsDir?: string
   scanTtlMs?: number
   now?: () => number
@@ -25,6 +27,7 @@ export function historyRoutes(deps: HistoryDeps) {
     .onBeforeHandle(requireLocal)
     .get('/api/history', async () => {
       const sessions = await scan.get().catch(() => [])
-      return { items: buildHistory({ jobs: deps.manager.listJobs().filter((job) => job.ephemeral !== true), terminals: deps.registry.list(), ended: deps.registry.ended(), sessions }) }
+      const waiting = new Set((deps.attention?.list() ?? []).flatMap(item => item.kind === 'permission' && item.chatId !== null ? [item.chatId] : []))
+      return { items: buildHistory({ jobs: deps.manager.listJobs().filter((job) => job.ephemeral !== true), terminals: deps.registry.list(), ended: deps.registry.ended(), sessions, waiting }) }
     })
 }

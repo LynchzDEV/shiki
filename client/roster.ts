@@ -39,7 +39,7 @@ export function rosterRows(items: readonly HistoryItem[], bots: readonly RosterB
     const latest = newest.get(id) ?? null
     return {
       key: `bot:${id}`, id, name: bot.name, description: bot.description, look: bot.unavailable ? { ...bot.look, palette: 'paper' } : bot.look, general: bot.kind === 'general', unavailable: bot.unavailable,
-      needs: latest !== null && chatSignal(latest.running, latest.agents).state === 'needs-you', state: bot.unavailable ? 'sleep' : latest?.running ? 'thinking' : 'idle', latest, pinned: shownPins.includes(id), known: found !== undefined,
+      needs: latest !== null && (latest.waiting === true || chatSignal(latest.running, latest.agents).state === 'needs-you'), state: bot.unavailable ? 'sleep' : latest?.running ? 'thinking' : 'idle', latest, pinned: shownPins.includes(id), known: found !== undefined,
     }
   })
 }

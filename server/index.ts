@@ -372,7 +372,7 @@ export async function createApp(): Promise<Elysia> {
     .use(jobsRoutes(jobManager, realEngineResolver, { queue: chatQueue, terminals: terminalRegistry, attention }))
     .use(botsRoutes(jobManager, realEngineResolver))
     .use(chatRoutes({ knownDirectories, manager: jobManager }))
-    .use(historyRoutes({ manager: jobManager, registry: terminalRegistry }))
+    .use(historyRoutes({ manager: jobManager, registry: terminalRegistry, attention }))
     .use(terminalsRoutes(terminalRegistry))
     .use(outcomesRoutes(outcomeLedger))
     .use(attentionRoutes(attention))

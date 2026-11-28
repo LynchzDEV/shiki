@@ -43,6 +43,7 @@ type Sent = { method: string; url: string; body: Json }
 let bots: Json[] = BOTS
 let saveReply: (sent: Json) => Response = (sent) => Response.json({ bot: { ...sent, id: 'saved', power: 'talk', usable: true, unavailable: null } })
 let testRunning = true
+let testAsks = false
 let hold: Promise<void> | null = null
 let botReply: (() => Response) | null = null
 const sent: Sent[] = []
@@ -108,7 +109,7 @@ beforeAll(async () => {
     if (url === '/api/jobs/test-1/reply') { await hold; return Response.json({ id: 'test-2' }) }
     if (url === '/api/jobs/test-1' && method === 'PATCH') return Response.json({ id: 'test-1' })
     if (url.endsWith('/kill')) return Response.json({ ok: true })
-    if (url === '/api/jobs/test-1/thread') return Response.json({ running: testRunning, messages: [{ role: 'user', kind: 'prompt', jobId: 'test-1', ts: 1, text: 'hello' }, ...(testRunning ? [] : [{ role: 'assistant', kind: 'text', jobId: 'test-1', text: 'Hi there.' }])] })
+    if (url === '/api/jobs/test-1/thread') return Response.json({ running: testRunning, messages: [{ role: 'user', kind: 'prompt', jobId: 'test-1', ts: 1, text: 'hello' }, ...(testAsks ? [{ role: 'assistant', kind: 'permission', jobId: 'test-1', requestId: 'r1', toolName: 'WebSearch', title: 'Biz research wants to search the web', description: '', command: null, target: null, plan: null, suppressAlways: false, state: 'pending' }] : []), ...(testRunning ? [] : [{ role: 'assistant', kind: 'text', jobId: 'test-1', text: 'Hi there.' }])] })
     if (url === '/api/jobs?chat=test-1') return Response.json({ jobs: [{ id: 'test-1', threadRoot: 'test-1', status: testRunning ? 'running' : 'done', startedAt: 1, endedAt: testRunning ? null : 2 }] })
     if (url === '/api/bots') return Response.json({ bots, recent: [], lastBotId: null, removed: [] })
     if (url.startsWith('/api/bots/') && botReply) return botReply()
@@ -133,6 +134,7 @@ beforeAll(async () => {
 beforeEach(async () => {
   bots = BOTS
   testRunning = true
+  testAsks = false
   hold = null
   botReply = null
   saveReply = (payload) => Response.json({ bot: { ...payload, id: 'saved', power: 'talk', usable: true, unavailable: null } })
@@ -235,6 +237,25 @@ test('editing marks the section unsaved and Discard restores', async () => {
   type(byId<HTMLTextAreaElement>('cfg-instructions'), 'A newer edit.')
   expect(byId('cfg-toast').hidden).toBe(true)
   expect(sent).toEqual([])
+})
+
+test('Test chat turn status reads Waiting for your OK while a permission request is pending, then goes back to Thinking', async () => {
+  testAsks = true
+  await open({ id: 'biz-preset' })
+  const chat = byId('test-chat')
+  type(byId<HTMLTextAreaElement>('tc-input'), 'hello')
+  chat.querySelector<HTMLFormElement>('.tc-composer')!.requestSubmit()
+  await flush()
+  expect(chat.querySelector('.tc-ask-title')?.textContent).toBe('Biz research wants to search the web')
+  expect(chat.querySelector('.tc-status')?.textContent).toBe('Waiting for your OK')
+  testAsks = false
+  chat.querySelector<HTMLButtonElement>('.tc-ask-yes')!.click()
+  await flush()
+  expect(of('POST', '/api/jobs/test-1/permission').map(entry => entry.body)).toEqual([{ requestId: 'r1', decision: 'allow_once' }])
+  expect(chat.querySelector('.tc-ask')).toBeNull()
+  expect(chat.querySelector('.tc-status')?.textContent).toStartWith('Thinking · ')
+  chat.querySelector<HTMLButtonElement>('.tc-restart')!.click()
+  await flush()
 })
 
 test('Test chat posts the draft and restart deletes the test thread', async () => {

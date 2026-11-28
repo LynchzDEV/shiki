@@ -208,7 +208,10 @@ with
 .BI "shiki history " \fR[\fB\-\-limit\fR " N\fR]"
 Recent chats, jobs, terminals and sessions. With
 .BR \-\-json ,
-each chat names its bot; old chats with none belong to Shikidan.
+each chat names its bot; old chats with none belong to Shikidan. A chat with a
+permission request waiting for an answer carries
+.BR "waiting: true" ;
+the sidebar shows it as Needs your OK.
 .B \-\-limit
 shows only the first
 .I N

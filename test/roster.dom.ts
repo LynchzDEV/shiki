@@ -302,6 +302,19 @@ test('Chat dispatches quiet:pick-bot and opens New chat', async () => {
   expect(byId('welcome').hidden).toBe(false)
 })
 
+test('Needs your OK lights while the latest chat waits on a permission request, even though its turn is still running', async () => {
+  historyReply = () => Response.json({ items: history.map(item => item.id === 'c-legacy' ? { ...item, running: true, waiting: true } : item) })
+  await refresh()
+  const shikidan = row('bot:shikidan')
+  expect(shikidan.querySelector('.sb-badge')?.textContent).toBe('Needs your OK')
+  expect(shikidan.querySelector('.sb-badge')?.hasAttribute('data-needs')).toBe(true)
+  historyReply = () => Response.json({ items: history.map(item => item.id === 'c-legacy' ? { ...item, running: true } : item) })
+  await refresh()
+  expect(row('bot:shikidan').querySelector('.sb-badge')).toBeNull()
+  historyReply = () => Response.json({ items: history })
+  await refresh()
+})
+
 test('Needs your OK follows the chat the row opens: an older waiting chat shows nothing, a waiting latest chat shows the badge', async () => {
   historyReply = () => Response.json({ items: history })
   await refresh()

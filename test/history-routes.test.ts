@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { Elysia } from 'elysia'
 
+import type { AttentionItem } from '../server/attention'
 import type { HistoryItem } from '../server/history'
 import type { JobRecord } from '../server/jobs'
 import { historyRoutes } from '../server/routes/history'
@@ -56,6 +57,19 @@ describe('GET /api/history', () => {
     const { items } = await response.json() as { items: HistoryItem[] }
     expect(items.map(item => `${item.kind}:${item.id}`).sort()).toEqual(['chat:c1', 'claude-history:sess-free', 'claude-history:sess-home', 'terminal:t0'])
     expect(items.find(item => item.id === 'sess-home')).toMatchObject({ title: 'what is in my home folder', cwd: '/Users/x' })
+  })
+  test('a chat with a pending permission request is marked waiting; a chat with only another alert is not', async () => {
+    const alert = (kind: AttentionItem['kind'], chatId: string): AttentionItem => ({ key: `${kind}:${chatId}`, kind, title: 'x', detail: 'x', command: null, chatId, jobId: null, requestId: null, createdAt: 1 })
+    const instance = new Elysia().use(historyRoutes({
+      manager: { listJobs: () => [chatRoot, { ...chatRoot, id: 'c2', threadRoot: 'c2' }] },
+      registry: { list: () => [], ended: () => [] },
+      attention: { list: () => [alert('permission', 'c1'), alert('needs', 'c2')] },
+      projectsDir,
+      now: () => NOW,
+    }))
+    const { items } = await (await instance.handle(local())).json() as { items: HistoryItem[] }
+    expect(items.find(item => item.id === 'c1')).toMatchObject({ kind: 'chat', waiting: true })
+    expect(items.find(item => item.id === 'c2')).not.toHaveProperty('waiting')
   })
   test('refuses a rebinding host', async () => {
     const response = await app().handle(new Request('http://rebind.example/api/history'))

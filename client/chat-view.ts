@@ -143,10 +143,12 @@ export function turnStatus(turn: Turn, now: number): string {
 
 export type HeadStatus = { text: string; tone: 'live' | 'waiting' | 'settled' }
 
+export const WAITING_FOR_OK = 'Waiting for your OK'
+export const waitsForOk = (turn: Turn): boolean => turn.running && turn.permissions.some(permission => permission.state === 'pending')
+
 export function headStatus(turns: readonly Turn[], now: number): HeadStatus {
-  const running = turns.filter(turn => turn.running)
-  if (running.some(turn => turn.permissions.some(permission => permission.state === 'pending'))) return { text: 'Waiting for your OK', tone: 'waiting' }
-  if (running.length > 0) return { text: 'Answering…', tone: 'live' }
+  if (turns.some(waitsForOk)) return { text: WAITING_FOR_OK, tone: 'waiting' }
+  if (turns.some(turn => turn.running)) return { text: 'Answering…', tone: 'live' }
   const last = turns.at(-1)
   return { text: last === undefined ? '' : turnStatus(last, now), tone: 'settled' }
 }
@@ -257,7 +259,7 @@ export function historyDay(at: number, now: number): string {
 }
 
 export type HistoryItem =
-  | { kind: 'chat'; id: string; title: string; updatedAt: number; project: string | null; bot?: string; running: boolean; agents: SignalJob[] }
+  | { kind: 'chat'; id: string; title: string; updatedAt: number; project: string | null; bot?: string; waiting?: boolean; running: boolean; agents: SignalJob[] }
   | { kind: 'terminal'; id: string; title: string; updatedAt: number; cwd: string; engine: string; sessionId: string | null; live: boolean }
   | { kind: 'claude-history'; id: string; title: string; updatedAt: number; cwd: string; bytes: number }
 
