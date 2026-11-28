@@ -12,7 +12,7 @@ import type { Team } from '../team'
 import type { TerminalRegistry } from '../terminals'
 import { threadRootOf } from '../threads'
 import { mayOpenTerminal, readPolicy } from '../tool-policy'
-import { readRemovedUsers, recordRemovedUser } from '../removed-users'
+import { forgetRemovedUser, readRemovedUsers, recordRemovedUser } from '../removed-users'
 import { PEOPLE_LOCKED, turnPrincipal } from '../turn-tokens'
 import { PLUGIN_FIRST, actorOf, writeFailure } from './auth'
 
@@ -130,7 +130,7 @@ export function usersRoutes(team: Team, deps: UsersDeps) {
       const active = team.sessions.lastActive()
       return {
         users: users.map(user => ({ ...user, chats: chatRootsOf(user.id).length, lastActive: active[user.id] ?? null })),
-        removed: Object.entries(removed).map(([id, entry]) => ({ id, ...entry })),
+        removed: Object.entries(removed).filter(([id]) => !users.some(user => user.id === id)).map(([id, entry]) => ({ id, ...entry })),
       }
     }))
     .get('/api/users/password', ({ set }) => guarded(set, async () => ({ password: await team.plugin().generatePassword() })))
@@ -182,16 +182,22 @@ export function usersRoutes(team: Team, deps: UsersDeps) {
       const principal = principalOf(request)
       if (principal.userId === params.id && principal.via === 'session') { set.status = 409; return { error: NOT_YOURSELF } }
       if (params.id === firstAdmin()) { set.status = 409; return { error: OWNER_STAYS } }
+      const keepName = (person: PublicUser) => recordRemovedUser(person.id, { name: person.name, email: person.email, role: person.role, removedAt: new Date(team.clock()).toISOString() }, team.dir)
+        .catch((error: unknown) => console.error('Keeping a removed name failed', error))
       const before = await team.plugin().get(params.id)
+      if (before !== null) await keepName(before)
       const gone = await confirmed<PublicUser | 'gone'>(
         () => team.plugin().remove(params.id),
         async () => (await team.plugin().get(params.id)) === null ? 'gone' : null,
         error => error instanceof ChangeUnconfirmed || (error instanceof Refused && error.code === 'not-found'),
-      )
+      ).catch(async (error: unknown) => {
+        if (before !== null && error instanceof Refused) await forgetRemovedUser(before.id, team.dir).catch(() => {})
+        throw error
+      })
       const removed = gone === 'gone' ? before : gone
+      if (removed !== null && before === null) await keepName(removed)
       const actor = actorOf(principal)
       const removedBots = await endEverythingOf(params.id, actor)
-      if (removed !== null) await recordRemovedUser(removed.id, { name: removed.name, email: removed.email, role: removed.role, removedAt: new Date(team.clock()).toISOString() }, team.dir).catch((error: unknown) => console.error('Keeping a removed name failed', error))
       await audit({ actor, action: 'user.remove', target: removed?.email ?? params.id, result: 'ok', detail: { removedBots } })
       return { ok: true, removedBots }
     }, { request, action: 'user.remove', target: params.id }))

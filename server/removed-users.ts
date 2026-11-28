@@ -34,12 +34,16 @@ export async function readRemovedUsers(base = configDir()): Promise<Record<strin
 
 let removedWrites: Promise<unknown> = Promise.resolve()
 
-export function recordRemovedUser(id: string, entry: RemovedUser, base = configDir()): Promise<void> {
+function changeRemoved(base: string, change: (entries: Record<string, RemovedUser>) => Record<string, RemovedUser>): Promise<void> {
   const write = removedWrites.then(async () => {
     await mkdir(base, { recursive: true, mode: 0o700 })
-    await atomicJson(join(base, USERS_REMOVED_FILE), { ...await readRemovedUsers(base), [id]: entry })
+    await atomicJson(join(base, USERS_REMOVED_FILE), change(await readRemovedUsers(base)))
   })
   removedWrites = write.catch(() => undefined)
   return write
 }
+
+export const recordRemovedUser = (id: string, entry: RemovedUser, base = configDir()): Promise<void> => changeRemoved(base, entries => ({ ...entries, [id]: entry }))
+
+export const forgetRemovedUser = (id: string, base = configDir()): Promise<void> => changeRemoved(base, ({ [id]: _kept, ...rest }) => rest)
 

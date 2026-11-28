@@ -359,6 +359,28 @@ describe('removal and role changes end live access', () => {
     }
   })
 
+  test('a remove confirmed only on retry still keeps the name', async () => {
+    const team = await teamApp()
+    team.fake.loseAnswers(['users.remove'])
+    team.fake.after('users.remove', () => team.fake.fail(true))
+    expect((await team.call('DELETE', '/api/users/u-5', { bearer: team.bearer })).status).toBe(503)
+    team.fake.fail(false)
+    team.fake.loseAnswers([])
+    team.fake.after('users.remove', () => {})
+    expect((await team.call('DELETE', '/api/users/u-5', { bearer: team.bearer })).status).toBe(200)
+    expect((await usersOf(team)).removed).toEqual([expect.objectContaining({ id: 'u-5', name: 'Lena Park', email: 'lena@kumo.co' })])
+  })
+
+  test('a refused remove leaves no removed entry', async () => {
+    const team = await teamApp()
+    const owner = team.fake.users.get('u-1')!
+    team.fake.users.set('u-1', { ...owner, role: 'biz' })
+    const refused = await team.call('DELETE', '/api/users/u-4', { bearer: team.bearer })
+    expect(refused.status).toBe(409)
+    expect((await usersOf(team)).removed).toEqual([])
+    expect(await readFile(join(team.dir, 'users-removed.json'), 'utf8').catch(() => '{}')).not.toContain('u-4')
+  })
+
   test('a remove that cannot be confirmed answers so, and the retry ends everything', async () => {
     const team = await teamApp()
     const lena = await signInAs(team, 'lena')
