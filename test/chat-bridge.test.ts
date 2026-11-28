@@ -50,6 +50,7 @@ function baseLaunch(overrides: Partial<BridgeLaunch> = {}): BridgeLaunch {
     allowedTools: [],
     claudePath: '/usr/bin/true',
     toolGuard: null,
+    botName: null,
     ...overrides,
   }
 }
@@ -127,7 +128,7 @@ function recordingQuery(messages: SDKMessage[], captured: { options?: Options; p
   }
 }
 
-type AskOptions = { suggestions?: PermissionUpdate[]; suppressAlwaysAllowRule?: boolean }
+type AskOptions = { suggestions?: PermissionUpdate[]; suppressAlwaysAllowRule?: boolean; title?: string }
 
 function permissionQuery(toolName: string, input: Record<string, unknown>, ask: AskOptions, decisions: PermissionResult[]): BridgeQuery {
   return ({ prompt, options }) => {
@@ -142,6 +143,7 @@ function permissionQuery(toolName: string, input: Record<string, unknown>, ask: 
           requestId: 'r1',
           ...(ask.suggestions === undefined ? {} : { suggestions: ask.suggestions }),
           ...(ask.suppressAlwaysAllowRule === undefined ? {} : { suppressAlwaysAllowRule: ask.suppressAlwaysAllowRule }),
+          ...(ask.title === undefined ? {} : { title: ask.title }),
         })) as PermissionResult)
         yield { type: 'user', message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: 't1', content: 'ok', is_error: false }] }, parent_tool_use_id: null } as SDKMessage
         yield resultLine(false)
@@ -328,6 +330,20 @@ describe('permission round trip through the fake engine', () => {
     const toolResult = h.lines.find((line) => line.type === 'user' && JSON.stringify(line).includes('tool_result'))
     expect(JSON.stringify(toolResult)).toContain('"is_error":true')
     expect(JSON.stringify(toolResult)).toContain('declined this in Shikidan')
+  })
+
+  test('in a bot chat the approval title names the bot in plain words, even when Claude Code offers its own title', async () => {
+    const titleOf = async (toolName: string, botName: string | null, title?: string): Promise<unknown> => {
+      const h = harness()
+      h.controls.push(allow('allow_once'))
+      await bridgeRun(baseLaunch({ botName }), h, permissionQuery(toolName, {}, { ...(title === undefined ? {} : { title }) }, []))
+      return byType(h, 'skd_permission_request')[0]?.title
+    }
+    expect(await titleOf('WebSearch', 'Biz grill bot', 'Claude wants to use WebSearch')).toBe('Biz grill bot wants to search the web')
+    expect(await titleOf('WebFetch', 'Biz grill bot')).toBe('Biz grill bot wants to open a web page')
+    expect(await titleOf('Bash', 'Biz grill bot', 'Claude wants to run a command')).toBe('Biz grill bot wants to use Bash')
+    expect(await titleOf('WebSearch', null, 'Claude wants to search the web')).toBe('Claude wants to search the web')
+    expect(await titleOf('WebSearch', null)).toBe('Claude wants to use WebSearch')
   })
 
   test('suppressAlways treats allow_always as allow once', async () => {

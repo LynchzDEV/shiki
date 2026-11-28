@@ -39,6 +39,7 @@ export type BridgeLaunch = {
   allowedTools: string[]
   claudePath: string
   toolGuard: ToolGuard | null
+  botName: string | null
 }
 
 export type BridgeControl = { type: 'permission'; requestId: string; decision: 'allow_once' | 'allow_always' | 'deny' }
@@ -172,7 +173,14 @@ function createControlHub(controls: AsyncIterable<BridgeControl>, signal: AbortS
   }
 }
 
-export function createPermissionHandler(write: (line: object) => void, hub: ControlHub, waitMs: (ms: number) => Promise<void>, neverAlways = false): CanUseTool {
+const BOT_TOOL_WORDS: Record<string, string> = { WebSearch: 'search the web', WebFetch: 'open a web page' }
+
+function permissionTitle(toolName: string, botName: string | null, offered: string | undefined): string {
+  if (botName === null) return offered ?? `Claude wants to use ${toolName}`
+  return `${botName} wants to ${BOT_TOOL_WORDS[toolName] ?? `use ${toolName}`}`
+}
+
+export function createPermissionHandler(write: (line: object) => void, hub: ControlHub, waitMs: (ms: number) => Promise<void>, neverAlways = false, botName: string | null = null): CanUseTool {
   const resolved = (requestId: string, decision: string, reason?: string, rules?: string[]): void => {
     write({ type: logEvent('permission_resolved'), skd: true, requestId, decision, ...(rules === undefined ? {} : { rules }), ...(reason === undefined ? {} : { reason }) })
   }
@@ -184,7 +192,7 @@ export function createPermissionHandler(write: (line: object) => void, hub: Cont
       requestId: options.requestId,
       toolUseID: options.toolUseID,
       toolName,
-      title: options.title ?? `Claude wants to use ${toolName}`,
+      title: permissionTitle(toolName, botName, options.title),
       description: options.description ?? '',
       decisionReason: options.decisionReason ?? '',
       suppressAlways,
@@ -291,7 +299,7 @@ export async function runBridge(launch: BridgeLaunch, deps: BridgeDeps): Promise
   let child = null as SpawnedProcess | null
   const spawner = makeSpawner(write, onStderr)
   const hub = createControlHub(deps.controls, deps.signal)
-  const canUseTool = createPermissionHandler(write, hub, waitMs, launch.toolGuard !== null && !launch.toolGuard.webOnly)
+  const canUseTool = createPermissionHandler(write, hub, waitMs, launch.toolGuard !== null && !launch.toolGuard.webOnly, launch.botName ?? null)
   let exitCode = 1
 
   const consume = async (): Promise<void> => {

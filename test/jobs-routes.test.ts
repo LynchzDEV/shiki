@@ -1814,6 +1814,7 @@ describe('chats run with a bot', () => {
     expect(calls[0]!.permissionMode).toBe('ask')
     expect(calls[0]!.toolGuard).toMatchObject({ botName: 'Reader', projects: [repo], cwd: await realpath(repo) })
     expect(calls[0]!.coreRules).toStartWith('Be brief.')
+    expect(calls[0]!.botName).toBe('Reader')
   })
 
   test('a guarded bot is told only its instructions, its tools and the chat style, never the Shikidan chat rules', async () => {
@@ -1895,6 +1896,7 @@ describe('chats run with a bot', () => {
     expect(calls[0]!.edit).toBe(true)
     expect(calls[0]!.toolGuard ?? null).toBeNull()
     expect(calls[0]!.coreRules).not.toContain('## This bot')
+    expect(calls[0]!.botName).toBeUndefined()
     expect(bot).toBe('shikidan')
     expect(await readFile(manager.logPath(id), 'utf8')).toMatch(/URL=\[http:\/\/127\.0\.0\.1:\d+\|http:\/\/127\.0\.0\.1:\d+\] TOKEN=\[[^|\]]+\|[^\]]+\]/)
   })

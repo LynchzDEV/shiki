@@ -95,6 +95,11 @@ describe('resolver for a chat', () => {
     expect((await launchOf({ engine: 'claude', prompt: 'hi', purpose: 'chat' })).toolGuard).toBeNull()
   })
 
+  test('the bot name reaches the bridge launch, and a chat without one launches with none', async () => {
+    expect((await launchOf({ engine: 'claude', prompt: 'hi', purpose: 'chat', botName: 'Biz grill bot' })).botName).toBe('Biz grill bot')
+    expect((await launchOf({ engine: 'claude', prompt: 'hi', purpose: 'chat' })).botName).toBeNull()
+  })
+
   test('claude and glm chats run through the bridge with the rules and tool gates', async () => {
     const spawn = await realEngineResolver({ engine: 'claude', prompt: 'hi', purpose: 'chat', edit: false, coreRules: 'RULES' })
     expect(spawn.control).toBe(true)
