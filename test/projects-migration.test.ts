@@ -2,7 +2,7 @@ import { afterEach, beforeEach, expect, test } from 'bun:test'
 import { exists, mkdir, mkdtemp, readFile, readdir, realpath, rm, symlink, utimes, writeFile } from 'node:fs/promises'
 import { homedir, tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { createProjectStore, projectSchema, type Project } from '../server/projects'
+import { createProjectStore, type Project } from '../server/projects'
 import { migrateFolderProjects, migrationLog, type MigrationReport } from '../server/projects-migration'
 import { seedProject } from './support/projects'
 
@@ -137,12 +137,15 @@ test('folders outside home, home itself and hidden folders are dropped and logge
   const [api] = await folders('kt/api')
   const original = await writeBot('moni', [outside, h, hidden, api])
   const report = await migrateFolderProjects(base, h)
-  expect(report.dropped.map(entry => entry.path)).toEqual([outside, h, hidden])
-  expect(report.dropped.every(entry => entry.reason === 'not a folder inside your home folder')).toBe(true)
+  expect(report.dropped).toEqual([
+    { path: outside, reason: 'not inside your home folder' },
+    { path: h, reason: 'your home folder itself' },
+    { path: hidden!, reason: 'in a hidden folder' },
+  ])
   expect(await botProjects('moni')).toEqual(report.created)
   expect(await readFile(join(report.backup!, 'bots', 'moni.json'), 'utf8')).toBe(original)
   const lines = migrationLog(report)
-  for (const path of [outside, h, hidden]) expect(lines.filter(line => line === `projects: dropped ${path}: not a folder inside your home folder`)).toHaveLength(1)
+  for (const { path, reason } of report.dropped) expect(lines.filter(line => line === `projects: dropped ${path}: ${reason}`)).toHaveLength(1)
 })
 
 test('a link under home that points outside it is dropped', async () => {
@@ -184,13 +187,20 @@ test('names are unique ignoring case', async () => {
 })
 
 test('a folder that can’t be saved is dropped and the rest still migrate', async () => {
-  const [bad, ...good] = await folders('kt/bad\nname', 'kt/api', 'kt/army', 'kt/web')
-  await writeBot('moni', [bad, ...good])
+  const [blank, ...good] = await folders('kt/   ', 'kt/api', 'kt/army', 'kt/web')
+  await writeBot('moni', [blank, ...good])
   const report = await migrateFolderProjects(base, h)
-  const zodMessage = projectSchema.shape.name.safeParse('bad\nname').error!.issues[0]!.message
-  expect(report.dropped).toEqual([{ path: bad!, reason: zodMessage }])
+  expect(report.dropped).toEqual([{ path: blank!, reason: 'its name can’t be a project name' }])
   expect((await projects()).map(project => project.name)).toEqual(['api', 'army', 'web'])
   expect(await botProjects('moni')).toHaveLength(3)
+})
+
+test('a folder whose name holds a line break is dropped, and its log line stays one line', async () => {
+  const [bad, api] = await folders('kt/bad\nname', 'kt/api')
+  await writeBot('moni', [bad, api])
+  const report = await migrateFolderProjects(base, h)
+  expect(report.dropped).toEqual([{ path: bad!, reason: 'its name holds a line break' }])
+  expect(migrationLog(report).filter(line => line.startsWith('projects: dropped'))).toEqual([`projects: dropped ${join(h, 'kt', 'bad?name')}: its name holds a line break`])
 })
 
 test('role roots map to the projects under them and never widen', async () => {
@@ -205,6 +215,26 @@ test('role roots map to the projects under them and never widen', async () => {
   expect(report.roles).toEqual(['biz', 'po'])
   expect(report.dropped.map(entry => entry.path)).toEqual([join(h, 'nothing')])
   expect((await readJson(policyFile())).dev.terminal).toBe('off')
+})
+
+test('a role root that is a link isn’t mapped, and the log names the role and folder', async () => {
+  await writeBot('moni', await folders('Work/api'))
+  await symlink(join(h, 'Work'), join(h, 'wlink'))
+  await writePolicy({ biz: [join(h, 'wlink')] })
+  const { value: report, logged } = await quietly(() => migrateFolderProjects(base, h))
+  expect(await rolePolicy('biz')).toEqual([])
+  expect(report.roles).toEqual(['biz'])
+  expect(logged.filter(line => line.includes('biz') && line.includes('wlink'))).toHaveLength(1)
+})
+
+test('a bot folder reached through a link isn’t granted to a role whose root holds only its real path', async () => {
+  await folders('Work/api')
+  await symlink(join(h, 'Work'), join(h, 'wlink'))
+  await writeBot('moni', [join(h, 'wlink', 'api')])
+  await writePolicy({ biz: [join(h, 'Work')] })
+  await migrateFolderProjects(base, h)
+  expect(await botProjects('moni')).toHaveLength(1)
+  expect(await rolePolicy('biz')).toEqual([])
 })
 
 test('a project with one repo outside the root doesn’t map to it', async () => {
@@ -266,6 +296,18 @@ test('an unreadable bot file is left alone', async () => {
   await migrateFolderProjects(base, h)
   expect(await readFile(botFile('broken'), 'utf8')).toBe('{')
   expect(await botProjects('moni')).toHaveLength(1)
+})
+
+test('a dangling link and a folder named like a bot file are left alone, logged once each, and the rest migrate', async () => {
+  await writeBot('moni', await folders('kt/api'))
+  await symlink(join(base, 'nowhere.json'), botFile('dangling'))
+  await mkdir(botFile('folder'))
+  const { value: report, logged } = await quietly(() => migrateFolderProjects(base, h))
+  expect(report.bots).toEqual(['moni'])
+  expect(await botProjects('moni')).toHaveLength(1)
+  expect(logged.filter(line => line.includes('dangling.json'))).toHaveLength(1)
+  expect(logged.filter(line => line.includes('folder.json'))).toHaveLength(1)
+  expect(await readdir(botFile('folder'))).toEqual([])
 })
 
 test('a bot file whose projects isn’t an array is left alone', async () => {
@@ -334,6 +376,15 @@ test('a lock held by a running process past the wait skips', async () => {
 test('a config folder with no bots folder is left alone', async () => {
   expect(await migrateFolderProjects(base, h)).toEqual(EMPTY)
   expect(await readdir(base)).toEqual([])
+})
+
+test('when only role grants change, the log still says where the backup is', async () => {
+  const [api] = await folders('kt/api')
+  await seedProject(base, { name: 'api', repos: [await realpath(api!)] })
+  await writeBot('moni', [])
+  await writePolicy({ biz: [join(h, 'kt')] })
+  const report = await migrateFolderProjects(base, h)
+  expect(migrationLog(report)).toEqual([`projects: mapped the folder grants of biz to named projects; backup in ${report.backup}`])
 })
 
 test('migrationLog names how many projects were made and where the backup is', async () => {

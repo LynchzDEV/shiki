@@ -113,6 +113,16 @@ test('PUT renames without changing the id and keeps a repo that no longer exists
   expect((await listed())[0]).toMatchObject({ id: project.id, name: 'KlangTech', missing: [gone] })
 })
 
+test('PUT doesn’t keep a stored repo that is no longer safe, such as a hidden folder added by hand', async () => {
+  const api = await repo('api')
+  await mkdir(join(kt, '.secret', '.git'), { recursive: true })
+  const hidden = await realpath(join(kt, '.secret'))
+  const project = await seedProject(configDir, { name: 'api', repos: [api, hidden] })
+  const response = await send('PUT', `/api/projects/${project.id}`, { name: 'KlangTech', repos: [api, hidden] })
+  expect(response.status).toBe(400)
+  expect(await response.json()).toEqual({ error: '.secret is in a hidden folder.' })
+})
+
 test('PUT refuses a new repo that doesn’t exist', async () => {
   const api = await repo('api')
   const project = await seedProject(configDir, { name: 'api', repos: [api] })

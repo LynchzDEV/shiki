@@ -75,7 +75,8 @@ describe('project store', () => {
 
   test('get refuses an id that isn’t an identifier', async () => {
     const store = createProjectStore()
-    expect(await store.get('../secrets')).toBeNull()
+    await writeFile(join(configDir, 'outside.json'), JSON.stringify(fields('Outside')))
+    expect(await store.get('../outside')).toBeNull()
     await expect(store.remove('../x')).rejects.toThrow()
   })
 
@@ -101,6 +102,7 @@ describe('safeRepoPath', () => {
     ['/h/u/cfg', false],
     ['/h/u/cfg/x', false],
     ['/h/u/cfgx', true],
+    ['/h/u/bad\nname', false],
   ]
   for (const [path, safe] of cases) test(`${path} is ${safe ? 'safe' : 'refused'}`, () => {
     expect(safeRepoPath(path, '/h/u', '/h/u/cfg')).toBe(safe)
@@ -151,6 +153,11 @@ describe('checkRepo', () => {
     expect(await checkRepo(config, homedir())).toEqual({ ok: false, error: `${basename(config)} holds Shikidan's settings.` })
   })
 
+  test('checkRepo refuses a repo whose name holds a line break', async () => {
+    const repo = await repoUnder(await homeFolder(), 'bad\nname')
+    expect(await checkRepo(repo, homedir())).toEqual({ ok: false, error: 'A repo whose name holds a line break can’t be used.' })
+  })
+
   test('checkRepo refuses a folder that isn’t a git repo', async () => {
     const plain = join(await homeFolder(), 'plain')
     await mkdir(plain)
@@ -176,6 +183,15 @@ describe('resolveProjects', () => {
     expect(resolved.map(project => project.id)).toEqual(['B', 'A'])
     expect(resolved[0]!.repos).toEqual([])
     expect(resolved[1]!.repos).toEqual([await realpath(good)])
+  })
+
+  test('a plain file listed as a repo by hand is dropped', async () => {
+    const base = await homeFolder('skd-projects-base-')
+    const parent = await homeFolder()
+    const notes = join(parent, 'notes.txt')
+    await writeFile(notes, 'not a repo')
+    await seedProject(base, { id: 'A', name: 'A', repos: [notes] })
+    expect((await resolveProjects(['A'], base))[0]!.repos).toEqual([])
   })
 
   test('missingRepos lists the repos resolution drops', async () => {

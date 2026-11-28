@@ -46,6 +46,12 @@ test('skips hidden folders, node_modules, vendor and links', async () => {
   expect(await names()).toEqual([])
 })
 
+test('a folder whose name holds a line break is not offered', async () => {
+  await repo('bad\nname')
+  await repo('api')
+  expect(await names()).toEqual(['api'])
+})
+
 test('a .git file counts as a repo', async () => {
   await mkdir(join(root, 'wt'))
   await writeFile(join(root, 'wt', '.git'), 'gitdir: /somewhere/else\n')

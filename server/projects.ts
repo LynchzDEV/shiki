@@ -57,11 +57,18 @@ const holdsConfig = (path: string, config: string): boolean => {
   return path === settings || settings.startsWith(`${path}/`) || path.startsWith(`${settings}/`)
 }
 
-export function safeRepoPath(path: string, home: string, config = configDir()): boolean {
-  if (!isAbsolute(path) || resolve(path) !== path) return false
-  if (!path.startsWith(`${home}/`)) return false
-  return !isHidden(path, home) && !holdsConfig(path, config)
+const CONTROL = /[\u0000-\u001f\u007f]/
+
+export function repoPathProblem(path: string, home: string, config = configDir()): string | null {
+  if (!isAbsolute(path) || resolve(path) !== path) return 'not a full folder path'
+  if (path === home) return 'your home folder itself'
+  if (!path.startsWith(`${home}/`)) return 'not inside your home folder'
+  if (CONTROL.test(path)) return 'its name holds a line break'
+  if (isHidden(path, home)) return 'in a hidden folder'
+  return holdsConfig(path, config) ? 'holds Shikidan’s settings' : null
 }
+
+export const safeRepoPath = (path: string, home: string, config = configDir()): boolean => repoPathProblem(path, home, config) === null
 
 export type RepoCheck = { ok: true; path: string } | { ok: false; error: string }
 
@@ -81,6 +88,7 @@ export async function checkRepo(path: string, home: string): Promise<RepoCheck> 
   if (folder.path === realHome) return { ok: false, error: `${name} is your home folder.` }
   if (isHidden(folder.path, realHome)) return { ok: false, error: `${name} is in a hidden folder.` }
   if (holdsConfig(folder.path, configDir())) return { ok: false, error: `${name} holds Shikidan's settings.` }
+  if (CONTROL.test(folder.path)) return { ok: false, error: 'A repo whose name holds a line break can’t be used.' }
   if (!(await lstat(join(folder.path, '.git')).then(() => true, () => false))) return { ok: false, error: `${name} isn't a git repo.` }
   return { ok: true, path: folder.path }
 }
@@ -88,7 +96,8 @@ export async function checkRepo(path: string, home: string): Promise<RepoCheck> 
 async function keptRepo(repo: string, realHome: string, base: string): Promise<string | null> {
   if (!isAbsolute(repo)) return null
   const real = await realpath(repo).catch(() => null)
-  return real !== null && safeRepoPath(real, realHome, base) ? real : null
+  if (real === null || !safeRepoPath(real, realHome, base)) return null
+  return (await lstat(real).catch(() => null))?.isDirectory() ? real : null
 }
 
 const realHomeOf = (home: string): Promise<string> => realpath(home).catch(() => home)
