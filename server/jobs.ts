@@ -20,6 +20,7 @@ import { git, prepareWorktree, worktreeBranch } from './job-worktrees'
 import type { EngineResolver, EngineResolverParams, EngineSpawn } from './jobs-engine-iface'
 import { envNames, exportEnv } from './env'
 import { SHIKIDAN_BOT_ID, recordRecentBot, type Role } from './bots'
+import { firstAdminNow, recentsKey } from './ownership'
 import { BOT_UNAVAILABLE, askRules, botRules, resolveBotTurn, type BotTurn, type ChatPerson } from './bot-turn'
 import { isLogEvent, mentionsLogEvent } from './log-events'
 import { turnToken } from './turn-tokens'
@@ -823,7 +824,7 @@ export function createJobManager(options: JobManagerOptions = {}): JobManager {
       const ownerAnswer = await ownerRole(chatOwner)
       if (typeof ownerAnswer === 'object') return { ok: false, status: 409, error: ownerAnswer.refused }
       role = ephemeralTurn && ownerAnswer === 'admin' ? input.testRole ?? 'admin' : ownerAnswer
-      turn = await resolveBotTurn(dir, root === undefined ? input.bot ?? SHIKIDAN_BOT_ID : root.bot ?? SHIKIDAN_BOT_ID, cwdCheck.path, input.draftBot, role)
+      turn = await resolveBotTurn(dir, root === undefined ? input.bot ?? SHIKIDAN_BOT_ID : root.bot ?? SHIKIDAN_BOT_ID, cwdCheck.path, input.draftBot, role, join(dir, 'drops', recentsKey(chatOwner ?? null, firstAdminNow())))
       if (turn === null) return { ok: false, status: 409, error: BOT_UNAVAILABLE }
       const name = await ownerName(chatOwner)
       person = name === null ? null : { name, role }

@@ -3,6 +3,7 @@ import { mkdir, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 
 import type { JobRecord } from '../server/jobs'
+import { decideTool, type ToolGuard } from '../server/tool-guard'
 import { turnToken } from '../server/turn-tokens'
 import { closeTeamApps, teamApp, type TeamApp } from './support/team-app'
 
@@ -187,10 +188,28 @@ describe('chats belong to a person', () => {
     expect(saved.status).toBe(200)
     const { path } = await saved.json() as { path: string }
     expect(path.startsWith(`${join(team.dir, 'drops', 'u-2')}/`)).toBe(true)
-    const text = await team.call('POST', '/api/chat/drops', { cookie, body: imageForm('notes.txt', new TextEncoder().encode('hello'), 'text/plain') })
-    expect(text.status).toBe(400)
+    const big = await team.call('POST', '/api/chat/drops', { cookie, body: imageForm('huge.png', new Uint8Array([...PNG, ...new Uint8Array(4 * 1024 * 1024)]), 'image/png') })
+    expect(big.status).toBe(413)
     const admin = await team.call('POST', '/api/chat/drops', { bearer: team.bearer, body: imageForm('shot.png', PNG, 'image/png') })
     expect(((await admin.json()) as { path: string }).path.startsWith(`${join(team.dir, 'drops', 'admin')}/`)).toBe(true)
+  })
+
+  test('a member attaches a PDF: it lands in their own drops, and only their chats may read it', async () => {
+    const team = await teamApp()
+    const cookie = await mai(team)
+    const pdf = new TextEncoder().encode('%PDF-1.7\n%\xe2\xe3\n1 0 obj\n<<>>\nendobj\n')
+    const saved = await team.call('POST', '/api/chat/drops', { cookie, body: imageForm('brief.pdf', pdf, 'application/pdf') })
+    expect(saved.status).toBe(200)
+    const { path } = await saved.json() as { path: string }
+    expect(path.startsWith(`${join(team.dir, 'drops', 'u-2')}/`)).toBe(true)
+    const foreign = join(team.dir, 'drops', 'u-5')
+    await mkdir(foreign, { recursive: true })
+    await writeFile(join(foreign, 'other.pdf'), pdf)
+    const reader = await makeBot(team, { kind: 'preset', name: 'Reader' })
+    await startChat(team, { cookie }, { bot: reader, prompt: `summarise ${path}` })
+    const guard = team.resolved.find(entry => entry.params.prompt?.includes(`summarise ${path}`))!.params.toolGuard as ToolGuard
+    expect((await decideTool(guard, 'Read', { file_path: path })).decision).toBe('allow')
+    expect((await decideTool(guard, 'Read', { file_path: join(foreign, 'other.pdf') })).decision).toBe('deny')
   })
 
   test("a member's chat refuses an image path from another person's drops", async () => {

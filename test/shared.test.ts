@@ -1,11 +1,19 @@
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test'
 
-import { DUO_OPEN_QUERY, PHONE_QUERY, PHONE_TERMINAL_QUERY, enterIntent, errorText, getJson, pathsFromUriList, shellQuote, streamJobLog } from '../client/shared'
+import { DUO_OPEN_QUERY, PHONE_QUERY, PHONE_TERMINAL_QUERY, enterIntent, errorText, getJson, pathsFromUriList, shellQuote, streamJobLog, uploadChatFile } from '../client/shared'
 
 const originalFetch = globalThis.fetch
 
 afterEach(() => {
   globalThis.fetch = originalFetch
+})
+
+test('every chat attachment, image or not, goes to the chat drops route', async () => {
+  const routes: string[] = []
+  globalThis.fetch = (async (input: string) => { routes.push(String(input)); return Response.json({ path: '/drops/x' }) }) as typeof fetch
+  await uploadChatFile(new File(['%PDF-1.7'], 'brief.pdf', { type: 'application/pdf' }))
+  await uploadChatFile(new File(['png'], 'shot.png', { type: 'image/png' }))
+  expect(routes).toEqual(['/api/chat/drops', '/api/chat/drops'])
 })
 
 describe('getJson / parse', () => {

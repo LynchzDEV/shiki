@@ -17,7 +17,7 @@ export type BotOverrides = { engine: string; model?: string; edit: boolean; work
 export type ChatPerson = { name: string; role: Role }
 export type BotTurn = { id: string; bot: ResolvedBot; builtIn: boolean; guard: ToolGuard | null; overrides: BotOverrides; web: boolean; tools: EffectiveTools; projects: TurnProject[] }
 
-export async function resolveBotTurn(dir: string, botId: string, cwd: string, draft: Bot | undefined, role: Role): Promise<BotTurn | null> {
+export async function resolveBotTurn(dir: string, botId: string, cwd: string, draft: Bot | undefined, role: Role, drops?: string): Promise<BotTurn | null> {
   const store = createBotStore(dir)
   const bot = draft ? await resolveDraftBot(store, draft) : await resolveBot(store, botId)
   if ('unavailable' in bot || !botUsableBy(bot, role)) return null
@@ -31,7 +31,7 @@ export async function resolveBotTurn(dir: string, botId: string, cwd: string, dr
     edit: tools.edit !== 'off',
     worktree: false as const,
   }
-  return { id: botId, bot: turnBot, builtIn, guard: toolGuardFor(bot, role, policy, cwd), overrides, web: tools.web === 'allowed', tools, projects: builtIn ? [] : turnProjects(bot, role, policy) }
+  return { id: botId, bot: turnBot, builtIn, guard: toolGuardFor(bot, role, policy, cwd, drops), overrides, web: tools.web === 'allowed', tools, projects: builtIn ? [] : turnProjects(bot, role, policy) }
 }
 
 export async function shikiInstructions(file = SHIKI_GUIDE): Promise<string> {

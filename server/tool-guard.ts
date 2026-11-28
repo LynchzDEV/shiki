@@ -5,7 +5,7 @@ import { ASK_TOOL } from './ask-bot-tool'
 import type { ResolvedBot, Role } from './bots'
 import { effectiveRepos, effectiveTools, powerTag, type Access, type EffectiveTools, type Policy } from './tool-policy'
 
-export type ToolGuard = { botName: string; tools: EffectiveTools; projects: string[]; cwd: string; webOnly?: true }
+export type ToolGuard = { botName: string; tools: EffectiveTools; projects: string[]; cwd: string; drops?: string; webOnly?: true }
 export type GuardDecision = { decision: 'allow' } | { decision: 'ask' } | { decision: 'deny'; reason: string } | { decision: 'pass' }
 
 type Capability = keyof EffectiveTools
@@ -16,9 +16,9 @@ const FREE_TOOLS = new Set(['TodoWrite', 'ToolSearch', 'ExitPlanMode', 'EnterPla
 const PATH_FIELDS: Record<string, string> = { Read: 'file_path', NotebookRead: 'notebook_path', LS: 'path', Glob: 'path', Grep: 'path' }
 const TOOL_LABELS: [Capability, string][] = [['read', 'project files'], ['edit', 'commands and file changes'], ['web', 'web search']]
 
-export function toolGuardFor(bot: ResolvedBot, role: Role, policy: Policy, cwd: string): ToolGuard | null {
+export function toolGuardFor(bot: ResolvedBot, role: Role, policy: Policy, cwd: string, drops?: string): ToolGuard | null {
   const tools = effectiveTools(bot, role, policy)
-  const guard: ToolGuard = { botName: bot.name, tools, projects: effectiveRepos(bot, role, policy), cwd }
+  const guard: ToolGuard = { botName: bot.name, tools, projects: effectiveRepos(bot, role, policy), cwd, ...(drops === undefined ? {} : { drops }) }
   if (role !== 'admin' || powerTag(tools) !== 'full') return guard
   return tools.web === 'off' ? { ...guard, webOnly: true } : null
 }
@@ -110,7 +110,7 @@ async function insideProjects(guard: ToolGuard, path: string): Promise<boolean> 
   const expanded = path === '~' || path.startsWith('~/') ? join(process.env.HOME || homedir(), path.slice(1)) : path
   const canonical = await canonicalPath(resolve(guard.cwd, expanded))
   if (!canonical) return false
-  for (const project of guard.projects) {
+  for (const project of guard.drops === undefined ? guard.projects : [...guard.projects, guard.drops]) {
     const root = await realpath(project).catch(() => null)
     if (root && (canonical === root || canonical.startsWith(root + sep))) return true
   }
