@@ -173,6 +173,25 @@ describe('Drive actions', () => {
     expect(saved).toEqual([{ accessToken: 'at2', expiresAt: NOW + 3_600_000 }])
   })
 
+  test('a refresh without expires_in lasts an hour', async () => {
+    const saved: unknown[] = []
+    const { fetch } = google({ 'POST oauth2.googleapis.com/token': { body: { access_token: 'at2' } }, 'GET www.googleapis.com/drive/v3/files': files })
+    await driveAction('drive_search', { query: 'a' }, { ...record, expiresAt: 0 }, { fetch, now: () => NOW, save: async fresh => { saved.push(fresh) } })
+    expect(saved).toEqual([{ accessToken: 'at2', expiresAt: NOW + 3_600_000 }])
+  })
+
+  test('a revoked access token is refreshed once and the call retried', async () => {
+    const byToken = (request: SeenRequest): FakeAnswer => request.headers.authorization === 'Bearer at2' ? files(request) : { status: 401, body: {} }
+    const { fetch, requests } = google({ 'POST oauth2.googleapis.com/token': { body: { access_token: 'at2', expires_in: 3600 } }, 'GET www.googleapis.com/drive/v3/files': byToken })
+    expect(await driveAction('drive_search', { query: 'a' }, record, { fetch, now: () => NOW })).toContain('Q3 plan')
+    expect(requests.filter(request => where(request) === 'POST oauth2.googleapis.com/token')).toHaveLength(1)
+    const still = google({ 'POST oauth2.googleapis.com/token': { body: { access_token: 'at3', expires_in: 3600 } }, 'GET www.googleapis.com/drive/v3/files': { status: 401, body: {} } })
+    await expect(driveAction('drive_search', { query: 'a' }, record, { fetch: still.fetch, now: () => NOW })).rejects.toThrow('Google Drive answered 401.')
+    expect(still.requests.filter(request => where(request) === 'POST oauth2.googleapis.com/token')).toHaveLength(1)
+    const revoked = google({ 'POST oauth2.googleapis.com/token': { status: 400, body: { error: 'invalid_grant' } }, 'GET www.googleapis.com/drive/v3/files': { status: 401, body: {} } })
+    await expect(driveAction('drive_search', { query: 'a' }, record, { fetch: revoked.fetch, now: () => NOW })).rejects.toBeInstanceOf(ConnectorSignedOut)
+  })
+
   test('a bad file id never reaches Drive', async () => {
     const { fetch, requests } = google({})
     const stale = { ...record, expiresAt: 0 }

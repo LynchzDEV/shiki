@@ -14,6 +14,7 @@ const USERINFO_URL = 'https://openidconnect.googleapis.com/v1/userinfo'
 const DRIVE_API = 'https://www.googleapis.com/drive/v3'
 const SCOPE = 'https://www.googleapis.com/auth/drive.readonly openid email'
 const REFRESH_EARLY_MS = 60_000
+const DEFAULT_EXPIRES_S = 3600
 const MAX_READ_BYTES = 1_048_576
 const SIGNED_OUT = 'Drive stopped accepting Shikidan’s sign-in'
 const FORM = { 'content-type': 'application/x-www-form-urlencoded' }
@@ -24,6 +25,10 @@ const EXPORTS: Record<string, string> = {
 }
 
 const refreshing = new Map<string, Promise<string>>()
+
+class DriveRefused extends Error {
+  constructor(readonly status: number) { super(`Google Drive answered ${status}.`) }
+}
 
 const redirectUri = (port: number) => `http://127.0.0.1:${port}/connect/drive/callback`
 
@@ -37,7 +42,7 @@ export function driveSignInUrl(input: { clientId: string; port: number; state: s
 
 async function bearerJson(url: string, token: string, deps: Deps): Promise<unknown> {
   const response = await deps.fetch(url, { headers: { authorization: `Bearer ${token}` } })
-  if (!response.ok) throw new Error(`Google Drive answered ${response.status}.`)
+  if (!response.ok) throw new DriveRefused(response.status)
   return response.json()
 }
 
@@ -55,7 +60,7 @@ export async function finishDriveSignIn(input: { code: string; pending: PendingS
     const listed = await bearerJson(`${DRIVE_API}/drives?pageSize=100`, token.access_token, deps) as { drives?: { id: string; name: string }[] }
     return {
       clientId: pending.clientId, clientSecret: pending.clientSecret, refreshToken: token.refresh_token, accessToken: token.access_token,
-      expiresAt: now + (token.expires_in ?? 0) * 1000, as: user.email ?? '', drives: (listed.drives ?? []).map(({ id, name }) => ({ id, name })),
+      expiresAt: now + (token.expires_in ?? DEFAULT_EXPIRES_S) * 1000, as: user.email ?? '', drives: (listed.drives ?? []).map(({ id, name }) => ({ id, name })),
       by: pending.by, connectedAt: now,
     }
   } catch {
@@ -71,7 +76,7 @@ async function refresh(record: DriveRecord, deps: Deps, now: number): Promise<st
   const body = await response.json().catch(() => ({})) as { access_token?: string; expires_in?: number; error?: string }
   if (body.error === 'invalid_grant') throw new ConnectorSignedOut(SIGNED_OUT)
   if (!response.ok || !body.access_token) throw new Error(`Google answered ${response.status} to a token refresh.`)
-  const fresh = { accessToken: body.access_token, expiresAt: now + (body.expires_in ?? 0) * 1000 }
+  const fresh = { accessToken: body.access_token, expiresAt: now + (body.expires_in ?? DEFAULT_EXPIRES_S) * 1000 }
   await deps.save?.(fresh)
   return fresh.accessToken
 }
@@ -92,11 +97,20 @@ function searchQuery(query: string): string {
 
 async function readText(url: string, token: string, deps: Deps, headers: Record<string, string> = {}): Promise<string> {
   const response = await deps.fetch(url, { headers: { authorization: `Bearer ${token}`, ...headers } })
-  if (!response.ok) throw new Error(`Google Drive answered ${response.status}.`)
+  if (!response.ok) throw new DriveRefused(response.status)
   return response.text()
 }
 
 export async function driveAction(action: string, input: Record<string, unknown>, record: DriveRecord, deps: Deps): Promise<string> {
+  try {
+    return await runDriveAction(action, input, record, deps)
+  } catch (error) {
+    if (!(error instanceof DriveRefused && error.status === 401)) throw error
+    return runDriveAction(action, input, { ...record, expiresAt: 0 }, deps)
+  }
+}
+
+async function runDriveAction(action: string, input: Record<string, unknown>, record: DriveRecord, deps: Deps): Promise<string> {
   switch (action) {
     case 'drive_search': {
       const { query, limit } = INPUTS.drive_search.parse(input)
