@@ -219,7 +219,9 @@ describe('dedupe through the outbox', () => {
     const h = wired([run()])
     const pick = { options: ['A', 'B'], path: 'visualizer/x', recommended: 'A', tester: null, summary: 's' }
     h.events.queue(parked({ state: 'waiting-pick', pick }), 'Pick a design variant')
+    await h.settle()
     h.events.queue(parked({ state: 'waiting-info', questions: ['Which repo?'] }), 'Question posted to ClickUp')
+    await h.settle()
     h.events.queue(parked({ state: 'waiting-pick', pick }), 'Pick a design variant')
     await h.settle()
     expect(h.sent.map(event => event.event)).toEqual(['pick', 'question', 'pick'])
