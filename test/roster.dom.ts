@@ -859,3 +859,36 @@ test('on a phone, tapping Search while History is open closes a reopened roster 
   expect(byId('welcome').hidden).toBe(false)
   expect(byId('history').hidden).toBe(true)
 })
+
+test('a bot asking another shows Asking Super Dev… in the live tone', async () => {
+  const { botRowElement, readBots, rosterRows } = await import('../client/roster')
+  const [asking] = rosterRows([chat('c-ask', 'Q3 pitch', NOW, { bot: 'release', running: true, asking: 'super-dev' })] as never, readBots({ bots })!)
+  const element = botRowElement(asking!, NOW)
+  const preview = element.querySelector<HTMLElement>('.sb-pv')!
+  expect(preview.textContent).toBe('Asking Super Dev…')
+  expect(preview.dataset.tone).toBe('live')
+  expect(element.title).toBe('Waiting for Super Dev’s answer')
+  expect(element.querySelector('shiki-spirit')?.getAttribute('state')).toBe('talking')
+  const [settled] = rosterRows([chat('c-ask', 'Q3 pitch', NOW, { bot: 'release' })] as never, readBots({ bots })!)
+  expect(botRowElement(settled!, NOW).title).toBe('')
+})
+
+test('a bot asking a preset names it', async () => {
+  const { botRowElement, readBots, rosterRows } = await import('../client/roster')
+  const [asking] = rosterRows([chat('c-ask', 'Q3 pitch', NOW, { bot: 'release', running: true, asking: 'moni' })] as never, readBots({ bots: [...bots, bot('moni', 'moni bot', 'preset', ['tama', 'mint'])] })!)
+  expect(botRowElement(asking!, NOW).querySelector('.sb-pv')?.textContent).toBe('Asking moni bot…')
+})
+
+test('a pending permission in an ask lights Needs your OK', async () => {
+  const { botRowElement, readBots, rosterRows } = await import('../client/roster')
+  const [asking] = rosterRows([chat('c-ask', 'Q3 pitch', NOW, { bot: 'release', running: true, waiting: true, asking: 'super-dev' })] as never, readBots({ bots })!)
+  const badge = botRowElement(asking!, NOW).querySelector<HTMLElement>('.sb-badge')!
+  expect(badge.textContent).toBe('Needs your OK')
+  expect(badge.hasAttribute('data-needs')).toBe(true)
+})
+
+test('an asked bot that was removed shows its id', async () => {
+  const { botRowElement, readBots, rosterRows } = await import('../client/roster')
+  const [asking] = rosterRows([chat('c-ask', 'Q3 pitch', NOW, { bot: 'release', running: true, asking: 'gone-bot' })] as never, readBots({ bots })!)
+  expect(botRowElement(asking!, NOW).querySelector('.sb-pv')?.textContent).toBe('Asking gone-bot…')
+})

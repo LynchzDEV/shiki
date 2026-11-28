@@ -7,8 +7,8 @@ export type TerminalItem = Exclude<HistoryItem, ChatItem>
 export type PinnableTerminal = { kind: TerminalItem['kind']; id: string; sessionId?: string | null }
 export type BotLook = { kind: string; palette: string }
 export type RosterBot = { id: string; name: string; description: string; kind: string; look: BotLook; unavailable: boolean; usable: boolean }
-export type SpiritState = 'thinking' | 'sleep' | 'idle'
-export type BotRow = { key: string; id: string; name: string; description: string; look: BotLook; general: boolean; unavailable: boolean; needs: boolean; state: SpiritState; latest: ChatItem | null; pinned: boolean; known: boolean }
+export type SpiritState = 'thinking' | 'talking' | 'sleep' | 'idle'
+export type BotRow = { key: string; id: string; name: string; description: string; look: BotLook; general: boolean; unavailable: boolean; needs: boolean; state: SpiritState; latest: ChatItem | null; pinned: boolean; known: boolean; asking: string | null }
 
 const SHIKIDAN_BOT_ID = 'shikidan'
 const MAX_MINIS = 5
@@ -37,9 +37,11 @@ export function rosterRows(items: readonly HistoryItem[], bots: readonly RosterB
     const found = bots.find(entry => entry.id === id)
     const bot = found ?? REMOVED_BOT
     const latest = newest.get(id) ?? null
+    const asked = latest?.running === true && latest.asking !== undefined ? latest.asking : null
+    const asking = asked === null ? null : bots.find(entry => entry.id === asked)?.name ?? asked
     return {
       key: `bot:${id}`, id, name: bot.name, description: bot.description, look: bot.unavailable ? { ...bot.look, palette: 'paper' } : bot.look, general: bot.kind === 'general', unavailable: bot.unavailable,
-      needs: latest !== null && (latest.waiting === true || chatSignal(latest.running, latest.agents).state === 'needs-you'), state: bot.unavailable ? 'sleep' : latest?.running ? 'thinking' : 'idle', latest, pinned: shownPins.includes(id), known: found !== undefined,
+      needs: latest !== null && (latest.waiting === true || chatSignal(latest.running, latest.agents).state === 'needs-you'), state: bot.unavailable ? 'sleep' : asking !== null ? 'talking' : latest?.running ? 'thinking' : 'idle', latest, pinned: shownPins.includes(id), known: found !== undefined, asking,
     }
   })
 }
@@ -140,11 +142,14 @@ const link = (href: string): HTMLAnchorElement => Object.assign(document.createE
 const rowLink = (row: BotRow): HTMLAnchorElement => link(row.latest ? `?chat=${encodeURIComponent(row.latest.id)}` : '#')
 
 export function botRowElement(row: BotRow, now: number): HTMLAnchorElement {
-  return rosterRow(rowLink(row), {
+  const asking = row.unavailable ? null : row.asking
+  const element = rosterRow(rowLink(row), {
     key: row.key, kind: 'bot', name: row.name, ...(row.latest ? { time: shortTime(row.latest.updatedAt, now) } : {}), pinned: row.pinned,
-    preview: row.unavailable ? UNAVAILABLE : row.latest?.title ?? row.description, ...(row.state === 'thinking' ? { tone: 'busy' as const } : {}),
+    ...(asking !== null ? { preview: `Asking ${asking}…`, tone: 'live' as const } : { preview: row.unavailable ? UNAVAILABLE : row.latest?.title ?? row.description, ...(row.state === 'thinking' ? { tone: 'busy' as const } : {}) }),
     ...(row.unavailable ? {} : row.needs ? { badge: 'Needs your OK', needs: true } : row.general ? { badge: 'General' } : {}), off: row.unavailable, palette: row.look.palette, tile: spiritOf(row.look, row.state, 34),
   })
+  if (asking !== null) element.title = `Waiting for ${asking}’s answer`
+  return element
 }
 
 export function terminalRowElement(item: TerminalItem, href: string, now: number, pinned = false): HTMLAnchorElement {
