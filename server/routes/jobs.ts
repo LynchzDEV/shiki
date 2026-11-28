@@ -457,12 +457,12 @@ function chatAccess(manager: JobManager) {
     const job = params?.id === undefined ? undefined : manager.getJob(params.id)
     const principal = principalOf(request)
     if (job === undefined || principal.via === 'open') return
-    const { isChat, owner } = chatOwnership(manager, job)
+    const { isChat, inChat, owner } = chatOwnership(manager, job)
     if (isMember(principal) && (!isChat || !canRead(principal, owner))) {
       set.status = 404
       return { error: 'job not found' }
     }
-    if (isChat && CHAT_WRITES.has(`${request.method} ${route}`) && !canWrite(principal, owner)) {
+    if (inChat && CHAT_WRITES.has(`${request.method} ${route}`) && !canWrite(principal, owner)) {
       set.status = 403
       return { error: await onlyOwnerCanReply(owner) }
     }

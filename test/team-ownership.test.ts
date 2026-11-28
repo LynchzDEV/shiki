@@ -342,5 +342,6 @@ describe('history and alerts belong to a person', () => {
     expect(pingsServerOwner(maiChat, getJob)).toBe(false)
     expect(pingsServerOwner(aikoChat, getJob)).toBe(true)
     expect(pingsServerOwner(agent, getJob)).toBe(true)
+    expect(pingsServerOwner({ ...agent, id: 'agent-2', chatId: maiChat.id } as JobRecord, getJob)).toBe(false)
   })
 })

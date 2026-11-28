@@ -52,12 +52,15 @@ export async function onlyOwnerCanReply(owner: string | null): Promise<string> {
   return `Only ${name?.split(' ')[0] ?? 'its owner'} can reply.`
 }
 
-export type JobOwnership = { isChat: boolean; owner: string | null }
+export type JobOwnership = { isChat: boolean; inChat: boolean; owner: string | null }
 type GetJob = (id: string) => JobRecord | undefined
 
 export function jobOwnership(getJob: GetJob, job: JobRecord, firstAdmin = firstAdminNow()): JobOwnership {
   const head = getJob(threadRootOf(job)) ?? job
-  return { isChat: job.purpose === 'chat' || head.purpose === 'chat', owner: ownerOf(head, firstAdmin) }
+  const isChat = job.purpose === 'chat' || head.purpose === 'chat'
+  const chatJob = isChat || head.chatId === undefined ? undefined : getJob(head.chatId)
+  const chat = chatJob === undefined ? undefined : getJob(threadRootOf(chatJob)) ?? chatJob
+  return { isChat, inChat: isChat || chat !== undefined, owner: ownerOf(chat ?? head, firstAdmin) }
 }
 
 export function seesBot(principal: Principal, bot: Bot, firstAdmin = firstAdminNow()): boolean {
@@ -82,6 +85,6 @@ export function attentionFor(principal: Principal, items: readonly AttentionItem
 export function pingsServerOwner(job: JobRecord, getJob: GetJob): boolean {
   const mode = currentTeam()?.mode()
   if (mode?.on !== true) return true
-  const { isChat, owner } = jobOwnership(getJob, job, mode.firstAdmin)
-  return !isChat || owner === mode.firstAdmin
+  const { inChat, owner } = jobOwnership(getJob, job, mode.firstAdmin)
+  return !inChat || owner === mode.firstAdmin
 }

@@ -273,6 +273,49 @@ describe('only the chat owner starts work in a chat', () => {
     expect((await team.call('POST', '/api/jobs', { bearer: team.bearer, body: agentBody(repo, own.id) })).status).toBe(200)
   })
 
+  test("an agent started from an admin's chat belongs to that admin and stops when they are removed", async () => {
+    const team = await teamApp()
+    const repo = await gitRepo(team)
+    const kenji = await team.signIn('kenji@kumo.co', 'long-password-4')
+    const chat = await startChat(team, { cookie: kenji })
+    await settled(team, chat.id)
+    const hold = join(team.home, 'hold.sh')
+    await writeFile(hold, '#!/bin/sh\nexec sleep 30\n', { mode: 0o755 })
+    process.env.SKD_FAKE_ENGINE_CMD = hold
+    try {
+      const started = await team.call('POST', '/api/jobs', { cookie: kenji, body: agentBody(repo, chat.id) })
+      expect(started.status).toBe(200)
+      const agent = await started.json() as JobRecord
+      const listed = (await jobsOf(team, { bearer: team.bearer })).find(job => job.id === agent.id)
+      expect({ owner: listed?.owner, status: listed?.status }).toEqual({ owner: 'u-4', status: 'running' })
+      expect((await team.call('DELETE', '/api/users/u-4', { bearer: team.bearer })).status).toBe(200)
+      await settled(team, agent.id)
+    } finally {
+      delete process.env.SKD_FAKE_ENGINE_CMD
+    }
+  })
+
+  test("one admin can't run turns in another admin's chat by replying to its agent", async () => {
+    const team = await teamApp()
+    const repo = await gitRepo(team)
+    const kenji = await team.signIn('kenji@kumo.co', 'long-password-4')
+    const chat = await startChat(team, { cookie: kenji })
+    await settled(team, chat.id)
+    const agent = await (await team.call('POST', '/api/jobs', { cookie: kenji, body: agentBody(repo, chat.id) })).json() as JobRecord
+    await settled(team, agent.id)
+    await settled(team, chat.id)
+    const before = await turnsIn(team, chat.id)
+    for (const init of [{ cookie: await aiko(team) }, { bearer: team.bearer }]) {
+      for (const [path, body] of [['reply', { message: 'keep going' }], ['permission', { requestId: 'r-1', decision: 'allow_once' }]] as const) {
+        const refused = await team.call('POST', `/api/jobs/${agent.id}/${path}`, { ...init, body })
+        expect({ path, status: refused.status }).toEqual({ path, status: 403 })
+        expect(await refused.json()).toEqual({ error: 'Only Kenji can reply.' })
+      }
+    }
+    expect(await turnsIn(team, chat.id)).toBe(before)
+    expect((await team.call('POST', `/api/jobs/${agent.id}/reply`, { cookie: kenji, body: { message: 'keep going' } })).status).not.toBe(403)
+  })
+
   test("an admin cannot start a Studio flow in someone else's chat", async () => {
     const team = await teamApp()
     const repo = await gitRepo(team)
