@@ -1,4 +1,4 @@
-import { resolve, sep } from 'node:path'
+import { isAbsolute, resolve, sep } from 'node:path'
 
 export type ChatHomeStatus =
   | { ok: true; path: string; source: 'config' | 'derived' }
@@ -33,7 +33,7 @@ function biggestGroup(paths: readonly string[], home: string): string[] {
 
 export function chatHome(config: { chatHome: string | null }, known: readonly string[], home: string): ChatHomeStatus {
   if (config.chatHome !== null && underHome(config.chatHome, home)) return { ok: true, path: resolve(config.chatHome), source: 'config' }
-  const candidates = [...new Set(known.filter(path => underHome(path, home)))]
+  const candidates = [...new Set(known.filter(path => isAbsolute(path) && underHome(path, home)))]
   if (candidates.length === 0) return { ok: false, reason: 'none' }
   const derived = sharedRoot(candidates)
   return { ok: true, path: derived !== null && underHome(derived, home) ? derived : sharedRoot(biggestGroup(candidates, home))!, source: 'derived' }

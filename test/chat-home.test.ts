@@ -1,4 +1,5 @@
 import { describe, expect, test } from 'bun:test'
+import { dirname, join } from 'node:path'
 import { chatHome, sharedRoot } from '../server/chat-home'
 
 describe('sharedRoot', () => {
@@ -35,6 +36,11 @@ describe('chatHome', () => {
   test('no known projects is none', () => {
     expect(chatHome({ chatHome: null }, [], home)).toEqual({ ok: false, reason: 'none' })
     expect(chatHome({ chatHome: null }, ['/Users/me', '/tmp/x'], home)).toEqual({ ok: false, reason: 'none' })
+  })
+  test('known folders that are not absolute paths are ignored, even when they would resolve under home from here', () => {
+    const above = dirname(process.cwd())
+    expect(chatHome({ chatHome: null }, ['rel/a', 'rel/b'], above)).toEqual({ ok: false, reason: 'none' })
+    expect(chatHome({ chatHome: null }, ['rel/a', join(above, 'work', 'a')], above)).toEqual({ ok: true, path: join(above, 'work', 'a'), source: 'derived' })
   })
   test('a configured home outside $HOME is ignored', () => {
     expect(chatHome({ chatHome: '/tmp/elsewhere' }, [], home)).toEqual({ ok: false, reason: 'none' })
