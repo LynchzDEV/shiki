@@ -40,7 +40,7 @@ describe('the chat follows a fast stream only while the reader stays at the bott
     if (dir !== '') await rm(dir, { recursive: true, force: true })
   })
 
-  async function streamingChat(deltaMs: number, preview = false): Promise<Page> {
+  async function streamingChat(deltaMs: number, preview = false, opening = 60): Promise<Page> {
     const page = await browser!.newPage({ viewport: { width: 1000, height: 600 } })
     await page.addInitScript(() => {
       const sources: Array<{ onmessage: ((event: { data: string }) => void) | null }> = []
@@ -57,10 +57,12 @@ describe('the chat follows a fast stream only while the reader stays at the bott
     }
     await page.goto(`${base}/?chat=${CHAT}`)
     await page.waitForFunction(() => (window as unknown as { sources: unknown[] }).sources.length > 0)
-    await page.evaluate(text => (window as unknown as { push(text: string): void }).push(`${text.repeat(60)}\n\n`), sentence)
+    await page.evaluate(({ text, times }) => (window as unknown as { push(text: string): void }).push(`${text.repeat(times)}\n\n`), { text: sentence, times: opening })
     await sleep(400)
-    await page.evaluate(({ text, ms }) => { setInterval(() => (window as unknown as { push(text: string): void }).push(text), ms) }, { text: sentence, ms: deltaMs })
-    await sleep(500)
+    if (deltaMs > 0) {
+      await page.evaluate(({ text, ms }) => { setInterval(() => (window as unknown as { push(text: string): void }).push(text), ms) }, { text: sentence, ms: deltaMs })
+      await sleep(500)
+    }
     await page.mouse.move(500, 300)
     return page
   }
@@ -133,6 +135,31 @@ describe('the chat follows a fast stream only while the reader stays at the bott
     }
   }, 20_000)
 
+  test.skipIf(chromiumPath === undefined)('opening a finished long chat right after a scroll up lands where opening it plainly does', async () => {
+    const done = 'c-done'
+    const long = { messages: [{ role: 'user', kind: 'prompt', jobId: done, ts: 900, text: 'Tell it all' }, { role: 'assistant', kind: 'text', jobId: done, text: `${sentence.repeat(200)}\n\nThe end.` }], versions: {}, branchPoints: [], running: false, live: null }
+    const openDone = async (afterScrollUp: boolean): Promise<number> => {
+      const page = await streamingChat(20)
+      try {
+        await page.route(`**/api/jobs/${done}/thread*`, route => route.fulfill({ json: long }))
+        await page.route(`**/api/jobs?chat=${done}`, route => route.fulfill({ json: { jobs: [{ id: done, threadRoot: done, purpose: 'chat', engine: 'claude', cwd: '/tmp', label: 'all', status: 'done', startedAt: 900, endedAt: 950 }] } }))
+        await page.route(`**/api/jobs/${done}/queue`, route => route.fulfill({ json: { items: [] } }))
+        await page.evaluate(({ id, scrollUp }) => {
+          if (scrollUp) document.querySelector('.stage')!.dispatchEvent(new WheelEvent('wheel', { deltaY: -30 }))
+          dispatchEvent(new CustomEvent('quiet:open-chat', { detail: id }))
+        }, { id: done, scrollUp: afterScrollUp })
+        await page.waitForSelector(`[data-turn="${done}"][data-part="reply"]`)
+        await sleep(600)
+        return await top(page)
+      } finally {
+        await page.close()
+      }
+    }
+    const plain = await openDone(false)
+    expect(plain).toBeGreaterThan(4000)
+    expect(await openDone(true)).toBe(plain)
+  }, 30_000)
+
   test.skipIf(chromiumPath === undefined)('pressing an earlier preview\'s Code toggle while at the bottom keeps following: a click, a tap, or a tap right after a drag', async () => {
     for (const input of ['mouse', 'tap', 'drag'] as const) {
       const page = await streamingChat(20, true)
@@ -153,18 +180,54 @@ describe('the chat follows a fast stream only while the reader stays at the bott
     }
   }, 30_000)
 
-  test.skipIf(chromiumPath === undefined)('focus moving to an earlier control in the chat leaves the reader there', async () => {
-    const page = await streamingChat(20, true)
+  test.skipIf(chromiumPath === undefined)('a real click on a preview\'s Code toggle in view doesn\'t pause following', async () => {
+    const page = await streamingChat(0, true, 4)
     try {
-      expect(await gap(page)).toBeLessThan(5)
-      await page.evaluate(() => document.querySelector<HTMLButtonElement>('#messages .code-toggle')!.focus())
-      await sleep(300)
-      expect(new Set(await samples(page, top)).size).toBe(1)
-      expect(await gap(page)).toBeGreaterThan(400)
+      const fit = (): Promise<{ below: number; chrome: number }> => page.evaluate(() => {
+        const stage = document.querySelector<HTMLElement>('.stage')!
+        const toggle = document.querySelector('#messages .code-toggle')!.getBoundingClientRect()
+        return { below: stage.scrollHeight - (toggle.top - stage.getBoundingClientRect().top + stage.scrollTop), chrome: innerHeight - stage.clientHeight }
+      })
+      for (let round = 0; round < 2; round++) {
+        const { below, chrome } = await fit()
+        await page.setViewportSize({ width: 1000, height: Math.round(below + 120 + chrome) })
+        await sleep(300)
+      }
+      await page.locator('#messages .code-toggle').click()
+      expect(await page.evaluate(() => document.activeElement?.classList.contains('code-toggle'))).toBe(true)
+      const gaps = await page.evaluate(async (text) => {
+        const stage = document.querySelector<HTMLElement>('.stage')!
+        const seen: number[] = []
+        const timer = setInterval(() => (window as unknown as { push(text: string): void }).push(text), 20)
+        for (let index = 0; index < 8; index++) { await new Promise(resolve => setTimeout(resolve, 45)); seen.push(Math.round(stage.scrollHeight - stage.scrollTop - stage.clientHeight)) }
+        clearInterval(timer)
+        return seen
+      }, sentence)
+      expect(Math.max(...gaps)).toBeLessThan(5)
     } finally {
       await page.close()
     }
   }, 20_000)
+
+  test.skipIf(chromiumPath === undefined)('focus moving to an earlier control in the chat, by script or by Shift+Tab, leaves the reader there', async () => {
+    for (const move of ['focus()', 'Shift+Tab'] as const) {
+      const page = await streamingChat(20, true)
+      try {
+        expect(await gap(page)).toBeLessThan(5)
+        if (move === 'focus()') await page.evaluate(() => document.querySelector<HTMLButtonElement>('#messages .code-toggle')!.focus())
+        else {
+          await page.evaluate(() => [...document.querySelectorAll<HTMLButtonElement>('[data-turn="c-chart"][data-part="reply"] button')].at(-1)!.focus({ preventScroll: true }))
+          await sleep(500)
+          await page.keyboard.press('Shift+Tab')
+        }
+        await sleep(300)
+        expect(new Set(await samples(page, top)).size, move).toBe(1)
+        expect(await gap(page), move).toBeGreaterThan(400)
+      } finally {
+        await page.close()
+      }
+    }
+  }, 30_000)
 
   test.skipIf(chromiumPath === undefined)('another screen on the shared stage never moves while a reply streams', async () => {
     const page = await streamingChat(20)

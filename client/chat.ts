@@ -1811,7 +1811,7 @@ stage.addEventListener('scroll', () => {
   lastTop = top
 }, { passive: true })
 stage.addEventListener('wheel', (event) => { if (event.deltaY < 0) readerInput() }, { passive: true })
-messages.addEventListener('focusin', () => readerInput())
+messages.addEventListener('focusin', (event) => { if ((event.target as Element).matches(':focus-visible')) readerInput() })
 stage.addEventListener('touchstart', () => { readerHolds = true; readerDragged = false }, { passive: true })
 stage.addEventListener('touchmove', () => { readerDragged = true }, { passive: true })
 stage.addEventListener('pointerdown', (event) => { if (event.pointerType !== 'touch') readerHolds = true })
