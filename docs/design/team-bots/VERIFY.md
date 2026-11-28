@@ -216,3 +216,56 @@ Run on 2026-11-29 on a throwaway config folder, port 7813, no fake engines, with
 
 - **The Blocked card target** was settled by coordinator ruling I2 (2026-11-29): the file or folder name only. See the decisions file.
 - **Tool cards in chat** (Read, Glob) still show full paths for every bot and Shiki, as they did before named projects. Named projects did not change them.
+
+# Team bots phase 3: checked against the design
+
+Checked on 2026-11-29 on branch `phase-3-ui-b` after the join (`phase-3-early`, then `phase-3-ui-a`, then `phase-3-ui-b`, all rebased). A throwaway Shikidan ran with its own home and config folders, port 7798, `SKD_FAKE_ENGINES=1 SKD_FAKE_CHAT_BRIDGE=1` and the fake auth plugin from `test/support/fake-auth-plugin.ts` seeded with the 05 people (Aiko, Mai, Lena, Tom, Ravi, Jun). The real `skd-plugin-auth` is an owner step. Every screen was captured at 1440×900 and 390×844, light and dark.
+
+Each joined capture was diffed against the capture that had been compared with the frame on its own branch (Tasks 14 and 15 on `phase-3-ui-a`, Tasks 16 and 17 on `phase-3-ui-b`), under 3% of the pixels each. The differences were seed data (chat counts, last active, list contents) and two things the join changed: the account row shows the signed-in name instead of "You", and this throwaway's toolbar shows the usage meters. The 5A role menu, 5B Everyone, 5C phone Users and 08 D1 were put side by side with the frames again. The screens neither branch had checked (Ravi in dark and at 390, the admin menu at 390) were looked at directly.
+
+| Screen | State | Size | Theme | Result | Reference |
+|---|---|---|---|---|---|
+| Sign-in | Empty | 1440, 390 | light, dark | Match | 04 · 4A |
+| Sign-in | Wrong email or password | 1440, 390 | light, dark | Match | 04 · 4B |
+| Sign-in | Too many tries, live countdown | 1440 | light | Match | 04 · 4B; the countdown starts at 1:00 |
+| Sign-in | Sign-in unavailable | 1440, 390 | light, dark | Not drawn | OQ1 default, built like "Can't reach Shikidan". With a session the banner shows on load; with no session the page is plain and the banner shows on submit |
+| Sign-in, roster, chat | Mai at 382×618 | 382 | light, dark | Expected differences | 08 · D1; sign-in follows 04, not the 08 thumbnail; the member chat keeps 6B's header; no All history (O1). All recorded in the decisions file |
+| Users | Role menu open for Tom, Dev hovered | 1440 | light, dark | Expected differences | 05 · 5A; rows sorted by last active (plan); impact note says "Their 2 chats stay" (OQ4); the app's dark role tokens |
+| Users | Phone list | 390 | light, dark | Match | 05 · 5C |
+| Users | Add user, Email already used, Remove, Turn off | 1440, 390 | light, dark | Match | 05 · 5D; pronouns per OQ4 |
+| Users | Team mode off, and Turn on again | 1440, 390 | light, dark | Not drawn | OQ2 and OQ3 defaults |
+| Everyone | Reading Mai's chat, groups open by the mock's rule | 1440 | light, dark | Expected difference | 05 · 5B and `Sidebar`; no streaming caret (chat-polish item 1) |
+| Everyone | Phone drawer, Mai's group | 390 | light, dark | Match | 05 · 5C and `Sidebar`; the admin phone drawer keeps the app's destinations above New chat |
+| Read-only chat | "Mai Tanaka's chat · You can read it. Only Mai can reply." | 1440, 390 | light, dark | Match | 05 · 5B |
+| People's bots | Grouped under owner names | 1440, 390 | light, dark | Not drawn | 02 frame note; follows the My bots rows |
+| Account menu | Admin, team mode on | 1440, 390 | light, dark | Expected difference | `Roster` menu="account"; Marketplace stays in the footer (O1) |
+| Account menu | Mai, Biz | 1440, 390 | light, dark | Expected difference | 06 · 6A; no Groups (D3); footer is Bots only (O1) |
+| Member chat | Mai on the phone | 390 | light, dark | Match | 06 · 6B header and composer |
+| Member welcome | Ravi, Dev, New terminal shown | 1440, 390 | light, dark | Match | 06 · 6D |
+| Toast | "That page is for admins." on `/?screen=studio` | 1440, 390 | light, dark | Fixed | The app's toast. At 390 the open phone sidebar covered it; fixed in `fix(ui): toasts show above the open phone sidebar` |
+| Settings | "Team mode · On · Manage in Users" | 1440, 390 | light, dark | Not drawn | Follows the Settings rows |
+
+The open design questions from the build are in `docs/decisions/2026-11-26-team-bots-owner-decisions.md`, under the phase 3 sections.
+
+## Live sign-in check
+
+Run once on the throwaway above, started with no people and team mode off, driven in Chromium as four separate browsers (Aiko, Mai, Ravi, a stranger).
+
+| # | Check | Result |
+|---|---|---|
+| 1 | Team mode off opens the app without sign-in; the account menu's Users opens the Users screen | Pass |
+| 2 | Turn on from Users signs Aiko in as the first admin | Pass |
+| 3 | Add user: Mai as Biz and Ravi as Dev, each with the generated password | Pass |
+| 4 | Mai and Ravi sign in with those passwords; Mai sees the member view and can chat | Pass |
+| 5 | Mai opens `/?screen=studio` and lands on `/` | Pass |
+| 6 | Aiko's Everyone shows Mai's group; Mai's chat opens read-only | Pass |
+| 7 | Changing Mai to PO reaches her next request (`/api/auth/me` says `po`) | Pass |
+| 8 | Removing Ravi signs him out at once; his open page goes to sign-in on its next request | Pass |
+| 9 | Mai changes her password and stays signed in; Sign out lands on sign-in; the new password works | Pass |
+| 10 | Five wrong passwords lock sign-in: "Too many tries for mai@kumo.co. Try again in 1:00, or ask your admin to reset your password." | Pass |
+| 11 | `curl -b <Mai's cookie> /api/plugins` prints `403` | Pass |
+| 12 | With the plugin failing, sign-in shows "Sign-in isn't available right now. Ask your admin to check Shikidan."; `shiki jobs` with the API token still lists jobs and `shiki auth status` reads "auth (not-answering)" | Pass. The fake plugin was made to fail, since `plugin disable auth` needs the real plugin. A cold load with no cookie serves the plain page (`data-banner="none"`) and the banner shows on submit |
+| 12b | Mai and Aiko signed in, the plugin fails, and the 30-second user cache runs out: their next request moves each page once to sign-in with the banner | Pass. One navigation each, none more in the next 8 seconds |
+| 13 | `shiki auth off --yes` opens the app without sign-in | Pass |
+
+Across the run the only 401s were each new page's own `/api/auth/me` before sign-in, the five deliberate wrong passwords, and Ravi's page after removal. There were no 403s except the deliberate `curl`.
