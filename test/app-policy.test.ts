@@ -103,6 +103,7 @@ describe('effective access per app', () => {
     const bot = resolved({ apps: ['slack', 'drive', 'clickup', 'github', 'mcp:army-db'] })
     expect(effectiveApps(bot, 'biz', withApps('biz', { 'slack-read': 'allowed', 'slack-post': 'ask' }), ALL_CONNECTED).slack).toEqual({ read: 'allowed', write: 'ask' })
     expect(effectiveApps(bot, 'biz', withApps('biz', { 'slack-read': 'allowed', 'slack-post': 'off' }), ALL_CONNECTED).slack.write).toBe('off')
+    expect(effectiveApps(bot, 'biz', withApps('biz', { 'slack-read': 'allowed', 'slack-post': 'allowed' }), ALL_CONNECTED).slack.write).toBe('ask')
     expect(effectiveApps(bot, 'biz', withApps('biz', { clickup: 'ask' }), ALL_CONNECTED).clickup).toEqual({ read: 'ask', write: 'ask' })
     expect(effectiveApps(bot, 'biz', withApps('biz', { github: 'allowed' }), ALL_CONNECTED).github).toEqual({ read: 'allowed', write: 'ask' })
     expect(effectiveApps(bot, 'biz', withApps('biz', { drive: 'allowed' }), ALL_CONNECTED).drive).toEqual({ read: 'allowed', write: 'off' })
