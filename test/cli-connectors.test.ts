@@ -109,8 +109,9 @@ describe('shiki connectors', () => {
     let polls = 0
     const h = harness((call) => {
       if (call.method === 'POST') return Response.json({ url: 'https://accounts.google.com/o/oauth2/v2/auth?client_id=c' })
+      expect(call.path).toBe('/api/connectors/drive')
       polls += 1
-      return cards(SLACK, polls < 3 ? DRIVE : { ...DRIVE, status: 'connected', as: 'aiko@kumo.co' })
+      return Response.json({ connector: polls < 3 ? DRIVE : { ...DRIVE, status: 'connected', as: 'aiko@kumo.co' } })
     }, 'client-secret-1\n')
     expect(await main(['connectors', 'connect', 'drive', '--client-id', 'client-1', '--roles', 'biz,po'], h.deps)).toBe(0)
     expect(h.calls[1]).toEqual({ method: 'POST', path: '/api/connectors/drive/start', body: { clientId: 'client-1', clientSecret: 'client-secret-1', roles: ['biz', 'po'] } })
@@ -122,7 +123,7 @@ describe('shiki connectors', () => {
     const missing = harness(undefined, 's\n')
     expect(await main(['connectors', 'connect', 'drive'], missing.deps)).toBe(2)
     expect(missing.err()).toContain('--client-id')
-    const connected = harness(() => cards({ ...DRIVE, status: 'connected', as: 'aiko@kumo.co' }), 's\n')
+    const connected = harness(() => Response.json({ connector: { ...DRIVE, status: 'connected', as: 'aiko@kumo.co' } }), 's\n')
     expect(await main(['connectors', 'connect', 'drive', '--client-id', 'c'], connected.deps)).toBe(1)
     expect(connected.err()).toContain('Google Drive is already connected as aiko@kumo.co. Disconnect it first: shiki connectors disconnect drive --yes')
     expect(connected.calls.map(call => call.method)).toEqual(['GET'])

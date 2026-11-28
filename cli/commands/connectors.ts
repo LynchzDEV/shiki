@@ -41,6 +41,8 @@ function cardText(card: Json): string {
   return `${cell(card.name)}\nStatus: ${statusText(card)}\nWhere: ${cell(card.what)}\nAllowed for: ${allowedFor(card)}\nUsed by: ${usedBy(card)}\n${problem}`
 }
 
+const driveCard = async (ctx: Context): Promise<Json> => connectorOf(await ctx.client.get('/api/connectors/drive'))
+
 async function cardOf(ctx: Context, id: string): Promise<Json> {
   const card = records(await ctx.client.get('/api/connectors'), 'connectors').find((entry) => entry.id === id)
   if (card === undefined) throw new Error(`There’s no connector called ${id}.`)
@@ -71,7 +73,7 @@ async function connectDrive(ctx: Context): Promise<void> {
   const clientId = stringOpt(ctx, 'client-id')
   if (clientId === undefined) throw new UsageError('connect drive needs --client-id <id>')
   const roles = rolesOpt(ctx)
-  const before = await cardOf(ctx, 'drive')
+  const before = await driveCard(ctx)
   if (before.status === 'connected') throw new Error(`Google Drive is already connected as ${cell(before.as)}. Disconnect it first: shiki connectors disconnect drive --yes`)
   const clientSecret = await stdinLine(ctx, 'Paste the client secret on stdin.')
   const started = await ctx.client.post('/api/connectors/drive/start', { clientId, clientSecret, roles })
@@ -79,7 +81,7 @@ async function connectDrive(ctx: Context): Promise<void> {
   const deadline = Date.now() + SIGN_IN_MS
   while (Date.now() < deadline) {
     await Bun.sleep(ctx.pollMs)
-    const card = await cardOf(ctx, 'drive')
+    const card = await driveCard(ctx)
     if (card.status === 'connected') {
       ctx.out(`Google Drive is connected as ${cell(card.as)}.\n`)
       return

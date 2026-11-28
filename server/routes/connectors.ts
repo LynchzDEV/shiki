@@ -4,7 +4,7 @@ import { z } from 'zod'
 import { auditSettings } from '../audit-log'
 import { createBotStore, resolveBot, type Bot } from '../bots'
 import { CATALOG, ROW_LABELS, type ConnectorId } from '../connectors/catalog'
-import { createClickupStatusCache, type ClickUpStatusCache, type PluginCaller } from '../connectors/clickup'
+import { clickupQuickStatus, createClickupStatusCache, type ClickUpStatusCache, type PluginCaller } from '../connectors/clickup'
 import { driveSignInUrl, finishDriveSignIn, revokeDrive } from '../connectors/drive'
 import { connectGitHub } from '../connectors/github'
 import { createPendingSignIns, pkcePair, type PendingSignIn } from '../connectors/oauth'
@@ -82,7 +82,10 @@ export function connectorsRoutes(deps: ConnectorDeps) {
   const pending = createPendingSignIns()
   const clickup = deps.clickup ?? createClickupStatusCache()
   const views = async (): Promise<ConnectorView[]> => connectorViews(undefined, await clickup.status(await deps.plugins()))
-  const viewOf = async (id: ConnectorId) => (await views()).find(view => view.id === id)!
+  const viewOf = async (id: ConnectorId) => {
+    const plugin = await deps.plugins()
+    return (await connectorViews(undefined, await (id === 'clickup' ? clickup.status(plugin) : clickupQuickStatus(plugin)))).find(view => view.id === id)!
+  }
 
   async function users(): Promise<Map<string, Pick<Bot, 'id' | 'look'>[]>> {
     const store = createBotStore()
@@ -134,6 +137,11 @@ export function connectorsRoutes(deps: ConnectorDeps) {
           bots: byApp.get(card.id) ?? [],
         })),
       }
+    })
+    .get('/api/connectors/:id', async ({ params, set }) => {
+      const entry = CATALOG.find(candidate => candidate.id === params.id)
+      if (entry === undefined) return failed(set, 404, `There’s no connector called ${params.id}.`)
+      return { connector: await viewOf(entry.id) }
     })
     .get('/api/connectors/slack/manifest', () => new Response(SLACK_MANIFEST, { headers: { 'content-type': 'text/plain; charset=utf-8' } }))
     .post('/api/connectors/slack', connect('slack'))

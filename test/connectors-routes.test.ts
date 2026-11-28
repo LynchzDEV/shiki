@@ -4,10 +4,14 @@ import { join } from 'node:path'
 
 import { auditDirOf, SETTINGS_AUDIT } from '../server/audit-log'
 import { createBotStore, type Bot } from '../server/bots'
+import { Elysia } from 'elysia'
+
+import type { PluginCaller } from '../server/connectors/clickup'
 import { createRunAction, fakeConnectors } from '../server/connectors/run'
 import { readConnectorTokens, writeConnector, type DriveRecord } from '../server/connectors/token-store'
 import { loopbackPageAllowed } from '../server/gate'
 import { readPolicy } from '../server/tool-policy'
+import { connectorsRoutes } from '../server/routes/connectors'
 import { APPS_PEOPLE_ONLY, turnToken } from '../server/turn-tokens'
 import { closeTeamApps, teamApp, type TeamApp } from './support/team-app'
 
@@ -113,6 +117,43 @@ describe('the connector list', () => {
     expect(connectors[3]).toMatchObject({ id: 'github', access: { github: 'off' } })
     expect((await team.call('GET', '/api/mcp', { cookie: mai })).status).toBe(403)
     expect((await team.call('GET', '/api/connectors/slack/manifest', { cookie: mai })).status).toBe(403)
+  })
+})
+
+describe('one connector', () => {
+  const checking = () => {
+    const methods: string[] = []
+    const caller: PluginCaller = {
+      installed: () => true,
+      enabled: () => true,
+      call: async (_id, method) => { methods.push(method); return { ok: true, user: { username: 'aiko', email: 'aiko@kumo.co' }, workspace: 'Kumo' } },
+    }
+    return { methods, routes: new Elysia().use(connectorsRoutes({ fetch: fakeFetch().fetch, plugins: async () => caller, port: () => PORT, getJob: () => undefined })) }
+  }
+
+  test("GET /api/connectors/drive answers Drive's card and never calls the ClickUp plugin", async () => {
+    await teamApp({ on: false })
+    await writeConnector('drive', driveRecord())
+    const { methods, routes } = checking()
+    const get = (path: string) => routes.handle(new Request(`http://127.0.0.1:${PORT}${path}`, { headers: { host: `127.0.0.1:${PORT}` } }))
+    for (let index = 0; index < 20; index += 1) {
+      const answer = await get('/api/connectors/drive')
+      expect(answer.status).toBe(200)
+      expect(await bodyOf(answer)).toEqual({ connector: expect.objectContaining({ id: 'drive', status: 'connected', as: 'aiko@kumo.co' }) })
+    }
+    expect(methods).toEqual([])
+    expect(await bodyOf(await get('/api/connectors/clickup'))).toEqual({ connector: expect.objectContaining({ id: 'clickup', status: 'connected', as: 'aiko@kumo.co' }) })
+    expect(methods).toEqual(['token.check'])
+    const unknown = await get('/api/connectors/nope')
+    expect(unknown.status).toBe(404)
+    expect(await bodyOf(unknown)).toEqual({ error: 'There’s no connector called nope.' })
+  })
+
+  test('one card is for admins only', async () => {
+    const team = await teamApp()
+    const mai = await team.signIn('mai@kumo.co', 'long-password-2')
+    expect((await team.call('GET', '/api/connectors/drive', { cookie: mai })).status).toBe(403)
+    expect((await team.call('GET', '/api/connectors/drive', { cookie: await admin(team) })).status).toBe(200)
   })
 })
 
@@ -397,7 +438,7 @@ describe('no route returns a token or a secret', () => {
     await mcp.add({ name: 'sentry', line: 'https://mcp.example.com/mcp', tools: [], by: null, secrets: [{ kind: 'header', name: 'Authorization', value: sentinels[6]! }] })
     const aiko = await admin(team)
     const requests: Array<[string, string, unknown?]> = [
-      ['GET', '/api/connectors'], ['GET', '/api/connectors/slack/manifest'],
+      ['GET', '/api/connectors'], ['GET', '/api/connectors/drive'], ['GET', '/api/connectors/nope'], ['GET', '/api/connectors/slack/manifest'],
       ['POST', '/api/connectors/slack', { token: 'xoxp-wrong', roles: [] }], ['POST', '/api/connectors/slack', {}],
       ['POST', '/api/connectors/github', { token: 'github_pat_new', roles: ['biz'] }], ['POST', '/api/connectors/github', { token: 'ghp_wrong' }],
       ['POST', '/api/connectors/drive/start', { clientId: 'client-1', clientSecret: 'client-secret-new', roles: [] }], ['POST', '/api/connectors/drive/start', {}],
