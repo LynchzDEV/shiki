@@ -194,8 +194,6 @@ function isFailure(value: unknown): value is Failure {
   return typeof value === 'object' && value !== null && 'error' in value && 'status' in value
 }
 
-export { realHome }
-
 function isChatRoot(job: JobRecord | undefined): job is JobRecord {
   return job !== undefined && job.purpose === 'chat' && threadRootOf(job) === job.id
 }
