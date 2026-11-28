@@ -252,6 +252,40 @@ test('a message queued and drained into a turn before the send answers shows onc
   }
 })
 
+test('a message that repeats an earlier prompt keeps its pending row through a repaint, until its own answer', async () => {
+  await openChat('c-live')
+  const slow = deferred()
+  answerReply = () => slow.promise
+  await send('Write a long story')
+  sources.at(-1)!.onmessage!({ data: JSON.stringify({ type: 'assistant', message: { content: [{ type: 'text', text: 'More.' }] } }) })
+  await sleep(300)
+  await flush(30)
+  expect(pendingRows().map(row => row.querySelector('.user-message')?.textContent)).toEqual(['Write a long story'])
+  slow.resolve(Response.json({ ok: true }))
+  await flush(30)
+  expect(pendingRows()).toHaveLength(0)
+})
+
+test('two messages drained into one turn both leave their pending rows', async () => {
+  await openChat('c-live')
+  const slow = [deferred(), deferred()]
+  let posted = 0
+  answerReply = () => slow[posted++]!.promise
+  await send('Alpha')
+  await send('Beta')
+  expect(pendingRows()).toHaveLength(2)
+  addTurn('c-live', 'turn-ab', 'Alpha\n\nBeta')
+  sources.at(-1)!.onmessage!({ data: JSON.stringify({ type: 'assistant', message: { content: [{ type: 'text', text: 'More.' }] } }) })
+  await sleep(300)
+  await flush(30)
+  expect(promptOf('turn-ab')).toBe('Alpha\n\nBeta')
+  expect(pendingRows()).toHaveLength(0)
+  for (const answer of slow) answer.resolve(Response.json({ ok: true }))
+  await flush(30)
+  chats['c-live']!.thread.pop()
+  chats['c-live']!.jobs.pop()
+})
+
 test('a send refused because the bot is gone drops the pending row', async () => {
   await openChat('c-gone')
   answerReply = async () => Response.json({ error: 'This bot is no longer available' }, { status: 409 })

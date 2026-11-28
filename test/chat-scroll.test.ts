@@ -345,6 +345,50 @@ describe('the chat follows a fast stream only while the reader stays at the bott
     }
   }, 30_000)
 
+  test.skipIf(chromiumPath === undefined)('Tools and access opened from a settled chat stays at its top through a resize', async () => {
+    const page = await finishedChat(0)
+    try {
+      await imageLoaded(page)
+      await page.setViewportSize({ width: 1000, height: 300 })
+      await sleep(300)
+      expect(await gap(page)).toBeLessThanOrEqual(1)
+      await page.evaluate(() => dispatchEvent(new CustomEvent('quiet:show', { detail: 'tools-access' })))
+      await sleep(300)
+      expect(await top(page)).toBe(0)
+      expect(await gap(page)).toBeGreaterThan(100)
+      await page.setViewportSize({ width: 1000, height: 340 })
+      await sleep(300)
+      expect(await top(page)).toBe(0)
+    } finally {
+      await page.close()
+    }
+  }, 20_000)
+
+  test.skipIf(chromiumPath === undefined)('a short chat opened right after a click in another chat still ends at the bottom when its image grows it', async () => {
+    const page = await finishedChat(0)
+    try {
+      await imageLoaded(page)
+      await page.setViewportSize({ width: 1000, height: 800 })
+      await page.locator('[data-turn="c-shot"][data-part="reply"] .md').click()
+      const short = 'c-short'
+      const thread = { messages: [{ role: 'user', kind: 'prompt', jobId: short, ts: 900, text: 'Look', images: ['tall.svg'] }, { role: 'assistant', kind: 'text', jobId: short, text: 'Seen.' }], versions: {}, branchPoints: [], running: false, live: null }
+      await page.route(`**/api/jobs/${short}/thread*`, route => route.fulfill({ json: thread }))
+      await page.route(`**/api/jobs?chat=${short}`, route => route.fulfill({ json: { jobs: [{ id: short, threadRoot: short, purpose: 'chat', engine: 'claude', cwd: '/tmp', label: short, status: 'done', startedAt: 900, endedAt: 950 }] } }))
+      await page.route(`**/api/jobs/${short}/queue`, route => route.fulfill({ json: { items: [] } }))
+      await page.route(`**/api/jobs/${short}/images/0`, async route => { await sleep(600); await route.fulfill({ contentType: 'image/svg+xml', body: '<svg xmlns="http://www.w3.org/2000/svg" width="100" height="600"><rect width="100" height="600" fill="teal"/></svg>' }) })
+      await page.evaluate(id => dispatchEvent(new CustomEvent('quiet:open-chat', { detail: id })), short)
+      await page.waitForSelector(`[data-turn="${short}"][data-part="reply"]`)
+      const before = await page.evaluate(() => { const stage = document.querySelector<HTMLElement>('.stage')!; return stage.scrollHeight - stage.clientHeight })
+      expect(before).toBeLessThanOrEqual(1)
+      await imageLoaded(page)
+      await sleep(300)
+      expect(await gap(page)).toBeLessThanOrEqual(1)
+      expect(await top(page)).toBeGreaterThan(0)
+    } finally {
+      await page.close()
+    }
+  }, 20_000)
+
   test.skipIf(chromiumPath === undefined)('another screen on the shared stage never moves while a reply streams', async () => {
     const page = await streamingChat(20)
     try {

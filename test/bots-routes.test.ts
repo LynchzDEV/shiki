@@ -723,6 +723,9 @@ describe('POST /api/bots/test', () => {
     await waitUntil(() => manager.getJob(id)?.status !== 'running')
     const reply = (await (await send(app, 'POST', `/api/jobs/${id}/reply`, { message: 'two', draft: shared, role: 'admin' })).json()) as { id: string }
     expect(manager.getJob(reply.id)?.web).toBe(true)
+    expect((await send(app, 'PUT', '/api/policy', { role: 'biz', tool: 'web', access: 'ask' })).status).toBe(200)
+    const asked = (await (await send(app, 'POST', '/api/bots/test', { draft: shared, message: 'three', cwd: repo, role: 'biz' })).json()) as { id: string }
+    expect(manager.getJob(asked.id)?.web).toBe(false)
     const store = createBotStore()
     await store.save(storedBot({ id: 'webby', tools: { read: true, edit: false, web: true } }))
     await store.save(storedBot({ id: 'quiet', tools: { read: true, edit: false, web: false } }))
