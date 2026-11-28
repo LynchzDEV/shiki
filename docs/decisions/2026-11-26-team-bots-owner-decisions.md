@@ -220,3 +220,9 @@ Coordinator rulings after the build review, 2026-11-29:
 - Removing a person writes their name to `users-removed.json` before the plugin is asked, so the name survives a removal that is only confirmed on a retry. A clear refusal (the last admin) takes the entry back.
 - During Change password and for 60 seconds after, the cookie it replaces gets a plain 401, without the header that clears the cookie, so a request sent before the change can't sign the person out.
 - A role change reaches a turn that is already running only in phase 4: until then the turn keeps the tools of the role it started with, while its calls back to Shikidan use the new role at once.
+
+Coordinator rulings on the phase 3 UI build, 2026-11-29 (for the owner to check):
+- Change password (no frame; built from the account menu and the 5D dialog): it sits after the divider, just before Sign out, for admins and members. Dialog copy: title "Change password", body "You stay signed in here. Your other devices are signed out.", fields "Current password", "New password" (help "At least 10 characters.") and "Confirm new password" ("The passwords don’t match."), buttons "Cancel" and "Change password", toast "Password changed." Owner to check.
+- A Dev's terminal launcher offers only the "Default" workflow, because Studio workflows are admin-only; the server picks its default.
+- The sign-in page follows 04 Sign In where the 08 iPhone Duo thumbnail differs.
+- A member's phone chat keeps 6B's header (sidebar button and logo, no chat head, no ⋯), and members see no context or cost line in the message box, as 06 draws it. Open question for the owner: the design has no place on the phone where a member can export or delete a chat.
