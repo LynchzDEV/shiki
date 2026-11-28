@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test'
 import { mkdtemp, rm } from 'node:fs/promises'
-import { homedir, tmpdir } from 'node:os'
+import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
 import { main, type MainDeps } from '../cli/shiki'
@@ -23,6 +23,7 @@ const BOT = {
   tools: { read: true, edit: false, web: false }, projects: [], roles: ['biz'], canAsk: [], limits: { maxRunMinutes: 5, answersPerDay: 0, generalAsks: 3 },
   power: 'read', usable: true, unavailable: null,
 }
+const PROJECTS = [{ id: 'proj-kt', name: 'KlangTech', description: '', repos: ['/h/kt/api'], missing: [], bots: [], roles: [] }, { id: 'proj-moni', name: 'MoNi', description: '', repos: ['/h/kt/moni'], missing: [], bots: [], roles: [] }]
 const POLICY = {
   biz: { read: 'allowed', edit: 'off', web: 'ask', readProjects: [] },
   po: { read: 'allowed', edit: 'off', web: 'allowed', readProjects: ['/p'] },
@@ -107,14 +108,14 @@ describe('shiki bots', () => {
   })
 
   test('bots add sends the expected body', async () => {
-    const h = harness(() => Response.json({ bot: { ...BOT, id: 'bot-9' } }))
-    expect(await main(['bots', 'add', 'Grill', '--kind', 'preset', '--tools', 'read,web', '--role', 'biz', '--project', '~/x'], h.deps)).toBe(0)
-    expect(h.calls[0]).toEqual({
+    const h = harness((call) => call.path === '/api/projects' ? Response.json({ projects: PROJECTS }) : Response.json({ bot: { ...BOT, id: 'bot-9' } }))
+    expect(await main(['bots', 'add', 'Grill', '--kind', 'preset', '--tools', 'read,web', '--role', 'biz', '--project', 'KlangTech'], h.deps)).toBe(0)
+    expect(h.calls.find(call => call.method === 'POST')).toEqual({
       method: 'POST', path: '/api/bots',
       body: {
         name: 'Grill', description: '', kind: 'preset', presetId: null, look: { kind: 'mochi', palette: 'sky' },
         engine: 'claude', model: null, allowedModels: [], instructions: '', starters: [],
-        tools: { read: true, edit: false, web: true }, projects: [join(homedir(), 'x')], roles: ['biz'], canAsk: [],
+        tools: { read: true, edit: false, web: true }, projects: ['proj-kt'], roles: ['biz'], canAsk: [],
         limits: { maxRunMinutes: 5, answersPerDay: 0, generalAsks: 3 },
       },
     })
@@ -243,12 +244,13 @@ describe('shiki bots', () => {
   })
 
   test('bots show prints nested values readably', async () => {
-    const h = harness(() => Response.json({ bot: { ...BOT, tools: { read: true, edit: false, web: true }, projects: ['/a', '/b'], updatedAt: '2026-11-27T06:00:00.000Z' } }))
+    const h = harness(() => Response.json({ bot: { ...BOT, tools: { read: true, edit: false, web: true }, projects: ['proj-a', 'proj-b'], projectNames: ['Army', 'Backoffice'], hasRepos: true, updatedAt: '2026-11-27T06:00:00.000Z' } }))
     expect(await main(['bots', 'show', 'bot-1'], h.deps)).toBe(0)
     expect(h.out()).toContain('tools: read, web\n')
     expect(h.out()).toContain('look: mochi · sky\n')
     expect(h.out()).toContain('roles: biz\n')
-    expect(h.out()).toContain('projects: /a, /b\n')
+    expect(h.out()).toContain('projects: Army, Backoffice\n')
+    expect(h.out()).not.toContain('hasRepos')
     expect(h.out()).toContain('starters: none\n')
     expect(h.out()).toContain('limits: 5 min · no daily cap · 3 asks\n')
     expect(h.out()).toContain('updatedAt: 2026-11-27T06:00:00.000Z\n')
@@ -266,14 +268,14 @@ describe('shiki bots', () => {
     expect(h.calls[3]!.body).not.toHaveProperty('engine')
   })
 
-  test('bots show marks projects that no longer exist, and edit leaves that list out of the save', async () => {
-    const h = harness(() => Response.json({ bot: { ...BOT, projects: ['/a', '/b'], missingProjects: ['/b'] } }))
+  test('bots show marks projects that were removed, and edit leaves the server-made fields out of the save', async () => {
+    const h = harness(() => Response.json({ bot: { ...BOT, projects: ['proj-a', 'proj-b'], projectNames: ['Army'], hasRepos: true, missingProjects: ['proj-b'] } }))
     expect(await main(['bots', 'show', 'bot-1'], h.deps)).toBe(0)
-    expect(h.out()).toContain('projects: /a, /b\n')
-    expect(h.out()).toContain('no longer exists: /b\n')
+    expect(h.out()).toContain('projects: Army\n')
+    expect(h.out()).toContain('no longer exists: proj-b\n')
     expect(h.out()).not.toContain('missingProjects')
     expect(await main(['bots', 'edit', 'bot-1', '--tools', 'read'], h.deps)).toBe(0)
-    expect(h.calls[2]!.body).not.toHaveProperty('missingProjects')
+    for (const field of ['missingProjects', 'projectNames', 'hasRepos']) expect(h.calls[2]!.body).not.toHaveProperty(field)
     expect(h.calls[2]!.body).toMatchObject({ tools: { read: true, edit: false, web: false } })
   })
 
@@ -287,9 +289,9 @@ describe('shiki bots', () => {
     const h = harness(() => Response.json({ bot: { ...BOT, projects: ['/work/eiz'], roles: ['biz', 'po'] } }))
     expect(await main(['bots', 'edit', 'bot-1', '--name', 'Grill master', '--project', '', '--role', '', '--model', 'default'], h.deps)).toBe(0)
     expect(h.calls[1]!.body).toMatchObject({ name: 'Grill master', projects: [], roles: [], model: null })
-    const kept = harness(() => Response.json({ bot: { ...BOT, projects: ['/work/eiz'], roles: ['biz', 'po'] } }))
-    expect(await main(['bots', 'edit', 'bot-1', '--project', '/work/kchat', '--role', 'dev'], kept.deps)).toBe(0)
-    expect(kept.calls[1]!.body).toMatchObject({ name: 'Grill', projects: ['/work/kchat'], roles: ['dev'], model: 'sonnet' })
+    const kept = harness((call) => call.path === '/api/projects' ? Response.json({ projects: PROJECTS }) : Response.json({ bot: { ...BOT, projects: ['proj-eiz'], roles: ['biz', 'po'] } }))
+    expect(await main(['bots', 'edit', 'bot-1', '--project', 'klangtech', '--role', 'dev'], kept.deps)).toBe(0)
+    expect(kept.calls.find(call => call.method === 'PUT')!.body).toMatchObject({ name: 'Grill', projects: ['proj-kt'], roles: ['dev'], model: 'sonnet' })
   })
 
   test('bots edit clears a list with an empty value and refuses limits out of range', async () => {
@@ -392,12 +394,13 @@ describe('shiki access', () => {
     expect(h.err()).toContain('Terminals are for Dev only.')
   })
 
-  test('access projects sends the expanded paths, none clears', async () => {
-    const h = harness(() => Response.json({ policy: POLICY }))
-    expect(await main(['access', 'projects', 'po', '~/a', '/b'], h.deps)).toBe(0)
-    expect(h.calls[0]!.body).toEqual({ role: 'po', readProjects: [join(homedir(), 'a'), '/b'] })
+  test('access projects sends the ids of the named projects, none clears', async () => {
+    const h = harness((call) => call.path === '/api/projects' ? Response.json({ projects: PROJECTS }) : Response.json({ policy: POLICY }))
+    expect(await main(['access', 'projects', 'po', 'KlangTech', 'proj-moni'], h.deps)).toBe(0)
+    const puts = () => h.calls.filter(call => call.method === 'PUT')
+    expect(puts()[0]!.body).toEqual({ role: 'po', readProjects: ['proj-kt', 'proj-moni'] })
     expect(await main(['access', 'projects', 'po'], h.deps)).toBe(0)
-    expect(h.calls[1]!.body).toEqual({ role: 'po', readProjects: [] })
+    expect(puts()[1]!.body).toEqual({ role: 'po', readProjects: [] })
   })
 })
 

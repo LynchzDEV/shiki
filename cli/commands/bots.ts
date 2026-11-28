@@ -6,6 +6,7 @@ import { arg, countOpt, emit, expandHome, flag, listOpt, oneOf, records, stringO
 import { cell, keyValue, table } from '../format'
 import { follow } from './jobs'
 import { readEnv } from '../../server/env'
+import { idsIn, namesIn, projectIdsFor, projectList } from './projects'
 
 type Json = Record<string, unknown>
 
@@ -20,7 +21,7 @@ const POLICY_TOOLS = ['read', 'edit', 'web', 'terminal', 'slack', 'drive', 'clic
 const MEMBER_ROLES = ['biz', 'po', 'dev'] as const
 const POWER_LABEL: Record<string, string> = { talk: 'Talk only', read: 'Reads files', full: 'Full access' }
 const ACCESS_LABEL: Record<string, string> = { allowed: 'allowed', ask: 'asks first', off: 'off' }
-const SERVER_ONLY_FIELDS = ['power', 'usable', 'unavailable', 'missingProjects']
+const SERVER_ONLY_FIELDS = ['power', 'usable', 'unavailable', 'missingProjects', 'projectNames', 'hasRepos']
 const FROM_PRESET_FIELDS = ['model', 'engine', 'projects', 'tools']
 const SETTINGS_FIELDS = ['description', 'kind', 'look', 'engine', 'model', 'allowedModels', 'instructions', 'starters', 'tools', 'projects', 'roles', 'botsCanAsk', 'canAsk', 'limits']
 const DEFAULT_LOOK = { kind: 'mochi', palette: 'sky' }
@@ -37,7 +38,7 @@ const BOT_OPTIONS: Record<string, OptionSpec> = {
   engine: { type: 'string', description: 'AI the bot runs on (default: claude)', placeholder: 'ID' },
   model: { type: 'string', description: 'model for that AI; default for no model of its own', placeholder: 'MODEL' },
   tools: { type: 'string', description: 'tools the bot may use: read,edit,web (default: none; a personal bot gets every tool its preset allows)', placeholder: 'LIST' },
-  project: { type: 'string', multiple: true, description: 'project folder the bot works in; an empty value clears them', placeholder: 'PATH' },
+  project: { type: 'string', multiple: true, description: 'project the bot works on, by name; an empty value clears them', placeholder: 'NAME' },
   role: { type: 'string', multiple: true, description: 'role that may use the bot; an empty value clears them', placeholder: 'ROLE' },
   instructions: { type: 'string', description: 'the bot instructions', placeholder: 'TEXT' },
   'instructions-file': { type: 'string', description: 'file with the bot instructions', placeholder: 'FILE' },
@@ -102,6 +103,11 @@ function botsCanAskOpt(ctx: Context, kind: unknown): boolean | undefined {
   return on ? true : off ? false : undefined
 }
 
+async function projectsOpt(ctx: Context): Promise<string[] | undefined> {
+  const names = clearableList(ctx, 'project')
+  return names === undefined ? undefined : projectIdsFor(ctx, names)
+}
+
 async function optionFields(ctx: Context, saved: Json = {}): Promise<Json> {
   const model = stringOpt(ctx, 'model')
   const fields: Json = {
@@ -110,7 +116,7 @@ async function optionFields(ctx: Context, saved: Json = {}): Promise<Json> {
     model: model === 'default' ? null : model,
     description: stringOpt(ctx, 'description'),
     tools: toolsOpt(ctx),
-    projects: clearableList(ctx, 'project')?.map(expandHome),
+    projects: await projectsOpt(ctx),
     roles: clearableList(ctx, 'role')?.map((role) => oneOf(role, ROLES, 'a role')),
     instructions: await instructionsOpt(ctx),
     look: lookOpt(ctx, saved.look),
@@ -128,7 +134,7 @@ function limitsText(limits: unknown): string {
   return `${cell(maxRunMinutes)} min · ${answersPerDay === 0 ? 'no daily cap' : `${cell(answersPerDay)} answers a day`} · ${cell(generalAsks)} asks`
 }
 
-function readable({ missingProjects, toolsOff, botsCanAsk, ...bot }: Json): Json {
+function readable({ missingProjects, projectNames, hasRepos: _hasRepos, toolsOff, botsCanAsk, ...bot }: Json): Json {
   const tools = TOOLS.filter((tool) => isRecord(bot.tools) && bot.tools[tool] === true)
   const look = isRecord(bot.look) ? bot.look : {}
   const list = (value: unknown): string => strings(value).join(', ') || 'none'
@@ -136,7 +142,7 @@ function readable({ missingProjects, toolsOff, botsCanAsk, ...bot }: Json): Json
     ...bot,
     tools: tools.join(', ') || 'none',
     look: `${cell(look.kind)} · ${cell(look.palette)}`,
-    roles: list(bot.roles), projects: list(bot.projects), starters: list(bot.starters),
+    roles: list(bot.roles), projects: list(projectNames), starters: list(bot.starters),
     allowedModels: list(bot.allowedModels), canAsk: list(bot.canAsk),
     limits: limitsText(bot.limits),
     ...(typeof botsCanAsk === 'boolean' ? { 'bots can ask': botsCanAsk ? 'yes' : 'no' } : {}),
@@ -322,7 +328,7 @@ async function listAsks(ctx: Context): Promise<void> {
   ]))
 }
 
-function policyText(value: unknown): string {
+function policyText(value: unknown, names: Map<string, string>): string {
   const policy = isRecord(value) && isRecord(value.policy) ? value.policy : {}
   const member = (role: string): Json => (isRecord(policy[role]) ? policy[role] : {})
   const cellFor = (role: string, tool: string): string => {
@@ -336,14 +342,19 @@ function policyText(value: unknown): string {
     ...MEMBER_ROLES.map((role) => ({ header: role.toUpperCase(), value: (tool: string) => cellFor(role, tool) })),
   ])
   const projects = MEMBER_ROLES.map((role) => {
-    const paths = strings(member(role).readProjects)
-    return `Read projects (${role}): ${paths.length === 0 ? 'none' : paths.join(', ')}\n`
+    const ids = strings(member(role).readProjects)
+    return `Read projects (${role}): ${ids.length === 0 ? 'none' : ids.map((id) => names.get(id) ?? id).join(', ')}\n`
   })
   return `${matrix}\n${projects.join('')}`
 }
 
+async function emitPolicy(ctx: Context, policy: unknown, projects?: Json[]): Promise<void> {
+  const names = namesIn(projects ?? await projectList(ctx))
+  emit(ctx, policy, (value) => policyText(value, names))
+}
+
 async function showPolicy(ctx: Context): Promise<void> {
-  emit(ctx, await ctx.client.get('/api/policy'), policyText)
+  await emitPolicy(ctx, await ctx.client.get('/api/policy'))
 }
 
 async function setPolicy(ctx: Context): Promise<void> {
@@ -351,14 +362,13 @@ async function setPolicy(ctx: Context): Promise<void> {
   const tool = arg(ctx, 'tool')
   const access = oneOf(arg(ctx, 'access'), ACCESS, '<access>')
   if (role === 'dev' && tool === 'terminal' && access !== 'off' && !flag(ctx, 'yes')) throw new UsageError(TERMINAL_WARNING)
-  const result = await ctx.client.put('/api/policy', { role, tool, access })
-  emit(ctx, result, policyText)
+  await emitPolicy(ctx, await ctx.client.put('/api/policy', { role, tool, access }))
 }
 
 async function setReadProjects(ctx: Context): Promise<void> {
-  const readProjects = ctx.rest.slice(1).map(expandHome)
-  const result = await ctx.client.put('/api/policy', { role: arg(ctx, 'role'), readProjects })
-  emit(ctx, result, policyText)
+  const projects = await projectList(ctx)
+  const readProjects = idsIn(projects, ctx.rest.slice(1))
+  await emitPolicy(ctx, await ctx.client.put('/api/policy', { role: arg(ctx, 'role'), readProjects }), projects)
 }
 
 const YES_OPTION: Record<string, OptionSpec> = { yes: { type: 'boolean', description: 'confirm' } }
@@ -412,5 +422,5 @@ export const botCommands: Command[] = [
     options: { yes: { type: 'boolean', description: 'confirm giving a Dev terminal' } },
     run: setPolicy,
   },
-  { path: ['access', 'projects'], args: ['role', 'path...'], summary: 'Set the projects a role may read; none clears them', run: setReadProjects },
+  { path: ['access', 'projects'], args: ['role', 'name...'], summary: 'Set the projects a role may read, by name; none clears them', run: setReadProjects },
 ]

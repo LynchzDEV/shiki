@@ -165,7 +165,7 @@ also work).
 .TP
 .B shiki chat\-home
 The folder chats with Shiki, the built\-in bot, and with bots that have no project of their own, run in: the one you set, or one worked out from your projects (the shared folder of the biggest group under your home folder), or not set when there are no projects yet.
-Bots with a project start in that project and never need it.
+Bots with projects start in the shared folder of their projects' repos and never need it.
 .TP
 .BI "shiki chat\-home set " folder
 Set Chat home, as the Chat home field in Settings does.
@@ -598,8 +598,7 @@ Set the pinned bots, in this order; no id unpins them all.
 .BI "shiki bots show " id
 One bot in full, with when it was last saved under
 .BR updatedAt
-(bots saved before that field existed have none); project folders that no
-longer exist are listed again under
+(bots saved before that field existed have none); projects that were removed are listed under
 .BR "no longer exists" .
 A general bot shows
 .B "bots can ask"
@@ -608,7 +607,7 @@ yes or no.
 shows the built\-in bot, Shiki, whose id is
 .BR shikidan .
 .TP
-.BI "shiki bots add " name " \fB\-\-kind\fR preset|general|personal \fR[\fB\-\-from\fR \fIpreset\fR] [\fB\-\-engine\fR \fIid\fR] [\fB\-\-model\fR \fImodel\fR] [\fB\-\-tools\fR \fIread,edit,web\fR] [\fB\-\-project\fR \fIpath\fR]... [\fB\-\-role\fR \fIrole\fR]... [\fB\-\-instructions\fR \fItext\fR | \fB\-\-instructions\-file\fR \fIfile\fR] [\fB\-\-character\fR \fIkind\fR] [\fB\-\-colour\fR \fIcolour\fR] [\fB\-\-description\fR \fItext\fR] [\fB\-\-starter\fR \fItext\fR]... [\fB\-\-allowed\-model\fR \fImodel\fR]... [\fB\-\-can\-ask\fR \fIid\fR]... [\fB\-\-bots\fR | \fB\-\-no\-bots\fR] [\fB\-\-max\-minutes\fR \fIn\fR] [\fB\-\-answers\-per\-day\fR \fIn\fR] [\fB\-\-general\-asks\fR \fIn\fR]"
+.BI "shiki bots add " name " \fB\-\-kind\fR preset|general|personal \fR[\fB\-\-from\fR \fIpreset\fR] [\fB\-\-engine\fR \fIid\fR] [\fB\-\-model\fR \fImodel\fR] [\fB\-\-tools\fR \fIread,edit,web\fR] [\fB\-\-project\fR \fIname\fR]... [\fB\-\-role\fR \fIrole\fR]... [\fB\-\-instructions\fR \fItext\fR | \fB\-\-instructions\-file\fR \fIfile\fR] [\fB\-\-character\fR \fIkind\fR] [\fB\-\-colour\fR \fIcolour\fR] [\fB\-\-description\fR \fItext\fR] [\fB\-\-starter\fR \fItext\fR]... [\fB\-\-allowed\-model\fR \fImodel\fR]... [\fB\-\-can\-ask\fR \fIid\fR]... [\fB\-\-bots\fR | \fB\-\-no\-bots\fR] [\fB\-\-max\-minutes\fR \fIn\fR] [\fB\-\-answers\-per\-day\fR \fIn\fR] [\fB\-\-general\-asks\fR \fIn\fR]"
 Create a bot. It runs on claude and has no tools unless you say so.
 A personal bot needs
 .BR \-\-from ;
@@ -635,6 +634,10 @@ gives the bot no model of its own: the AI's default model, or the preset's model
 and
 .B \-\-can\-ask
 repeat; an empty value clears the list.
+.B \-\-project
+takes project names, as
+.B shiki projects
+lists them.
 .B \-\-max\-minutes
 is 1 to 30,
 .B \-\-answers\-per\-day
@@ -707,6 +710,30 @@ The questions a chat's bot asked other bots: thread, bot, the turn that asked, s
 defaults to
 .BR SKD_CHAT_ID .
 .TP
+.BR "shiki projects" ", " "shiki projects list"
+Table of projects: name, repos, how many bots use it and the description.
+.TP
+.B shiki projects repos
+The git repos found in Chat home, up to three folders down, and the projects each one is in.
+.TP
+.BI "shiki projects show " name
+One project: description, repos, repos that no longer exist, the bots that use it and the roles that may read it.
+.TP
+.BI "shiki projects add " name " \fB\-\-repo\fR \fIrepo\fR... [\fB\-\-description\fR \fItext\fR]"
+Make a project from git repos in Chat home, named as
+.B shiki projects repos
+shows them. Names are unique, ignoring case, up to 40 characters; descriptions up to 200. Bots read the description to tell projects apart.
+.TP
+.BI "shiki projects edit " name " \fR[\fB\-\-name\fR \fInew\fR] [\fB\-\-description\fR \fItext\fR] [\fB\-\-repo\fR \fIrepo\fR]..."
+Change a project;
+.B \-\-repo
+replaces its repos. Every bot that uses the project, and every role that may read it, reads the new repos from the next message; the command names them.
+.TP
+.BI "shiki projects remove " name " \fB\-\-yes\fR"
+Remove a project and take it off every bot and role that uses it. Without
+.B \-\-yes
+it names those bots and roles and changes nothing.
+.TP
 .BR "shiki access" ", " "shiki access show"
 What each role lets bots use: one row per tool, one column per role, then the projects each role may read.
 .TP
@@ -715,8 +742,8 @@ Change one cell. Giving a Dev terminal needs
 .BR \-\-yes ;
 the server refuses combinations that are not allowed.
 .TP
-.BI "shiki access projects " "role " "\fR[\fIpath\fR...]"
-Set the projects a role may read; no path clears them.
+.BI "shiki access projects " "role " "\fR[\fIname\fR...]"
+Set the projects a role may read, by name; no name clears them.
 .SH CLICKUP BOARD
 Commands for the ClickUp board plugin (clickup\-board). A board is named by its
 id or its name.

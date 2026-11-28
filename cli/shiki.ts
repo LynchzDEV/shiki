@@ -12,6 +12,7 @@ import { badAppleCommands } from './commands/badapple'
 import { clickupCommands } from './commands/clickup'
 import { jobCommands } from './commands/jobs'
 import { botCommands } from './commands/bots'
+import { projectCommands } from './commands/projects'
 import { pluginCommands } from './commands/plugins'
 import { doctorCommands } from './commands/doctor'
 import { messageCommands } from './commands/messages'
@@ -34,7 +35,7 @@ export type MainDeps = {
   pollMs?: number
 }
 
-export const COMMANDS: Command[] = [...systemCommands, ...jobCommands, ...studioCommands, ...pluginCommands, ...botCommands, ...clickupCommands, ...queueCommands, ...doctorCommands, ...messageCommands, ...notifyCommands, ...badAppleCommands]
+export const COMMANDS: Command[] = [...systemCommands, ...jobCommands, ...studioCommands, ...pluginCommands, ...botCommands, ...projectCommands, ...clickupCommands, ...queueCommands, ...doctorCommands, ...messageCommands, ...notifyCommands, ...badAppleCommands]
 
 const GLOBAL_OPTIONS: Record<string, OptionSpec> = {
   url: { type: 'string', description: `Shikidan URL (default: $SKD_URL, then ${DEFAULT_URL})`, placeholder: 'URL' },
