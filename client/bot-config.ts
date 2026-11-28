@@ -368,13 +368,13 @@ function paintAi(): void {
   }))
 }
 
-type ToolRow = { id: string; name: string; desc: string; iconId?: string; mono?: string; tone: string; on: boolean; disabled: boolean; why: string; ask: boolean; run?: () => void; projects?: HTMLElement[] }
+type ToolRow = { id: string; name: string; desc: string; iconId?: string; mono?: string; tone: string; on: boolean; disabled: boolean; why: string; ask: boolean; run?: () => void; projects?: HTMLElement[]; projectActions?: HTMLElement[] }
 
 function toolRow(row: ToolRow): HTMLElement {
   const tile = el('span', 'cfg-tool-tile', row.iconId ? svg(row.iconId) : row.mono ?? '')
   tile.style.setProperty('--tone', `var(--tone-${row.tone})`)
   const name = el('span', 'cfg-tool-name', row.name, ...(row.ask ? [el('span', 'cfg-ask', 'Asks first')] : []))
-  const element = el('div', 'cfg-tool', tile, el('span', 'cfg-tool-text', name, el('span', 'cfg-hint', row.desc)), ...(row.projects ? [el('span', 'cfg-projects', ...row.projects)] : []), toggle(row.on, row.disabled, row.name, row.run ?? (() => {})))
+  const element = el('div', 'cfg-tool', tile, el('span', 'cfg-tool-text', name, el('span', 'cfg-hint', row.desc)), ...(row.projects ? [el('span', 'cfg-project-field', el('span', 'cfg-projects', ...row.projects), ...(row.projectActions ?? []))] : []), toggle(row.on, row.disabled, row.name, row.run ?? (() => {})))
   if (row.why) element.append(el('span', 'cfg-why', svg('lock-icon'), row.why))
   element.dataset.tool = row.id
   element.toggleAttribute('data-dim', row.why !== '' && !row.on)
@@ -408,12 +408,14 @@ function paintTools(): void {
     return chip
   })
   const actions = personal ? [] : [el('span', 'cfg-project-actions', button('cfg-link', 'New project', () => manageProjects({ view: 'form', project: null })), button('cfg-link', 'Manage projects', () => manageProjects({ view: 'list' })))]
-  const projectChips = reads() || goneTicked() ? [...chips, ...actions] : []
+  const shown = reads() || goneTicked()
+  const projectChips = shown ? chips : []
+  const projectActions = shown ? actions : []
   const rows: ToolRow[] = personal ? [
-    { id: 'read', name: 'Read projects', iconId: 'eye-icon', tone: 'mint', desc: form.projects.length > 0 ? 'Read files in the ticked projects.' : `The ${from?.name ?? 'preset'} gives this bot no projects.`, on: reads(), disabled: !inPreset('read') || form.tools.edit, why: form.tools.edit ? '' : presetWhy('read'), ask: false, run: flip('read'), projects: projectChips },
+    { id: 'read', name: 'Read projects', iconId: 'eye-icon', tone: 'mint', desc: form.projects.length > 0 ? 'Read files in the ticked projects.' : `The ${from?.name ?? 'preset'} gives this bot no projects.`, on: reads(), disabled: !inPreset('read') || form.tools.edit, why: form.tools.edit ? '' : presetWhy('read'), ask: false, run: flip('read'), projects: projectChips, projectActions },
     { id: 'edit', name: 'Edit projects and run commands', iconId: 'terminal-icon', tone: 'peach', desc: 'Change files and run commands. Shows as Full access.', on: form.tools.edit, disabled: !inPreset('edit') || fullOnly(), why: allOn ? allOnWhy : presetWhy('edit'), ask: false, run: flip('edit') },
   ] : [
-    { id: 'read', name: 'Read projects', iconId: 'eye-icon', tone: 'mint', desc: 'Read files in the ticked projects.', on: reads(), disabled: form.tools.edit || dimmedOff('read'), why: policyWhy('read'), ask: asks('read'), run: flip('read'), projects: projectChips },
+    { id: 'read', name: 'Read projects', iconId: 'eye-icon', tone: 'mint', desc: 'Read files in the ticked projects.', on: reads(), disabled: form.tools.edit || dimmedOff('read'), why: policyWhy('read'), ask: asks('read'), run: flip('read'), projects: projectChips, projectActions },
     { id: 'edit', name: 'Edit projects and run commands', iconId: 'terminal-icon', tone: 'peach', desc: 'Change files and run commands. Shows as Full access.', on: form.tools.edit, disabled: (blockedBy('edit').length > 0 && !form.tools.edit) || fullOnly(), why: allOn ? allOnWhy : policyWhy('edit'), ask: false, run: flip('edit') },
   ]
   const web: ToolRow = { id: 'web', name: 'Web search and pages', iconId: 'search-icon', tone: 'sky', desc: 'Search the web and read pages it finds.', on: allOn || form.tools.web, disabled: allOn || (personal ? !inPreset('web') : dimmedOff('web')), why: allOn ? allOnWhy : personal ? presetWhy('web') : policyWhy('web'), ask: !allOn && !personal && asks('web'), run: flip('web') }

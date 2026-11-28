@@ -2336,6 +2336,8 @@ dialog, .access-dialog, .confirm-dialog { max-width: calc(100vw - 32px); max-hei
 .cfg-tool-name { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; font-size: 13.5px; color: var(--text-strong); }
 .cfg-ask { padding: 0 7px; border-radius: var(--r-xs); background: color-mix(in srgb, var(--tone-sakura) 30%, var(--paper)); font-size: 11px; line-height: 18px; color: var(--text-strong); }
 .cfg-projects { display: flex; flex-wrap: wrap; gap: 6px; }
+.cfg-project-field { display: grid; justify-items: start; gap: 8px; min-width: 0; }
+.cfg-tool > .cfg-switch { margin-left: auto; }
 .cfg-project { display: inline-flex; align-items: center; gap: 6px; min-height: 28px; padding: 0 10px 0 7px; border: 0; border-radius: var(--r-sm); corner-shape: var(--corner); background: var(--paper); box-shadow: var(--raised); font-size: 12.5px; color: var(--text-soft); }
 .cfg-project:disabled { opacity: 1; }
 .cfg-project[data-dim] { opacity: .45; }

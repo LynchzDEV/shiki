@@ -140,6 +140,13 @@ test('the Read projects row shows project names, not folders', async () => {
   expect(chip('proj-kt').title).toBe('Call center')
 })
 
+test('the project links sit under the chips, so the switch keeps its place', async () => {
+  await open({ id: 'biz-preset' })
+  const field = readRow().querySelector('.cfg-project-field')!
+  expect([...field.children].map(child => child.className)).toEqual(['cfg-projects', 'cfg-project-actions'])
+  expect(field.querySelector('.cfg-projects .cfg-project-actions')).toBeNull()
+})
+
 test("a dimmed chip's title names the role that can't read it", async () => {
   await open({ id: 'biz-preset' })
   expect(chip('proj-bo').hasAttribute('data-dim')).toBe(true)
