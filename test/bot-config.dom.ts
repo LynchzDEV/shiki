@@ -790,14 +790,80 @@ test('a general bot\'s roles row starts with Bots, ticked when the bot has no Bo
   expect(of('PUT', '/api/bots/super-dev').at(-1)!.body).toMatchObject({ roles: ['admin', 'biz'], botsCanAsk: false })
 })
 
-test('presets have no Bots choice; switching a bot to general shows it ticked', async () => {
+test("a preset's roles row starts with the Bots choice, off by default", async () => {
+  await open({ blank: true })
+  const first = card('roles').querySelector<HTMLButtonElement>('.cfg-role')!
+  expect(first.dataset.role).toBe('bots')
+  expect(first.textContent).toBe('Bots')
+  expect(first.getAttribute('aria-pressed')).toBe('false')
+})
+
+test('switching a preset to general ticks Bots, and switching back restores what it had', async () => {
   await open({ id: 'po-preset' })
-  expect(role('bots')).toBeNull()
+  expect(role('bots').getAttribute('aria-pressed')).toBe('false')
   const kind = (label: string): HTMLButtonElement => [...card('identity').querySelectorAll<HTMLButtonElement>('.cfg-kind button')].find(entry => entry.textContent === label)!
   kind('General bot').click()
   expect(role('bots').getAttribute('aria-pressed')).toBe('true')
   kind('Preset').click()
-  expect(role('bots')).toBeNull()
+  expect(role('bots').getAttribute('aria-pressed')).toBe('false')
+  role('bots').click()
+  kind('Preset').click()
+  expect(role('bots').getAttribute('aria-pressed')).toBe('true')
+  save().click()
+  await flush()
+  expect(of('PUT', '/api/bots/po-preset').at(-1)!.body).toMatchObject({ kind: 'preset', botsCanAsk: true })
+})
+
+const ASKABLE = [
+  bot('moni', 'moni bot', 'preset', ['tama', 'mint'], { roles: ['admin', 'biz', 'po', 'dev'], botsCanAsk: true }),
+  bot('quiet', 'Quiet preset', 'preset', ['kumo', 'paper'], { roles: ['admin', 'biz', 'po', 'dev'] }),
+  bot('legal-check', 'Legal check', 'general', ['ofuda', 'sky'], { roles: ['admin', 'biz', 'po', 'dev'], botsCanAsk: false }),
+]
+
+test('Can ask lists presets that take questions and dims the rest', async () => {
+  bots = [...BOTS, ...ASKABLE]
+  await open({ id: 'biz-preset' })
+  const rows = [...card('ask').querySelectorAll<HTMLElement>('.cfg-general')]
+  expect(rows.map(row => row.dataset.bot)).toEqual(['shikidan', 'po-preset', 'super-dev', 'market', 'codex-preset', 'moni', 'quiet', 'legal-check'])
+  const general = (id: string): HTMLElement => rows.find(row => row.dataset.bot === id)!
+  expect(general('moni').hasAttribute('data-dim')).toBe(false)
+  expect(switchOf(general('moni')).disabled).toBe(false)
+  for (const id of ['quiet', 'legal-check']) {
+    expect(general(id).hasAttribute('data-dim')).toBe(true)
+    expect(general(id).querySelector('.cfg-general-sub')?.textContent).toBe("Doesn't take questions from bots")
+    expect(switchOf(general(id)).disabled).toBe(true)
+  }
+  switchOf(general('moni')).click()
+  save().click()
+  await flush()
+  expect(of('PUT', '/api/bots/biz-preset').at(-1)!.body).toMatchObject({ canAsk: ['super-dev', 'moni'] })
+})
+
+test("a ticked bot that stopped taking questions can still be turned off", async () => {
+  bots = [...BOTS.map(entry => entry.id === 'biz-preset' ? { ...entry, canAsk: ['super-dev', 'quiet'] } : entry), ...ASKABLE]
+  await open({ id: 'biz-preset' })
+  const quiet = card('ask').querySelector<HTMLElement>('.cfg-general[data-bot="quiet"]')!
+  expect(switchOf(quiet).getAttribute('aria-checked')).toBe('true')
+  expect(switchOf(quiet).disabled).toBe(false)
+})
+
+test('Can ask with no bot that takes questions says how to turn Bots on', async () => {
+  bots = BOTS.filter(entry => entry.kind === 'personal' || entry.id === 'po-preset')
+  await open({ id: 'po-preset' })
+  expect(card('ask').querySelector('.cfg-empty')?.textContent).toBe("No bots take questions yet. Turn on Bots in a bot's settings.")
+})
+
+test('Can ask says other bots see only its questions', async () => {
+  await open({ id: 'biz-preset' })
+  expect(card('ask').querySelector('.cfg-card-head .cfg-hint')?.textContent).toBe('Bots it may ask mid-chat. They see only its questions, never this chat.')
+})
+
+test("Shiki's read-only Can ask shows the bots it may ask", async () => {
+  bots = BOTS.map(entry => entry.id === 'shikidan' ? { ...entry, canAsk: ['super-dev'] } : entry)
+  await open({ id: 'shikidan' })
+  const general = (id: string): HTMLElement => card('ask').querySelector<HTMLElement>(`.cfg-general[data-bot="${id}"]`)!
+  expect(switchOf(general('super-dev')).getAttribute('aria-checked')).toBe('true')
+  expect(switchOf(general('market')).getAttribute('aria-checked')).toBe('false')
 })
 
 test('ticking a role that can\'t have a tool turns it off with the reason', async () => {

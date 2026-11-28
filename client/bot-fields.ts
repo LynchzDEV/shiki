@@ -1,4 +1,4 @@
-import type { BotLook, BotTools } from './bot-picker'
+import { takesQuestions, type BotLook, type BotTools } from './bot-picker'
 import { readRecord, type JsonRecord } from './shared'
 
 export type Section = 'identity' | 'instructions' | 'ai' | 'tools' | 'roles' | 'ask' | 'limits'
@@ -52,7 +52,7 @@ export function fieldsOf(raw: JsonRecord): Fields {
     engine: text(raw.engine) || 'claude', model: typeof raw.model === 'string' ? raw.model : null, allowedModels: strings(raw.allowedModels),
     instructions: text(raw.instructions), starters: strings(raw.starters),
     tools: { read: tools.read === true, edit: tools.edit === true, web: tools.web === true },
-    projects: strings(raw.projects), roles: strings(raw.roles), botsCanAsk: raw.botsCanAsk !== false, canAsk: strings(raw.canAsk),
+    projects: strings(raw.projects), roles: strings(raw.roles), botsCanAsk: takesQuestions(text(raw.kind) || 'preset', raw.botsCanAsk), canAsk: strings(raw.canAsk),
     limits: { maxRunMinutes: number(limits.maxRunMinutes, DEFAULT_LIMITS.maxRunMinutes), answersPerDay: number(limits.answersPerDay, DEFAULT_LIMITS.answersPerDay), generalAsks: number(limits.generalAsks, DEFAULT_LIMITS.generalAsks) },
   }
 }

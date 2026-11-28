@@ -47,8 +47,8 @@ const BOT_OPTIONS: Record<string, OptionSpec> = {
   starter: { type: 'string', multiple: true, description: 'starter prompt shown on New chat, up to 4; an empty value clears them', placeholder: 'TEXT' },
   'allowed-model': { type: 'string', multiple: true, description: 'model people may switch to; an empty value clears them', placeholder: 'MODEL' },
   'can-ask': { type: 'string', multiple: true, description: 'general bot it may ask mid-chat; an empty value clears them', placeholder: 'ID' },
-  bots: { type: 'boolean', description: 'general bot: other bots may ask it (the default)' },
-  'no-bots': { type: 'boolean', description: 'general bot: no bot may ask it, only people in its roles' },
+  bots: { type: 'boolean', description: 'preset or general bot: other bots may ask it (presets start with it off)' },
+  'no-bots': { type: 'boolean', description: 'preset or general bot: no bot may ask it' },
   'max-minutes': { type: 'string', description: 'longest answer time, 1 to 30 minutes', placeholder: 'N' },
   'answers-per-day': { type: 'string', description: 'answers per person per day, 0 for no limit', placeholder: 'N' },
   'general-asks': { type: 'string', description: 'questions to general bots per answer, 0 to 10', placeholder: 'N' },
@@ -98,7 +98,7 @@ function limitsOpt(ctx: Context, saved: unknown): Json | undefined {
 function botsCanAskOpt(ctx: Context, kind: unknown): boolean | undefined {
   const [on, off] = [flag(ctx, 'bots'), flag(ctx, 'no-bots')]
   if (on && off) throw new UsageError('give --bots or --no-bots, not both')
-  if ((on || off) && kind !== 'general') throw new UsageError('--bots and --no-bots are for general bots')
+  if ((on || off) && kind !== 'general' && kind !== 'preset') throw new UsageError('--bots and --no-bots are for preset and general bots')
   return on ? true : off ? false : undefined
 }
 

@@ -3,9 +3,10 @@ import { z, ZodError } from 'zod'
 
 import { requireLocal } from '../auth'
 import { NOT_SHARED_ROLE, duplicateName, engineStatus, failureBody, isFailure, testRoleOf, toolNotInPreset, usableNow, validateBotInput, type EngineStatus } from '../bot-validation'
-import { PHASE1_ROLE, RECENT_BOTS_MAX, SHIKIDAN_BOT, createBotStore, readBotRecents, readRemovedBots, readRoster, recordRecentBot, resolveBot, resolveDraftBot, updateRoster, toolSwitches, missingProjects, engineTools, type Bot, type Roster } from '../bots'
+import { PHASE1_ROLE, RECENT_BOTS_MAX, SHIKIDAN_BOT, createBotStore, readBotRecents, readRemovedBots, readRoster, recordRecentBot, resolveBot, resolveDraftBot, takesBotQuestions, updateRoster, toolSwitches, missingProjects, engineTools, type Bot, type Roster } from '../bots'
 import { hiddenThread, type JobManager } from '../jobs'
-import type { BotAsks } from '../bot-asks'
+import { askableBots, type BotAsks } from '../bot-asks'
+import { configDir } from '../secrets'
 import { engineSupportsResume, type EngineResolver } from '../jobs-engine-iface'
 import { PolicyError, effectiveTools, powerTag, readPolicy, setAccess, setReadProjects, type Access, type Policy } from '../tool-policy'
 import { MAX_TERMINAL_PINS, TERMINAL_PIN_KEY, TOO_MANY_TERMINALS } from '../terminal-pin-key'
@@ -41,7 +42,8 @@ async function entryFor(bot: Bot, store: ReturnType<typeof createBotStore>, poli
     : effectiveTools(resolved, PHASE1_ROLE, policy)
   const usable = usableNow(resolved, status)
   const { botsCanAsk, ...shown } = 'unavailable' in resolved ? bot : { ...bot, engine: resolved.engine, model: resolved.model, tools: resolved.tools, projects: resolved.projects }
-  return { ...shown, ...(bot.kind === 'general' ? { botsCanAsk: botsCanAsk !== false } : {}), power: powerTag(tools), usable, unavailable, missingProjects: await missingProjects(shown.projects) }
+  const canAsk = bot.id === SHIKIDAN_BOT.id && !('unavailable' in resolved) ? { canAsk: (await askableBots(configDir(), resolved, PHASE1_ROLE)).map(target => target.id).sort() } : {}
+  return { ...shown, ...canAsk, ...(bot.kind === 'personal' ? {} : { botsCanAsk: takesBotQuestions({ kind: bot.kind, botsCanAsk }) }), power: powerTag(tools), usable, unavailable, missingProjects: await missingProjects(shown.projects) }
 }
 
 function botsWithChats(manager: JobManager): Set<string> {

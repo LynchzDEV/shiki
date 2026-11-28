@@ -179,6 +179,10 @@ test('sections list bots by kind', () => {
   expect([...rowOf('Market research').querySelectorAll('.bots-actions button')].map(button => button.textContent || button.getAttribute('aria-label'))).toEqual(['Chat', 'More for Market research'])
 })
 
+test('the General bots hint says each chat keeps its own thread', () => {
+  expect(sectionNamed('General bots')!.querySelector('.bots-hint')!.textContent).toBe('Any bot can ask these. Each chat keeps its own thread with them.')
+})
+
 test('the Bots footer row shows as current while Bots or bot settings is open', () => {
   expect(byId('open-bots').getAttribute('aria-current')).toBe('page')
   dispatchEvent(new window.CustomEvent('quiet:show', { detail: 'bot-config' }))

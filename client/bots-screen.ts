@@ -15,7 +15,7 @@ const ROLES: Array<[string, string]> = [['admin', 'Admin'], ['biz', 'Biz'], ['po
 const SECTIONS: Section[] = [
   { kind: 'personal', title: 'My bots', hint: 'Only you can see these', noun: 'bots of your own' },
   { kind: 'preset', title: 'Presets', hint: 'Starting points for each role. People make their own bots from these.', noun: 'presets' },
-  { kind: 'general', title: 'General bots', hint: 'Any bot can ask these. Each question starts fresh.', noun: 'general bots' },
+  { kind: 'general', title: 'General bots', hint: 'Any bot can ask these. Each chat keeps its own thread with them.', noun: 'general bots' },
 ]
 const DEFAULT_LIMITS = { maxRunMinutes: 5, answersPerDay: 0, generalAsks: 3 }
 const INSTRUCTIONS_MAX = 4000

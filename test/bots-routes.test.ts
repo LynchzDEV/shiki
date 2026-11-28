@@ -196,6 +196,38 @@ describe('POST /api/bots validation', () => {
   })
 })
 
+describe('presets that take questions', () => {
+  const feedEntry = async (app: Elysia, id: string) => ((await (await send(app, 'GET', '/api/bots')).json()) as { bots: Entry[] }).bots.find(bot => bot.id === id)!
+
+  test('a preset keeps its Bots switch when saved', async () => {
+    const app = buildApp()
+    await createBotStore().save(storedBot({ id: 'moni', name: 'moni bot', kind: 'preset' }))
+    expect((await send(app, 'PUT', '/api/bots/moni', { botsCanAsk: true })).status).toBe(200)
+    expect((await feedEntry(app, 'moni')).botsCanAsk).toBe(true)
+    await createBotStore().save(storedBot({ id: 'quiet', name: 'Quiet', kind: 'preset' }))
+    expect((await send(app, 'PUT', '/api/bots/quiet', { name: 'Quiet one' })).status).toBe(200)
+    expect((await feedEntry(app, 'quiet')).botsCanAsk).toBe(false)
+  })
+
+  test('a general bot switched to preset with no stored switch reads off', async () => {
+    const app = buildApp()
+    await createBotStore().save(storedBot({ id: 'reader' }))
+    expect((await feedEntry(app, 'reader')).botsCanAsk).toBe(true)
+    expect((await send(app, 'PUT', '/api/bots/reader', { kind: 'preset' })).status).toBe(200)
+    expect((await feedEntry(app, 'reader')).botsCanAsk).toBe(false)
+  })
+
+  test("the bots feed lists Shiki's Can ask as every bot that takes questions", async () => {
+    const store = createBotStore()
+    await store.save(storedBot({ id: 'super-dev', name: 'Super Dev' }))
+    await store.save(storedBot({ id: 'market-research', name: 'Market research' }))
+    await store.save(storedBot({ id: 'moni', name: 'moni bot', kind: 'preset', botsCanAsk: true }))
+    await store.save(storedBot({ id: 'quiet', name: 'Quiet', kind: 'preset' }))
+    await store.save(storedBot({ id: 'legal-check', name: 'Legal check', botsCanAsk: false, roles: ['admin', 'biz'] }))
+    expect((await feedEntry(buildApp(), 'shikidan')).canAsk).toEqual(['market-research', 'moni', 'super-dev'])
+  })
+})
+
 describe('bots CRUD', () => {
   test('GET /api/bots lists power tags and the built-in first', async () => {
     await createBotStore().save(storedBot())
@@ -382,7 +414,7 @@ describe('bots CRUD', () => {
     expect((await createBotStore().get('mine'))?.kind).toBe('personal')
   })
 
-  test('a general bot stores Bots as its own field; a missing field lists as true and presets never carry it', async () => {
+  test('a bot stores Bots as its own field; a missing field lists as true for a general bot, and a preset keeps what it stored', async () => {
     const app = buildApp()
     await createBotStore().save(storedBot())
     const listed = async (id: string) => ((await (await send(app, 'GET', '/api/bots')).json()) as { bots: Entry[] }).bots.find(bot => bot.id === id)
@@ -391,10 +423,10 @@ describe('bots CRUD', () => {
     expect(await createBotStore().get('reader')).toMatchObject({ botsCanAsk: false })
     expect(await listed('reader')).toMatchObject({ botsCanAsk: false })
     expect((await send(app, 'PUT', '/api/bots/reader', { kind: 'preset', roles: ['admin', 'biz'] })).status).toBe(200)
-    expect(await createBotStore().get('reader')).not.toHaveProperty('botsCanAsk')
-    expect(await listed('reader')).not.toHaveProperty('botsCanAsk')
+    expect(await createBotStore().get('reader')).toMatchObject({ kind: 'preset', botsCanAsk: false })
+    expect(await listed('reader')).toMatchObject({ botsCanAsk: false })
     const made = (await (await send(app, 'POST', '/api/bots', botFields({ name: 'Asker', kind: 'preset', roles: ['admin', 'biz'], botsCanAsk: true }))).json()) as { bot: Entry }
-    expect(await createBotStore().get(made.bot.id)).not.toHaveProperty('botsCanAsk')
+    expect(await createBotStore().get(made.bot.id)).toMatchObject({ botsCanAsk: true })
   })
 
   test('a general bot with Bots off and no Biz, PO or Dev is refused with "Pick at least one." unless it has Full access; a missing field still passes', async () => {

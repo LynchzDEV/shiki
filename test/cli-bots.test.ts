@@ -156,7 +156,7 @@ describe('shiki bots', () => {
     expect(h.calls).toEqual([])
   })
 
-  test('bots add and edit take --bots and --no-bots for a general bot only, and bots show prints the choice', async () => {
+  test('bots add and edit take --bots and --no-bots for a preset or general bot only, and bots show prints the choice', async () => {
     const h = harness((call) => Response.json({ bot: { ...BOT, kind: 'general', roles: ['admin'], botsCanAsk: call.method === 'PUT' ? false : true } }))
     expect(await main(['bots', 'add', 'Asker', '--kind', 'general', '--no-bots', '--role', 'biz'], h.deps)).toBe(0)
     expect(h.calls[0]!.body).toMatchObject({ kind: 'general', roles: ['biz'], botsCanAsk: false })
@@ -165,7 +165,7 @@ describe('shiki bots', () => {
     expect(await main(['bots', 'edit', 'bot-1', '--bots'], h.deps)).toBe(0)
     expect(h.calls[4]!.body).toMatchObject({ botsCanAsk: true })
     const before = h.calls.length
-    expect(await main(['bots', 'add', 'X', '--kind', 'preset', '--bots'], h.deps)).toBe(2)
+    expect(await main(['bots', 'add', 'X', '--kind', 'personal', '--bots'], h.deps)).toBe(2)
     expect(await main(['bots', 'add', 'X', '--kind', 'general', '--bots', '--no-bots'], h.deps)).toBe(2)
     expect(h.calls).toHaveLength(before)
     expect(await main(['bots', 'show', 'bot-1'], h.deps)).toBe(0)
@@ -398,6 +398,26 @@ describe('shiki access', () => {
     expect(h.calls[0]!.body).toEqual({ role: 'po', readProjects: [join(homedir(), 'a'), '/b'] })
     expect(await main(['access', 'projects', 'po'], h.deps)).toBe(0)
     expect(h.calls[1]!.body).toEqual({ role: 'po', readProjects: [] })
+  })
+})
+
+describe('presets that take questions', () => {
+  test('bots edit --bots on a preset', async () => {
+    const h = harness((call) => call.method === 'GET' ? Response.json({ bot: { ...BOT, id: 'moni', kind: 'preset' } }) : Response.json({ bot: { ...BOT, id: 'moni', kind: 'preset', botsCanAsk: true } }))
+    expect(await main(['bots', 'edit', 'moni', '--bots'], h.deps)).toBe(0)
+    expect(h.calls.find(call => call.method === 'PUT')?.body).toMatchObject({ botsCanAsk: true })
+  })
+
+  test('--bots is refused for a personal bot', async () => {
+    const h = harness(() => Response.json({ bot: { ...BOT, kind: 'personal' } }))
+    expect(await main(['bots', 'edit', 'bot-1', '--no-bots'], h.deps)).toBe(2)
+    expect(h.err()).toContain('--bots and --no-bots are for preset and general bots')
+  })
+
+  test('bots show shikidan lists every bot it may ask', async () => {
+    const h = harness(() => Response.json({ bot: { ...BOT, id: 'shikidan', name: 'Shiki', kind: 'general', botsCanAsk: true, canAsk: ['market-research', 'moni', 'super-dev'] } }))
+    expect(await main(['bots', 'show', 'shikidan'], h.deps)).toBe(0)
+    expect(h.out()).toContain('canAsk: market-research, moni, super-dev\n')
   })
 })
 

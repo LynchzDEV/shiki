@@ -138,8 +138,7 @@ function draftForTest(): JsonRecord {
 
 function payload(): JsonRecord {
   if (!personal) {
-    const { botsCanAsk, ...fields } = form
-    return { ...fields, ...(form.kind === 'general' ? { botsCanAsk } : {}), name: form.name.trim(), presetId: null }
+    return { ...form, name: form.name.trim(), presetId: null }
   }
   const own: JsonRecord = Object.fromEntries(PERSONAL_FIELDS.map(key => [key, form[key]]))
   own.name = form.name.trim()
@@ -207,7 +206,7 @@ function build(): void {
   const tools = card('tools', 'key-icon', 'mint', 'Tools', personal ? `Your bot can use the tools the ${preset()?.name ?? 'preset'} allows. ${alwaysFull(form.engine) ? `${provider(form.engine).name} bots always have all of them on.` : 'You can turn any of them off.'}` : 'Turn on what this bot needs. Only tools that every ticked role is allowed in Tools and access can be on.', regions.tools, toolsLink)
   tools.querySelector('.cfg-card-head')!.append(regions.powerTag)
   const sharing = card('roles', 'users-icon', 'peach', 'Who can use it', 'Only these roles see it. Tools are limited to what every ticked role allows.', el('div', 'cfg-field', regions.roles, rolesError), regions.toggles)
-  const ask = card('ask', 'mk-chat', 'lilac', 'Can ask', 'General bots it may ask mid-chat. Each question starts fresh and doesn’t see this chat.', regions.generals)
+  const ask = card('ask', 'mk-chat', 'lilac', 'Can ask', 'Bots it may ask mid-chat. They see only its questions, never this chat.', regions.generals)
   regions.limits.replaceChildren(...LIMIT_ROWS.map(limitRow))
   const limits = card('limits', 'history-icon', 'paper', 'Limits', form.kind === 'general' ? 'Apply to every chat with this bot.' : 'Apply to every chat with this preset and the bots made from it.', regions.limits)
   const remove = el('div', 'cfg-remove', el('span', 'cfg-remove-text', el('span', 'cfg-remove-title', personal ? 'Remove bot' : form.kind === 'preset' ? 'Remove preset' : 'Remove bot'), el('span', 'cfg-hint', removeText())), button('', el('span', ''), () => void remove_()))
@@ -264,7 +263,7 @@ function paintLook(): void {
   const kinds: Array<[string, string]> = [['preset', 'Preset'], ['general', 'General bot']]
   const locked = form.kind === 'preset' && madeFrom().length > 0
   regions.kind.replaceChildren(...kinds.map(([value, label]) => {
-    const pick = button('', label, () => { form.kind = value; paint() })
+    const pick = button('', label, () => { if (form.kind === value) return; form.kind = value; form.botsCanAsk = value === saved.kind ? saved.botsCanAsk : value === 'general'; paint() })
     pick.dataset.value = value
     pick.setAttribute('aria-pressed', String(form.kind === value))
     pick.disabled = locked && value !== 'preset'
@@ -440,7 +439,7 @@ function botsChip(): HTMLButtonElement {
 
 function paintRoles(): void {
   const full = form.tools.edit
-  regions.roles.replaceChildren(...(form.kind === 'general' ? [botsChip()] : []), ...['admin', ...MEMBER_ROLES].map(role => {
+  regions.roles.replaceChildren(...(form.kind === 'general' || form.kind === 'preset' ? [botsChip()] : []), ...['admin', ...MEMBER_ROLES].map(role => {
     const admin = role === 'admin'
     const chip = check('cfg-role', ROLE_NAMES[role]!, admin || form.roles.includes(role), () => toggleRole(role))
     chip.dataset.role = role
@@ -478,16 +477,17 @@ function aiLine(bot: PickerBot): string {
 }
 
 function paintGenerals(): void {
-  const generals = bots().filter(bot => bot.kind === 'general' && bot.id !== id)
-  if (generals.length === 0) { regions.generals.replaceChildren(el('span', 'cfg-empty', 'No general bots yet. Make one on the Bots screen.')); return }
+  const askable = bots().filter(bot => (bot.kind === 'general' || bot.kind === 'preset') && bot.id !== id)
+  if (!askable.some(bot => bot.botsCanAsk || form.canAsk.includes(bot.id))) { regions.generals.replaceChildren(el('span', 'cfg-empty', "No bots take questions yet. Turn on Bots in a bot's settings.")); return }
   const roles = sharedRoles()
-  regions.generals.replaceChildren(...generals.map(bot => {
+  regions.generals.replaceChildren(...askable.map(bot => {
     const missing = roles.filter(role => !bot.roles.includes(role))
-    const off = roles.length > 0 && missing.length === roles.length
+    const off = !bot.botsCanAsk || (roles.length > 0 && missing.length === roles.length)
     const on = form.canAsk.includes(bot.id)
     const tile = el('span', 'cfg-general-tile', spirit(bot.look, 30))
     tile.style.setProperty('--tone', `var(--tone-${bot.look.palette})`)
-    const row = el('div', 'cfg-general', tile, el('span', 'cfg-general-text', el('span', 'cfg-general-name', bot.name), el('span', 'cfg-general-sub', off ? `Not shared with ${roleNames(roles)}` : aiLine(bot))),
+    const sub = !bot.botsCanAsk ? "Doesn't take questions from bots" : off ? `Not shared with ${roleNames(roles)}` : aiLine(bot)
+    const row = el('div', 'cfg-general', tile, el('span', 'cfg-general-text', el('span', 'cfg-general-name', bot.name), el('span', 'cfg-general-sub', sub)),
       toggle(on, off && !on, `Can ask ${bot.name}`, () => { form.canAsk = on ? form.canAsk.filter(entry => entry !== bot.id) : [...form.canAsk, bot.id]; paint() }))
     row.dataset.bot = bot.id
     row.toggleAttribute('data-dim', off)
