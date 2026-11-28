@@ -3,7 +3,7 @@ import { homedir } from 'node:os'
 import { basename, dirname, isAbsolute, join, resolve, sep } from 'node:path'
 import { ASK_TOOL } from './ask-bot-tool'
 import type { ResolvedBot, Role } from './bots'
-import { effectiveProjects, effectiveTools, powerTag, type Access, type EffectiveTools, type Policy } from './tool-policy'
+import { effectiveRepos, effectiveTools, powerTag, type Access, type EffectiveTools, type Policy } from './tool-policy'
 
 export type ToolGuard = { botName: string; tools: EffectiveTools; projects: string[]; cwd: string; webOnly?: true }
 export type GuardDecision = { decision: 'allow' } | { decision: 'ask' } | { decision: 'deny'; reason: string } | { decision: 'pass' }
@@ -18,7 +18,7 @@ const TOOL_LABELS: [Capability, string][] = [['read', 'project files'], ['edit',
 
 export function toolGuardFor(bot: ResolvedBot, role: Role, policy: Policy, cwd: string): ToolGuard | null {
   const tools = effectiveTools(bot, role, policy)
-  const guard: ToolGuard = { botName: bot.name, tools, projects: effectiveProjects(bot, role, policy), cwd }
+  const guard: ToolGuard = { botName: bot.name, tools, projects: effectiveRepos(bot, role, policy), cwd }
   if (role !== 'admin' || powerTag(tools) !== 'full') return guard
   return tools.web === 'off' ? { ...guard, webOnly: true } : null
 }
@@ -31,11 +31,9 @@ export async function decideTool(guard: ToolGuard, toolName: string, input: unkn
   const access = guard.tools[capability]
   if (access === 'off') return deny(`${offReason(guard.botName, capability)} ${toolsSentence(guard.tools)}`)
   if (capability === 'read' && !(await readsStayInProjects(guard, toolName, input)))
-    return deny(`Blocked: ${guard.botName} can only open files in its projects.${guard.projects.length === 0 ? '' : ` Search inside one of your projects: ${projectFolders(guard)}.`}`)
+    return deny(`Blocked: ${guard.botName} can only open files in its projects.${guard.projects.length === 0 ? '' : ' Pass a repo folder from your Projects list as the path.'}`)
   return verdict(access)
 }
-
-export const projectFolders = (guard: ToolGuard): string => guard.projects.join(', ')
 
 function capabilityFor(toolName: string): Capability | null {
   if (Object.hasOwn(PATH_FIELDS, toolName)) return 'read'

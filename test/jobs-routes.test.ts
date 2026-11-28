@@ -20,6 +20,7 @@ import { readApiToken } from '../server/secrets'
 import { botUsableBy, createBotStore, readBotRecents, resolveBot, SHIKIDAN_BOT, type Bot } from '../server/bots'
 import { CHAT_RULES, CHAT_STYLE_RULES } from '../server/chat-profile'
 import { initScratchGitRepo, runGit } from './support/scratch-git-repo'
+import { seedProject } from './support/projects'
 import { executionPlan } from './support/execution-plan'
 import { BOTS_ASK_ONLY, OWN_CHAT_ONLY, turnOf, turnPrincipal, turnToken } from '../server/turn-tokens'
 import { botsRoutes } from '../server/routes/bots'
@@ -1771,10 +1772,13 @@ describe('versions and branches', () => {
 })
 
 describe('chats run with a bot', () => {
+  const REPO = 'proj-repo'
+  const projectsFor = (...folders: string[]): Promise<string[]> => Promise.all(folders.map(async folder => (await seedProject(configDir, { name: folder.split('/').pop()!, repos: [folder] })).id))
+  beforeEach(() => seedProject(configDir, { id: REPO, name: 'repo', repos: [repo] }))
   const readsBot = (overrides: Partial<Bot> = {}): Bot => ({
     id: 'reader', name: 'Reader', description: 'Reads files', kind: 'general', ownerId: 'o', presetId: null,
     look: { kind: 'ofuda', palette: 'paper' }, engine: 'claude', model: 'sonnet', allowedModels: [], instructions: 'Be brief.',
-    starters: [], tools: { read: true, edit: false, web: false }, projects: [repo], roles: ['admin'], canAsk: [],
+    starters: [], tools: { read: true, edit: false, web: false }, projects: [REPO], roles: ['admin'], canAsk: [],
     limits: { maxRunMinutes: 5, answersPerDay: 0, generalAsks: 3 }, ...overrides,
   })
   const sessionLine = JSON.stringify({ type: 'system', subtype: 'init', session_id: 'sess-bot', resumeSupported: true })
@@ -1809,7 +1813,7 @@ describe('chats run with a bot', () => {
   test('a bot with several projects starts at their shared parent and ignores a project in the body; the guard keeps the bot\'s own list', async () => {
     const [army, kchat] = [join(repo, 'army'), join(repo, 'kchat')]
     for (const folder of [army, kchat]) await mkdir(folder, { recursive: true })
-    await createBotStore().save(readsBot({ projects: [army, kchat] }))
+    await createBotStore().save(readsBot({ projects: await projectsFor(army, kchat) }))
     const calls: EngineResolverParams[] = []
     const job = (await (await startChat(buildApp(createJobManager(), capture(calls)), { bot: 'reader', project: kchat })).json()) as { project?: string | null; cwd?: string }
     expect(job).toMatchObject({ project: await realpath(repo), cwd: await realpath(repo) })
@@ -1819,7 +1823,7 @@ describe('chats run with a bot', () => {
   test('a Full access bot with several projects is told to edit only inside them, not inside the shared parent that holds its other folders', async () => {
     const [army, kchat] = [join(repo, 'army'), join(repo, 'kchat')]
     for (const folder of [army, kchat, join(repo, 'personal-secrets')]) await mkdir(folder, { recursive: true })
-    await createBotStore().save(readsBot({ projects: [army, kchat], tools: { read: true, edit: true, web: true } }))
+    await createBotStore().save(readsBot({ projects: await projectsFor(army, kchat), tools: { read: true, edit: true, web: true } }))
     const calls: EngineResolverParams[] = []
     const job = (await (await startChat(buildApp(createJobManager(), capture(calls)), { bot: 'reader' })).json()) as { project?: string | null }
     expect(job.project).toBe(await realpath(repo))
@@ -1833,7 +1837,7 @@ describe('chats run with a bot', () => {
   test('gone project folders are dropped before the shared parent is worked out', async () => {
     const kchat = join(repo, 'nested', 'kchat')
     await mkdir(kchat, { recursive: true })
-    await createBotStore().save(readsBot({ projects: [join(repo, 'gone'), kchat] }))
+    await createBotStore().save(readsBot({ projects: await projectsFor(join(repo, 'gone'), kchat) }))
     const job = (await (await startChat(buildApp(createJobManager(), capture([])), { bot: 'reader' })).json()) as { project?: string | null; cwd?: string }
     expect(job).toMatchObject({ project: await realpath(kchat), cwd: await realpath(kchat) })
   })
@@ -1841,7 +1845,7 @@ describe('chats run with a bot', () => {
   test('a bot whose projects share only the home folder starts in Chat home with no project', async () => {
     const second = await mkdtemp(join(homedir(), 'mc-jobs-routes-second-'))
     try {
-      await createBotStore().save(readsBot({ projects: [repo, second] }))
+      await createBotStore().save(readsBot({ projects: [REPO, ...await projectsFor(second)] }))
       const sent = (await (await startChat(buildApp(createJobManager(), capture([])), { bot: 'reader', cwd: second })).json()) as { project?: string | null; cwd?: string }
       expect(sent).toMatchObject({ project: null, cwd: await realpath(second) })
       const worked = (await (await startChat(buildApp(createJobManager(), capture([]), () => [join(repo, 'a'), join(repo, 'b')]), { bot: 'reader', cwd: '' })).json()) as { project?: string | null; cwd?: string }
@@ -1877,7 +1881,7 @@ describe('chats run with a bot', () => {
   })
 
   test('a chat start whose folder is gone says so in plain words', async () => {
-    await createBotStore().save(readsBot({ projects: [join(repo, 'gone')] }))
+    await createBotStore().save(readsBot({ projects: await projectsFor(join(repo, 'gone')) }))
     const app = buildApp(createJobManager(), capture([]))
     for (const body of [{ bot: SHIKIDAN_BOT.id, engine: 'claude', project: join(repo, 'gone') }, { bot: 'reader', cwd: join(repo, 'gone') }, { bot: SHIKIDAN_BOT.id, engine: 'claude', cwd: join(repo, 'gone') }]) {
       const response = await startChat(app, body)
@@ -1900,11 +1904,11 @@ describe('chats run with a bot', () => {
     expect(calls[0]!.botName).toBe('Reader')
   })
 
-  test('a guarded bot is told only its instructions, its tools, its project folders and the chat style, never the Shikidan chat rules', async () => {
+  test('a guarded bot is told only its instructions, its tools and the chat style, never the Shikidan chat rules', async () => {
     await createBotStore().save(readsBot())
     const calls: EngineResolverParams[] = []
     await startChat(buildApp(createJobManager(), capture(calls)), { bot: 'reader' })
-    expect(calls[0]!.coreRules).toBe(`You are Reader, a bot in Shikidan, talking with its owner.\n\nBe brief.\n\nYour only tool is project files.\nYour project folders: ${repo}. Always pass one of them as the path for Read, Grep and Glob.\n\n${CHAT_STYLE_RULES}`)
+    expect(calls[0]!.coreRules).toBe(`You are Reader, a bot in Shikidan, talking with its owner.\n\nBe brief.\n\nYour only tool is project files.\n\n${CHAT_STYLE_RULES}`)
     for (const cockpit of ['$SKD_URL', 'system chat', 'spawn agents', '## This chat', 'Never push']) expect(calls[0]!.coreRules).not.toContain(cockpit)
   })
 

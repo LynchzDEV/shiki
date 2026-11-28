@@ -30,6 +30,7 @@ import { createWorkflowRunner } from './workflow-runner'
 import { studioRoutes } from './routes/studio'
 import { createRunEvents } from './run-events'
 import { botsRoutes } from './routes/bots'
+import { migrateFolderProjects, migrationLog } from './projects-migration'
 import { jobsRoutes } from './routes/jobs'
 import { chatRoutes } from './routes/chat'
 import { metaRoutes } from './routes/meta'
@@ -172,6 +173,8 @@ function healthApi() {
 }
 
 export async function createApp(): Promise<Elysia> {
+  const migrated = await migrateFolderProjects().catch((error: unknown) => { throw new Error(`projects: migration failed: ${error instanceof Error ? error.message : String(error)}`) })
+  for (const line of migrationLog(migrated)) console.error(line)
   const skills = await installSkills()
   for (const problem of await refreshAllContributions()) console.error(`plugin contributions: ${problem}`)
   const assets = await syncEngineAssets()

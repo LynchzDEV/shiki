@@ -741,7 +741,7 @@ export function jobsRoutes(manager: JobManager, resolver: EngineResolver, option
       const permissionMode = isChat ? ((payloadMode as ChatPermissionMode | undefined) ?? newest?.permissionMode ?? 'settings') : (payloadMode as ChatPermissionMode | undefined)
       const memory = isChat ? await chatMemory(manager, chatRoot?.project, rootId, chatRoot?.bot ?? SHIKIDAN_BOT_ID) : {}
       const draftInput = (body as { draft?: unknown } | null)?.draft
-      const draftBot = isChat && draftInput !== undefined ? await validateBotInput(draftInput, { id: 'draft', ownerId: 'owner' }, createBotStore(), realHome) : undefined
+      const draftBot = isChat && draftInput !== undefined ? await validateBotInput(draftInput, { id: 'draft', ownerId: 'owner' }, createBotStore()) : undefined
       if (draftBot !== undefined && botInputFailed(draftBot)) {
         set.status = draftBot.status
         return { error: draftBot.error }

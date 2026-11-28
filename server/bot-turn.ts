@@ -5,7 +5,7 @@ import type { AskTarget } from './bot-asks'
 import { CHAT_STYLE_RULES } from './chat-profile'
 import { repoSkillsDir } from './skill-install'
 import { effectiveTools, readPolicy, type EffectiveTools } from './tool-policy'
-import { projectFolders, toolGuardFor, toolsSentence, type ToolGuard } from './tool-guard'
+import { toolGuardFor, toolsSentence, type ToolGuard } from './tool-guard'
 
 export const BOT_UNAVAILABLE = 'This bot is no longer available'
 
@@ -48,7 +48,7 @@ export function botRules(rules: string, turn: BotTurn | null, askable: AskTarget
   const name = turn.builtIn ? SHIKI_LINE : `You are ${turn.bot.name}, a bot in Shikidan, talking with its owner.`
   const instructions = turn.bot.instructions.trim()
   const parts = turn.guard !== null && !turn.guard.webOnly
-    ? [name, instructions, `${toolsLine(turn.guard)}${askable.length === 0 ? '' : '\nTo ask another bot, use the ask_bot tool.'}`, CHAT_STYLE_RULES]
+    ? [name, instructions, `${toolsSentence(turn.guard.tools, 'you')}${askable.length === 0 ? '' : '\nTo ask another bot, use the ask_bot tool.'}`, CHAT_STYLE_RULES]
     : [name, rules, instructions === '' ? '' : `## This bot\n${turn.bot.instructions}`]
   return parts.filter(part => part !== '').join('\n\n')
 }
@@ -56,12 +56,6 @@ export function botRules(rules: string, turn: BotTurn | null, askable: AskTarget
 export function askRules(turn: BotTurn, askerName: string): string {
   const name = turn.builtIn ? 'You are Shiki, the built-in guide to Shikidan.' : `You are ${turn.bot.name}, a bot in Shikidan.`
   const who = `${name} ${askerName}, another bot in Shikidan, is asking you on behalf of its owner. You can't see that chat; answer what you are asked.`
-  const tools = turn.guard !== null && !turn.guard.webOnly ? toolsLine(turn.guard) : toolsSentence(turn.tools, 'you')
+  const tools = toolsSentence(turn.guard !== null && !turn.guard.webOnly ? turn.guard.tools : turn.tools, 'you')
   return [who, turn.bot.instructions.trim(), tools, CHAT_STYLE_RULES].filter(part => part !== '').join('\n\n')
-}
-
-function toolsLine(guard: ToolGuard): string {
-  const tools = toolsSentence(guard.tools, 'you')
-  if (guard.tools.read === 'off' || guard.projects.length === 0) return tools
-  return `${tools}\nYour project folders: ${projectFolders(guard)}. Always pass one of them as the path for Read, Grep and Glob.`
 }

@@ -37,7 +37,7 @@ function refusal(asker: ResolvedBot, role: Role, target: Bot | null, targetId: s
   if (target.kind === 'personal') return `${target.name} is a personal bot, so other bots can't ask it.`
   if (!takesBotQuestions(target)) return `${target.name} doesn't take questions from other bots.`
   if (!BRIDGE_ENGINES.includes(target.engine as EngineName) && (!target.tools.edit || role !== 'admin')) return `${target.name} runs on ${BUILTIN_NAMES[target.engine as EngineName] ?? target.engine}, which can't limit its tools, so other bots can't ask it.`
-  if (!botUsableBy({ ...target, preset: null }, role)) return `${target.name} is no longer shared with ${ROLE_NAMES[role]}.`
+  if (!botUsableBy({ ...target, preset: null, projectDetails: [] }, role)) return `${target.name} is no longer shared with ${ROLE_NAMES[role]}.`
   const listed = asker.id === SHIKIDAN_BOT_ID || asker.canAsk.includes(target.id)
   if (!listed || target.id === asker.id) return `${target.name} isn't in ${asker.name}'s Can ask list. Only a person can add it, in ${asker.name}'s settings.`
   return null

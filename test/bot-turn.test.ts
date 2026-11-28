@@ -23,10 +23,8 @@ describe('botRules', () => {
     expect(botRules(RULES, turn('Read my notes.', tools(true, false, true)))).toBe(`${NAME}\n\nRead my notes.\n\nYour tools are project files and web search.\n\n${CHAT_STYLE_RULES}`)
   })
 
-  test('a guarded bot that reads files is told its project folders and to pass one as the path', () => {
-    const folders = 'Your project folders: /work/api, /work/web. Always pass one of them as the path for Read, Grep and Glob.'
-    expect(botRules(RULES, turn('Read my notes.', tools(true, false, false), false, false, ['/work/api', '/work/web']))).toBe(`${NAME}\n\nRead my notes.\n\nYour only tool is project files.\n${folders}\n\n${CHAT_STYLE_RULES}`)
-    expect(botRules(RULES, turn('Grill my pitch.', tools(false, false, true), false, false, ['/work/api']))).not.toContain('project folders')
+  test('a guarded bot that reads files gets only its tools sentence, never a folder line', () => {
+    expect(botRules(RULES, turn('Read my notes.', tools(true, false, false), false, false, ['/work/api', '/work/web']))).toBe(`${NAME}\n\nRead my notes.\n\nYour only tool is project files.\n\n${CHAT_STYLE_RULES}`)
   })
 
   test('a guarded bot with no instructions and no tools is told who it is and that it can only talk', () => {
@@ -105,10 +103,10 @@ describe('askRules', () => {
     expect(rules).toContain('Biz grill, another bot in Shikidan, is asking you on behalf of its owner.')
   })
 
-  test('askRules tells a guarded bot its project folders', () => {
+  test('askRules never lists folders for a guarded bot', () => {
     const [p1, p2] = ['/work/api', '/work/web']
     const guarded = withTools(turn('Read my notes.', tools(true, false, false), false, false, [p1, p2]), tools(true, false, false))
-    expect(askRules(guarded, 'Biz grill')).toContain(`Your project folders: ${p1}, ${p2}`)
+    expect(askRules(guarded, 'Biz grill')).not.toContain(p1)
   })
 
   test('askRules tells a Full access bot its tools', () => {

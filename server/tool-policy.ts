@@ -1,9 +1,9 @@
 import { readFile } from 'node:fs/promises'
-import { join, resolve } from 'node:path'
+import { join } from 'node:path'
 import { z, ZodError } from 'zod'
 import { atomicJson } from './workflows'
 import { configDir, readConfig } from './secrets'
-import { BOT_TOOLS, ROLES, SHIKIDAN_BOT_ID, missingProjects, type BotTool, type ResolvedBot, type Role } from './bots'
+import { BOT_TOOLS, ROLES, SHIKIDAN_BOT_ID, type BotTool, type ResolvedBot, type Role } from './bots'
 import { chatHome, realHome, sharedRoot, underHome } from './chat-home'
 import { plainFolderError, validateWorkspaceCwd } from './workspace'
 
@@ -35,8 +35,9 @@ export const ALL_OFF_POLICY: Policy = {
 export class PolicyError extends Error {}
 
 const access = z.enum(['allowed', 'ask', 'off'])
+export const readProjectsSchema = z.array(z.string().min(1).max(1024)).max(100)
 const memberSchema = z.object({
-  read: access.default('allowed'), edit: z.literal('off').default('off'), web: access.default('allowed'), readProjects: z.array(z.string().min(1).max(1024)).max(100).default([]),
+  read: access.default('allowed'), edit: z.literal('off').default('off'), web: access.default('allowed'), readProjects: readProjectsSchema.default([]),
 })
 const storedSchema = z.object({
   biz: memberSchema.prefault({}),
@@ -96,7 +97,7 @@ export function setReadProjects(role: Role, projects: string[], base = configDir
   return queued(async () => {
     assertMemberRole(role)
     const policy = await readPolicy(base)
-    return save({ ...policy, [role]: { ...policy[role], readProjects: z.array(z.string().min(1).max(1024)).max(100).parse(projects) } }, base)
+    return save({ ...policy, [role]: { ...policy[role], readProjects: readProjectsSchema.parse(projects) } }, base)
   })
 }
 
@@ -114,19 +115,19 @@ export function effectiveTools(bot: ResolvedBot, role: Role, policy: Policy): Ef
   return { read: pick('read'), edit: pick('edit'), web: pick('web') }
 }
 
-const withSlash = (path: string) => { const full = resolve(path); return full.endsWith('/') ? full : `${full}/` }
-
 export function effectiveProjects(bot: ResolvedBot, role: Role, policy: Policy): string[] {
   if (role === 'admin') return bot.projects
-  const roots = policy[role].readProjects.map(withSlash)
-  return bot.projects.filter(project => roots.some(root => withSlash(project).startsWith(root)))
+  return bot.projects.filter(id => policy[role].readProjects.includes(id))
 }
 
-export async function autoStart(bot: ResolvedBot, role: Role, policy: Policy, home: string): Promise<string | undefined> {
+export function effectiveRepos(bot: ResolvedBot, role: Role, policy: Policy): string[] {
+  const ids = effectiveProjects(bot, role, policy)
+  return [...new Set(bot.projectDetails.filter(project => ids.includes(project.id)).flatMap(project => project.repos))]
+}
+
+export function autoStart(bot: ResolvedBot, role: Role, policy: Policy, home: string): string | undefined {
   if (bot.id === SHIKIDAN_BOT_ID) return undefined
-  const projects = effectiveProjects(bot, role, policy)
-  const gone = await missingProjects(projects)
-  const shared = sharedRoot(projects.filter(project => !gone.includes(project)))
+  const shared = sharedRoot(effectiveRepos(bot, role, policy))
   return shared !== null && underHome(shared, home) ? shared : undefined
 }
 
@@ -136,7 +137,7 @@ export type StartFolder = { ok: true; path: string; project: string | undefined 
 
 export async function botStartFolder(bot: ResolvedBot, role: Role, knownDirectories: () => string[], sentCwd?: string): Promise<StartFolder> {
   const home = await realHome()
-  const start = await autoStart(bot, role, await readPolicy(), home)
+  const start = autoStart(bot, role, await readPolicy(), home)
   if (start !== undefined) {
     const check = await validateWorkspaceCwd(start, home, { requireGit: false })
     return check.ok ? { ok: true, path: check.path, project: check.path } : { ok: false, error: plainFolderError(check.error) }

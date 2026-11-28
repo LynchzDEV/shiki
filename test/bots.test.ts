@@ -1,8 +1,9 @@
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test'
-import { mkdtemp, readFile, readdir, rm, stat, writeFile } from 'node:fs/promises'
-import { tmpdir } from 'node:os'
+import { mkdtemp, readFile, readdir, realpath, rm, stat, writeFile } from 'node:fs/promises'
+import { homedir, tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { resolveBotTurn } from '../server/bot-turn'
+import { seedProject } from './support/projects'
 import { ROLES, SHIKIDAN_BOT, SHIKIDAN_BOT_ID, botSchema, botUsableBy, createBotStore, readBotRecents, readRemovedBots, readRoster, resolveBot, updateRoster, type Bot } from '../server/bots'
 
 let configDir: string
@@ -173,14 +174,36 @@ describe('bot store', () => {
 })
 
 describe('resolveBot', () => {
+  test('a bot resolves its project ids to repo folders', async () => {
+    const repo = await mkdtemp(join(homedir(), 'skd-bots-repo-'))
+    try {
+      const project = await seedProject(configDir, { name: 'KlangTech', repos: [repo] })
+      const store = createBotStore()
+      await store.save(bot({ projects: [project.id] }))
+      const resolved = await resolveBot(store, 'legal')
+      if ('unavailable' in resolved) throw new Error('expected a resolved bot')
+      expect(resolved.projectDetails.map(entry => entry.repos)).toEqual([[await realpath(repo)]])
+    } finally {
+      await rm(repo, { recursive: true, force: true })
+    }
+  })
+
+  test('an unknown project id resolves to no folders', async () => {
+    const store = createBotStore()
+    await store.save(bot({ projects: ['proj-nope'] }))
+    const resolved = await resolveBot(store, 'legal')
+    if ('unavailable' in resolved) throw new Error('expected a resolved bot')
+    expect(resolved.projectDetails).toEqual([])
+  })
+
   test('a personal bot resolves its preset tools and projects', async () => {
     const store = createBotStore()
-    await store.save(bot({ id: 'preset-a', tools: { read: true, edit: false, web: true }, projects: ['/home/a/kchat'] }))
+    await store.save(bot({ id: 'preset-a', tools: { read: true, edit: false, web: true }, projects: ['proj-kchat'] }))
     await store.save(bot({ id: 'mine', kind: 'personal', presetId: 'preset-a', tools: { read: false, edit: true, web: false }, projects: [] }))
     const resolved = await resolveBot(store, 'mine')
     if ('unavailable' in resolved) throw new Error('expected a resolved bot')
     expect(resolved.tools).toEqual({ read: true, edit: false, web: true })
-    expect(resolved.projects).toEqual(['/home/a/kchat'])
+    expect(resolved.projects).toEqual(['proj-kchat'])
     expect(resolved.preset?.id).toBe('preset-a')
   })
 

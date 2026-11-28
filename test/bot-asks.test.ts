@@ -12,6 +12,7 @@ import { readRedactedLog } from '../server/log-redaction'
 import { writeConfig } from '../server/secrets'
 import { decideTool } from '../server/tool-guard'
 import { effectiveTools, readPolicy, setAccess } from '../server/tool-policy'
+import { seedProject } from './support/projects'
 
 const SESSION_LINE = '{"type":"system","subtype":"init","session_id":"sess-1"}'
 const ANSWER_LINES = [SESSION_LINE, '{"type":"assistant","message":{"content":[{"type":"text","text":"Mostly yes."}]}}', '{"type":"result","subtype":"success","result":"Mostly yes."}']
@@ -32,6 +33,8 @@ beforeEach(async () => {
   p2 = join(scratch, 'work', 'web')
   for (const folder of [chatHomePath, p1, p2]) await mkdir(folder, { recursive: true })
   await writeConfig({ chatHome: chatHomePath })
+  await seedProject(configDir, { id: 'proj-api', name: 'api', repos: [p1] })
+  await seedProject(configDir, { id: 'proj-web', name: 'web', repos: [p2] })
   const store = createBotStore()
   for (const bot of fixtures()) await store.save(bot)
 })
@@ -56,7 +59,7 @@ function botFixture(overrides: Partial<Bot> & Pick<Bot, 'id' | 'name'>): Bot {
 function fixtures(): Bot[] {
   return [
     botFixture({ id: 'biz-grill', name: 'Biz grill', kind: 'preset', roles: ['biz'], canAsk: ['super-dev', 'moni', 'shikidan', 'legal-check', 'mo-mine'] }),
-    botFixture({ id: 'super-dev', name: 'Super Dev', description: 'Answers technical questions', tools: { read: true, edit: false, web: false }, projects: [p1, p2], roles: ['biz'] }),
+    botFixture({ id: 'super-dev', name: 'Super Dev', description: 'Answers technical questions', tools: { read: true, edit: false, web: false }, projects: ['proj-api', 'proj-web'], roles: ['biz'] }),
     botFixture({ id: 'market-research', name: 'Market research' }),
     botFixture({ id: 'legal-check', name: 'Legal check', botsCanAsk: false, roles: ['biz'] }),
     botFixture({ id: 'moni', name: 'moni bot', kind: 'preset', botsCanAsk: true }),

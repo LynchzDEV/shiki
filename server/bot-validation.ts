@@ -1,11 +1,11 @@
 import { createConnectionStore } from './agent-connections'
-import { BOT_TOOLS, PHASE1_ROLE, SHIKIDAN_BOT_ID, botSchema, botUsableBy, createBotStore, engineTools, missingProjects, personalModel, resolveDraftBot, toolsWithout, type Bot, type BotTool, type ResolvedBot, type Role } from './bots'
+import { BOT_TOOLS, PHASE1_ROLE, SHIKIDAN_BOT_ID, botSchema, botUsableBy, createBotStore, engineTools, personalModel, resolveDraftBot, toolsWithout, type Bot, type BotTool, type ResolvedBot, type Role } from './bots'
 import { engineSignedIn } from './engine-availability'
 import type { EngineName } from './engines'
 import { BRIDGE_ENGINES } from './jobs-engine-iface'
+import { createProjectStore } from './projects'
 import { BUILTIN_NAMES } from './providers'
 import { readSecrets } from './secrets'
-import { validateWorkspaceCwd } from './workspace'
 
 export type Failure = { status: number; error: string; field?: 'name' }
 export type BotIdentity = Pick<Bot, 'id' | 'ownerId'> & Partial<Pick<Bot, 'kind'>>
@@ -24,34 +24,30 @@ export async function engineStatus(): Promise<EngineStatus> {
 const bad = (error: string): Failure => ({ status: 400, error })
 const NAME_MAX = 40
 
-export async function validateBotInput(input: unknown, identity: BotIdentity, store: ReturnType<typeof createBotStore>, realHome: () => Promise<string>): Promise<Bot | Failure> {
+export async function validateBotInput(input: unknown, identity: BotIdentity, store: ReturnType<typeof createBotStore>): Promise<Bot | Failure> {
   const body = typeof input === 'object' && input !== null ? input : {}
   const parsed = botSchema.safeParse({ ...body, ...identity })
   if (!parsed.success) return bad(parsed.error.issues[0]?.message ?? 'Invalid bot.')
   let bot = parsed.data
   if (bot.id === SHIKIDAN_BOT_ID) return bad('Shiki is built in.')
   if (bot.name.length > NAME_MAX) return { ...bad(`Names can be up to ${NAME_MAX} characters.`), field: 'name' }
+  const known = new Set((await createProjectStore(store.base).list()).map(project => project.id))
   if (bot.kind === 'personal') {
     const preset = bot.presetId && bot.presetId !== SHIKIDAN_BOT_ID ? await store.get(bot.presetId) : null
     if (!preset || preset.kind !== 'preset') return bad('Pick a preset to make this bot from.')
-    if (!botUsableBy({ ...preset, preset: null }, PHASE1_ROLE)) return bad("This preset isn't shared with your role.")
+    if (!botUsableBy({ ...preset, preset: null, projectDetails: [] }, PHASE1_ROLE)) return bad("This preset isn't shared with your role.")
     const presetTools = engineTools(preset).tools
     const toolsOff = BOT_TOOLS.filter(tool => presetTools[tool] ? !bot.tools[tool] : bot.toolsOff?.includes(tool))
-    const gone = await missingProjects(preset.projects)
-    bot = { ...bot, model: personalModel(bot.model, preset), tools: toolsWithout(presetTools, toolsOff), toolsOff, projects: preset.projects.filter(project => !gone.includes(project)), engine: preset.engine, roles: [] }
+    bot = { ...bot, model: personalModel(bot.model, preset), tools: toolsWithout(presetTools, toolsOff), toolsOff, projects: preset.projects.filter(id => known.has(id)), engine: preset.engine, roles: [] }
   }
   const status = (await engineStatus())(bot.engine)
   if (!status.signedIn) return bad(`${status.name} isn't signed in on this server.`)
   if (!BRIDGE_ENGINES.includes(bot.engine as EngineName) && !bot.tools.edit) return bad(`${status.name} bots need Full access.`)
   if (bot.tools.edit && bot.roles.some(role => role !== 'admin')) return bad('Full access bots can only be shared with Admin.')
   if (bot.kind === 'general' && bot.botsCanAsk === false && !bot.tools.edit && bot.roles.every(role => role === 'admin')) return bad('Pick at least one.')
-  const home = await realHome()
-  const projects: string[] = []
-  for (const project of bot.projects) {
-    const check = await validateWorkspaceCwd(project, home, { requireGit: false })
-    if (!check.ok) return bad(check.error)
-    projects.push(check.path)
-  }
+  const projects = [...new Set(bot.projects)]
+  const unknown = projects.find(id => !known.has(id))
+  if (unknown !== undefined) return bad(`Unknown project ${unknown}.`)
   const { botsCanAsk, ...rest } = bot
   return bot.kind !== 'personal' && botsCanAsk !== undefined ? { ...rest, projects, botsCanAsk } : { ...rest, projects }
 }

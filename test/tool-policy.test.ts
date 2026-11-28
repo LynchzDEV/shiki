@@ -5,7 +5,7 @@ import { join } from 'node:path'
 import { SHIKIDAN_BOT_ID, type ResolvedBot } from '../server/bots'
 import { writeConfig } from '../server/secrets'
 import {
-  ALL_OFF_POLICY, DEFAULT_POLICY, PolicyError, autoStart, botStartFolder, effectiveProjects, effectiveTools, mayOpenTerminal, powerTag, readPolicy, setAccess, setReadProjects,
+  ALL_OFF_POLICY, DEFAULT_POLICY, PolicyError, autoStart, botStartFolder, effectiveProjects, effectiveRepos, effectiveTools, mayOpenTerminal, powerTag, readPolicy, setAccess, setReadProjects,
   type Policy,
 } from '../server/tool-policy'
 
@@ -20,8 +20,13 @@ afterEach(async () => {
 })
 
 const bot = (overrides: Partial<ResolvedBot> = {}) => ({
-  tools: { read: true, edit: true, web: true }, projects: ['/home/a/kchat', '/home/a/other'], preset: null, ...overrides,
+  tools: { read: true, edit: true, web: true }, projects: ['p-kchat', 'p-other'], projectDetails: [], preset: null, ...overrides,
 }) as ResolvedBot
+const withRepos = (repoLists: string[][], id = 'reader') => bot({
+  id,
+  projects: repoLists.map((_, index) => `p${index + 1}`),
+  projectDetails: repoLists.map((repos, index) => ({ id: `p${index + 1}`, name: `P${index + 1}`, description: '', repos })),
+})
 const policy = (biz: Partial<Policy['biz']> = {}): Policy => ({ ...DEFAULT_POLICY, biz: { ...DEFAULT_POLICY.biz, ...biz } })
 
 describe('effective tools', () => {
@@ -50,18 +55,20 @@ describe('effective tools', () => {
 })
 
 describe('effective projects', () => {
-  test("a member keeps the bot's projects inside the role's readProjects", () => {
-    const granted = policy({ readProjects: ['/home/a/kchat'] })
-    expect(effectiveProjects(bot({ projects: ['/home/a/kchat', '/home/a/kchat/app', '/home/a/kchat-old', '/home/a/other'] }), 'biz', granted))
-      .toEqual(['/home/a/kchat', '/home/a/kchat/app'])
+  test("effectiveProjects for admin is the bot's project ids", () => {
+    expect(effectiveProjects(bot(), 'admin', DEFAULT_POLICY)).toEqual(['p-kchat', 'p-other'])
   })
 
-  test('a member with no readProjects sees none', () => {
-    expect(effectiveProjects(bot(), 'biz', DEFAULT_POLICY)).toEqual([])
+  test('effectiveProjects for a member keeps only ids the role may read', () => {
+    expect(effectiveProjects(bot(), 'biz', policy({ readProjects: ['p-kchat'] }))).toEqual(['p-kchat'])
   })
 
-  test("admin sees all of the bot's projects", () => {
-    expect(effectiveProjects(bot(), 'admin', DEFAULT_POLICY)).toEqual(['/home/a/kchat', '/home/a/other'])
+  test('effectiveRepos is the folders of the effective projects without repeats, in bot order', () => {
+    expect(effectiveRepos(withRepos([['/h/a', '/h/b'], ['/h/b', '/h/c']]), 'admin', DEFAULT_POLICY)).toEqual(['/h/a', '/h/b', '/h/c'])
+  })
+
+  test('a member with no read grants gets no repos', () => {
+    expect(effectiveRepos(withRepos([['/h/a']]), 'biz', DEFAULT_POLICY)).toEqual([])
   })
 })
 
@@ -108,19 +115,19 @@ describe('setAccess', () => {
 
 describe('concurrent policy changes', () => {
   test('three changes to different roles and fields at once all survive', async () => {
-    await Promise.all([setAccess('biz', 'web', 'off'), setReadProjects('po', ['/home/a/kchat']), setAccess('dev', 'terminal', 'ask')])
+    await Promise.all([setAccess('biz', 'web', 'off'), setReadProjects('po', ['p-kchat']), setAccess('dev', 'terminal', 'ask')])
     const stored = await readPolicy()
     expect(stored.biz.web).toBe('off')
-    expect(stored.po.readProjects).toEqual(['/home/a/kchat'])
+    expect(stored.po.readProjects).toEqual(['p-kchat'])
     expect(stored.dev.terminal).toBe('ask')
   })
 })
 
 describe('setReadProjects', () => {
   test('stores the list for a member role', async () => {
-    const stored = await setReadProjects('po', ['/home/a/kchat'])
-    expect(stored.po.readProjects).toEqual(['/home/a/kchat'])
-    expect((await readPolicy()).po.readProjects).toEqual(['/home/a/kchat'])
+    const stored = await setReadProjects('po', ['p-kchat'])
+    expect(stored.po.readProjects).toEqual(['p-kchat'])
+    expect((await readPolicy()).po.readProjects).toEqual(['p-kchat'])
   })
 
   test('admin has no read projects list', async () => {
@@ -205,43 +212,38 @@ describe('mayOpenTerminal', () => {
 })
 
 describe('autoStart', () => {
-  let home: string
+  const home = '/home/u'
   const at = (...parts: string[]): string => join(home, ...parts)
-  beforeEach(async () => {
-    home = await mkdtemp(join(tmpdir(), 'mc-auto-start-'))
-    for (const folder of ['work/army', 'work/kchat', 'work/eiz', 'side/blog']) await mkdir(at(folder), { recursive: true })
-  })
-  afterEach(() => rm(home, { recursive: true, force: true }))
-  const start = (projects: string[], id = 'reader') => autoStart(bot({ id, projects }), 'admin', DEFAULT_POLICY, home)
+  const start = (repoLists: string[][], id = 'reader') => autoStart(withRepos(repoLists, id), 'admin', DEFAULT_POLICY, home)
 
-  test('a bot with several projects starts at their shared parent', async () => {
-    expect(await start([at('work/army'), at('work/kchat'), at('work/eiz')])).toBe(at('work'))
+  test('autoStart starts at the shared parent of the effective repos', () => {
+    expect(start([[at('work/army')], [at('work/kchat'), at('work/eiz')]])).toBe(at('work'))
   })
 
-  test('a one-project bot starts in that project', async () => {
-    expect(await start([at('work/kchat')])).toBe(at('work/kchat'))
+  test('a one-repo bot starts in that repo', () => {
+    expect(start([[at('work/kchat')]])).toBe(at('work/kchat'))
   })
 
-  test('no projects, or only folders that are gone, start in Chat home', async () => {
-    expect(await start([])).toBeUndefined()
-    expect(await start([at('work/gone')])).toBeUndefined()
+  test('no projects, or projects whose repos are all gone, start in Chat home', () => {
+    expect(start([])).toBeUndefined()
+    expect(start([[]])).toBeUndefined()
   })
 
-  test('gone folders are dropped before the shared parent is worked out', async () => {
-    expect(await start([at('gone'), at('work/kchat')])).toBe(at('work/kchat'))
+  test('a project whose repos are gone adds nothing to the shared parent', () => {
+    expect(start([[], [at('work/kchat')]])).toBe(at('work/kchat'))
   })
 
-  test('projects that share only the home folder start in Chat home', async () => {
-    expect(await start([at('work/army'), at('side/blog')])).toBeUndefined()
+  test('repos that share only the home folder start in Chat home', () => {
+    expect(start([[at('work/army')], [at('side/blog')]])).toBeUndefined()
   })
 
-  test('the built-in Shikidan bot always starts in Chat home', async () => {
-    expect(await start([at('work/army')], 'shikidan')).toBeUndefined()
+  test('the built-in Shikidan bot always starts in Chat home', () => {
+    expect(start([[at('work/army')]], 'shikidan')).toBeUndefined()
   })
 
-  test('a member starts from the projects the role may read', async () => {
-    const granted: Policy = { ...DEFAULT_POLICY, biz: { ...DEFAULT_POLICY.biz, readProjects: [at('work/kchat')] } }
-    expect(await autoStart(bot({ id: 'reader', projects: [at('work/army'), at('work/kchat')] }), 'biz', granted, home)).toBe(at('work/kchat'))
+  test('a member starts from the repos of the projects the role may read', () => {
+    const granted: Policy = { ...DEFAULT_POLICY, biz: { ...DEFAULT_POLICY.biz, readProjects: ['p2'] } }
+    expect(autoStart(withRepos([[at('work/army')], [at('work/kchat')]]), 'biz', granted, home)).toBe(at('work/kchat'))
   })
 })
 
