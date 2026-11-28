@@ -1274,14 +1274,20 @@ function pendingRow(prompt: string, images: string[]): HTMLElement {
 
 function unanswered(arrived: { id: string; text: string }[]): HTMLElement[] {
   const rows = [...messages.querySelectorAll<HTMLElement>(':scope > .pending')]
-  const byId = new Set(rows.flatMap(row => arrived.some(item => item.id === row.dataset.awaits) ? [row] : []))
-  const claimed = new Set([...byId].map(row => row.dataset.awaits))
+  const left = new Map(arrived.map(item => [item.id, `\n\n${item.text}\n\n`]))
+  const take = (id: string, row: HTMLElement): boolean => {
+    const text = left.get(id)
+    const part = `\n\n${row.dataset.prompt}\n\n`
+    if (text === undefined || !text.includes(part)) return false
+    left.set(id, text.replace(part, '\n\n'))
+    return true
+  }
+  const byId = new Set(rows.filter(row => row.dataset.awaits !== undefined && left.has(row.dataset.awaits)))
+  for (const row of byId) if (!take(row.dataset.awaits!, row)) left.delete(row.dataset.awaits!)
   return rows.filter(row => {
     if (byId.has(row)) return false
     const known = JSON.parse(row.dataset.known ?? '[]') as string[]
-    const answer = arrived.find(item => !claimed.has(item.id) && item.text === row.dataset.prompt && !known.includes(item.id))
-    if (answer !== undefined) claimed.add(answer.id)
-    return answer === undefined
+    return !arrived.some(item => !known.includes(item.id) && take(item.id, row))
   })
 }
 

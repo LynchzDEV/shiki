@@ -227,20 +227,29 @@ test('a refresh that paints the sent turn or its queued row before the send answ
   }
 })
 
-test('a message queued and drained into a turn before the send answers shows once, as that turn', async () => {
-  await openChat('c-idle')
-  answerReply = async () => {
-    addTurn('c-idle', 'turn-drained', 'Then summarise it')
-    chats['c-idle']!.queue = []
-    return Response.json({ queued: true, item: { id: 'q-drained', text: 'Then summarise it', queuedAt: 3 } }, { status: 202 })
+test('a message queued and drained into a turn before the send answers shows once, alone or drained with a report or an earlier message', async () => {
+  const sent = 'Then summarise it'
+  for (const drained of [sent, `${sent}\n\nAgent report: done`, `First one\n\n${sent}`]) {
+    await openChat('c-idle')
+    const shown = (): number => [...doc.querySelectorAll('#messages .msg.user .user-message')].filter(node => `\n\n${node.textContent}\n\n`.includes(`\n\n${sent}\n\n`)).length
+    const counts: number[] = []
+    const watch = new window.MutationObserver(() => counts.push(shown()))
+    watch.observe(messages(), { childList: true, subtree: true })
+    answerReply = async () => {
+      addTurn('c-idle', 'turn-drained', drained)
+      chats['c-idle']!.queue = []
+      return Response.json({ queued: true, item: { id: 'q-drained', text: sent, queuedAt: 3 } }, { status: 202 })
+    }
+    await send(sent)
+    await flush(30)
+    watch.disconnect()
+    expect(promptOf('turn-drained'), drained).toBe(drained)
+    expect(pendingRows(), drained).toHaveLength(0)
+    expect(Math.max(...counts), drained).toBe(1)
+    chats['c-idle']!.thread.pop()
+    chats['c-idle']!.jobs.pop()
+    delete chats['c-idle']!.queue
   }
-  await send('Then summarise it')
-  await flush(30)
-  expect(promptOf('turn-drained')).toBe('Then summarise it')
-  expect(pendingRows()).toHaveLength(0)
-  chats['c-idle']!.thread.pop()
-  chats['c-idle']!.jobs.pop()
-  delete chats['c-idle']!.queue
 })
 
 test('a send refused because the bot is gone drops the pending row', async () => {
