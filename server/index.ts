@@ -83,7 +83,11 @@ import { authRoutes } from './routes/auth'
 import { SignInPage, type SignInBanner } from './views/sign-in'
 import { createTeam } from './team'
 import { usersRoutes } from './routes/users'
-import { ownerOf, pingsServerOwner, recentsKey } from './ownership'
+import { groupsRoutes } from './routes/groups'
+import { createGroupStore } from './groups'
+import { createBotStore } from './bots'
+import type { GroupFlushDeps } from './group-flush'
+import { firstNameOf, ownerOf, pingsServerOwner, recentsKey } from './ownership'
 import { revokeTerminal } from './live-connections'
 
 const ROOT = resolve(import.meta.dir, '..')
@@ -223,7 +227,9 @@ export async function createApp(options: AppOptions = {}): Promise<Elysia> {
   const ownerRole: OwnerRole = team.ownerRole
   const resolver = options.resolver ?? realEngineResolver
   let asks: BotAsks | undefined
+  const groups = createGroupStore()
   const jobManager = createJobManager({
+    groups,
     ownerRole,
     ownerName: async (owner) => {
       const id = owner ?? team.mode().firstAdmin
@@ -283,7 +289,10 @@ export async function createApp(options: AppOptions = {}): Promise<Elysia> {
     availability: createAvailabilityCheck({ secrets: readSecrets, quota: () => quotaCache.get() }),
   })
   const chatQueue = createChatQueue(chatQueuePath())
+  const knownDirectories = () => [...jobManager.listJobs().map(job => job.baseRepo ?? job.cwd), ...terminalRegistry.list().map(session => session.cwd)]
+  const groupParts = { groups, bots: createBotStore(), knownDirectories, name: async (userId: string | null) => userId === null ? 'Owner' : await firstNameOf(userId) ?? 'Someone' }
   const chatFlusher = createChatFlusher(jobManager, resolver, {
+    group: groupParts,
     queue: chatQueue,
     runs: workflowRunner,
     needsYou: attentionOn.needsYou,
@@ -380,8 +389,8 @@ export async function createApp(options: AppOptions = {}): Promise<Elysia> {
   await workflowBuilder.recover()
   await attention.prune(jobId => jobManager.getJob(jobId)?.status === 'running')
   void chatFlusher.recoverAll().catch(error => console.error('Chat catch-up failed', error))
-  const knownDirectories = () => [...jobManager.listJobs().map(job => job.baseRepo ?? job.cwd), ...terminalRegistry.list().map(session => session.cwd)]
-  const botAsks = createBotAsks({ dir: configDir(), manager: jobManager, resolver, knownDirectories, ownerRole, readLog: (id) => readRedactedLog(jobManager.logPath(id)) })
+  const botAsks = createBotAsks({ dir: configDir(), manager: jobManager, resolver, knownDirectories, ownerRole, groups, readLog: (id) => readRedactedLog(jobManager.logPath(id)) })
+  const groupFlush: GroupFlushDeps = { ...groupParts, manager: jobManager, resolver, queue: chatQueue, readLog: id => readRedactedLog(jobManager.logPath(id)), wait: () => {}, needsYou: attentionOn.needsYou }
   asks = botAsks
   botAsks.rearm()
   const externalSessionsCache = createExternalSessionsCache(() => ownedPids(jobManager.listJobs(), terminalRegistry.list()))
@@ -426,7 +435,8 @@ export async function createApp(options: AppOptions = {}): Promise<Elysia> {
     .use(usersRoutes(team, { manager: jobManager, registry: terminalRegistry, asks: botAsks }))
     .use(quotaRoutes({ externalSessions: () => externalSessionsCache.get() }))
     .use(metaRoutes(jobManager))
-    .use(jobsRoutes(jobManager, resolver, { queue: chatQueue, terminals: terminalRegistry, attention, knownDirectories, asks: botAsks }))
+    .use(jobsRoutes(jobManager, resolver, { queue: chatQueue, terminals: terminalRegistry, attention, knownDirectories, asks: botAsks, groups, onQueued: chatId => { void chatFlusher.kick(chatId).catch(error => console.error('Chat queue failed', error)) } }))
+    .use(groupsRoutes({ groups, bots: groupParts.bots, flush: groupFlush, team: () => team }))
     .use(botsRoutes(jobManager, resolver, knownDirectories, botAsks, endDevTerminals))
     .use(botAsksRoutes(jobManager, botAsks))
     .use(chatRoutes({ knownDirectories, manager: jobManager }))

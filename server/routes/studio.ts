@@ -1,7 +1,7 @@
 import { Elysia } from 'elysia'
 import { z } from 'zod'
 import { gate, principalOf } from '../gate'
-import { CHAT_OWNER_ONLY, canWriteChat } from '../ownership'
+import { CHAT_OWNER_ONLY, GROUP_NO_AGENTS, canWriteChat } from '../ownership'
 import { liveSignal } from '../live-connections'
 import { fromBrowser } from '../local-access'
 import { BUILTIN_AGENTS, CONNECTION_PRESETS, connectionSchema, createConnectionStore, type AgentConnection } from '../agent-connections'
@@ -135,7 +135,8 @@ export function studioRoutes(store: WorkflowStore, runner: WorkflowRunner, build
       if (principal !== null && principal !== 'invalid' && getJob(principal.turn)?.askChat !== undefined) { set.status = 403; return { error: ASKED_NO_JOBS } }
       const chat = typeof body === 'object' && body !== null ? (body as Record<string, unknown>).chat : undefined
       const root = typeof chat === 'string' ? getJob(chat) : undefined
-      if (root !== undefined && !canWriteChat(principalOf(request), getJob, root)) { set.status = 403; return { error: CHAT_OWNER_ONLY } }
+      if (root?.group !== undefined) { set.status = 409; return { error: GROUP_NO_AGENTS } }
+      if (root !== undefined && !canWriteChat(principalOf(request), root, null)) { set.status = 403; return { error: CHAT_OWNER_ONLY } }
       return runner.start(body, { startedByUser: fromBrowser(request) }).then(publicRun)
     })
     .get('/api/studio/runs/:id', ({ params, set }) => {

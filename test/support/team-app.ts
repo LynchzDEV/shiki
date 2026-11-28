@@ -22,6 +22,14 @@ export const TEAM_SEED: FakeSeed[] = [
   { name: 'Lena Park', email: 'lena@kumo.co', role: 'po', password: 'long-password-5' },
 ]
 
+export const GROUP_SEED: FakeSeed[] = [
+  { name: 'Aiko Sato', email: 'aiko@kumo.co', role: 'admin', password: 'long-password-1' },
+  { name: 'Mai Tan', email: 'mai@kumo.co', role: 'biz', password: 'long-password-2' },
+  { name: 'Ravi Rao', email: 'ravi@kumo.co', role: 'dev', password: 'long-password-3' },
+  { name: 'Ken Ito', email: 'ken@kumo.co', role: 'biz', password: 'long-password-4' },
+  { name: 'Lena Park', email: 'lena@kumo.co', role: 'biz', password: 'long-password-5' },
+]
+
 const ENV = { SKD_FAKE_ENGINES: '1', SKD_FAKE_CHAT_BRIDGE: '1', SKD_PORT: '1' }
 
 export type TeamApp = {

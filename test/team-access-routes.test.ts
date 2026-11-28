@@ -64,6 +64,12 @@ describe('team mode on: every entry point is gated', () => {
     }
     expect([...allowed].map(([key, who]) => `${key} ${who.join(',')}`).sort()).toEqual([
     'DELETE /api/bots/:id biz,dev,po',
+    'DELETE /api/groups/:id biz,dev,po',
+    'GET /api/groups biz,dev,po',
+    'GET /api/groups/:id biz,dev,po',
+    'POST /api/groups biz,dev,po',
+    'POST /api/groups/:id/chats biz,dev,po',
+    'PUT /api/groups/:id biz,dev,po',
     'DELETE /api/jobs/:id/queue/:itemId biz,dev,po',
     'DELETE /api/terminals/:id dev',
     'GET /api/auth/me biz,dev,po',

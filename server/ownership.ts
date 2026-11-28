@@ -1,6 +1,7 @@
 import type { AttentionItem } from './attention'
 import { botUsableBy, type Bot } from './bots'
 import { currentTeam, principalOf, type Principal } from './gate'
+import type { Group } from './groups'
 import type { JobRecord } from './jobs'
 import { readRemovedUsers } from './removed-users'
 import { threadRootOf } from './threads'
@@ -25,9 +26,54 @@ export function canWrite(principal: Principal, owner: string | null): boolean {
 }
 
 export const CHAT_OWNER_ONLY = "Only the chat's owner can write in it."
+export const GROUP_PEOPLE_ONLY = 'Only people in this group can write here.'
+export const GROUP_NO_AGENTS = 'Group chats can’t start agents or workflows.'
 
-export function canWriteChat(principal: Principal, getJob: (id: string) => JobRecord | undefined, root: JobRecord): boolean {
-  return canWrite(principal, jobOwnership(getJob, root).owner)
+const roleFits = (principal: Principal, group: Group): boolean => principal.role === 'admin' || principal.role === group.role
+
+export function groupOwner(group: Group, firstAdmin = firstAdminNow()): string | null {
+  return group.owner ?? firstAdmin
+}
+
+export function groupPeople(group: Group, firstAdmin = firstAdminNow()): string[] {
+  if (group.owner !== null) return group.people
+  return firstAdmin === null ? [] : [firstAdmin]
+}
+
+const inGroup = (principal: Principal, group: Group): boolean => principal.userId !== null && groupPeople(group).includes(principal.userId)
+
+export function canUseGroup(principal: Principal, group: Group): boolean {
+  return principal.via === 'open' || (roleFits(principal, group) && inGroup(principal, group))
+}
+
+export function canSeeGroup(principal: Principal, group: Group): boolean {
+  return principal.via === 'open' || (roleFits(principal, group) && (principal.role === 'admin' || groupOwner(group) === principal.userId || inGroup(principal, group)))
+}
+
+export function canEditGroup(principal: Principal, group: Group, ownerGone: boolean): boolean {
+  return principal.via === 'open' || (roleFits(principal, group) && (groupOwner(group) === principal.userId || (principal.role === 'admin' && ownerGone)))
+}
+
+export const canDeleteGroupChat = canEditGroup
+
+export function canReadChat(principal: Principal, root: JobRecord, group: Group | null): boolean {
+  if (group === null) return canRead(principal, ownerOf(root, firstAdminNow()))
+  return principal.via === 'open' || (roleFits(principal, group) && (principal.role === 'admin' || ownerOf(root, firstAdminNow()) === principal.userId || inGroup(principal, group)))
+}
+
+export function canWriteChat(principal: Principal, root: JobRecord, group: Group | null): boolean {
+  return group === null ? canWrite(principal, ownerOf(root, firstAdminNow())) : canUseGroup(principal, group)
+}
+
+export function canStopGroupChat(principal: Principal, group: Group): boolean {
+  return canUseGroup(principal, group) || principal.role === 'admin'
+}
+
+export async function groupOwnerGone(group: Group): Promise<boolean> {
+  const team = currentTeam()
+  const owner = groupOwner(group, team?.mode().firstAdmin ?? null)
+  if (team === null || !team.mode().on || owner === null) return false
+  return (await team.users.get(owner).catch(() => undefined)) === null
 }
 
 export function recentsKey(userId: string | null, firstAdmin: string | null): string {
@@ -46,10 +92,18 @@ export function isMember(principal: Principal): boolean {
   return principal.via !== 'open' && principal.role !== 'admin'
 }
 
-export async function onlyOwnerCanReply(owner: string | null): Promise<string> {
+export async function firstNameOf(userId: string | null): Promise<string | null> {
   const team = currentTeam()
-  const name = owner === null ? null : await team?.userName(owner) ?? (await readRemovedUsers(team?.dir))[owner]?.name
-  return `Only ${name?.split(' ')[0] ?? 'its owner'} can reply.`
+  const name = userId === null ? null : await team?.userName(userId) ?? (await readRemovedUsers(team?.dir))[userId]?.name
+  return name?.split(' ')[0] ?? null
+}
+
+export async function onlyOwnerCanReply(owner: string | null): Promise<string> {
+  return `Only ${await firstNameOf(owner) ?? 'its owner'} can reply.`
+}
+
+export async function onlyOwnerChangesGroup(group: Group): Promise<string> {
+  return `Only ${await firstNameOf(groupOwner(group)) ?? 'its owner'} can change this group.`
 }
 
 export type JobOwnership = { isChat: boolean; inChat: boolean; owner: string | null }

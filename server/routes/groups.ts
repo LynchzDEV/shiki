@@ -1,0 +1,160 @@
+import { Elysia } from 'elysia'
+
+import type { PublicUser } from '../auth-plugin'
+import { botUsableBy, readRemovedBots, resolveBot, type Bot, type createBotStore } from '../bots'
+import { gate, principalOf, type Principal } from '../gate'
+import { groupCast, startGroupChat, type GroupFlushDeps } from '../group-flush'
+import { checkGroup, GroupError, mergeGroup, type Group, type GroupPatch, type GroupStore } from '../groups'
+import { canEditGroup, canSeeGroup, canUseGroup, GROUP_PEOPLE_ONLY, groupOwnerGone, groupPeople, onlyOwnerChangesGroup } from '../ownership'
+import type { Team } from '../team'
+import { turnPrincipal } from '../turn-tokens'
+
+export const GROUPS_PEOPLE_ONLY = 'Only a person can use group chats.'
+const NOT_FOUND = 'group not found'
+const UNKNOWN_PERSON = 'That person isn’t on this Shikidan.'
+
+export type GroupsDeps = { groups: GroupStore; bots: ReturnType<typeof createBotStore>; flush: GroupFlushDeps; team: () => Team | null }
+export type GroupView = Group & { botViews: { id: string; name: string; look: Bot['look']; awake: boolean }[]; peopleNames: Record<string, string>; chats: number; canEdit: boolean; addable: string[] }
+
+type Set = { status?: number | string }
+type Fields = { name?: string; bots?: string[]; lead?: string; people?: string[] }
+const DEFAULT_LOOK: Bot['look'] = { kind: 'mochi', palette: 'paper' }
+const isTextList = (value: unknown): value is string[] => Array.isArray(value) && value.every(entry => typeof entry === 'string')
+
+function fieldsOf(body: unknown): Fields | string {
+  const payload = (typeof body === 'object' && body !== null ? body : {}) as Record<string, unknown>
+  if (payload.name !== undefined && typeof payload.name !== 'string') return 'Name the group with text.'
+  if (payload.bots !== undefined && !isTextList(payload.bots)) return 'Pick two or more bots.'
+  if (payload.lead !== undefined && typeof payload.lead !== 'string') return 'The lead must be one of the group’s bots.'
+  if (payload.people !== undefined && !isTextList(payload.people)) return UNKNOWN_PERSON
+  return payload as Fields
+}
+
+export function groupsRoutes(deps: GroupsDeps): Elysia {
+  const teamOn = () => deps.team()?.mode().on === true
+  const users = async (): Promise<PublicUser[]> => teamOn() ? await deps.team()!.plugin().list().catch(() => []) : []
+
+  async function personIds(entries: string[] | undefined): Promise<string[] | null> {
+    if (entries === undefined) return []
+    if (!entries.some(entry => entry.includes('@'))) return entries
+    const known = await users()
+    const ids = entries.map(entry => entry.includes('@') ? known.find(user => user.email === entry.trim().toLowerCase())?.id : entry)
+    return ids.every((id): id is string => id !== undefined) ? ids : null
+  }
+
+  async function check(group: Pick<Group, 'bots' | 'lead' | 'people' | 'role'>): Promise<string | null> {
+    const removed = await readRemovedBots(deps.bots.base)
+    return checkGroup(group, {
+      bot: async id => { const bot = await resolveBot(deps.bots, id); return 'unavailable' in bot ? { ...bot, ...(removed[id] ? { name: removed[id].name } : {}) } : bot },
+      person: async id => { const user = teamOn() ? await deps.team()!.users.get(id).catch(() => null) : null; return user === null ? null : { name: user.name, role: user.role } },
+      team: teamOn(),
+    })
+  }
+
+  async function addable(group: Group): Promise<string[]> {
+    const ids = (await deps.bots.list()).filter(bot => !group.bots.includes(bot.id) && bot.kind !== 'personal').map(bot => bot.id)
+    const usable = await Promise.all(ids.map(async id => { const bot = await resolveBot(deps.bots, id); return !('unavailable' in bot) && botUsableBy(bot, group.role) }))
+    return ids.filter((_, index) => usable[index])
+  }
+
+  async function view(principal: Principal, group: Group): Promise<GroupView> {
+    const cast = await groupCast(group, deps.bots)
+    const removed = await readRemovedBots(deps.bots.base)
+    const team = deps.team()
+    const peopleNames = Object.fromEntries(await Promise.all(groupPeople(group).map(async id => [id, await team?.userName(id) ?? id] as const)))
+    const canEdit = canEditGroup(principal, group, await groupOwnerGone(group))
+    return {
+      ...group,
+      botViews: cast.map(entry => ({ id: entry.id, name: entry.name, look: entry.bot?.look ?? removed[entry.id]?.look ?? DEFAULT_LOOK, awake: entry.awake })),
+      peopleNames,
+      chats: deps.flush.manager.listJobs().filter(job => job.group === group.id && job.threadRoot === job.id && job.deletedAt === undefined).length,
+      canEdit,
+      addable: canEdit ? await addable(group) : [],
+    }
+  }
+
+  async function editable(id: string, principal: Principal, set: Set): Promise<Group | { error: string }> {
+    const group = await deps.groups.get(id)
+    if (group === null || !canSeeGroup(principal, group)) { set.status = 404; return { error: NOT_FOUND } }
+    if (!canEditGroup(principal, group, await groupOwnerGone(group))) { set.status = 403; return { error: await onlyOwnerChangesGroup(group) } }
+    return group
+  }
+
+  const refused = (set: Set, status: number, error: string) => { set.status = status; return { error } }
+  const failure = (set: Set, error: unknown) => {
+    if (error instanceof GroupError) return refused(set, 400, error.message)
+    throw error
+  }
+
+  return new Elysia()
+    .onBeforeHandle(gate)
+    .onBeforeHandle(async ({ request, set }) => {
+      if (await turnPrincipal(request, deps.flush.manager.getJob) !== null) return refused(set, 403, GROUPS_PEOPLE_ONLY)
+    })
+    .get('/api/groups', async ({ request }) => {
+      const principal = principalOf(request)
+      const visible = (await deps.groups.list()).filter(group => canSeeGroup(principal, group)).sort((left, right) => left.createdAt - right.createdAt)
+      const choices = (await users()).filter(user => user.id !== principal.userId && (user.role === principal.role || user.role === 'admin'))
+      return { groups: await Promise.all(visible.map(group => view(principal, group))), peopleChoices: choices.map(user => ({ id: user.id, name: user.name })) }
+    })
+    .get('/api/groups/:id', async ({ params, request, set }) => {
+      const group = await deps.groups.get(params.id)
+      if (group === null || !canSeeGroup(principalOf(request), group)) return refused(set, 404, NOT_FOUND)
+      return view(principalOf(request), group)
+    })
+    .post('/api/groups', async ({ body, request, set }) => {
+      const fields = fieldsOf(body)
+      if (typeof fields === 'string') return refused(set, 400, fields)
+      const principal = principalOf(request)
+      const people = await personIds(fields.people)
+      if (people === null) return refused(set, 400, UNKNOWN_PERSON)
+      const by = principal.via === 'open' ? { userId: null, role: 'admin' as const } : { userId: principal.userId, role: principal.role }
+      const bots = [...new Set(fields.bots ?? [])]
+      const error = await check({ bots, lead: bots[0] ?? '', people: by.userId === null ? people : [...new Set([by.userId, ...people])], role: by.role })
+      if (error !== null) return refused(set, 400, error)
+      try {
+        const names = await Promise.all(bots.map(async id => (await deps.bots.get(id))?.name ?? id))
+        const group = await deps.groups.create({ ...(fields.name === undefined ? {} : { name: fields.name }), bots, people }, by, names)
+        set.status = 201
+        return view(principal, group)
+      } catch (caught) {
+        return failure(set, caught)
+      }
+    })
+    .put('/api/groups/:id', async ({ params, body, request, set }) => {
+      const principal = principalOf(request)
+      const group = await editable(params.id, principal, set)
+      if ('error' in group) return group
+      const fields = fieldsOf(body)
+      if (typeof fields === 'string') return refused(set, 400, fields)
+      const people = fields.people === undefined ? undefined : await personIds(fields.people)
+      if (people === null) return refused(set, 400, UNKNOWN_PERSON)
+      const patch: GroupPatch = { ...(fields.name === undefined ? {} : { name: fields.name }), ...(fields.bots === undefined ? {} : { bots: fields.bots }), ...(fields.lead === undefined ? {} : { lead: fields.lead }), ...(people === undefined ? {} : { people }) }
+      try {
+        const merged = mergeGroup(group, patch)
+        const error = await check({ ...merged, people: people === undefined ? [] : group.owner === null ? people : merged.people })
+        if (error !== null) return refused(set, 400, error)
+        return view(principal, await deps.groups.update(group.id, patch))
+      } catch (caught) {
+        return failure(set, caught)
+      }
+    })
+    .delete('/api/groups/:id', async ({ params, request, set }) => {
+      const group = await editable(params.id, principalOf(request), set)
+      if ('error' in group) return group
+      await deps.groups.remove(group.id)
+      return { ok: true }
+    })
+    .post('/api/groups/:id/chats', async ({ params, body, request, set }) => {
+      const message = typeof (body as { message?: unknown } | null)?.message === 'string' ? (body as { message: string }).message.trim() : ''
+      if (message === '') return refused(set, 400, 'message is required')
+      const principal = principalOf(request)
+      const group = await deps.groups.get(params.id)
+      if (group === null || !canSeeGroup(principal, group)) return refused(set, 404, NOT_FOUND)
+      if (!canUseGroup(principal, group)) return refused(set, 403, GROUP_PEOPLE_ONLY)
+      const started = await startGroupChat(group, { text: message, by: principal.via === 'open' ? null : principal.userId }, deps.flush)
+      if (!started.ok) return refused(set, started.status, started.error)
+      set.status = 201
+      return { chat: started.chat }
+    })
+}

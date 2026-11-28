@@ -6,11 +6,14 @@ import { join, resolve } from 'node:path'
 import { Elysia } from 'elysia'
 
 import { ADMINS_ONLY, gate, principalOf, type Principal } from '../gate'
-import { CHAT_OWNER_ONLY, botOwnerOf, canRead, canWrite, canWriteChat, firstAdminNow, isMember, jobOwnership, onlyOwnerCanReply, ownerOf, recentsKey, type JobOwnership } from '../ownership'
+import { CHAT_OWNER_ONLY, GROUP_NO_AGENTS, GROUP_PEOPLE_ONLY, botOwnerOf, canDeleteGroupChat, canRead, canReadChat, canStopGroupChat, canWrite, canWriteChat, firstAdminNow, groupOwnerGone, isMember, jobOwnership, onlyOwnerCanReply, onlyOwnerChangesGroup, ownerOf, recentsKey, type JobOwnership } from '../ownership'
+import { createGroupStore, type Group, type GroupStore } from '../groups'
+import { groupCast, lastSpeaker, NO_BOT_AWAKE } from '../group-flush'
+import { speakersFor } from '../group-route'
 import { personalBotRefusal } from './bots'
 import { liveSignal } from '../live-connections'
 import { oneLine, parseActivity, parseThread } from '../activity'
-import type { ChatJobPatch, CreateJobParams, JobManager, JobRecord } from '../jobs'
+import { GROUP_REMOVED, type ChatJobPatch, type CreateJobParams, type JobManager, type JobRecord } from '../jobs'
 import { hiddenThread, completeLinesPrefix, readCompleteLinesSince, readLogSince, readLogTail } from '../jobs'
 import { configDir, readConfig } from '../secrets'
 import { activityRedactor, createSecretsRedactor, logSecrets, readRedactedLog, redactAll, redactedTailReader } from '../log-redaction'
@@ -33,7 +36,7 @@ import { BOT_UNAVAILABLE } from '../bot-turn'
 import { NOT_SHARED_ROLE, isFailure as botInputFailed, testRoleOf, validateBotInput } from '../bot-validation'
 import { NO_CHAT_HOME, botStartFolder } from '../tool-policy'
 import { chatHome, realHome } from '../chat-home'
-import { assembleThread, replySessionId, threadChain, threadIsRunning, threadRootOf } from '../threads'
+import { assembleThread, groupRootOf, replySessionId, threadChain, threadIsRunning, threadRootOf } from '../threads'
 import { buildTurnTree, forkPointUuid, nearestSessionId, newestLeaf, type TurnTree } from '../thread-tree'
 import { isLogEvent, mentionsLogEvent } from '../log-events'
 import type { BotAsks } from '../bot-asks'
@@ -425,7 +428,10 @@ export function createLogStreamResponse(path: string, signal: AbortSignal, secre
 }
 
 type TerminalSessions = { list(): Array<{ id: string; sessionId: string | null }>; ended(): Array<{ id: string; sessionId: string | null }> }
-export type JobsRoutesOptions = { attention?: AttentionStore; queue?: ChatQueue; terminals?: TerminalSessions; readLogBytes?: LogBytesReader; knownDirectories?: () => string[]; asks?: Pick<BotAsks, 'asksOfChat'> }
+export type JobsRoutesOptions = { attention?: AttentionStore; queue?: ChatQueue; terminals?: TerminalSessions; readLogBytes?: LogBytesReader; knownDirectories?: () => string[]; asks?: Pick<BotAsks, 'asksOfChat'>; groups?: GroupStore; onQueued?: (rootId: string) => void }
+
+export const GROUP_NO_EDITS = 'Group chats can’t edit or regenerate messages.'
+export const GROUP_NO_IMAGES = 'Group chats can’t take images yet.'
 
 async function botName(id: string): Promise<string> {
   return (await createBotStore().get(id))?.name ?? id
@@ -451,13 +457,38 @@ const MEMBER_PATCH_KEYS = ['label', 'titleLocked', 'pinned', 'deleted']
 
 const chatOwnership = (manager: JobManager, job: JobRecord): JobOwnership => jobOwnership(manager.getJob, job)
 
-type AccessContext = { params?: Record<string, string | undefined>; request: Request; route: string; set: { status?: number | string } }
+type AccessContext = { params?: Record<string, string | undefined>; request: Request; route: string; set: { status?: number | string }; body?: unknown }
 
-function chatAccess(manager: JobManager) {
-  return async ({ params, request, route, set }: AccessContext): Promise<{ error: string } | undefined> => {
+async function groupAccess(principal: Principal, head: JobRecord, group: Group, key: string, body: unknown, set: AccessContext['set']): Promise<{ error: string } | undefined> {
+  const writing = CHAT_WRITES.has(key)
+  if (!canReadChat(principal, head, group)) {
+    set.status = writing ? 403 : 404
+    return { error: writing ? GROUP_PEOPLE_ONLY : 'job not found' }
+  }
+  if (key === 'POST /api/jobs/:id/kill' && !canStopGroupChat(principal, group)) {
+    set.status = 403
+    return { error: GROUP_PEOPLE_ONLY }
+  }
+  if (key === 'POST /api/jobs/:id/permission') return
+  if (key === 'PATCH /api/jobs/:id' && (body as { deleted?: unknown } | null)?.deleted === true) {
+    if (canDeleteGroupChat(principal, group, await groupOwnerGone(group))) return
+    set.status = 403
+    return { error: await onlyOwnerChangesGroup(group) }
+  }
+  if (writing && !canWriteChat(principal, head, group)) {
+    set.status = 403
+    return { error: GROUP_PEOPLE_ONLY }
+  }
+}
+
+function chatAccess(manager: JobManager, groups: GroupStore) {
+  return async ({ params, request, route, set, body }: AccessContext): Promise<{ error: string } | undefined> => {
     const job = params?.id === undefined ? undefined : manager.getJob(params.id)
     const principal = principalOf(request)
     if (job === undefined || principal.via === 'open') return
+    const head = groupRootOf(job, manager.getJob)
+    const group = head === undefined ? null : await groups.get(head.group!)
+    if (head !== undefined && group !== null) return groupAccess(principal, head, group, `${request.method} ${route}`, body, set)
     const { isChat, inChat, owner } = chatOwnership(manager, job)
     if (isMember(principal) && (!isChat || !canRead(principal, owner))) {
       set.status = 404
@@ -490,9 +521,11 @@ export function jobsRoutes(manager: JobManager, resolver: EngineResolver, option
   const readLogBytes = options.readLogBytes ?? readWholeLog
   const knownDirectories = options.knownDirectories ?? (() => [])
   const turnOfRequest = (request: Request) => turnPrincipal(request, manager.getJob)
+  const groups = options.groups ?? createGroupStore()
+  const bots = createBotStore()
   return new Elysia()
     .onBeforeHandle(gate)
-    .onBeforeHandle(chatAccess(manager))
+    .onBeforeHandle(chatAccess(manager, groups))
     .post('/api/jobs', async ({ body, set, request }) => {
       const payload = body as (Partial<CreateJobParams> & Record<string, unknown>) | null
       const isChat = payload?.purpose === 'chat'
@@ -554,7 +587,11 @@ export function jobsRoutes(manager: JobManager, resolver: EngineResolver, option
         return { error: chatSpawn.error }
       }
       const spawnRoot = chatSpawn.chatId === undefined ? undefined : manager.getJob(chatSpawn.chatId)
-      if (spawnRoot !== undefined && !canWriteChat(principalOf(request), manager.getJob, spawnRoot)) {
+      if (spawnRoot?.group !== undefined) {
+        set.status = 409
+        return { error: GROUP_NO_AGENTS }
+      }
+      if (spawnRoot !== undefined && !canWriteChat(principalOf(request), spawnRoot, null)) {
         set.status = 403
         return { error: CHAT_OWNER_ONLY }
       }
@@ -613,7 +650,13 @@ export function jobsRoutes(manager: JobManager, resolver: EngineResolver, option
       const chat = typeof query.chat === 'string' && query.chat !== '' ? query.chat : null
       const principal = principalOf(request)
       const owned = manager.listJobs().map((job) => ({ job, ...chatOwnership(manager, job) }))
-      const readable = isMember(principal) ? owned.filter(({ isChat, owner }) => isChat && owner === principal.userId) : owned
+      const groupMap = isMember(principal) ? new Map((await groups.list()).map(group => [group.id, group])) : new Map<string, Group>()
+      const readsGroupChat = (job: JobRecord): boolean => {
+        const head = groupRootOf(job, manager.getJob)
+        const group = head === undefined ? undefined : groupMap.get(head.group!)
+        return head !== undefined && group !== undefined && canReadChat(principal, head, group)
+      }
+      const readable = isMember(principal) ? owned.filter(({ job, isChat, owner }) => isChat && (owner === principal.userId || readsGroupChat(job))) : owned
       const visible = readable.filter(({ job }) => !hiddenThread(job) || job.threadRoot === chat || job.chatId === chat)
       const listed = chat === null ? visible : visible.filter(({ job }) => job.chatId === chat || job.threadRoot === chat)
       const redact = await activityRedactor()
@@ -712,7 +755,7 @@ export function jobsRoutes(manager: JobManager, resolver: EngineResolver, option
         engine: job.engine,
         running: threadIsRunning(chain),
         sessionId: pathSession,
-        canReply: !job.workflowRunId && job.purpose !== 'workflow-design' && threadHead?.askChat === undefined && (job.resumeSupported ?? engineSupportsResume(job.engine)) && pathSession !== null,
+        canReply: threadHead?.group !== undefined ? await groups.get(threadHead.group) !== null : !job.workflowRunId && job.purpose !== 'workflow-design' && threadHead?.askChat === undefined && (job.resumeSupported ?? engineSupportsResume(job.engine)) && pathSession !== null,
         messages,
         logSize,
         ...(tree !== null ? { versions: tree.versions, branchPoints: tree.branchPoints, leaf: leaf === null ? null : leaf } : {}),
@@ -756,6 +799,21 @@ export function jobsRoutes(manager: JobManager, resolver: EngineResolver, option
       if (threadHead?.askChat !== undefined) {
         set.status = 409
         return { error: 'Only the bot that asked writes in this thread.' }
+      }
+      if (threadHead?.group !== undefined) {
+        const payload = body as { from?: unknown; images?: unknown } | null
+        const refusal = payload?.from !== undefined ? GROUP_NO_EDITS : Array.isArray(payload?.images) && payload.images.length > 0 ? GROUP_NO_IMAGES : null
+        const group = refusal === null ? await groups.get(threadHead.group) : null
+        const speakers = group === null ? [] : speakersFor({ text: message, bots: await groupCast(group, bots), lead: group.lead, lastSpeaker: lastSpeaker(chain) }).speakers
+        if (refusal !== null || group === null || speakers.length === 0) {
+          set.status = 409
+          return { error: refusal ?? (group === null ? GROUP_REMOVED : NO_BOT_AWAKE) }
+        }
+        const viewer = principalOf(request)
+        const item = await queue.add(rootId, message, viewer.via === 'open' ? null : viewer.userId)
+        options.onQueued?.(rootId)
+        set.status = 202
+        return { queued: true, item }
       }
       if (isChat && threadIsRunning(chain)) {
         const branching = (body as { from?: unknown } | null)?.from

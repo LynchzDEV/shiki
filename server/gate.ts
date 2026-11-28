@@ -28,7 +28,16 @@ type AuthHeader = 'signin' | 'unavailable' | 'role'
 const MEMBERS: readonly MemberRole[] = ['biz', 'po', 'dev']
 const DEV: readonly MemberRole[] = ['dev']
 
-const MEMBER_ROUTES: ReadonlyArray<{ methods: readonly string[]; routes: readonly string[]; roles: readonly MemberRole[] }> = [
+type MemberRow = { methods: readonly string[]; routes: readonly string[]; roles: readonly MemberRole[] }
+
+const GROUP_ROUTES: readonly MemberRow[] = [
+  { methods: ['GET', 'POST'], routes: ['/api/groups'], roles: MEMBERS },
+  { methods: ['GET', 'PUT', 'DELETE'], routes: ['/api/groups/:id'], roles: MEMBERS },
+  { methods: ['POST'], routes: ['/api/groups/:id/chats'], roles: MEMBERS },
+]
+
+const MEMBER_ROUTES: readonly MemberRow[] = [
+  ...GROUP_ROUTES,
   { methods: ['GET'], routes: ['/api/auth/me'], roles: MEMBERS },
   { methods: ['POST'], routes: ['/api/auth/logout', '/api/auth/password'], roles: MEMBERS },
   { methods: ['GET', 'POST'], routes: ['/api/bots'], roles: MEMBERS },

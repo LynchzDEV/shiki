@@ -68,6 +68,13 @@ export async function checkGroup(group: Pick<Group, 'bots' | 'lead' | 'people' |
   return null
 }
 
+export function mergeGroup(group: Group, patch: GroupPatch): Group {
+  const bots = patch.bots === undefined ? group.bots : unique(patch.bots)
+  const lead = patch.lead ?? (bots.includes(group.lead) ? group.lead : bots[0] ?? '')
+  const people = patch.people === undefined || group.owner === null ? group.people : unique([group.owner, ...patch.people])
+  return { ...group, bots, lead, people, ...(patch.name === undefined ? {} : { name: groupName(patch.name) }) }
+}
+
 function groupName(name: string): string {
   const trimmed = name.trim()
   if (trimmed === '' || trimmed.length > GROUP_NAME_MAX) throw new GroupError(GROUP_NAME_LENGTH)
@@ -133,10 +140,7 @@ export function createGroupStore(dir = configDir()) {
     return serial(async () => {
       const group = await get(id)
       if (group === null) throw new GroupError('That group was removed.')
-      const bots = patch.bots === undefined ? group.bots : unique(patch.bots)
-      const lead = patch.lead ?? (bots.includes(group.lead) ? group.lead : bots[0] ?? '')
-      const people = patch.people === undefined || group.owner === null ? group.people : unique([group.owner, ...patch.people])
-      return write({ ...group, bots, lead, people, ...(patch.name === undefined ? {} : { name: groupName(patch.name) }), updatedAt: Date.now() })
+      return write({ ...mergeGroup(group, patch), updatedAt: Date.now() })
     })
   }
 
