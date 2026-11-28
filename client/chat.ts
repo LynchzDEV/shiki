@@ -50,6 +50,8 @@ let refusedChat: string | null = null
 let refusedDraft: { text: string; images: string[] } | null = null
 let headSignature = ''
 let detail: { card: HTMLElement; link: HTMLButtonElement } | null = null
+let stick = true
+let autoScroll = 0
 const head = $('chat-head')
 const notice = $('chat-notice')
 const noticeText = notice.querySelector('.chat-notice-text > span')
@@ -929,7 +931,12 @@ function tickRunning(): void {
   }
 }
 
+const fromBottom = (): number => stage.scrollHeight - stage.scrollTop - stage.clientHeight
+
 function toBottom(behavior: ScrollBehavior = 'smooth'): void {
+  if (fromBottom() < 1) return
+  clearTimeout(autoScroll)
+  autoScroll = window.setTimeout(() => { autoScroll = 0 }, 500)
   stage.scrollTo({ top: stage.scrollHeight, behavior })
 }
 
@@ -963,7 +970,6 @@ function signature(turn: Turn, rows: TeamRow[], botKey: string): string {
 
 function paint(turns: Turn[], project: string | null): void {
   const existing = new Map([...messages.querySelectorAll<HTMLElement>('[data-turn]')].map(node => [`${node.dataset.turn}:${node.dataset.part}`, node]))
-  const atBottom = stage.scrollHeight - stage.scrollTop - stage.clientHeight < 80
   const firstPaint = messages.childElementCount === 0
   const ordered: HTMLElement[] = []
   const rebuilt: { reply: HTMLElement; rowStates: Map<string, RowState> }[] = []
@@ -1017,7 +1023,7 @@ function paint(turns: Turn[], project: string | null): void {
       }
     })
   }
-  if (atBottom && (reordered || grew)) toBottom(firstPaint ? 'auto' : 'smooth')
+  if (stick && (reordered || grew)) toBottom(firstPaint ? 'auto' : 'smooth')
 }
 
 async function refresh(): Promise<void> {
@@ -1124,6 +1130,7 @@ function paintLiveFrame(): void {
   if (liveRendered.get(md) !== text) {
     growText(md, text)
     liveRendered.set(md, text)
+    if (stick) toBottom('auto')
   }
 }
 
@@ -1238,6 +1245,7 @@ function startEasterEgg(prompt: string): void {
 async function sendMessage(prompt: string, images: string[] = []): Promise<void> {
   clearEasterEgg()
   show('conversation')
+  stick = true
   if (!root) {
     messages.replaceChildren(userRow(draftTurn(prompt, images))); setRunning(true); toBottom()
     await startChat(prompt, images)
@@ -1351,6 +1359,7 @@ export function openChat(id: string): void {
   historyBot = botChats.find(chat => chat.id === id)?.bot
   refusedChat = null
   refusedDraft = null
+  stick = true
   if (historyBot === undefined) delete document.body.dataset.chatBot
   else document.body.dataset.chatBot = historyBot
   agents = []
@@ -1719,7 +1728,11 @@ $('chat-notice-new').onclick = () => {
 }
 document.addEventListener('keydown', (event) => { if (event.key === 'Escape' && detail !== null) { event.preventDefault(); closeDetail(true) } })
 document.addEventListener('click', (event) => { if (detail !== null && !(event.target instanceof Node && detail.card.contains(event.target))) closeDetail(false) })
-stage.addEventListener('scroll', () => closeDetail(false), { passive: true })
+stage.addEventListener('scroll', () => {
+  closeDetail(false)
+  if (autoScroll === 0 && !$('conversation').hidden) stick = fromBottom() < 80
+}, { passive: true })
+stage.addEventListener('scrollend', () => { clearTimeout(autoScroll); autoScroll = 0 })
 void getJson('/api/providers').then(result => {
   if (result.ok) providers = (readArray(result.data.providers) as unknown as LaunchProvider[]).filter(item => typeof item.id === 'string')
 })

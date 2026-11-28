@@ -30,10 +30,12 @@ const stream = async (text: string): Promise<void> => {
 }
 const liveReply = (): HTMLElement => doc.querySelector<HTMLElement>('#messages [data-part="reply"]')!
 
-let scrollTop = 0
+let rawTop = 0
 const VIEW = 500
-const scrollHeight = (): number => 1200 + (messages().textContent?.length ?? 0) * 4
+const scrollHeight = (): number => Math.max(VIEW, Math.ceil((messages().textContent?.length ?? 0) / 200) * 400)
 const bottom = (): number => scrollHeight() - VIEW
+const scrollTop = (): number => Math.max(0, Math.min(rawTop, bottom()))
+const readerScrolls = (top: number): void => { rawTop = top; stage.dispatchEvent(new window.Event('scroll')); stage.dispatchEvent(new window.Event('scrollend')) }
 
 beforeAll(async () => {
   Object.assign(globalThis, {
@@ -52,11 +54,11 @@ beforeAll(async () => {
   window.HTMLElement.prototype.scrollTo = () => {}
   Object.defineProperty(stage, 'scrollHeight', { get: scrollHeight })
   Object.defineProperty(stage, 'clientHeight', { get: () => VIEW })
-  Object.defineProperty(stage, 'scrollTop', { get: () => scrollTop, set: (value: number) => { scrollTop = value } })
+  Object.defineProperty(stage, 'scrollTop', { get: scrollTop, set: (value: number) => { rawTop = value } })
   stage.scrollTo = ((options: ScrollToOptions) => {
     const next = Math.max(0, Math.min(options.top ?? 0, bottom()))
-    if (next === scrollTop) return
-    scrollTop = next
+    if (next === scrollTop()) return
+    rawTop = next
     setTimeout(() => { stage.dispatchEvent(new window.Event('scroll')); stage.dispatchEvent(new window.Event('scrollend')) }, 0)
   }) as typeof stage.scrollTo
   Object.defineProperty(globalThis, 'navigator', { configurable: true, value: { userAgent: '', clipboard: { writeText: async () => {} }, serviceWorker: { register: async () => ({}), ready: new Promise(() => {}), addEventListener() {} } } })
@@ -87,4 +89,29 @@ test('a streaming reply grows without a caret bar after the text', async () => {
   await stream('Once upon a time')
   expect(liveReply().querySelector('.md')?.textContent).toContain('Once upon a time')
   expect([...liveReply().querySelector('.md')!.children].map(child => child.tagName)).toEqual(['P'])
+})
+
+test('the chat follows a streamed reply while the reader is at the bottom', async () => {
+  await openChat('c-live')
+  expect(scrollTop()).toBe(bottom())
+  await stream('It was a dark and stormy night, and the rain fell in torrents. '.repeat(8))
+  expect(bottom()).toBeGreaterThan(VIEW)
+  expect(scrollTop()).toBe(bottom())
+})
+
+test('a reader who scrolled up 300px stays put while the reply grows', async () => {
+  const height = scrollHeight()
+  await stream('.')
+  expect(scrollHeight()).toBe(height)
+  readerScrolls(bottom() - 300)
+  const kept = scrollTop()
+  await stream(' Except at occasional intervals, when it was checked by a violent gust. '.repeat(8))
+  expect(scrollHeight()).toBeGreaterThan(height)
+  expect(scrollTop()).toBe(kept)
+})
+
+test('a reader who scrolls back down is followed again', async () => {
+  readerScrolls(bottom())
+  await stream(' The wind swept up the streets and rattled along the housetops. '.repeat(8))
+  expect(scrollTop()).toBe(bottom())
 })
