@@ -734,6 +734,8 @@ test('limits clamp out-of-range values and say so', async () => {
   change(minutes, '45')
   expect(minutes.value).toBe('30')
   expect(limit('maxRunMinutes').querySelector('.cfg-limit-note')?.textContent).toBe('Set to 30, the most allowed.')
+  expect(limit('generalAsks').textContent).toContain('Questions to other bots')
+  expect(limit('generalAsks').textContent).toContain('Per answer, across all bots it asks.')
   const asks = limit('generalAsks').querySelector('input')!
   limit('generalAsks').querySelector<HTMLButtonElement>('.cfg-plus')!.click()
   expect(asks.value).toBe('4')

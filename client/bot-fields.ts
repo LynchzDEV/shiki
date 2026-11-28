@@ -28,7 +28,7 @@ export const STARTER_MAX = 60
 export const LIMIT_ROWS: Array<{ key: keyof Limits; name: string; desc: string; min: number; max: number; unit: string }> = [
   { key: 'maxRunMinutes', name: 'Longest answer time', desc: 'Stops a run that takes longer. 1 to 30 minutes.', min: 1, max: 30, unit: 'min' },
   { key: 'answersPerDay', name: 'Answers per person per day', desc: 'Counts every reply. Set to 0 for no limit.', min: 0, max: Number.MAX_SAFE_INTEGER, unit: '' },
-  { key: 'generalAsks', name: 'Questions to general bots', desc: 'Per answer, across all general bots.', min: 0, max: 10, unit: '' },
+  { key: 'generalAsks', name: 'Questions to other bots', desc: 'Per answer, across all bots it asks.', min: 0, max: 10, unit: '' },
 ]
 
 export const plural = (count: number, word: string): string => `${count} ${word}${count === 1 ? '' : 's'}`

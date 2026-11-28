@@ -51,7 +51,7 @@ const BOT_OPTIONS: Record<string, OptionSpec> = {
   'no-bots': { type: 'boolean', description: 'preset or general bot: no bot may ask it' },
   'max-minutes': { type: 'string', description: 'longest answer time, 1 to 30 minutes', placeholder: 'N' },
   'answers-per-day': { type: 'string', description: 'answers per person per day, 0 for no limit', placeholder: 'N' },
-  'general-asks': { type: 'string', description: 'questions to general bots per answer, 0 to 10', placeholder: 'N' },
+  'general-asks': { type: 'string', description: 'questions to other bots per answer, 0 to 10', placeholder: 'N' },
 }
 const LIMIT_OPTIONS: Array<[string, keyof typeof DEFAULT_LIMITS, number, number]> = [
   ['max-minutes', 'maxRunMinutes', 1, 30], ['answers-per-day', 'answersPerDay', 0, Number.MAX_SAFE_INTEGER], ['general-asks', 'generalAsks', 0, 10],
