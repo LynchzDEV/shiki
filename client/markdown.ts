@@ -7,6 +7,8 @@ const BLOCK_CLASSES: Record<string, string> = {
   H1: 'md-heading md-h1', H2: 'md-heading md-h2', H3: 'md-heading md-h3', H4: 'md-heading md-h3', H5: 'md-heading md-h3', H6: 'md-heading md-h3',
 }
 
+export const HTML_PREVIEW_CSP = `<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline' https://cdn.jsdelivr.net https://cdnjs.cloudflare.com https://unpkg.com; style-src 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com data:; img-src data: blob: https:; connect-src 'none'; frame-src 'none'; form-action 'none'; base-uri 'none'">`
+
 const HIGHLIGHT_URL = '/js/code-highlight.js'
 type HighlightModule = { highlight(code: string, lang: string): Promise<string | null> }
 let highlightModule: Promise<HighlightModule | null> | null = null
@@ -28,7 +30,7 @@ function applyHighlight(pre: HTMLElement, code: string, lang: string): void {
   })
 }
 
-function wrapCodeCard(pre: HTMLElement, lang: string | undefined): void {
+function wrapCodeCard(pre: HTMLElement, lang: string | undefined): HTMLElement {
   const card = document.createElement('div')
   card.className = 'code-card'
   const head = document.createElement('div')
@@ -40,9 +42,38 @@ function wrapCodeCard(pre: HTMLElement, lang: string | undefined): void {
   pre.before(card)
   card.append(head, pre)
   if (lang !== undefined) applyHighlight(pre, pre.querySelector('code')?.textContent ?? '', lang)
+  return card
 }
 
-export function renderMarkdown(source: string): DocumentFragment {
+function wrapHtmlPreview(pre: HTMLElement): void {
+  const card = wrapCodeCard(pre, 'html')
+  card.querySelector('.code-lang')!.textContent = 'HTML'
+  const frame = document.createElement('div')
+  frame.className = 'html-frame'
+  const page = document.createElement('iframe')
+  page.setAttribute('sandbox', 'allow-scripts')
+  page.setAttribute('referrerpolicy', 'no-referrer')
+  page.setAttribute('loading', 'lazy')
+  page.title = 'HTML preview'
+  page.srcdoc = `<!doctype html>${HTML_PREVIEW_CSP}${pre.querySelector('code')?.textContent ?? ''}`
+  frame.append(page)
+  const toggle = document.createElement('button')
+  toggle.type = 'button'
+  toggle.className = 'text-button code-toggle'
+  toggle.textContent = 'Code'
+  const show = (code: boolean): void => {
+    toggle.setAttribute('aria-pressed', String(code))
+    pre.hidden = !code
+    frame.hidden = code
+  }
+  toggle.onclick = () => show(pre.hidden)
+  card.classList.add('html-card')
+  card.querySelector('.copy-button')!.before(toggle)
+  pre.before(frame)
+  show(false)
+}
+
+export function renderMarkdown(source: string, options: { htmlPreview?: boolean } = {}): DocumentFragment {
   const html = marked.parse(source, { gfm: true, async: false })
   const fragment = DOMPurify.sanitize(html, {
     RETURN_DOM_FRAGMENT: true,
@@ -54,7 +85,8 @@ export function renderMarkdown(source: string): DocumentFragment {
   for (const pre of fragment.querySelectorAll<HTMLElement>('pre')) {
     const lang = /language-([\w+-]+)/.exec(pre.querySelector('code')?.className ?? '')?.[1]
     if (lang) pre.dataset.lang = lang
-    wrapCodeCard(pre, lang)
+    if (options.htmlPreview && lang === 'html') wrapHtmlPreview(pre)
+    else wrapCodeCard(pre, lang)
   }
   for (const link of fragment.querySelectorAll('a')) {
     link.className = 'md-link'

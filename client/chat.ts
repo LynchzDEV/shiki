@@ -958,7 +958,7 @@ function assistantRow(turn: Turn, rows: TeamRow[], project: string | null): HTML
   const card = document.createElement('div'); card.className = 'tool-card'
   body.append(card)
   paintTools(body, turn)
-  const md = document.createElement('div'); md.className = 'md'; md.append(renderMarkdown(turn.text)); body.append(md)
+  const md = document.createElement('div'); md.className = 'md'; md.append(renderMarkdown(turn.text, { htmlPreview: !turn.running })); body.append(md)
   for (const permission of turn.permissions) {
     if (permission.state === 'pending') body.append(permissionCard(turn.id, permission))
   }

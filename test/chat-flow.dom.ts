@@ -19,6 +19,8 @@ const chats: Record<string, Chat> = {
   'c-live': { thread: [prompt('c-live', 'Write a long story')], jobs: [job('c-live', 'c-live', 'running')], running: true, live: { jobId: 'c-live', offset: 0, partial: false } },
   'c-idle': { thread: [prompt('c-idle', 'Plan the release'), { role: 'assistant', kind: 'text', jobId: 'c-idle', text: 'Here is the plan.' }], jobs: [job('c-idle', 'c-idle', 'done')] },
   'c-gone': { thread: [prompt('c-gone', 'Hi')], jobs: [job('c-gone', 'c-gone', 'done')] },
+  'c-chart': { thread: [prompt('c-chart', 'Chart sales'), { role: 'assistant', kind: 'text', jobId: 'c-chart', text: 'Here:\n\n```html\n<!doctype html><h1>Sales</h1>\n```' }], jobs: [job('c-chart', 'c-chart', 'done')] },
+  'c-chart-live': { thread: [prompt('c-chart-live', 'Chart sales')], jobs: [job('c-chart-live', 'c-chart-live', 'running')], running: true, live: { jobId: 'c-chart-live', offset: 0, partial: false } },
 }
 const deferred = (): Deferred => { let resolve: (response: Response) => void = () => {}; const promise = new Promise<Response>(done => { resolve = done }); return { promise, resolve } }
 let answerReply: () => Promise<Response> = async () => Response.json({ ok: true, id: 'turn-2' })
@@ -241,4 +243,19 @@ test('switching chats mid-load shows neither the old chat nor a stuck loader', a
   expect(loaders()).toBe(0)
   expect(promptOf('c-gone')).toBe('Hi')
   expect(promptOf('c-idle')).toBeUndefined()
+})
+
+test('an html block in a finished reply shows as a sandboxed preview', async () => {
+  await openChat('c-chart')
+  const frame = liveReply().querySelector('.md iframe')
+  expect(frame?.getAttribute('sandbox')).toBe('allow-scripts')
+  expect((frame as HTMLIFrameElement).srcdoc).toContain('<h1>Sales</h1>')
+})
+
+test('an html block in a reply that is still streaming stays a code card', async () => {
+  await openChat('c-chart-live')
+  await stream('Here:\n\n```html\n<!doctype html><h1>Sales</h1>\n```')
+  expect(liveReply().dataset.live).toBe('1')
+  expect(liveReply().querySelector('.md .code-card pre')?.textContent).toContain('<h1>Sales</h1>')
+  expect(liveReply().querySelector('iframe')).toBeNull()
 })

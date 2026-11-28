@@ -3,7 +3,7 @@ import { JSDOM } from 'jsdom'
 
 const { window } = new JSDOM('')
 Object.assign(globalThis, { window, document: window.document })
-const { renderMarkdown } = await import('../client/markdown')
+const { HTML_PREVIEW_CSP, renderMarkdown } = await import('../client/markdown')
 afterAll(() => { window.close(); Reflect.deleteProperty(globalThis, 'window'); Reflect.deleteProperty(globalThis, 'document') })
 
 function render(source: string): HTMLElement {
@@ -83,5 +83,53 @@ describe('renderMarkdown', () => {
 
   test('markdown images do not load', () => {
     expect(render('![t](https://evil.test/p.png)').querySelector('img')).toBeNull()
+  })
+})
+
+describe('HTML previews in finished replies', () => {
+  const CSP = `<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline' https://cdn.jsdelivr.net https://cdnjs.cloudflare.com https://unpkg.com; style-src 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com data:; img-src data: blob: https:; connect-src 'none'; frame-src 'none'; form-action 'none'; base-uri 'none'">`
+  const page = '<!doctype html><h1>Sales</h1><script>document.title = "x"</script>'
+  const preview = (source: string): HTMLElement => {
+    const host = document.createElement('div')
+    host.append(renderMarkdown(source, { htmlPreview: true }))
+    return host
+  }
+
+  test('an html block becomes a locked sandboxed frame whose page starts with the CSP, in a code card headed HTML', () => {
+    const card = preview(`Here:\n\n\`\`\`html\n${page}\n\`\`\``).querySelector<HTMLElement>('.code-card')!
+    const frame = card.querySelector('iframe')!
+    expect(frame.getAttribute('sandbox')).toBe('allow-scripts')
+    expect(frame.getAttribute('referrerpolicy')).toBe('no-referrer')
+    expect(frame.getAttribute('loading')).toBe('lazy')
+    expect(HTML_PREVIEW_CSP).toBe(CSP)
+    expect(frame.srcdoc).toBe(`<!doctype html>${CSP}${page}\n`)
+    expect(frame.hidden).toBe(false)
+    expect(card.querySelector<HTMLElement>('pre.md-code')!.hidden).toBe(true)
+    expect(card.querySelector('.code-lang')!.textContent).toBe('HTML')
+    expect([...card.querySelectorAll('.code-head button')].map(button => button.textContent)).toEqual(['Code', 'Copy'])
+  })
+
+  test('the Code toggle swaps the preview and the source, and says which one shows', () => {
+    const card = preview(`\`\`\`html\n${page}\n\`\`\``).querySelector<HTMLElement>('.code-card')!
+    const toggle = card.querySelector<HTMLButtonElement>('.code-toggle')!
+    const frame = card.querySelector<HTMLElement>('.html-frame')!
+    const pre = card.querySelector<HTMLElement>('pre.md-code')!
+    expect(toggle.getAttribute('aria-pressed')).toBe('false')
+    toggle.click()
+    expect([toggle.getAttribute('aria-pressed'), frame.hidden, pre.hidden]).toEqual(['true', true, false])
+    toggle.click()
+    expect([toggle.getAttribute('aria-pressed'), frame.hidden, pre.hidden]).toEqual(['false', false, true])
+  })
+
+  test('other languages stay code cards, and without the option an html block does too', () => {
+    expect(preview('```svg\n<svg></svg>\n```').querySelector('iframe')).toBeNull()
+    expect(preview('```js\nalert(1)\n```').querySelector('.code-card pre')).not.toBeNull()
+    const plain = render(`\`\`\`html\n${page}\n\`\`\``)
+    expect(plain.querySelector('iframe')).toBeNull()
+    expect(plain.querySelector('.code-lang')!.textContent).toBe('html')
+  })
+
+  test('raw HTML in the reply text itself still never becomes a frame', () => {
+    expect(preview('<iframe srcdoc="<script>alert(1)</script>"></iframe> hi').querySelector('iframe')).toBeNull()
   })
 })

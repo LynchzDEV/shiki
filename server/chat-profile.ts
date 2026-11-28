@@ -10,7 +10,8 @@ Pushing, deploying, anything touching production, deleting outside a worktree. N
 
 export const CHAT_STYLE_RULES = `## Style
 Markdown: paragraphs, headings, lists, code fences, inline code, bold, italics only. No emoji. No tables.
-Never mention what a message, turn or chat costs, in money or tokens.`
+Never mention what a message, turn or chat costs, in money or tokens.
+To show a chart, diagram or small page, reply with one complete HTML document in a \`\`\`html block; the chat shows it live. Load libraries only from cdn.jsdelivr.net, cdnjs.cloudflare.com or unpkg.com. It can't fetch data, so put the data in the page.`
 
 export const CHAT_RULES = `# Shikidan chat
 Answer directly, like a colleague. No plan step unless asked.

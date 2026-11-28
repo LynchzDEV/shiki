@@ -57,11 +57,14 @@ describe('botRules', () => {
     expect(botRules(rules, turn('The guide.', null, true)).split('talking with its owner')).toHaveLength(2)
   })
 
-  test('both the full and the guarded prompt tell the bot never to talk about cost', () => {
+  test('both the full and the guarded prompt tell the bot never to talk about cost, and how to show HTML', () => {
     const rules = chatRules({ chatId: 'c', home: '/home/a/work', project: null, edit: false, memory: '' })
-    expect(CHAT_STYLE_RULES).toContain(NO_COST)
-    expect(botRules(rules, turn('Be brief.', null))).toContain(NO_COST)
-    expect(botRules(rules, turn('Be brief.', tools(false, false, true)))).toContain(NO_COST)
+    const html = 'To show a chart, diagram or small page, reply with one complete HTML document in a ```html block; the chat shows it live. Load libraries only from cdn.jsdelivr.net, cdnjs.cloudflare.com or unpkg.com. It can\'t fetch data, so put the data in the page.'
+    for (const line of [NO_COST, html]) {
+      expect(CHAT_STYLE_RULES).toContain(line)
+      expect(botRules(rules, turn('Be brief.', null))).toContain(line)
+      expect(botRules(rules, turn('Be brief.', tools(false, false, true)))).toContain(line)
+    }
   })
 })
 

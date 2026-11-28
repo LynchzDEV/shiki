@@ -113,3 +113,4 @@ Still open after round 2: the other four K8 details (Kind can switch between pre
 - Q11: bots never mention what a message, turn or chat costs, in money or tokens (owner: "never let bot talk about cost of message"). The app's own cost meter is unchanged.
 - Q12 (coordinator ruling): a guarded bot is told its project folders and to pass one as the path for Read, Grep and Glob, and a read outside them is refused with "Search inside one of your projects: <folders>."
 - Q13 (coordinator ruling): Codex chat turns keep Codex's own compaction point; only Claude and GLM chats get the 400k window.
+- Q14: bots can show HTML (owner: "let the bot able to display html too! like when i ask to create graph it will able to display html"). A finished reply's `html` block shows live in a locked sandboxed frame. No mockup exists, so the preview reuses the code card: its head shows "HTML", a Code toggle and Copy.
