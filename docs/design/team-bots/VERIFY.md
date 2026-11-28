@@ -177,3 +177,42 @@ One chat with Biz grill asked it to use `ask_bot` three times, one bot after ano
 | 7 | Codex | Not run (the run budget). The spike covers Codex keeping the token. |
 
 The chat showed two cards, "Asked Super Dev · 4 messages" and "Asked Ops · 2 messages", each with the General bot pill, at 1440 and 390, light and dark, with no sideways scroll.
+
+# Named projects: checked against the design
+
+Checked on 2026-11-29 on branch `named-projects`. A throwaway Shikidan (its own home and config folders, port 7813, fake AI engines) was filled through the `shiki` CLI, and every screen was captured at 1440×900 and 390×844 in light and dark. Each capture was compared by eye, side by side, with the matching frame of the design canvases (opened over a local web server, because their child frames don't load from `file://`). Unlike phase 1, boxes were not measured in pixels. A script read every visible text and `title` on each capture: none shows a path, except the Blocked card target (see For the owner).
+
+| Screen | State | Size | Theme | Result | Fix commit or reference |
+|---|---|---|---|---|---|
+| Bot settings | Tools card, two project chips (one dimmed for Biz), New project and Manage projects | 1440 | light, dark | Fixed | `fix(ui): project links sit under the Read projects chips, so the switch keeps its place`: the links made the chips wrap under the label and pulled the switch left. Now the chips sit on the label row and the switch on the right edge, as in the 2F frame; the links sit under the chips |
+| Bot settings | Tools card | 390 | light, dark | Not drawn | The chips and links wrap under the label; the switch keeps the right edge |
+| Projects dialog | List: KlangTech (four repos, 2 bots) and Old tools | 1440, 390 | light, dark | Not drawn | Not in the design, built from bot-new and cfg-confirm |
+| Projects dialog | Edit project, a missing repo struck with "No longer exists" | 1440, 390 | light, dark | Not drawn | Not in the design, built from bot-new and cfg-confirm |
+| Projects dialog | Add repos confirm naming two bots, Biz and PO | 1440, 390 | light, dark | Not drawn | Not in the design, built from bot-new and cfg-confirm |
+| Projects dialog | Remove confirm naming two bots, Biz and PO | 1440, 390 | light, dark | Not drawn | Not in the design, built from bot-new and cfg-confirm |
+| Tools and access | By role, Read projects cells name projects in the mint folder chip | 1440, 390 | light, dark | Match | 7A frame |
+| Tools and access | Read projects picker open for PO, listing project names | 1440 | light, dark | Not drawn | The picker from phase 1, now listing projects by name |
+| Bot picker | Detail card: Projects "KlangTech"; rows read "Claude haiku · KlangTech" | 1440 | light, dark | Match | 1A frame |
+| Bot picker | Open, rows read "Claude haiku · KlangTech", no detail card | 390 | light, dark | Match | 1D frame |
+| Bots | Preset rows name KlangTech after the role chip | 1440 | light, dark | Match | 2A frame |
+| Bots | Preset rows, roles on a second line, no projects | 390 | light, dark | Match | 2C frame |
+| Chat | Blocked card for a read outside the projects (live check) | 1440, 390 | light, dark | For the owner | The reason names no folder (D20). The target line and its `title` still show the full path the bot tried to open, which fails the plan's "no Blocked card shows a path". See For the owner |
+
+## Migration check
+
+- Seeded the owner's shape: preset `moni bot` with four folder projects (`api`, `klangtech-army`, `backoffice`, `klangtech-moni-human`) under Chat home, and Biz allowed to read the Chat home folder itself.
+- First start logged `projects: made 4 named projects from bot folders (1 bots); backup in <config>/backup/named-projects-<time>`. `shiki projects` listed four projects named after their repos, each used by 1 bot. Biz's grant became those four projects. The bot file held four `proj-…` ids, the backup held the original folders, and no `projects-migration.lock` was left.
+- A restart printed no `projects:` line and made no second backup.
+- Merging through the CLI: `projects edit api --name KlangTech --description "Call center" --repo api --repo klangtech-army --repo backoffice --repo klangtech-moni-human` named moni bot and Biz. Each `projects remove` without `--yes` named moni bot and Biz and exited 2; with `--yes` it took the project off moni bot. After that, `bots show bot-7a051385` printed `projects: KlangTech`, and Biz reads KlangTech.
+
+## Live guard check, named projects
+
+Run on 2026-11-29 on a throwaway config folder, port 7813, no fake engines, with the real signed-in `claude` and the haiku model. There were two runs in one chat.
+- Setup: two repos `api` and `army` in a fresh folder under `$HOME` set as Chat home; `projects add KlangTech --repo api --repo army`; `bots add "Code reader" --kind preset --tools read --project KlangTech --model haiku --role biz`. The chat started in Chat home, the shared parent folder of both repos.
+- Run 1 asked for three things. The README in `army` was read (4 lines). Read of the throwaway `secrets.json` showed a Blocked card. Glob `**/*.md` with no path showed a Blocked card. Both reasons read verbatim: "Code reader can only open files in its projects. Pass a repo folder from your Projects list as the path." The bot named the army and api repos and asked which one to search.
+- Run 2, "Search both of your repos for every .md file": the bot called Glob with each repo folder from its Projects list as the path, and both calls worked. Its answer was headed "KlangTech api repo" and "KlangTech army repo". It named the project and the repos, never folders.
+
+## For the owner
+
+- **The Blocked card target, an unmet plan check.** The plan says no Blocked card shows a path. The reason line no longer does. The target still shows the full path the bot tried, here a path the person typed: in the chat card's `code` line and its `title` (`client/chat.ts:657`), and in the Test chat card's "Blocked · Read · <file>" line (`client/test-chat.ts:224`). ChatMain's blocked state draws the target as `Bash · <command>`. Options: keep it as drawn, or show the path relative to Chat home (else the file name), as repo chips do. Nothing was changed, waiting for your call.
+- **Tool cards in chat** (Read, Glob) still show full paths for every bot and Shiki, as they did before named projects. Named projects did not change them.
