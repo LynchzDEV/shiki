@@ -50,7 +50,7 @@ export function askCard(group: AskGroup, bot: AskCardBot, on: AskCardActions): H
   if (live === undefined) open.insertAdjacentHTML('beforeend', icon('chevron-icon', 'ask-chevron'))
   else {
     const stop = Object.assign(document.createElement('button'), { type: 'button', className: 'ask-stop' })
-    stop.innerHTML = icon('stop-icon')
+    stop.innerHTML = icon('stop-outline-icon')
     stop.append('Stop')
     stop.onclick = () => on.stop(live.turn)
     row.append(stop)

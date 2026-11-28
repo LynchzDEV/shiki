@@ -103,6 +103,7 @@ test('a running ask shows Asked Super Dev, General bot, Answering… and Stop', 
   expect(card().querySelector('.ask-tile shiki-spirit')?.getAttribute('state')).toBe('talking')
   expect(card().querySelector('.ask-open .ask-chevron')).toBeNull()
   expect(doc.querySelectorAll('#messages .tool-row, #messages .blocked-card')).toHaveLength(0)
+  expect(card().querySelector('.ask-stop use')?.getAttribute('href')).toBe('#stop-outline-icon')
   card().querySelector<HTMLButtonElement>('.ask-stop')!.click()
   await flush()
   expect(requests.at(-1)).toMatchObject({ url: '/api/jobs/u2/kill', method: 'POST' })

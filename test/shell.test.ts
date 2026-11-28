@@ -45,6 +45,7 @@ describe('quiet shell', () => {
     const markup = await (await app.handle(new Request('http://localhost/'))).text()
     expect(markup).not.toContain('id="flow-studio"')
     expect(markup).toContain('<button id="flow-back" class="text-button flow-back" type="button" hidden><svg aria-hidden="true"><use href="#back-icon"/></svg>All flows</button><select id="flow-runs"')
+    expect(markup).toContain('<symbol id="stop-outline-icon" viewBox="0 0 20 20"><rect x="6" y="6" width="8" height="8" rx="1.5"/></symbol>')
     expect(markup).toContain('<button id="flow-save" class="pill flow-sm" type="button" hidden>Save as workflow</button><button id="flow-pause" class="round flow-icon-button" type="button" aria-label="Pause" title="Pause" hidden><svg aria-hidden="true"><use href="#pause-icon"/></svg></button><button id="flow-stop" class="round flow-icon-button flow-stop flow-confirm" type="button" aria-label="Stop" title="Stop" hidden><svg aria-hidden="true"><use href="#stop-icon"/></svg></button><span class="term-bar-sep flow-sep" hidden></span><button id="close-flow"')
     for (const symbol of ['pause-icon', 'play-icon', 'chevron-icon', 'back-icon']) expect(markup).toContain(`<symbol id="${symbol}"`)
   })
