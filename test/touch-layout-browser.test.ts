@@ -67,6 +67,33 @@ describe.skipIf(chromiumPath === undefined)('touch layouts in Chromium', () => {
     return page
   }
 
+  test("on an iPhone a permission card inside an ask card never splits a word across lines", async () => {
+    const page = await open(IPHONE)
+    const split = await page.evaluate(() => {
+      for (const section of document.querySelectorAll<HTMLElement>('.stage > section')) section.hidden = true
+      document.getElementById('conversation')!.hidden = false
+      const row = (document.getElementById('assistant-row') as HTMLTemplateElement).content.firstElementChild!.cloneNode(true) as HTMLElement
+      row.querySelector('.msg-body')!.insertAdjacentHTML('beforeend', '<div class="ask-card"><div class="ask-row"></div><article class="chat-perm"><header class="chat-perm-head"><span class="chat-perm-icon"><svg></svg></span><strong>Operations desk wants to run a command</strong><span class="chat-perm-note"><svg></svg>Nothing runs until you choose</span></header><footer class="chat-perm-actions"><p class="chat-reason">Operations desk wants to list the files in the project folder.</p></footer></article></div>')
+      document.getElementById('messages')!.replaceChildren(row)
+      const words: string[] = []
+      for (const element of row.querySelectorAll('.chat-perm strong, .chat-perm-note, .chat-reason')) {
+        const node = [...element.childNodes].find(child => child.nodeType === Node.TEXT_NODE)!
+        const text = node.textContent ?? ''
+        let start = 0
+        for (const word of text.split(' ')) {
+          const range = document.createRange()
+          range.setStart(node, start)
+          range.setEnd(node, start + word.length)
+          const lines = new Set([...range.getClientRects()].map(rect => Math.round(rect.top)))
+          if (lines.size > 1) words.push(word)
+          start += word.length + 1
+        }
+      }
+      return words
+    })
+    expect(split).toEqual([])
+  })
+
   test('on an iPhone a cold /#queue or /#terminal link starts with the roster closed', async () => {
     for (const link of ['/#queue', '/#terminal']) {
       const context = await browser.newContext(IPHONE)

@@ -757,6 +757,8 @@ body[data-live="true"] #agents > .activity-empty, body[data-live="true"] #agents
   .chat .avatar { width: 30px; height: 30px; }
   .chat-perm-head, .chat-perm-actions { flex-wrap: wrap; }
   .chat-perm-actions .chat-reason { flex-basis: 100%; }
+  .chat-perm-head strong, .chat-perm-note, .chat-reason { overflow-wrap: break-word; }
+  .ask-card .chat-perm-note { flex-basis: 100%; }
   .chat-notice { flex-wrap: wrap; }
   .chat-notice-text { flex-basis: calc(100% - 50px); }
   .chat-notice-new { flex: 1 1 100%; min-height: 44px; }
