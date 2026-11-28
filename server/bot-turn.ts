@@ -1,6 +1,6 @@
 import { readFile } from 'node:fs/promises'
 import { join } from 'node:path'
-import { SHIKIDAN_BOT_ID, botUsableBy, createBotStore, resolveBot, resolveDraftBot, type Bot, type ResolvedBot, type Role } from './bots'
+import { ROLE_NAMES, SHIKIDAN_BOT_ID, botUsableBy, createBotStore, resolveBot, resolveDraftBot, type Bot, type ResolvedBot, type Role } from './bots'
 import type { AskTarget } from './bot-asks'
 import { CHAT_STYLE_RULES } from './chat-profile'
 import { projectsBlock, projectsSection, turnProjects, type TurnProject } from './project-prompt'
@@ -10,11 +10,11 @@ import { toolGuardFor, toolsSentence, type ToolGuard } from './tool-guard'
 
 export const BOT_UNAVAILABLE = 'This bot is no longer available'
 
-const SHIKI_LINE = 'You are Shiki, the built-in guide to Shikidan, talking with its owner.'
 const SHIKI_LEAD = 'Help people use the app: make and edit bots, find out why something isn’t working, and explain any feature.'
 const SHIKI_GUIDE = join(repoSkillsDir(), 'shikidan', 'SKILL.md')
 
 export type BotOverrides = { engine: string; model?: string; edit: boolean; worktree: false }
+export type ChatPerson = { name: string; role: Role }
 export type BotTurn = { id: string; bot: ResolvedBot; builtIn: boolean; guard: ToolGuard | null; overrides: BotOverrides; web: boolean; tools: EffectiveTools; projects: TurnProject[] }
 
 export async function resolveBotTurn(dir: string, botId: string, cwd: string, draft: Bot | undefined, role: Role): Promise<BotTurn | null> {
@@ -44,9 +44,10 @@ export async function shikiInstructions(file = SHIKI_GUIDE): Promise<string> {
   }
 }
 
-export function botRules(rules: string, turn: BotTurn | null, askable: AskTarget[] = []): string {
+export function botRules(rules: string, turn: BotTurn | null, askable: AskTarget[] = [], person: ChatPerson | null = null): string {
   if (turn === null) return rules
-  const name = turn.builtIn ? SHIKI_LINE : `You are ${turn.bot.name}, a bot in Shikidan, talking with its owner.`
+  const withWhom = person === null ? 'its owner' : `${person.name}, who has the ${ROLE_NAMES[person.role]} role`
+  const name = `${turn.builtIn ? 'You are Shiki, the built-in guide to Shikidan' : `You are ${turn.bot.name}, a bot in Shikidan`}, talking with ${withWhom}.`
   const instructions = turn.bot.instructions.trim()
   const parts = turn.guard !== null && !turn.guard.webOnly
     ? [name, instructions, projectsBlock(turn.projects), `${toolsSentence(turn.guard.tools, 'you')}${askable.length === 0 ? '' : '\nTo ask another bot, use the ask_bot tool.'}`, CHAT_STYLE_RULES]

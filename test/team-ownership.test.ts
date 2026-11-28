@@ -183,6 +183,32 @@ describe('bots belong to a person', () => {
   })
 })
 
+describe('the bot knows who it talks with', () => {
+  const coreRulesOf = (team: TeamApp, prompt: string) => String(team.resolved.find(item => item.params.prompt?.includes(prompt))?.params.coreRules)
+
+  test("in team mode a member's prompt names the person", async () => {
+    const team = await teamApp()
+    const grill = await makeBot(team, { bearer: team.bearer }, 'Biz grill bot', { kind: 'general', roles: ['biz'], tools: { read: false, edit: false, web: false } })
+    const mai = await signInAs(team, 'mai')
+    expect((await team.call('POST', '/api/jobs', { cookie: mai, body: { purpose: 'chat', engine: 'claude', prompt: 'grill me', bot: grill.id } })).status).toBe(200)
+    expect(coreRulesOf(team, 'grill me')).toStartWith('You are Biz grill bot, a bot in Shikidan, talking with Mai Tan, who has the Biz role.')
+    expect((await team.call('POST', '/api/jobs', { cookie: mai, body: { purpose: 'chat', engine: 'claude', prompt: 'guide me' } })).status).toBe(200)
+    expect(coreRulesOf(team, 'guide me')).toStartWith('You are Shiki, the built-in guide to Shikidan, talking with Mai Tan, who has the Biz role.')
+  })
+
+  test('the CLI token speaks as the owner', async () => {
+    const team = await teamApp()
+    expect((await team.call('POST', '/api/jobs', { bearer: team.bearer, body: { purpose: 'chat', engine: 'claude', cwd: team.home, prompt: 'token turn' } })).status).toBe(200)
+    expect(coreRulesOf(team, 'token turn')).toStartWith('You are Shiki, the built-in guide to Shikidan, talking with Aiko Sato, who has the Admin role.')
+  })
+
+  test('team mode off keeps "talking with its owner."', async () => {
+    const team = await teamApp({ on: false })
+    expect((await team.call('POST', '/api/jobs', { body: { purpose: 'chat', engine: 'claude', cwd: team.home, prompt: 'open turn' } })).status).toBe(200)
+    expect(coreRulesOf(team, 'open turn')).toStartWith('You are Shiki, the built-in guide to Shikidan, talking with its owner.')
+  })
+})
+
 describe('terminals belong to a person', () => {
   type Socket = { opened: Promise<void>; closed: Promise<number> }
 

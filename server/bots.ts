@@ -9,6 +9,7 @@ import { BRIDGE_ENGINES } from './jobs-engine-iface'
 import type { EngineName } from './engines'
 
 export const ROLES = ['admin', 'biz', 'po', 'dev'] as const
+export const ROLE_NAMES = { admin: 'Admin', biz: 'Biz', po: 'PO', dev: 'Dev' } as const
 export type Role = typeof ROLES[number]
 export const BOT_TOOLS = ['read', 'edit', 'web'] as const
 export type BotTool = typeof BOT_TOOLS[number]

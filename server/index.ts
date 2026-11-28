@@ -217,6 +217,10 @@ export async function createApp(options: AppOptions = {}): Promise<Elysia> {
   let asks: BotAsks | undefined
   const jobManager = createJobManager({
     ownerRole,
+    ownerName: async (owner) => {
+      const id = owner ?? team.mode().firstAdmin
+      return team.mode().on && id !== null ? team.userName(id) : null
+    },
     recentsKey: owner => recentsKey(owner ?? null, team.mode().firstAdmin),
     onJobSlow: (record) => { notifyOn.slow(record); void attentionOn.slow(record).catch(error => console.error('Attention raise failed', error)) },
     onPermissionRequest: (record, request) => { if (pingsServerOwner(record, jobManager.getJob)) notifyOn.permission(record, request); void attentionOn.permission(record, request).catch(error => console.error('Attention raise failed', error)) },

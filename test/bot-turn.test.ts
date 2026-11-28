@@ -24,6 +24,22 @@ const turn = (instructions: string, guardTools: EffectiveTools | null, builtIn =
 })
 
 describe('botRules', () => {
+  test('in team mode a member\'s prompt names the person', () => {
+    const mai = { name: 'Mai Tanaka', role: 'biz' as const }
+    const grill = { ...turn('Grill my pitch.', tools(false, false, true)), bot: { name: 'Biz grill bot', instructions: 'Grill my pitch.' } as BotTurn['bot'] }
+    expect(botRules(RULES, grill, [], mai)).toStartWith('You are Biz grill bot, a bot in Shikidan, talking with Mai Tanaka, who has the Biz role.\n\n')
+    expect(botRules(RULES, turn('Be brief.', null), [], { name: 'Tom Reyes', role: 'po' })).toStartWith('You are Bot, a bot in Shikidan, talking with Tom Reyes, who has the PO role.\n\n')
+  })
+
+  test('Shiki names the person too', () => {
+    expect(botRules(RULES, turn('Guide.', null, true), [], { name: 'Mai Tanaka', role: 'biz' })).toStartWith('You are Shiki, the built-in guide to Shikidan, talking with Mai Tanaka, who has the Biz role.\n\n')
+  })
+
+  test('team mode off keeps "talking with its owner."', () => {
+    expect(botRules(RULES, turn('Be brief.', null), [], null)).toStartWith(`${NAME}\n\n`)
+    expect(botRules(RULES, turn('Guide.', null, true))).toStartWith(`${SHIKI}\n\n`)
+  })
+
   test('a guarded bot gets its name line, its instructions, one line naming its tools, and the chat style', () => {
     expect(botRules(RULES, turn('Grill my pitch.', tools(false, false, true)))).toBe(`${NAME}\n\nGrill my pitch.\n\nYour only tool is web search.\n\n${CHAT_STYLE_RULES}`)
     expect(botRules(RULES, turn('Read my notes.', tools(true, false, true)))).toBe(`${NAME}\n\nRead my notes.\n\nYour tools are project files and web search.\n\n${CHAT_STYLE_RULES}`)

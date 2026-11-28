@@ -20,7 +20,7 @@ import { git, prepareWorktree, worktreeBranch } from './job-worktrees'
 import type { EngineResolver, EngineResolverParams, EngineSpawn } from './jobs-engine-iface'
 import { envNames, exportEnv } from './env'
 import { SHIKIDAN_BOT_ID, recordRecentBot, type Role } from './bots'
-import { BOT_UNAVAILABLE, askRules, botRules, resolveBotTurn, type BotTurn } from './bot-turn'
+import { BOT_UNAVAILABLE, askRules, botRules, resolveBotTurn, type BotTurn, type ChatPerson } from './bot-turn'
 import { isLogEvent, mentionsLogEvent } from './log-events'
 import { turnToken } from './turn-tokens'
 import { askableBots } from './bot-asks'
@@ -345,6 +345,7 @@ export type JobManagerOptions = {
   onPermissionRequest?: (record: JobRecord, request: { requestId: string; title: string; body: string }) => void
   processInfo?: ProcessInfoReader
   ownerRole?: OwnerRole
+  ownerName?: (owner: string | undefined) => Promise<string | null>
   recentsKey?: (owner: string | undefined) => string
 }
 
@@ -370,6 +371,7 @@ export function createJobManager(options: JobManagerOptions = {}): JobManager {
   const clock = options.now ?? Date.now
   const processInfo = options.processInfo ?? readProcessInfo
   const ownerRole: OwnerRole = options.ownerRole ?? (async () => 'admin')
+  const ownerName = options.ownerName ?? (async () => null)
   const recentsKeyOf = options.recentsKey ?? (() => 'admin')
   let persistence = Promise.resolve()
   const processes = new Map<string, Bun.Subprocess>()
@@ -752,7 +754,7 @@ export function createJobManager(options: JobManagerOptions = {}): JobManager {
     return bots.length === 0 ? undefined : { url: `http://127.0.0.1:${listenTarget().port}`, token: turnToken(id, await readApiToken()), bots }
   }
 
-  function chatSpawnContext(params: CreateJobParams, id: string, chatHomePath: string, turn: BotTurn | null, ask: BridgeAsk | undefined, role: Role | null): Partial<EngineResolverParams> {
+  function chatSpawnContext(params: CreateJobParams, id: string, chatHomePath: string, turn: BotTurn | null, ask: BridgeAsk | undefined, role: Role | null, person: ChatPerson | null): Partial<EngineResolverParams> {
     if (params.purpose !== 'chat') return {}
     const root = params.threadRoot === undefined ? undefined : jobs.get(params.threadRoot)
     const edit = params.edit ?? root?.edit ?? false
@@ -761,7 +763,7 @@ export function createJobManager(options: JobManagerOptions = {}): JobManager {
     return {
       purpose: 'chat',
       edit,
-      coreRules: turn !== null && askChatOf(params) !== undefined ? askRules(turn, params.askerName ?? '') : botRules(chatRules({ chatId: params.threadRoot ?? id, home: chatHomePath, project, repos: turn?.projects.flatMap(project => project.repos) ?? [], edit, memory: params.memory ?? '', engine: params.engine, model: typeof params.model === 'string' && params.model !== '' ? params.model : null, askable }), turn, askable),
+      coreRules: turn !== null && askChatOf(params) !== undefined ? askRules(turn, params.askerName ?? '') : botRules(chatRules({ chatId: params.threadRoot ?? id, home: chatHomePath, project, repos: turn?.projects.flatMap(project => project.repos) ?? [], edit, memory: params.memory ?? '', engine: params.engine, model: typeof params.model === 'string' && params.model !== '' ? params.model : null, askable }), turn, askable, person),
       ...(turn?.guard ? { toolGuard: turn.guard } : {}),
       ...(turn === null ? {} : { botName: turn.bot.name }),
       ...(ask === undefined ? {} : { ask }),
@@ -811,6 +813,7 @@ export function createJobManager(options: JobManagerOptions = {}): JobManager {
     let params = input
     let turn: BotTurn | null = null
     let role: Role | null = null
+    let person: ChatPerson | null = null
     if (input.purpose === 'chat') {
       const root = input.threadRoot === undefined ? undefined : jobs.get(input.threadRoot)
       if (input.threadRoot !== undefined && root === undefined) return { ok: false, status: 409, error: BOT_UNAVAILABLE }
@@ -822,6 +825,8 @@ export function createJobManager(options: JobManagerOptions = {}): JobManager {
       role = ephemeralTurn && ownerAnswer === 'admin' ? input.testRole ?? 'admin' : ownerAnswer
       turn = await resolveBotTurn(dir, root === undefined ? input.bot ?? SHIKIDAN_BOT_ID : root.bot ?? SHIKIDAN_BOT_ID, cwdCheck.path, input.draftBot, role)
       if (turn === null) return { ok: false, status: 409, error: BOT_UNAVAILABLE }
+      const name = await ownerName(chatOwner)
+      person = name === null ? null : { name, role }
       const guarded = turn.guard !== null && !turn.guard.webOnly
       const asking = (root?.askChat ?? input.askChat) !== undefined
       if (!turn.builtIn || guarded || asking) {
@@ -838,7 +843,7 @@ export function createJobManager(options: JobManagerOptions = {}): JobManager {
 
     ensureDirsSync(dir, logsDir)
     const id = crypto.randomUUID()
-    const chatContext = chatSpawnContext(params, id, cwdCheck.path, turn, await chatAsk(params, id, turn, role), role)
+    const chatContext = chatSpawnContext(params, id, cwdCheck.path, turn, await chatAsk(params, id, turn, role), role, person)
     let spawnSpec: EngineSpawn
     try {
       spawnSpec = await resolver({

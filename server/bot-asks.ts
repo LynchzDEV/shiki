@@ -2,7 +2,7 @@ import type { CreateJobParams, CreateJobResult, JobManager, JobRecord, OwnerRole
 import { BRIDGE_ENGINES, type EngineResolver } from './jobs-engine-iface'
 import type { EngineName } from './engines'
 import { BUILTIN_NAMES } from './providers'
-import { SHIKIDAN_BOT_ID, botUsableBy, createBotStore, resolveBot, takesBotQuestions, type Bot, type ResolvedBot, type Role } from './bots'
+import { ROLE_NAMES, SHIKIDAN_BOT_ID, botUsableBy, createBotStore, resolveBot, takesBotQuestions, type Bot, type ResolvedBot, type Role } from './bots'
 import { BOT_UNAVAILABLE } from './bot-turn'
 import { botStartFolder } from './tool-policy'
 import { buildTurnTree, nearestSessionId } from './thread-tree'
@@ -29,7 +29,6 @@ export type StartAskResult = { ok: true; thread: string; turn: string } | { ok: 
 const MAX_QUESTION = 4000
 const PERMISSION_RECHECK_MS = 60_000
 const MIN_RECHECK_MS = 1_000
-const ROLE_NAMES: Record<Role, string> = { admin: 'Admin', biz: 'Biz', po: 'PO', dev: 'Dev' }
 const fail = (status: number, error: string): StartAskResult => ({ ok: false, status, error })
 
 function refusal(asker: ResolvedBot, role: Role, target: Bot | null, targetId: string): string | null {
