@@ -197,8 +197,8 @@ async function stopReply(): Promise<void> {
 type QueuedItem = { id: string; text: string; queuedAt: number }
 const queued = $('queued')
 function paintQueue(items: QueuedItem[]): void {
-  const ids = new Set(items.map(item => item.id))
-  for (const row of messages.querySelectorAll<HTMLElement>(':scope > .pending')) if (ids.has(row.dataset.awaits ?? '')) row.remove()
+  const waiting = unanswered(items)
+  for (const row of messages.querySelectorAll<HTMLElement>(':scope > .pending')) if (!waiting.includes(row)) row.remove()
   const signature = items.map(item => item.id).join()
   if (queued.dataset.sig === signature) return
   queued.dataset.sig = signature
@@ -1022,9 +1022,8 @@ function paint(turns: Turn[], project: string | null): void {
     } else if (patchReply(reply, turn)) grew = true
     ordered.push(reply)
   }
-  const painted = new Set(turns.map(turn => turn.id))
   ordered.push(...messages.querySelectorAll<HTMLElement>(':scope > .chat-loading'))
-  ordered.push(...[...messages.querySelectorAll<HTMLElement>(':scope > .pending')].filter(row => !painted.has(row.dataset.awaits ?? '')))
+  ordered.push(...unanswered(turns.map(turn => ({ id: turn.id, text: turn.prompt }))))
   const reordered = ordered.some((node, index) => messages.children[index] !== node) || messages.children.length !== ordered.length
   if (reordered) messages.replaceChildren(...ordered)
   if (detail !== null && !detail.link.isConnected) closeDetail(false)
@@ -1253,7 +1252,19 @@ function draftTurn(prompt: string, images: string[]): Turn {
 function pendingRow(prompt: string, images: string[]): HTMLElement {
   const row = userRow(draftTurn(prompt, images))
   row.classList.add('pending')
+  row.dataset.prompt = prompt
+  row.dataset.known = JSON.stringify([...shownTurns.map(turn => turn.id), ...(queued.dataset.sig ?? '').split(',')])
   return row
+}
+
+function unanswered(arrived: { id: string; text: string }[]): HTMLElement[] {
+  const claimed = new Set<string>()
+  return [...messages.querySelectorAll<HTMLElement>(':scope > .pending')].filter(row => {
+    const known = JSON.parse(row.dataset.known ?? '[]') as string[]
+    const answer = arrived.find(item => !claimed.has(item.id) && (row.dataset.awaits === undefined ? item.text === row.dataset.prompt && !known.includes(item.id) : item.id === row.dataset.awaits))
+    if (answer !== undefined) claimed.add(answer.id)
+    return answer === undefined
+  })
 }
 
 function clearEasterEgg(): void {

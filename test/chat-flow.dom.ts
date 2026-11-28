@@ -198,6 +198,32 @@ test('a queued send keeps its pending row until a newer refresh paints the queue
   delete threadGates['c-live']
 })
 
+test('a refresh that paints the sent turn or its queued row before the send answers never shows the message twice', async () => {
+  for (const placed of ['turn', 'queue'] as const) {
+    await openChat('c-live')
+    const text = `Twin check ${placed}`
+    const shown = (): number => [...doc.querySelectorAll('#messages .msg.user .user-message, #queued .queued-row .user-message')].filter(node => node.textContent === text).length
+    const counts: number[] = []
+    const watch = new window.MutationObserver(() => counts.push(shown()))
+    watch.observe(doc.body, { childList: true, subtree: true })
+    const slow = deferred()
+    answerReply = () => slow.promise
+    await send(text)
+    if (placed === 'turn') addTurn('c-live', 'turn-twin', text)
+    else chats['c-live']!.queue = [{ id: 'q-twin', text, queuedAt: 3 }]
+    sources.at(-1)!.onmessage!({ data: JSON.stringify({ type: 'assistant', message: { content: [{ type: 'text', text: 'More.' }] } }) })
+    await sleep(200)
+    await flush(20)
+    expect(shown()).toBe(1)
+    slow.resolve(placed === 'turn' ? Response.json({ id: 'turn-twin' }) : Response.json({ queued: true, item: { id: 'q-twin', text, queuedAt: 3 } }, { status: 202 }))
+    await flush(20)
+    watch.disconnect()
+    expect(shown()).toBe(1)
+    expect(Math.max(...counts)).toBe(1)
+    if (placed === 'turn') { chats['c-live']!.thread.pop(); chats['c-live']!.jobs.pop() } else delete chats['c-live']!.queue
+  }
+})
+
 test('a send refused because the bot is gone drops the pending row', async () => {
   await openChat('c-gone')
   answerReply = async () => Response.json({ error: 'This bot is no longer available' }, { status: 409 })
