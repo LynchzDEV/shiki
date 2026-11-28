@@ -1026,7 +1026,7 @@ function paint(turns: Turn[], project: string | null): void {
   ordered.push(...messages.querySelectorAll<HTMLElement>(':scope > .chat-loading'))
   ordered.push(...unanswered(turns.map(turn => ({ id: turn.id, text: turn.prompt }))))
   const reordered = ordered.some((node, index) => messages.children[index] !== node) || messages.children.length !== ordered.length
-  if (reordered) messages.replaceChildren(...ordered)
+  if (reordered) placeRows(ordered)
   if (detail !== null && !detail.link.isConnected) closeDetail(false)
   if (rebuilt.length > 0) {
     requestAnimationFrame(() => {
@@ -1039,6 +1039,16 @@ function paint(turns: Turn[], project: string | null): void {
     })
   }
   if (following() && (reordered || grew)) toBottom(firstPaint ? 'auto' : 'smooth')
+}
+
+function placeRows(ordered: HTMLElement[]): void {
+  const keep = new Set<Node>(ordered)
+  for (const node of [...messages.childNodes]) if (!keep.has(node)) node.remove()
+  let next = messages.firstChild
+  for (const row of ordered) {
+    if (row === next) next = row.nextSibling
+    else messages.insertBefore(row, next)
+  }
 }
 
 function showLoader(): void {

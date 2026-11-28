@@ -333,6 +333,23 @@ test('an html block in a finished reply shows as a sandboxed preview', async () 
   expect((frame as HTMLIFrameElement).srcdoc).toContain('<h1>Sales</h1>')
 })
 
+test('a new turn leaves an earlier preview in place, so its frame never reloads', async () => {
+  await openChat('c-chart')
+  const frame = doc.querySelector('#messages iframe')!
+  const removed: Node[] = []
+  const watch = new window.MutationObserver(records => { for (const record of records) removed.push(...record.removedNodes) })
+  watch.observe(messages(), { childList: true })
+  answerReply = async () => { addTurn('c-chart', 'turn-chart-2', 'Thanks'); return Response.json({ id: 'turn-chart-2' }) }
+  await send('Thanks')
+  await flush(30)
+  watch.disconnect()
+  expect(promptOf('turn-chart-2')).toBe('Thanks')
+  expect(doc.querySelector('#messages iframe')).toBe(frame)
+  expect(removed.filter(node => node.contains(frame))).toEqual([])
+  chats['c-chart']!.thread.pop()
+  chats['c-chart']!.jobs.pop()
+})
+
 test('an html block in a reply that is still streaming stays a code card', async () => {
   await openChat('c-chart-live')
   await stream('Here:\n\n```html\n<!doctype html><h1>Sales</h1>\n```')
