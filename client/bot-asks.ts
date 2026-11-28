@@ -1,5 +1,7 @@
 import type { BotLook, BotsFeed } from './bot-picker'
-import { WAITING_FOR_OK, type PermissionView } from './chat-view'
+import { WAITING_FOR_OK, turnTime, type PermissionView, type Turn } from './chat-view'
+import { renderMarkdown } from './markdown'
+import { isPhone } from './shared'
 
 export type AskTurnView = { thread: string; turn: string; askedIn: string | null; bot: string; question: string; status: 'running' | 'done' | 'failed' | 'stopped'; permissions: PermissionView[]; cwd: string }
 export type AskGroup = { bot: string; thread: string; turns: AskTurnView[]; messages: number; running: boolean; pending: PermissionView[]; failed: boolean; stopped: boolean }
@@ -87,4 +89,19 @@ export function askCard(group: AskGroup, bot: AskCardBot, on: AskCardActions): H
   card.append(row)
   for (const turn of group.turns) for (const permission of turn.permissions) if (permission.state === 'pending') card.append(on.permission(turn.turn, permission))
   return card
+}
+
+export function askerRow(turn: Turn, bot: AskCardBot, spirit: AskCardActions['spirit']): HTMLElement {
+  const row = (document.getElementById('assistant-row') as HTMLTemplateElement).content.firstElementChild!.cloneNode(true) as HTMLElement
+  row.classList.add('asker')
+  row.querySelector('.msg-meta strong')!.textContent = bot.name
+  row.querySelector('time')!.textContent = turnTime(turn.started, Date.now())
+  const avatar = row.querySelector<HTMLElement>('.avatar')!
+  avatar.replaceChildren()
+  avatar.style.setProperty('--tone', `var(--tone-${bot.look.palette})`)
+  spirit(avatar, bot.look, isPhone() ? 27 : 32, 'idle')
+  const md = Object.assign(document.createElement('div'), { className: 'md' })
+  md.append(renderMarkdown(turn.prompt))
+  row.querySelector('.msg-body')!.append(md)
+  return row
 }

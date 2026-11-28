@@ -35,6 +35,18 @@ chat('c-done', [ask('u4', 'c-done', 'super-dev', 'done')])
 chat('c-fail', [ask('u6', 'c-fail', 'super-dev', 'failed')])
 chat('c-gone', [ask('u7', 'c-gone', 'gone-bot', 'done')])
 chat('c-perm', [ask('u2', 'c-perm', 'super-dev', 'running', [permission])], true)
+const extras: Record<string, Record<string, unknown>> = {}
+roots['t1'] = { ...root('t1'), bot: 'super-dev', label: 'Asked Super Dev', askChat: 'c-done', askedBy: 'grill' }
+roots['t1-2'] = { ...roots['t1'], id: 't1-2', startedAt: 3000, endedAt: 4000 }
+threads['t1'] = [
+  { role: 'user', kind: 'prompt', jobId: 't1', ts: 1000, text: 'Can it import 40k rows?' },
+  { role: 'assistant', kind: 'text', jobId: 't1', text: 'Mostly yes.' },
+  { role: 'user', kind: 'prompt', jobId: 't1-2', ts: 3000, text: 'And 80k?' },
+  { role: 'assistant', kind: 'text', jobId: 't1-2', text: 'Not in one go.' },
+]
+extras['t1'] = { askedBy: { id: 'grill', name: 'Biz grill' }, askedIn: { id: 'c-done', title: 'Q3 pitch' } }
+feed.bots.push({ ...bot('churn', 'Churn analyst', 'preset', ['kumo', 'mint']), usable: false, unavailable: 'This bot is no longer available' } as never)
+roots['c-churn'] = { ...root('c-churn'), bot: 'churn' }
 
 const requests: Array<{ url: string; method: string; body: Record<string, unknown> }> = []
 const flush = async (times = 12): Promise<void> => { for (let index = 0; index < times; index++) await new Promise(resolve => setTimeout(resolve, 0)) }
@@ -70,9 +82,9 @@ beforeAll(async () => {
     if (url === '/api/history') return Response.json({ items: [] })
     if (url === '/api/roster') return Response.json({ pinned: [] })
     const chatId = new URL(url, 'http://x').searchParams.get('chat')
-    if (url.startsWith('/api/jobs?chat=') && chatId) return Response.json({ jobs: roots[chatId] ? [roots[chatId]] : [] })
+    if (url.startsWith('/api/jobs?chat=') && chatId) return Response.json({ jobs: Object.values(roots).filter(job => job.threadRoot === chatId || job.id === chatId) })
     const thread = /^\/api\/jobs\/([^/]+)\/thread/.exec(url)?.[1]
-    if (thread) return Response.json({ messages: threads[thread] ?? [], versions: {}, branchPoints: [], running: roots[thread]?.status === 'running', asks: asksOf[thread] ?? [] })
+    if (thread) return Response.json({ messages: threads[thread] ?? [], versions: {}, branchPoints: [], running: roots[thread]?.status === 'running', asks: asksOf[thread] ?? [], ...extras[thread] })
     if (url.includes('/queue')) return Response.json({ items: [] })
     return Response.json({})
   }) as typeof fetch
@@ -154,4 +166,47 @@ test('clicking the card opens the bot-to-bot thread', async () => {
   addEventListener('quiet:open-chat', (event) => { opened.push(String((event as CustomEvent).detail)) }, { once: true })
   card().querySelector<HTMLButtonElement>('.ask-open')!.click()
   expect(opened).toEqual(['t1'])
+})
+
+test('a bot-to-bot thread shows each question from the asking bot', async () => {
+  await openChat('t1')
+  expect(doc.querySelectorAll('#messages .msg.user')).toHaveLength(0)
+  const rows = [...doc.querySelectorAll<HTMLElement>('#messages .msg.assistant')]
+  expect(rows.map(row => row.querySelector('.msg-meta strong')?.textContent)).toEqual(['Biz grill', 'Super Dev', 'Biz grill', 'Super Dev'])
+  expect(rows[0]!.querySelector('.md')?.textContent?.trim()).toBe('Can it import 40k rows?')
+  expect(rows[0]!.querySelector('.avatar shiki-spirit')?.getAttribute('kind')).toBe('kitsune')
+  expect(rows[0]!.querySelector('.activity-line, .tool-card')).toBeNull()
+})
+
+test('the header shows the asked bot and who asked', () => {
+  expect(byId('chat-head-name').textContent).toBe('Super Dev')
+  expect(byId('chat-head-status').textContent).toBe('Asked by Biz grill in “Q3 pitch”')
+  expect(byId('chat-head-status').dataset.tone).toBe('settled')
+  expect(byId('chat-chats').hidden).toBe(true)
+})
+
+test("a bot-to-bot thread can't be written in", async () => {
+  expect(byId('composer').hidden).toBe(true)
+  expect(byId('chat-notice').hidden).toBe(false)
+  expect(byId('chat-notice').querySelector('.chat-notice-text strong')?.textContent).toBe('Only Biz grill writes here')
+  expect(byId('chat-notice').querySelector('.chat-notice-text > span')?.textContent).toBe('Biz grill asked Super Dev these questions in “Q3 pitch”.')
+  const back = byId('chat-notice-new')
+  expect(back.textContent).toBe('Back to chat')
+  expect(back.querySelector('use')?.getAttribute('href')).toBe('#chevron-icon')
+  const opened: string[] = []
+  addEventListener('quiet:open-chat', (event) => { opened.push(String((event as CustomEvent).detail)) }, { once: true })
+  back.click()
+  await flush(16)
+  expect(opened).toEqual(['c-done'])
+  expect(byId('composer').hidden).toBe(false)
+  expect(byId('chat-notice').hidden).toBe(true)
+})
+
+test('going back restores New chat on the notice button', async () => {
+  await openChat('c-churn')
+  const button = byId('chat-notice-new')
+  expect(byId('chat-notice').hidden).toBe(false)
+  expect(button.textContent).toBe('New chat')
+  expect(button.querySelector('use')?.getAttribute('href')).toBe('#plus-icon')
+  expect(byId('chat-notice').querySelector('.chat-notice-text strong')?.textContent).toBe('This bot is no longer available')
 })
