@@ -43,6 +43,23 @@ function serve(handler: (request: Request) => Response | Promise<Response>): str
   return `http://127.0.0.1:${server.port}/mcp`
 }
 
+type CallAnswer = (tool: string) => Response | Promise<Response>
+
+function httpMcp(answer: CallAnswer): { url: string; server: { stop(force?: boolean): void } } {
+  const server = Bun.serve({ port: 0, hostname: '127.0.0.1', idleTimeout: 0, fetch: async request => {
+    if (request.method !== 'POST') return new Response(null, { status: 405 })
+    const message = await request.json() as { id?: number; method: string; params?: { protocolVersion?: string; name?: string } }
+    if (message.method === 'initialize') return Response.json({ jsonrpc: '2.0', id: message.id, result: { protocolVersion: message.params?.protocolVersion, capabilities: { tools: {} }, serverInfo: { name: 'http-stub', version: '1.0.0' } } })
+    if (message.id === undefined) return new Response(null, { status: 202 })
+    const response = await answer(message.params?.name ?? '')
+    return response.status === 200 ? Response.json({ jsonrpc: '2.0', id: message.id, result: await response.json() }) : response
+  } })
+  servers.push(server)
+  return { url: `http://127.0.0.1:${server.port}/mcp`, server }
+}
+
+const toolText = (value: string) => Response.json({ content: [{ type: 'text', text: value }] })
+
 function silentSse(): string {
   const server = Bun.serve({ port: 0, hostname: '127.0.0.1', idleTimeout: 0, fetch: () => new Response(new ReadableStream({ start() {} }), { headers: { 'content-type': 'text/event-stream' } }) })
   servers.push(server)
@@ -235,28 +252,53 @@ describe('the MCP pool', () => {
   test('a call that times out fails alone and the server keeps running', async () => {
     const quick = createMcpPool({ store, port: 7798, callMs: 200 })
     const id = await addLowLevel()
-    const late = await within(1500, quick.call(id, 'hang', {}))
+    const [late, parallel] = await within(1500, Promise.all([quick.call(id, 'hang', {}), quick.call(id, 'echo', {})]))
     expect(late.isError).toBe(true)
     expect(late.text).toMatch(/timed out/i)
+    expect(parallel).toEqual(reply(id, 'echo', 'echo'))
     expect(quick.running(id)).toBe(true)
-    expect(statusLabel((await store.get(id))!)).toStartWith('Failing · ')
-    expect(await quick.call(id, 'echo', {})).toEqual(reply(id, 'echo', 'echo'))
     expect(statusLabel((await store.get(id))!)).toBe('Running')
     await quick.stopAll()
   })
 
-  test('a call that loses its transport records the error and stops the server', async () => {
-    const url = serve(async request => {
-      if (request.method !== 'POST') return new Response(null, { status: 405 })
-      const message = await request.json() as { id?: number; method: string; params?: { protocolVersion?: string } }
-      if (message.method === 'initialize') return Response.json({ jsonrpc: '2.0', id: message.id, result: { protocolVersion: message.params?.protocolVersion, capabilities: { tools: {} }, serverInfo: { name: 'flaky', version: '1.0.0' } } })
-      if (message.id === undefined) return new Response(null, { status: 202 })
-      return new Response('down', { status: 500 })
-    })
+  test('an HTTP 500 on one call fails only that call', async () => {
+    const { url } = httpMcp(async tool => tool === 'boom' ? new Response('down', { status: 500 }) : (await Bun.sleep(500), toolText('slow done')))
     const id = (await store.add({ name: 'Flaky', line: url, tools: [], by: 'u-1', secrets: [] })).id
+    await pool.call(id, 'warm', {})
+    const parallel = pool.call(id, 'slow', {})
+    await Bun.sleep(50)
+    expect((await pool.call(id, 'boom', {})).isError).toBe(true)
+    expect(bodyOf(await parallel)).toBe('slow done')
+    expect(pool.running(id)).toBe(true)
+    expect(statusLabel((await store.get(id))!)).toBe('Running')
+  })
+
+  test('a malformed result fails only that call, in words', async () => {
+    const { url } = httpMcp(async tool => tool === 'malformed' ? Response.json({ content: 'not an array' }) : (await Bun.sleep(500), toolText('slow done')))
+    const id = (await store.add({ name: 'Sloppy', line: url, tools: [], by: 'u-1', secrets: [] })).id
+    await pool.call(id, 'warm', {})
+    const parallel = pool.call(id, 'slow', {})
+    const bad = await pool.call(id, 'malformed', {})
+    expect(bad.isError).toBe(true)
+    expect(bodyOf(bad)).toBe('The server sent a result Shikidan can’t read.')
+    expect(bodyOf(await parallel)).toBe('slow done')
+    expect(pool.running(id)).toBe(true)
+    expect(statusLabel((await store.get(id))!)).toBe('Running')
+  })
+
+  test('a server that goes away, or forgets the session, is Failing and stopped', async () => {
+    const gone = httpMcp(() => toolText('ok'))
+    const id = (await store.add({ name: 'Gone', line: gone.url, tools: [], by: 'u-1', secrets: [] })).id
+    await pool.call(id, 'warm', {})
+    gone.server.stop(true)
     expect((await pool.call(id, 'echo', {})).isError).toBe(true)
     expect(statusLabel((await store.get(id))!)).toStartWith('Failing · ')
     expect(pool.running(id)).toBe(false)
+    const forgot = httpMcp(() => new Response('unknown session', { status: 404 }))
+    const other = (await store.add({ name: 'Forgot', line: forgot.url, tools: [], by: 'u-1', secrets: [] })).id
+    expect((await pool.call(other, 'echo', {})).isError).toBe(true)
+    expect(statusLabel((await store.get(other))!)).toStartWith('Failing · ')
+    expect(pool.running(other)).toBe(false)
   })
 
   test('a call in flight when the server dies records the crash', async () => {

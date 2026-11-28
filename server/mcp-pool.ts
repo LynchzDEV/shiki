@@ -2,9 +2,9 @@ import { homedir } from 'node:os'
 import { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import { SSEClientTransport } from '@modelcontextprotocol/sdk/client/sse.js'
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js'
-import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js'
+import { StreamableHTTPClientTransport, StreamableHTTPError } from '@modelcontextprotocol/sdk/client/streamableHttp.js'
 import type { Transport } from '@modelcontextprotocol/sdk/shared/transport.js'
-import { ErrorCode, McpError } from '@modelcontextprotocol/sdk/types.js'
+import { McpError } from '@modelcontextprotocol/sdk/types.js'
 import { externalText } from './connectors/catalog'
 import { clip } from './fence'
 import { checkServerUrl, isSecretValue, serverSpec, type McpSecret, type McpStore, type ServerSpec, type ToolInfo } from './mcp-store'
@@ -49,7 +49,21 @@ function toolInfo(tool: { name: string; description?: string; inputSchema: Recor
   return { name: tool.name, description: clip(tool.description ?? '', MAX_DESCRIPTION), inputSchema: tool.inputSchema, readOnly: tool.annotations?.readOnlyHint === true }
 }
 
-const isTimeout = (error: unknown) => error instanceof McpError && error.code === ErrorCode.RequestTimeout
+const UNREADABLE_RESULT = 'The server sent a result Shikidan can’t read.'
+const SESSION_GONE = 404
+
+const isUnreadableResult = (error: unknown) => Array.isArray((error as { issues?: unknown } | null)?.issues)
+
+function httpStatusOf(error: unknown): number | null {
+  if (error instanceof StreamableHTTPError) return error.code ?? null
+  const posted = /^Error POSTing to endpoint \(HTTP (\d+)\)/.exec(firstLine(error))
+  return posted ? Number(posted[1]) : null
+}
+
+function failsOnlyTheCall(error: unknown): boolean {
+  const status = httpStatusOf(error)
+  return error instanceof McpError || isUnreadableResult(error) || (status !== null && status !== SESSION_GONE)
+}
 
 function settleWithin<T>(work: Promise<T>, ms: number, signal?: AbortSignal): Promise<T> {
   return new Promise((resolve, reject) => {
@@ -144,7 +158,7 @@ export function createMcpPool(opts: McpPoolOptions) {
 
   async function use<T>(id: string, run: (client: Client, redact: Redact) => Promise<T>): Promise<T> {
     const entry = live.get(id) ?? spawn(id)
-    const failure = (error: unknown) => new Error(entry.redact(firstLine(error)))
+    const failure = (error: unknown) => new Error(entry.redact(isUnreadableResult(error) ? UNREADABLE_RESULT : firstLine(error)))
     entry.busy += 1
     try {
       let client: Client
@@ -157,10 +171,9 @@ export function createMcpPool(opts: McpPoolOptions) {
       try {
         return await run(client, entry.redact)
       } catch (error) {
-        const answered = error instanceof McpError && !entry.closed
-        if (entry.abort.signal.aborted || (answered && !isTimeout(error))) throw failure(error)
+        if (entry.abort.signal.aborted || (!entry.closed && failsOnlyTheCall(error))) throw failure(error)
         await store.recordError(id, failure(error).message)
-        if (!answered) await stopEntry(id, entry)
+        await stopEntry(id, entry)
         throw failure(error)
       }
     } finally {
