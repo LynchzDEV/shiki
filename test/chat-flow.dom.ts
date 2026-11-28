@@ -17,7 +17,12 @@ const prompt = (jobId: string, text: string) => ({ role: 'user', kind: 'prompt',
 const job = (id: string, root: string, status: string) => ({ id, threadRoot: root, purpose: 'chat', engine: 'claude', cwd: '/work', label: id, status, startedAt: 1000, endedAt: status === 'running' ? null : 2000 })
 const chats: Record<string, Chat> = {
   'c-live': { thread: [prompt('c-live', 'Write a long story')], jobs: [job('c-live', 'c-live', 'running')], running: true, live: { jobId: 'c-live', offset: 0, partial: false } },
+  'c-idle': { thread: [prompt('c-idle', 'Plan the release'), { role: 'assistant', kind: 'text', jobId: 'c-idle', text: 'Here is the plan.' }], jobs: [job('c-idle', 'c-idle', 'done')] },
+  'c-gone': { thread: [prompt('c-gone', 'Hi')], jobs: [job('c-gone', 'c-gone', 'done')] },
 }
+const deferred = (): Deferred => { let resolve: (response: Response) => void = () => {}; const promise = new Promise<Response>(done => { resolve = done }); return { promise, resolve } }
+let answerReply: () => Promise<Response> = async () => Response.json({ ok: true, id: 'turn-2' })
+let answerStart: () => Promise<Response> = async () => Response.json({ id: 'c-new' })
 const sources: Array<{ url: string; onmessage: ((event: { data: string }) => void) | null }> = []
 const flush = async (times = 12): Promise<void> => { for (let index = 0; index < times; index++) await new Promise(resolve => setTimeout(resolve, 0)) }
 const byId = (id: string): HTMLElement => doc.getElementById(id) as HTMLElement
@@ -29,6 +34,11 @@ const stream = async (text: string): Promise<void> => {
   await flush()
 }
 const liveReply = (): HTMLElement => doc.querySelector<HTMLElement>('#messages [data-part="reply"]')!
+const message = (): HTMLTextAreaElement => byId('message') as HTMLTextAreaElement
+const send = async (text: string): Promise<void> => { message().value = text; (byId('composer') as HTMLFormElement).requestSubmit(); await flush() }
+const pendingRows = (): HTMLElement[] => [...doc.querySelectorAll<HTMLElement>('#messages .msg.user.pending')]
+const promptOf = (id: string): string | null | undefined => doc.querySelector(`#messages [data-turn="${id}"][data-part="prompt"] .user-message`)?.textContent
+const addTurn = (chat: string, id: string, text: string): void => { chats[chat]!.thread.push(prompt(id, text)); chats[chat]!.jobs.push(job(id, chat, 'done')) }
 
 let rawTop = 0
 const VIEW = 500
@@ -62,8 +72,10 @@ beforeAll(async () => {
     setTimeout(() => { stage.dispatchEvent(new window.Event('scroll')); stage.dispatchEvent(new window.Event('scrollend')) }, 0)
   }) as typeof stage.scrollTo
   Object.defineProperty(globalThis, 'navigator', { configurable: true, value: { userAgent: '', clipboard: { writeText: async () => {} }, serviceWorker: { register: async () => ({}), ready: new Promise(() => {}), addEventListener() {} } } })
-  globalThis.fetch = (async (input: string) => {
+  globalThis.fetch = (async (input: string, init?: RequestInit) => {
     const url = String(input)
+    if (init?.method === 'POST' && url.endsWith('/reply')) return await answerReply()
+    if (init?.method === 'POST' && url === '/api/jobs') return await answerStart()
     if (url === '/api/bots') return Response.json(feed)
     if (url === '/api/chat/home') return Response.json({ ok: true, path: '/work' })
     const chat = new URL(url, 'http://x').searchParams.get('chat')
@@ -114,4 +126,61 @@ test('a reader who scrolls back down is followed again', async () => {
   readerScrolls(bottom())
   await stream(' The wind swept up the streets and rattled along the housetops. '.repeat(8))
   expect(scrollTop()).toBe(bottom())
+})
+
+test('a sent message shows at once, grey and pulsing, and a repaint keeps it while the reply is slow', async () => {
+  await openChat('c-idle')
+  const slow = deferred()
+  answerReply = () => slow.promise
+  await send('Ship it')
+  expect(pendingRows().map(row => row.querySelector('.user-message')?.textContent)).toEqual(['Ship it'])
+  expect(messages().lastElementChild).toBe(pendingRows()[0]!)
+  dispatchEvent(new window.CustomEvent('quiet:bots', { detail: { ...feed, recent: ['shikidan'] } }))
+  await flush()
+  expect(pendingRows().map(row => row.querySelector('.user-message')?.textContent)).toEqual(['Ship it'])
+  addTurn('c-idle', 'turn-2', 'Ship it')
+  slow.resolve(Response.json({ ok: true, id: 'turn-2' }))
+  await flush(20)
+  expect(pendingRows()).toHaveLength(0)
+  expect(promptOf('turn-2')).toBe('Ship it')
+})
+
+test('a failed send drops the pending row, shows the error and gives the text back', async () => {
+  answerReply = async () => Response.json({ error: 'The server is busy' }, { status: 500 })
+  await send('Try this')
+  expect(pendingRows()).toHaveLength(0)
+  expect(doc.querySelector('#messages .chat-error')?.textContent).toBe('The server is busy')
+  expect(message().value).toBe('Try this')
+})
+
+test('a queued send drops the pending row once the queued row shows', async () => {
+  message().value = ''
+  chats['c-idle']!.queue = [{ id: 'q-1', text: 'After this one', queuedAt: 1 }]
+  answerReply = async () => Response.json({ ok: true, queued: true, id: 'q-1' }, { status: 202 })
+  await send('After this one')
+  await flush()
+  expect(pendingRows()).toHaveLength(0)
+  expect([...doc.querySelectorAll('#queued .queued-row .user-message')].map(row => row.textContent)).toEqual(['After this one'])
+})
+
+test('a send refused because the bot is gone drops the pending row', async () => {
+  await openChat('c-gone')
+  answerReply = async () => Response.json({ error: 'This bot is no longer available' }, { status: 409 })
+  await send('Still there?')
+  expect(pendingRows()).toHaveLength(0)
+  expect(byId('chat-notice').hidden).toBe(false)
+})
+
+test('a new chat shows its first message as pending until the chat starts', async () => {
+  byId('new-chat').click()
+  await flush()
+  const slow = deferred()
+  answerStart = () => slow.promise
+  await send('Hello new chat')
+  expect(pendingRows().map(row => row.querySelector('.user-message')?.textContent)).toEqual(['Hello new chat'])
+  chats['c-new'] = { thread: [prompt('c-new', 'Hello new chat')], jobs: [job('c-new', 'c-new', 'running')], running: true }
+  slow.resolve(Response.json({ id: 'c-new' }))
+  await flush(20)
+  expect(pendingRows()).toHaveLength(0)
+  expect(promptOf('c-new')).toBe('Hello new chat')
 })

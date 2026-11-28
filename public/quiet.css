@@ -611,6 +611,9 @@ body[data-live="true"] #agents > .activity-empty, body[data-live="true"] #agents
 .chat { display: grid; gap: 24px; }
 .chat .msg.user { display: flex; justify-content: flex-end; }
 .chat .user-message { margin: 0; padding: 11px 16px; border-radius: 14px 14px 4px 14px; font-size: 15.5px; line-height: 1.5; color: var(--text-strong); }
+.chat .msg.pending .user-message { color: var(--muted); animation: pending 1.4s ease-in-out infinite; }
+@keyframes pending { 50% { opacity: .45; } }
+.chat .msg.pending .u-actions { display: none; }
 .chat .msg.assistant { display: grid; grid-template-columns: 36px minmax(0, 1fr); gap: 16px; align-items: start; }
 .avatar { display: grid; place-items: center; width: 34px; height: 34px; border-radius: var(--r-md); corner-shape: var(--corner); color: var(--accent); box-shadow: var(--raised); }
 .avatar svg { width: 17px; height: 17px; }

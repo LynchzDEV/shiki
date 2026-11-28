@@ -1010,6 +1010,7 @@ function paint(turns: Turn[], project: string | null): void {
     } else if (patchReply(reply, turn)) grew = true
     ordered.push(reply)
   }
+  ordered.push(...messages.querySelectorAll<HTMLElement>(':scope > .pending'))
   const reordered = ordered.some((node, index) => messages.children[index] !== node) || messages.children.length !== ordered.length
   if (reordered) messages.replaceChildren(...ordered)
   if (detail !== null && !detail.link.isConnected) closeDetail(false)
@@ -1225,6 +1226,12 @@ function draftTurn(prompt: string, images: string[]): Turn {
   return { id: 'pending', source: 'user', prompt, text: '', tools: 0, edits: [], steps: [], cards: [], permissions: [], images, thinking: false, started: Date.now(), ended: null, running: true, failed: false, stopped: false, error: '', errorDetail: '', versionOf: null, branchFrom: null }
 }
 
+function pendingRow(prompt: string, images: string[]): HTMLElement {
+  const row = userRow(draftTurn(prompt, images))
+  row.classList.add('pending')
+  return row
+}
+
 function clearEasterEgg(): void {
   easterEggRun?.abort()
   easterEggRun = null
@@ -1247,14 +1254,18 @@ async function sendMessage(prompt: string, images: string[] = []): Promise<void>
   show('conversation')
   stick = true
   if (!root) {
-    messages.replaceChildren(userRow(draftTurn(prompt, images))); setRunning(true); toBottom()
+    const draft = pendingRow(prompt, images)
+    messages.replaceChildren(draft); setRunning(true); toBottom()
     await startChat(prompt, images)
-    if (root) return
+    if (root) { draft.remove(); return }
     setRunning(false)
     messages.replaceChildren(...messages.querySelectorAll('.chat-error'))
     restoreComposer(prompt, images)
     return
   }
+  const pending = pendingRow(prompt, images)
+  messages.append(pending)
+  toBottom()
   const result = await postJson(`/api/jobs/${encodeURIComponent(root)}/reply`, {
     message: prompt,
     ...(images.length > 0 ? { images: images.map(path => ({ path })) } : {}),
@@ -1262,6 +1273,7 @@ async function sendMessage(prompt: string, images: string[] = []): Promise<void>
     ...(stored(`skd.chat.leaf.${root}`) ? { parentTurnId: stored(`skd.chat.leaf.${root}`) } : {}),
     ...(pendingFrom === null ? {} : { from: pendingFrom }),
   })
+  if (!result.ok) pending.remove()
   if (!result.ok && result.status === 409 && result.data.error === BOT_GONE) {
     refusedChat = root
     refusedDraft = { text: prompt, images }
@@ -1274,6 +1286,7 @@ async function sendMessage(prompt: string, images: string[] = []): Promise<void>
   if (result.status !== 202 && typeof result.data.id === 'string') storeLeaf(result.data.id)
   if (result.status !== 202) setRunning(true)
   await refresh()
+  pending.remove()
   toBottom()
 }
 
