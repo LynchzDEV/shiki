@@ -19,13 +19,13 @@ const bot = (id: string, name: string, kind: string, look: [string, string], ext
 const BOTS = [
   bot('shikidan', 'Shiki', 'general', ['mochi', 'lilac'], { roles: ['admin', 'biz', 'po', 'dev'], model: null, power: 'full', ownerId: 'system', tools: { read: true, edit: true, web: true } }),
   bot('biz-preset', 'Biz preset', 'preset', ['ofuda', 'sakura'], { roles: ['admin', 'biz'], allowedModels: ['sonnet', 'opus'], instructions: 'Act as a tough, fair buyer.', canAsk: ['super-dev'], tools: { read: false, edit: false, web: true } }),
-  bot('dev-builder', 'Dev builder', 'preset', ['kitsune', 'lilac'], { engine: 'codex', model: 'gpt-5.6-sol', power: 'full', tools: { read: true, edit: true, web: false }, projects: ['/work/army'] }),
-  bot('po-preset', 'PO preset', 'preset', ['ofuda', 'lilac'], { roles: ['admin', 'po'], power: 'read', tools: { read: true, edit: false, web: false }, projects: ['/work/kchat'] }),
-  bot('super-dev', 'Super Dev', 'general', ['hoshi', 'lilac'], { roles: ['admin', 'biz', 'po', 'dev'], model: 'opus', power: 'read', tools: { read: true, edit: false, web: false }, projects: ['/work/kchat'] }),
+  bot('dev-builder', 'Dev builder', 'preset', ['kitsune', 'lilac'], { engine: 'codex', model: 'gpt-5.6-sol', power: 'full', tools: { read: true, edit: true, web: false }, projects: ['proj-army'], projectNames: ['Army'] }),
+  bot('po-preset', 'PO preset', 'preset', ['ofuda', 'lilac'], { roles: ['admin', 'po'], power: 'read', tools: { read: true, edit: false, web: false }, projects: ['proj-kchat'], projectNames: ['KChat'] }),
+  bot('super-dev', 'Super Dev', 'general', ['hoshi', 'lilac'], { roles: ['admin', 'biz', 'po', 'dev'], model: 'opus', power: 'read', tools: { read: true, edit: false, web: false }, projects: ['proj-kchat'], projectNames: ['KChat'] }),
   bot('market', 'Market research', 'general', ['kumo', 'sky'], { roles: ['admin', 'biz', 'po'], engine: 'glm', model: 'glm-5.3[1m]', tools: { read: false, edit: false, web: true } }),
-  bot('release-captain', 'Release captain', 'personal', ['tama', 'lilac'], { presetId: 'dev-builder', roles: [], engine: 'codex', model: 'gpt-5.6-sol', power: 'full', tools: { read: true, edit: true, web: false }, projects: ['/work/army'] }),
-  bot('docs-gardener', 'Docs gardener', 'personal', ['mochi', 'mint'], { presetId: 'po-preset', roles: [], power: 'read', instructions: 'Tidy the docs.', model: 'opus', tools: { read: true, edit: false, web: false }, projects: ['/work/kchat'] }),
-  bot('po-notes', 'PO notes', 'personal', ['kumo', 'paper'], { presetId: 'po-preset', roles: [], power: 'read', tools: { read: true, edit: false, web: false }, projects: ['/work/kchat'] }),
+  bot('release-captain', 'Release captain', 'personal', ['tama', 'lilac'], { presetId: 'dev-builder', roles: [], engine: 'codex', model: 'gpt-5.6-sol', power: 'full', tools: { read: true, edit: true, web: false }, projects: ['proj-army'], projectNames: ['Army'] }),
+  bot('docs-gardener', 'Docs gardener', 'personal', ['mochi', 'mint'], { presetId: 'po-preset', roles: [], power: 'read', instructions: 'Tidy the docs.', model: 'opus', tools: { read: true, edit: false, web: false }, projects: ['proj-kchat'], projectNames: ['KChat'] }),
+  bot('po-notes', 'PO notes', 'personal', ['kumo', 'paper'], { presetId: 'po-preset', roles: [], power: 'read', tools: { read: true, edit: false, web: false }, projects: ['proj-kchat'], projectNames: ['KChat'] }),
   bot('hidden', 'Hidden helper', 'preset', ['tama', 'mint'], { usable: false }),
 ]
 const chat = (id: string, botId: string): Json => ({ kind: 'chat', id, title: id, updatedAt: 1, project: null, bot: botId, running: false, agents: [] })
@@ -172,7 +172,7 @@ test('sections list bots by kind', () => {
   expect([...rowOf('Super Dev').querySelectorAll('.bots-role')].map(chip => chip.textContent)).toEqual(['Biz', 'PO', 'Dev'])
   expect(rowOf('Super Dev').querySelector('.bots-meta')?.textContent).toBe('')
   expect([...rowOf('Shiki').querySelectorAll('.bots-role')].map(chip => chip.textContent)).toEqual(['Biz', 'PO', 'Dev'])
-  expect(rowOf('Docs gardener').querySelector('.bots-meta')?.textContent).toBe('kchat · 3 chats')
+  expect(rowOf('Docs gardener').querySelector('.bots-meta')?.textContent).toBe('KChat · 3 chats')
   expect(rowOf('Docs gardener').querySelectorAll('.bots-role')).toHaveLength(0)
   expect([...rowOf('Docs gardener').querySelectorAll('.bots-actions button')].map(button => button.textContent || button.getAttribute('aria-label'))).toEqual(['Edit', 'Chat', 'More for Docs gardener'])
   expect([...rowOf('Biz preset').querySelectorAll('.bots-actions button')].map(button => button.textContent || button.getAttribute('aria-label'))).toEqual(['Use preset', 'Chat', 'More for Biz preset'])
@@ -191,11 +191,11 @@ test('the Bots footer row shows as current while Bots or bot settings is open', 
   expect(byId('open-bots').getAttribute('aria-current')).toBeNull()
 })
 
-test('a Talk-only personal bot lists no projects in its row', async () => {
-  bots = [...BOTS, bot('po-talk', 'PO chatter', 'personal', ['kumo', 'mint'], { presetId: 'po-preset', roles: [], projects: ['/work/kchat'], tools: { read: false, edit: false, web: true } })]
+test('a Reads files row names its projects; a Talk-only personal bot lists none', async () => {
+  bots = [...BOTS, bot('po-talk', 'PO chatter', 'personal', ['kumo', 'mint'], { presetId: 'po-preset', roles: [], projects: ['proj-kchat'], projectNames: ['KChat'], tools: { read: false, edit: false, web: true } })]
   await openBots()
   expect(rowOf('PO chatter').querySelector('.bots-meta')?.textContent).toBe('')
-  expect(rowOf('PO notes').querySelector('.bots-meta')?.textContent).toBe('kchat')
+  expect(rowOf('PO notes').querySelector('.bots-meta')?.textContent).toBe('KChat')
 })
 
 test('an empty section stays hidden while searching', async () => {
@@ -373,6 +373,7 @@ test('a preset that allows no list of models gives the new bot its own model, re
   expect(fixed.textContent).toBe('Claude · sonnet')
   expect(fixed.closest('.bot-new-model')?.hasAttribute('data-locked')).toBe(true)
   expect(byId('bot-new-locked').textContent).toContain('Set by PO preset')
+  expect([...byId('bot-new-locked').querySelectorAll('dt, dd')].map(cell => cell.textContent).slice(2, 4)).toEqual(['Projects', 'KChat'])
   type(nameField(), 'PO helper')
   create().click()
   await flush()

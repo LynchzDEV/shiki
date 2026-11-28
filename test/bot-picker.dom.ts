@@ -12,10 +12,11 @@ const { window } = new JSDOM(`<body>${body}</body>`, { url: 'http://127.0.0.1:77
 const doc = window.document
 const quiet = await Bun.file(join(import.meta.dir, '../public/quiet.css')).text()
 
-type Fixture = { id: string; name: string; kind: string; look: [string, string]; engine: string; model: string | null; power: string; projects?: string[]; web?: boolean; presetId?: string; canAsk?: string[]; instructions?: string; usable?: boolean }
+type Fixture = { id: string; name: string; kind: string; look: [string, string]; engine: string; model: string | null; power: string; projects?: string[]; hasRepos?: boolean; web?: boolean; presetId?: string; canAsk?: string[]; instructions?: string; usable?: boolean }
 const bot = (fixture: Fixture) => ({
   id: fixture.id, name: fixture.name, description: `${fixture.name} helps`, kind: fixture.kind, ownerId: 'owner', presetId: fixture.presetId ?? null, look: { kind: fixture.look[0], palette: fixture.look[1] },
   engine: fixture.engine, model: fixture.model, allowedModels: [], instructions: fixture.instructions ?? '', starters: [], tools: { read: false, edit: false, web: fixture.web ?? false }, projects: fixture.projects ?? [],
+  projectNames: (fixture.projects ?? []).map(path => path.split('/').pop()!.toUpperCase()), hasRepos: fixture.hasRepos ?? (fixture.projects ?? []).length > 0,
   roles: ['admin'], canAsk: fixture.canAsk ?? [], limits: { maxRunMinutes: 5, answersPerDay: 0, generalAsks: 3 }, power: fixture.power, usable: fixture.usable ?? true, unavailable: null,
 })
 const bots = [
@@ -184,7 +185,7 @@ test('search filters every group and Enter picks the first match', () => {
   expect(current).toHaveLength(1)
   expect(byId('bot-list').querySelectorAll('.bot-check use')).toHaveLength(1)
   expect(current[0]!.previousElementSibling?.textContent).toBe('Recent')
-  expect(rowOf('Dev builder').querySelector('.bot-line')?.textContent).toBe('Codex gpt-5.6-sol · army, kchat')
+  expect(rowOf('Dev builder').querySelector('.bot-line')?.textContent).toBe('Codex gpt-5.6-sol · ARMY, KCHAT')
   expect(rowOf('Biz grill bot').querySelector('.bot-line')?.textContent).toBe('Claude sonnet · from Biz preset')
   expect(rowOf('Shiki').querySelector('.bot-line')?.textContent).toBe('Shiki helps')
   expect(rowOf('Market research').querySelector('.bot-line')?.textContent).toBe('GLM glm-5.3[1m] · web')
@@ -553,4 +554,27 @@ test('no bot gets a project tag, and no chat start sends a project', async () =>
   }
   served = feed
   sendBots(feed)
+})
+
+test("the detail card names the bot's projects", () => {
+  chip().click()
+  rowOf('Super Dev').dispatchEvent(new window.MouseEvent('mouseover', { bubbles: true }))
+  const facts = [...byId('bot-card').querySelectorAll('.bot-card-facts > *')].map(node => node.textContent)
+  expect(facts.slice(2, 4)).toEqual(['Projects', 'KCHAT, ARMY'])
+  key(search(), 'Escape')
+})
+
+test('a bot whose repos are all gone has no project of its own, so it waits for Chat home', async () => {
+  const goneRepos = bot({ id: 'gone-repos', name: 'Gone repos', kind: 'preset', look: ['tama', 'mint'], engine: 'claude', model: 'sonnet', power: 'read', projects: ['/work/old'], hasRepos: false })
+  chatHome = () => Response.json({ ok: false, reason: 'none' })
+  sendBots({ ...feed, bots: [...bots, goneRepos] })
+  newChat()
+  chip().click()
+  rowOf('Gone repos').click()
+  const before = posts.length
+  await submit('Hello there')
+  expect(posts.slice(before).filter(post => post.url === '/api/jobs')).toHaveLength(0)
+  expect(doc.querySelector('#messages .chat-error')?.firstChild?.textContent).toBe('Set your projects folder in Chat home first.')
+  sendBots(feed)
+  chatHome = HOME_SET
 })

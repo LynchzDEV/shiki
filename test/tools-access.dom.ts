@@ -19,19 +19,23 @@ const bot = (id: string, name: string, kind: string, look: [string, string], ext
 })
 const BOTS = [
   bot('shikidan', 'Shikidan', 'preset', ['mochi', 'lilac'], { model: null, power: 'full', ownerId: 'system', tools: { read: true, edit: true, web: true } }),
-  bot('biz-preset', 'Biz research', 'preset', ['kumo', 'mint'], { roles: ['admin', 'biz'], tools: { read: true, edit: false, web: true }, projects: ['/work/eiz', '/work/kchat'], power: 'read' }),
+  bot('biz-preset', 'Biz research', 'preset', ['kumo', 'mint'], { roles: ['admin', 'biz'], tools: { read: true, edit: false, web: true }, projects: ['proj-eiz', 'proj-kchat'], projectNames: ['EizMind', 'KChat'], power: 'read' }),
   bot('market', 'Market news', 'general', ['kumo', 'sky'], { roles: ['admin', 'biz', 'po'], tools: { read: false, edit: false, web: true } }),
-  bot('super-dev', 'Super Dev', 'general', ['hoshi', 'lilac'], { roles: ['admin', 'biz', 'po', 'dev'], tools: { read: true, edit: false, web: false }, projects: ['/work/kchat'], power: 'read' }),
-  bot('grill', 'Biz grill bot', 'personal', ['kitsune', 'peach'], { presetId: 'biz-preset', roles: [], tools: { read: true, edit: false, web: true }, projects: ['/work/eiz', '/work/kchat'], power: 'read' }),
+  bot('super-dev', 'Super Dev', 'general', ['hoshi', 'lilac'], { roles: ['admin', 'biz', 'po', 'dev'], tools: { read: true, edit: false, web: false }, projects: ['proj-kchat'], projectNames: ['KChat'], power: 'read' }),
+  bot('grill', 'Biz grill bot', 'personal', ['kitsune', 'peach'], { presetId: 'biz-preset', roles: [], tools: { read: true, edit: false, web: true }, projects: ['proj-eiz', 'proj-kchat'], projectNames: ['EizMind', 'KChat'], power: 'read' }),
   bot('orphan', 'Old pricing', 'personal', ['mochi', 'paper'], { presetId: 'gone', roles: [], tools: { read: true, edit: false, web: true }, usable: false, unavailable: 'This bot is no longer available' }),
 ]
 const START_POLICY = {
-  biz: { read: 'allowed', edit: 'off', web: 'allowed', readProjects: ['/work/eiz', '/work/kchat'] },
-  po: { read: 'allowed', edit: 'off', web: 'allowed', readProjects: ['/work/kchat', '/elsewhere/legacy'] },
+  biz: { read: 'allowed', edit: 'off', web: 'allowed', readProjects: ['proj-eiz', 'proj-kchat'] },
+  po: { read: 'allowed', edit: 'off', web: 'allowed', readProjects: ['proj-kchat', 'proj-gone'] },
   dev: { read: 'allowed', edit: 'off', web: 'allowed', readProjects: [], terminal: 'off' },
 }
 
+const project = (folder: string, name: string): Json => ({ id: `proj-${folder}`, name, description: `${name} code`, repos: [`/work/${folder}`], missing: [], bots: [], roles: [] })
+const PROJECTS = [project('army', 'Army'), project('eiz', 'EizMind'), project('kchat', 'KChat')]
+
 type Sent = { method: string; url: string; body: Json }
+let projects: Json[] = PROJECTS
 let policy: Json = structuredClone(START_POLICY)
 let policyReply: ((sent: Json) => Response) | null = null
 let policyLoads = true
@@ -113,7 +117,7 @@ beforeAll(async () => {
     if (url.startsWith('/api/bots/')) return Response.json({ bot: BOTS.find(entry => entry.id === decodeURIComponent(url.slice('/api/bots/'.length))) })
     if (url === '/api/providers') return Response.json({ providers: [{ id: 'claude', name: 'Claude', models: ['sonnet', 'opus'], signedIn: true }] })
     if (url === '/api/chat/home') return Response.json({ ok: true, path: '/work' })
-    if (url.startsWith('/api/queue/folder')) return Response.json({ path: '/work', isRepo: false, repos: ['army', 'eiz', 'kchat'], skipped: 0 })
+    if (url === '/api/projects') return Response.json({ projects })
     if (url === '/api/history') return Response.json({ items: [] })
     if (url === '/api/roster') return Response.json({ pinned: [], terminals: [] })
     if (url.includes('/queue')) return Response.json({ items: [] })
@@ -130,6 +134,7 @@ beforeAll(async () => {
 
 beforeEach(async () => {
   policy = structuredClone(START_POLICY)
+  projects = PROJECTS
   policyReply = null
   policyLoads = true
   botsLoad = true
@@ -292,33 +297,43 @@ test('nothing is editable before the policy loads', async () => {
   expect(policyPuts()).toEqual([])
 })
 
-test('the picker keeps a stored project that isn\'t in the folder list', async () => {
-  const pending = hold(url => url.startsWith('/api/queue/folder'))
-  await show()
+test('the picker lists every project by name and keeps a granted id the list no longer has', async () => {
   cell('po', 'read').click()
-  expect(boxes()).toEqual([['kchat', 'true'], ['legacy', 'true']])
-  expect(doc.activeElement?.getAttribute('data-path')).toBe('/work/kchat')
-  await releaseAll(pending)
-  expect(boxes()).toEqual([['army', 'false'], ['eiz', 'false'], ['kchat', 'true'], ['legacy', 'true']])
-  expect(doc.activeElement?.getAttribute('data-path')).toBe('/work/kchat')
-  menu()!.querySelector<HTMLElement>('[data-path="/work/army"]')!.click()
+  expect(boxes()).toEqual([['Army', 'false'], ['EizMind', 'false'], ['KChat', 'true'], ['proj-gone', 'true']])
+  expect(doc.activeElement?.getAttribute('data-project')).toBe('proj-army')
+  menu()!.querySelector<HTMLElement>('[data-project="proj-army"]')!.click()
   await flush()
-  expect(policyPuts()).toEqual([{ role: 'po', readProjects: ['/work/kchat', '/elsewhere/legacy', '/work/army'] }])
-  expect(boxes()).toEqual([['army', 'true'], ['eiz', 'false'], ['kchat', 'true'], ['legacy', 'true']])
+  expect(policyPuts()).toEqual([{ role: 'po', readProjects: ['proj-kchat', 'proj-gone', 'proj-army'] }])
+  expect(boxes()).toEqual([['Army', 'true'], ['EizMind', 'false'], ['KChat', 'true'], ['proj-gone', 'true']])
+})
+
+test('the picker shows no paths', async () => {
+  cell('biz', 'read').click()
+  const items = [...menu()!.querySelectorAll<HTMLElement>('[role="menuitemcheckbox"]')]
+  expect(items.map(item => item.title)).toEqual(['Army code', 'EizMind code', 'KChat code'])
+  expect(menu()!.textContent).not.toContain('/work')
+  expect(screen().querySelector('.ta-matrix')!.textContent).not.toContain('/work')
+})
+
+test('with no projects the picker says where to make them', async () => {
+  projects = []
+  await show()
+  cell('dev', 'read').click()
+  expect(menu()!.querySelector('.ta-picker-empty')?.textContent).toBe('No projects yet. Make them in a bot’s settings.')
 })
 
 test('two quick project changes both land', async () => {
   const pending = hold((url, method) => url === '/api/policy' && method === 'PUT')
   cell('biz', 'read').click()
-  menu()!.querySelector<HTMLElement>('[data-path="/work/army"]')!.click()
-  menu()!.querySelector<HTMLElement>('[data-path="/work/eiz"]')!.click()
+  menu()!.querySelector<HTMLElement>('[data-project="proj-army"]')!.click()
+  menu()!.querySelector<HTMLElement>('[data-project="proj-eiz"]')!.click()
   await flush()
   expect(pending.length).toBe(1)
   await releaseAll(pending)
-  expect(policyPuts()).toEqual([{ role: 'biz', readProjects: ['/work/eiz', '/work/kchat', '/work/army'] }, { role: 'biz', readProjects: ['/work/kchat', '/work/army'] }])
-  expect((policy.biz as Json).readProjects).toEqual(['/work/kchat', '/work/army'])
-  expect(boxes()).toEqual([['army', 'true'], ['eiz', 'false'], ['kchat', 'true']])
-  expect([...cell('biz', 'read').querySelectorAll('.ta-project')].map(entry => entry.textContent)).toEqual(['kchat', 'army'])
+  expect(policyPuts()).toEqual([{ role: 'biz', readProjects: ['proj-eiz', 'proj-kchat', 'proj-army'] }, { role: 'biz', readProjects: ['proj-kchat', 'proj-army'] }])
+  expect((policy.biz as Json).readProjects).toEqual(['proj-kchat', 'proj-army'])
+  expect(boxes()).toEqual([['Army', 'true'], ['EizMind', 'false'], ['KChat', 'true']])
+  expect([...cell('biz', 'read').querySelectorAll('.ta-project')].map(entry => entry.textContent)).toEqual(['KChat', 'Army'])
 })
 
 test('the Admin column is Always and not clickable', () => {
@@ -406,29 +421,29 @@ test('undoing a terminal turn-off asks first', async () => {
   expect(byId('ta-toast').hidden).toBe(true)
 })
 
-test('Read projects lists the role\'s projects and saves the picked set', async () => {
-  expect([...cell('biz', 'read').querySelectorAll('.ta-project')].map(pill => pill.textContent)).toEqual(['eiz', 'kchat'])
-  expect([...cell('po', 'read').querySelectorAll('.ta-project')].map(pill => pill.textContent)).toEqual(['kchat', 'legacy'])
+test('Read projects lists the role\'s project names and saves the picked ids', async () => {
+  expect([...cell('biz', 'read').querySelectorAll('.ta-project')].map(pill => pill.textContent)).toEqual(['EizMind', 'KChat'])
+  expect([...cell('po', 'read').querySelectorAll('.ta-project')].map(pill => pill.textContent)).toEqual(['KChat', 'proj-gone'])
   expect(cell('dev', 'read').textContent).toBe('None')
   expect(cell('dev', 'read').title).toBe('None: the role can’t read any project.')
   cell('po', 'read').click()
   const picker = menu()!
   expect(picker.querySelector('.ta-picker-title')?.textContent).toBe('Pick which projects the role may read.')
   const boxes = (): HTMLElement[] => [...menu()!.querySelectorAll<HTMLElement>('[role="menuitemcheckbox"]')]
-  expect(boxes().map(entry => [entry.textContent, entry.getAttribute('aria-checked')])).toEqual([['army', 'false'], ['eiz', 'false'], ['kchat', 'true'], ['legacy', 'true']])
+  expect(boxes().map(entry => [entry.textContent, entry.getAttribute('aria-checked')])).toEqual([['Army', 'false'], ['EizMind', 'false'], ['KChat', 'true'], ['proj-gone', 'true']])
   expect(picker.querySelector('[role="menuitemradio"]')).toBeNull()
   boxes()[1]!.click()
   await flush()
-  expect(policyPuts()).toEqual([{ role: 'po', readProjects: ['/work/kchat', '/elsewhere/legacy', '/work/eiz'] }])
+  expect(policyPuts()).toEqual([{ role: 'po', readProjects: ['proj-kchat', 'proj-gone', 'proj-eiz'] }])
   expect(menu()).not.toBeNull()
   expect(boxes()[1]!.getAttribute('aria-checked')).toBe('true')
   boxes()[3]!.click()
   await flush()
-  expect(policyPuts()[1]).toEqual({ role: 'po', readProjects: ['/work/kchat', '/work/eiz'] })
-  expect(boxes().map(entry => entry.textContent)).toEqual(['army', 'eiz', 'kchat', 'legacy'])
+  expect(policyPuts()[1]).toEqual({ role: 'po', readProjects: ['proj-kchat', 'proj-eiz'] })
+  expect(boxes().map(entry => entry.textContent)).toEqual(['Army', 'EizMind', 'KChat', 'proj-gone'])
   key(boxes()[0]!, 'Escape')
   expect(menu()).toBeNull()
-  expect([...cell('po', 'read').querySelectorAll('.ta-project')].map(pill => pill.textContent)).toEqual(['kchat', 'eiz'])
+  expect([...cell('po', 'read').querySelectorAll('.ta-project')].map(pill => pill.textContent)).toEqual(['KChat', 'EizMind'])
   expect(policyPuts().every(put => !('tool' in put))).toBe(true)
 })
 

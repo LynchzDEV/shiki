@@ -1,4 +1,4 @@
-import { POWER, basename, icon, readFeed, readableProjects, spirit, tag, type BotLook, type BotsFeed, type PickerBot } from './bot-picker'
+import { POWER, icon, readFeed, readableProjects, spirit, tag, type BotLook, type BotsFeed, type PickerBot } from './bot-picker'
 import { personalModels } from './bot-fields'
 import { PHONE_QUERY, getJson, providerName, readArray } from './shared'
 import { startChat } from './sidebar'
@@ -162,7 +162,7 @@ function newBotDialog(onCreated: (id: string) => void) {
     const asks = (copy ?? preset).canAsk.flatMap(id => listed().filter(bot => bot.id === id))
     $('bot-new-ask').replaceChildren(...(asks.length === 0 ? ['None'] : asks.flatMap(bot => [spirit(bot.look, 20), bot.name])))
     const tools = [POWER[preset.power].label, ...(preset.tools.web ? ['Web'] : [])].join(', ')
-    const projects = preset.projects.map(basename).join(', ')
+    const projects = preset.projectNames.join(', ')
     const facts: Array<[string, string]> = [['Tools', tools], ['Projects', projects || 'None'], ['AI family', engineName(preset.engine)], ['Visible to', 'Only you']]
     dialog.querySelector('.bot-new-why')!.textContent = `Set by ${preset.name}`
     dialog.querySelector('.bot-new-locked dl')!.replaceChildren(...facts.flatMap(([term, value]) => [tag('dt', '', term), tag('dd', '', value)]))
@@ -290,7 +290,7 @@ export function initBotsScreen(): void {
   const roleName = (id: string): string => ROLES.find(([key]) => key === id)?.[1] ?? id
 
   function meta(bot: PickerBot): string {
-    const projects = readableProjects(bot).map(basename).join(', ')
+    const projects = readableProjects(bot).join(', ')
     if (bot.kind === 'personal') return [projects, chatsOf(bot.id) > 0 ? plural(chatsOf(bot.id), 'chat') : ''].filter(Boolean).join(' · ')
     if (bot.kind !== 'preset') return ''
     const made = madeFrom(bot.id).length

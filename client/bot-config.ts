@@ -496,7 +496,7 @@ function turnOffBlocked(roles: string[]): void {
 }
 
 function aiLine(bot: PickerBot): string {
-  const reach = bot.power === 'full' ? POWER.full.label : bot.power === 'read' ? `Reads ${bot.projects.flatMap(projectId => projectOf(projectId)?.name ?? []).join(', ')}` : bot.tools.web ? 'Web search' : POWER.talk.label
+  const reach = bot.power === 'full' ? POWER.full.label : bot.power === 'read' ? `Reads ${bot.projectNames.join(', ')}` : bot.tools.web ? 'Web search' : POWER.talk.label
   return [provider(bot.engine).name, bot.model, reach].filter(Boolean).join(' · ')
 }
 

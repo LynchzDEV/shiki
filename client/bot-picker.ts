@@ -4,7 +4,7 @@ import { PHONE_QUERY, getJson, providerName, readArray, terminalEngineName, type
 export type Power = 'talk' | 'read' | 'full'
 export type BotLook = { kind: string; palette: string }
 export type BotTools = { read: boolean; edit: boolean; web: boolean }
-export type PickerBot = { id: string; name: string; description: string; kind: string; presetId: string | null; look: BotLook; engine: string; model: string | null; allowedModels: string[]; projects: string[]; missingProjects?: string[]; tools: BotTools; web: boolean; roles: string[]; canAsk: string[]; botsCanAsk: boolean; instructions: string; power: Power; usable: boolean; unavailable: string | null }
+export type PickerBot = { id: string; name: string; description: string; kind: string; presetId: string | null; look: BotLook; engine: string; model: string | null; allowedModels: string[]; projects: string[]; projectNames: string[]; hasRepos: boolean; missingProjects?: string[]; tools: BotTools; web: boolean; roles: string[]; canAsk: string[]; botsCanAsk: boolean; instructions: string; power: Power; usable: boolean; unavailable: string | null }
 export type RemovedBot = { id: string; name: string; look: BotLook; removedAt?: string }
 export type BotsFeed = { bots: PickerBot[]; recent: string[]; lastBotId: string | null; removed: RemovedBot[] }
 export type BotGroup = { label: string; bots: PickerBot[] }
@@ -43,7 +43,7 @@ export function readFeed(payload: unknown): BotsFeed | null {
     if (typeof bot.id !== 'string' || typeof bot.name !== 'string' || look === null) return []
     const power = bot.power === 'full' || bot.power === 'read' ? bot.power : 'talk'
     const tools = bot.tools as JsonRecord | undefined
-    return [{ id: bot.id, name: bot.name, description: text(bot.description), kind: text(bot.kind), presetId: typeof bot.presetId === 'string' ? bot.presetId : null, look, engine: text(bot.engine), model: typeof bot.model === 'string' ? bot.model : null, allowedModels: strings(bot.allowedModels), projects: strings(bot.projects), missingProjects: strings(bot.missingProjects), tools: { read: tools?.read === true, edit: tools?.edit === true, web: tools?.web === true }, web: tools?.web === true, roles: strings(bot.roles), canAsk: strings(bot.canAsk), botsCanAsk: takesQuestions(text(bot.kind), bot.botsCanAsk), instructions: text(bot.instructions), power, usable: bot.usable === true, unavailable: typeof bot.unavailable === 'string' ? bot.unavailable : null }]
+    return [{ id: bot.id, name: bot.name, description: text(bot.description), kind: text(bot.kind), presetId: typeof bot.presetId === 'string' ? bot.presetId : null, look, engine: text(bot.engine), model: typeof bot.model === 'string' ? bot.model : null, allowedModels: strings(bot.allowedModels), projects: strings(bot.projects), projectNames: strings(bot.projectNames), hasRepos: bot.hasRepos === true, missingProjects: strings(bot.missingProjects), tools: { read: tools?.read === true, edit: tools?.edit === true, web: tools?.web === true }, web: tools?.web === true, roles: strings(bot.roles), canAsk: strings(bot.canAsk), botsCanAsk: takesQuestions(text(bot.kind), bot.botsCanAsk), instructions: text(bot.instructions), power, usable: bot.usable === true, unavailable: typeof bot.unavailable === 'string' ? bot.unavailable : null }]
   })
   const removed = readArray(data.removed).flatMap((bot): RemovedBot[] => {
     const look = lookOf(bot.look)
@@ -68,14 +68,14 @@ export function pickerGroups(feed: BotsFeed, query: string): BotGroup[] {
 
 const presetOf = (bot: PickerBot, feed: BotsFeed): PickerBot | undefined => bot.kind === 'personal' ? feed.bots.find(entry => entry.id === bot.presetId) : undefined
 
-export const readableProjects = (bot: PickerBot): string[] => bot.power === 'talk' ? [] : bot.projects
+export const readableProjects = (bot: PickerBot): string[] => bot.power === 'talk' ? [] : bot.projectNames
 
 export function botLine(bot: PickerBot, feed: BotsFeed, provider: (engine: string) => string): string {
   const builtIn = bot.id === SHIKIDAN_BOT_ID
   const ai = builtIn ? '' : [provider(bot.engine), bot.model].filter(Boolean).join(' ')
   const preset = presetOf(bot, feed)
   const projects = readableProjects(bot)
-  const where = projects.length > 0 ? projects.map(basename).join(', ') : preset ? `from ${preset.name}` : ''
+  const where = projects.length > 0 ? projects.join(', ') : preset ? `from ${preset.name}` : ''
   if (builtIn && where === '') return bot.description
   return [ai, where, bot.web ? 'web' : ''].filter(part => part !== '').join(' · ')
 }
@@ -107,7 +107,7 @@ export function botCardParts(bot: PickerBot, feed: BotsFeed, provider: (engine: 
   power.append(tag('strong', '', POWER[bot.power].label), tag('span', '', POWER[bot.power].rule))
   const facts = tag('dl', 'bot-card-facts')
   const asks = bot.canAsk.flatMap(id => feed.bots.filter(entry => entry.id === id).map(entry => entry.name))
-  const rows: Array<[string, string]> = [['AI', [provider(bot.engine), bot.model].filter(Boolean).join(' · ')], ['Projects', readableProjects(bot).map(basename).join(', ') || 'None'], ['Can ask', asks.join(', ') || 'None']]
+  const rows: Array<[string, string]> = [['AI', [provider(bot.engine), bot.model].filter(Boolean).join(' · ')], ['Projects', readableProjects(bot).join(', ') || 'None'], ['Can ask', asks.join(', ') || 'None']]
   for (const [label, value] of rows) if (label !== 'Projects' || bot.id !== SHIKIDAN_BOT_ID) facts.append(tag('dt', '', label), tag('dd', '', value))
   const said = bot.instructions.trim()
   return [head, power, facts, ...(said === '' ? [] : [tag('p', 'bot-card-said', `“${said}”`)])]
@@ -396,7 +396,7 @@ export function initBotPicker(): void {
   addEventListener('quiet:collect-bot', (event) => {
     const ask = (event as CustomEvent<BotAsk>).detail
     const bot = inChat ? undefined : pickedBot()
-    if (bot) ask.bot = { id: bot.id, engine: bot.engine, ownProject: bot.id !== SHIKIDAN_BOT_ID && bot.projects.some(project => !bot.missingProjects?.includes(project)) }
+    if (bot) ask.bot = { id: bot.id, engine: bot.engine, ownProject: bot.id !== SHIKIDAN_BOT_ID && bot.hasRepos }
     ask.pending = !inChat && feed === null && !failed
   })
   addEventListener('quiet:new-chat', () => {

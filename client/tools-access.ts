@@ -1,6 +1,7 @@
 import { plural, strings } from './bot-fields'
-import { basename, icon, readFeed, spirit, tag, type PickerBot } from './bot-picker'
-import { PHONE_QUERY, getJson, putJson, readRecord, reposIn, type ApiResult, type JsonRecord } from './shared'
+import { icon, readFeed, spirit, tag, type PickerBot } from './bot-picker'
+import { readProjectList, type ProjectInfo } from './projects-dialog'
+import { PHONE_QUERY, getJson, putJson, readRecord, type ApiResult, type JsonRecord } from './shared'
 
 type Access = 'allowed' | 'ask' | 'off'
 type Member = 'biz' | 'po' | 'dev'
@@ -53,7 +54,7 @@ const phone = matchMedia(PHONE_QUERY)
 
 let policy: JsonRecord = {}
 let feed: PickerBot[] = []
-let repos: string[] = []
+let projects: ProjectInfo[] = []
 let tab: Tab = 'role'
 let landing: Tab | null = null
 let phoneRole: Role = 'biz'
@@ -61,7 +62,6 @@ let open: Open | null = null
 let shownProjects: string[] = []
 let loading = 0
 let status: Status = 'loading'
-let scanning = false
 let undoTimer = 0
 let undoLeft = 0
 let undoStarted = 0
@@ -91,6 +91,7 @@ function button(className: string, run: () => void, ...children: Array<Node | st
 const toolOf = (id: string): Tool => TOOLS.find(tool => tool.id === id)!
 const rolePolicy = (role: Member): JsonRecord => readRecord(policy[role])
 const readProjects = (role: Member): string[] => strings(rolePolicy(role).readProjects)
+const projectName = (id: string): string => projects.find(project => project.id === id)?.name ?? id
 const accessOf = (role: Member, tool: string): Access => {
   const value = rolePolicy(role)[tool]
   return value === 'allowed' || value === 'ask' ? value : 'off'
@@ -132,9 +133,9 @@ function cellElement(role: Role, tool: Tool): HTMLElement {
     element.title = spec.why
     element.setAttribute('aria-disabled', 'true')
   } else if (spec.kind === 'projects') {
-    const projects = readProjects(role as Member)
-    element = el('button', 'ta-projects', ...(projects.length === 0 ? [el('span', 'ta-chip', 'None')] : projects.map(path => el('span', 'ta-project', svg('folder-icon'), basename(path)))))
-    if (projects.length === 0) element.title = NO_PROJECTS
+    const granted = readProjects(role as Member)
+    element = el('button', 'ta-projects', ...(granted.length === 0 ? [el('span', 'ta-chip', 'None')] : granted.map(id => el('span', 'ta-project', svg('folder-icon'), projectName(id)))))
+    if (granted.length === 0) element.title = NO_PROJECTS
   } else element = chip('button', accessOf(role as Member, tool.id))
   element.dataset.cell = key
   if (opens(spec)) {
@@ -204,8 +205,8 @@ function phoneMatrix(): HTMLElement[] {
 
 function phoneChip(role: Role, tool: Tool, desk: HTMLElement): HTMLElement {
   if (role === 'admin' || tool.id !== 'read') return chip('span', (desk.dataset.state ?? 'off') as Access | 'always')
-  const projects = readProjects(role)
-  return projects.length === 0 ? chip('span', 'off', 'None') : chip('span', 'allowed', projects.map(basename).join(', '), 'folder-icon')
+  const granted = readProjects(role)
+  return granted.length === 0 ? chip('span', 'off', 'None') : chip('span', 'allowed', granted.map(projectName).join(', '), 'folder-icon')
 }
 
 function connectorCard(name: string): HTMLElement {
@@ -305,17 +306,17 @@ function choiceMenu(at: Open, choices: Access[]): HTMLElement {
 
 function projectPicker(at: Open): HTMLElement {
   const chosen = readProjects(at.role)
-  const candidates = [...new Set([...repos, ...shownProjects, ...chosen])].sort((a, b) => basename(a).localeCompare(basename(b)))
-  const items = candidates.map(path => {
-    const on = chosen.includes(path)
-    const item = button('ta-check', () => void toggleProject(at.role, path), el('span', 'cfg-box', ...(on ? [svg('check-icon')] : [])), basename(path))
-    item.dataset.path = path
-    item.title = path
+  const candidates = [...new Set([...projects.map(project => project.id), ...shownProjects, ...chosen])]
+  const items = candidates.map(id => {
+    const on = chosen.includes(id)
+    const item = button('ta-check', () => void toggleProject(at.role, id), el('span', 'cfg-box', ...(on ? [svg('check-icon')] : [])), projectName(id))
+    item.dataset.project = id
+    item.title = projects.find(project => project.id === id)?.description ?? ''
     item.setAttribute('role', 'menuitemcheckbox')
     item.setAttribute('aria-checked', String(on))
     return item
   })
-  return el('div', 'popover ta-menu ta-picker', el('span', 'ta-picker-title', 'Pick which projects the role may read.'), ...(items.length > 0 || scanning ? items : [el('span', 'ta-picker-empty', 'No projects found.')]))
+  return el('div', 'popover ta-menu ta-picker', el('span', 'ta-picker-title', 'Pick which projects the role may read.'), ...(items.length > 0 ? items : [el('span', 'ta-picker-empty', 'No projects yet. Make them in a bot’s settings.')]))
 }
 
 function attachMenu(at: Open): HTMLElement | null {
@@ -484,11 +485,11 @@ function ask(tool: Tool, title: string, text: string, bots: PickerBot[], go: str
   $('ta-confirm-cancel').focus()
 }
 
-async function toggleProject(role: Member, path: string): Promise<void> {
-  const on = !readProjects(role).includes(path)
+async function toggleProject(role: Member, id: string): Promise<void> {
+  const on = !readProjects(role).includes(id)
   const landed = await write(accepted => {
     const chosen = strings(readRecord(accepted[role]).readProjects)
-    return { role, readProjects: on ? (chosen.includes(path) ? chosen : [...chosen, path]) : chosen.filter(entry => entry !== path) }
+    return { role, readProjects: on ? (chosen.includes(id) ? chosen : [...chosen, id]) : chosen.filter(entry => entry !== id) }
   })
   if (landed) keepFocus(render)
 }
@@ -496,24 +497,17 @@ async function toggleProject(role: Member, path: string): Promise<void> {
 async function load(): Promise<void> {
   const mine = ++loading
   status = 'loading'
-  repos = []
-  scanning = true
   render()
-  const folders = getJson('/api/chat/home').then(home => reposIn(home.ok && home.data.ok === true && typeof home.data.path === 'string' ? home.data.path : ''))
-  const [policy_, bots_] = await Promise.all([writes.then(() => getJson('/api/policy')), getJson('/api/bots')])
+  const [policy_, bots_, projects_] = await Promise.all([writes.then(() => getJson('/api/policy')), getJson('/api/bots'), getJson('/api/projects')])
   if (mine !== loading) return
   const bots = bots_.ok ? readFeed(bots_.data) : null
-  if (hasPolicy(policy_) && bots !== null) {
+  if (hasPolicy(policy_) && bots !== null && projects_.ok) {
     policy = readRecord(policy_.data.policy)
     feed = bots.bots
+    projects = readProjectList(projects_.data)
     status = 'ready'
   } else status = 'failed'
   render()
-  const found = await folders
-  if (mine !== loading || status !== 'ready') return
-  repos = found
-  scanning = false
-  if (open !== null) keepFocus(() => attachMenu(open!))
 }
 
 export function initToolsAccess(): void {

@@ -43,13 +43,6 @@ export const store = (key: string, value: string | null): void => { try { if (va
 export const postJson = (url: string, body: JsonRecord): Promise<ApiResult> => sendJson('POST', url, body)
 export const putJson = (url: string, body: JsonRecord): Promise<ApiResult> => sendJson('PUT', url, body)
 
-export async function reposIn(home: string): Promise<string[]> {
-  const folder = home === '' ? null : await getJson(`/api/queue/folder?path=${encodeURIComponent(home)}`)
-  if (!folder?.ok || !Array.isArray(folder.data.repos)) return []
-  const base = typeof folder.data.path === 'string' && folder.data.path !== '' ? folder.data.path : home
-  return folder.data.repos.filter((repo): repo is string => typeof repo === 'string').map(repo => `${base}/${repo}`)
-}
-
 export function openChatHome(): void {
   ;(document.getElementById('settings') as HTMLDialogElement).showModal()
   document.getElementById('access-home')!.focus()

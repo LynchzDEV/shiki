@@ -43,6 +43,12 @@ describe('readFeed', () => {
     expect(feed.lastBotId).toBe('a')
     expect(feed.removed).toEqual([{ id: 'gone', name: 'Gone', look: { kind: 'kumo', palette: 'mint' } }])
   })
+  test('readFeed keeps projectNames and hasRepos', () => {
+    const [bot] = readFeed({ bots: [entry('a', 'preset', { power: 'read', projects: ['proj-kt', 'proj-moni'], projectNames: ['KlangTech', 'MoNi'], hasRepos: true })] })!.bots
+    expect([bot!.projectNames, bot!.hasRepos]).toEqual([['KlangTech', 'MoNi'], true])
+    const [bare] = readFeed({ bots: [entry('b', 'preset')] })!.bots
+    expect([bare!.projectNames, bare!.hasRepos]).toEqual([[], false])
+  })
   test('a payload without a bot list is not a feed', () => {
     expect(readFeed({ error: 'nope' })).toBeNull()
     expect(readFeed(null)).toBeNull()
@@ -72,9 +78,9 @@ describe('pickerGroups', () => {
 
 describe('botLine', () => {
   const preset = entry('biz-preset', 'preset', { name: 'Biz preset' })
-  test('the AI and model, then the projects by folder name', () => {
-    const bot = entry('b', 'preset', { engine: 'codex', model: 'gpt-5.6-sol', power: 'full', projects: ['/work/army/', '/work/kchat'] })
-    expect(botLine(readFeed({ bots: [bot] })!.bots[0]!, readFeed({ bots: [bot] })!, provider)).toBe('Codex gpt-5.6-sol · army, kchat')
+  test('the AI and model, then the project names', () => {
+    const bot = entry('b', 'preset', { engine: 'codex', model: 'gpt-5.6-sol', power: 'full', projects: ['proj-army', 'proj-kchat'], projectNames: ['Army', 'KChat'] })
+    expect(botLine(readFeed({ bots: [bot] })!.bots[0]!, readFeed({ bots: [bot] })!, provider)).toBe('Codex gpt-5.6-sol · Army, KChat')
   })
   test('a personal bot with no projects names its preset; a bot with no model shows the AI alone', () => {
     const feed = readFeed({ bots: [preset, entry('mine', 'personal', { model: 'sonnet', presetId: 'biz-preset' }), entry('plain', 'general')] })!
@@ -82,23 +88,23 @@ describe('botLine', () => {
     expect(botLine(feed.bots[2]!, feed, provider)).toBe('Claude')
   })
   test('a bot with web adds “· web”, as row 1B draws it', () => {
-    const feed = readFeed({ bots: [entry('m', 'general', { engine: 'codex', model: 'gpt-5.6-sol', tools: { read: false, edit: false, web: true } }), entry('p', 'general', { engine: 'codex', model: null, power: 'read', projects: ['/work/army'], tools: { read: true, edit: false, web: true } })] })!
+    const feed = readFeed({ bots: [entry('m', 'general', { engine: 'codex', model: 'gpt-5.6-sol', tools: { read: false, edit: false, web: true } }), entry('p', 'general', { engine: 'codex', model: null, power: 'read', projects: ['proj-army'], projectNames: ['army'], tools: { read: true, edit: false, web: true } })] })!
     expect(botLine(feed.bots[0]!, feed, provider)).toBe('Codex gpt-5.6-sol · web')
     expect(botLine(feed.bots[1]!, feed, provider)).toBe('Codex · army · web')
   })
   test('the built-in Shiki row drops the AI name; with nothing but web left it shows its description', () => {
     const shikidan = entry('shikidan', 'general', { name: 'Shiki', description: 'Knows all of Shikidan. Makes bots, finds problems, explains anything.', power: 'full', tools: { read: true, edit: true, web: true } })
     const scout = entry('scout', 'preset', { tools: { read: false, edit: false, web: true } })
-    const feed = readFeed({ bots: [shikidan, scout, { ...shikidan, id: 'shikidan', projects: ['/work/army'] }] })!
+    const feed = readFeed({ bots: [shikidan, scout, { ...shikidan, id: 'shikidan', projects: ['proj-army'], projectNames: ['army'] }] })!
     expect(botLine(feed.bots[0]!, feed, provider)).toBe('Knows all of Shikidan. Makes bots, finds problems, explains anything.')
     expect(botLine(feed.bots[1]!, feed, provider)).toBe('Claude · web')
     expect(botLine(feed.bots[2]!, feed, provider)).toBe('army · web')
   })
   test('a Talk-only bot lists no projects, even when its preset gives it some', () => {
-    const reads = entry('biz-research', 'preset', { name: 'Biz research', power: 'read', projects: ['/work/eiz'], tools: { read: true, edit: false, web: true } })
-    const feed = readFeed({ bots: [reads, entry('grill', 'personal', { model: 'opus', presetId: 'biz-research', projects: ['/work/eiz'], tools: { read: false, edit: false, web: true } })] })!
+    const reads = entry('biz-research', 'preset', { name: 'Biz research', power: 'read', projects: ['proj-eiz'], projectNames: ['EizMind'], tools: { read: true, edit: false, web: true } })
+    const feed = readFeed({ bots: [reads, entry('grill', 'personal', { model: 'opus', presetId: 'biz-research', projects: ['proj-eiz'], projectNames: ['EizMind'], tools: { read: false, edit: false, web: true } })] })!
     expect(botLine(feed.bots[1]!, feed, provider)).toBe('Claude opus · from Biz research · web')
     expect(readableProjects(feed.bots[1]!)).toEqual([])
-    expect(readableProjects(feed.bots[0]!)).toEqual(['/work/eiz'])
+    expect(readableProjects(feed.bots[0]!)).toEqual(['EizMind'])
   })
 })
