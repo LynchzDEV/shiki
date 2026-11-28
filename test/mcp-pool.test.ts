@@ -37,7 +37,7 @@ const bodyOf = (result: { text: string }) => result.text.split('\n').slice(1, -2
 const addLowLevel = async (secrets: McpSecret[] = []) => (await store.add({ name: 'Low', line: LOWLEVEL, tools: [], by: 'u-1', secrets })).id
 const addFake = async (secrets: McpSecret[] = []) => (await store.add({ name: 'Fake', line: LINE, tools: [], by: 'u-1', secrets })).id
 
-function serve(handler: (request: Request) => Response): string {
+function serve(handler: (request: Request) => Response | Promise<Response>): string {
   const server = Bun.serve({ port: 0, hostname: '127.0.0.1', fetch: handler })
   servers.push(server)
   return `http://127.0.0.1:${server.port}/mcp`
@@ -222,6 +222,20 @@ describe('the MCP pool', () => {
     expect(await quick.call(id, 'echo', {})).toEqual(reply(id, 'echo', 'echo'))
     expect(statusLabel((await store.get(id))!)).toBe('Running')
     await quick.stopAll()
+  })
+
+  test('a call that loses its transport records the error and stops the server', async () => {
+    const url = serve(async request => {
+      if (request.method !== 'POST') return new Response(null, { status: 405 })
+      const message = await request.json() as { id?: number; method: string; params?: { protocolVersion?: string } }
+      if (message.method === 'initialize') return Response.json({ jsonrpc: '2.0', id: message.id, result: { protocolVersion: message.params?.protocolVersion, capabilities: { tools: {} }, serverInfo: { name: 'flaky', version: '1.0.0' } } })
+      if (message.id === undefined) return new Response(null, { status: 202 })
+      return new Response('down', { status: 500 })
+    })
+    const id = (await store.add({ name: 'Flaky', line: url, tools: [], by: 'u-1', secrets: [] })).id
+    expect((await pool.call(id, 'echo', {})).isError).toBe(true)
+    expect(statusLabel((await store.get(id))!)).toStartWith('Failing · ')
+    expect(pool.running(id)).toBe(false)
   })
 
   test('a crashed server is dropped and the next call starts it again', async () => {
