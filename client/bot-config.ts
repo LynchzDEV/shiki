@@ -706,6 +706,8 @@ function showLoadFailure(request: BotConfigRequest, botId: string): void {
   $('cfg-title').textContent = name ?? ''
   $<HTMLButtonElement>('cfg-discard').disabled = true
   $<HTMLButtonElement>('cfg-save').disabled = true
+  test.show(null)
+  $('bot-config').querySelector<HTMLElement>('.cfg-phone-tabs [data-pane="test"] .cfg-dot')!.hidden = true
   showPane('settings')
   const retry = button('bot-note-action', svg('mk-refresh'), () => void load(request))
   retry.append('Try again')

@@ -848,6 +848,35 @@ test('a bot that fails to load shows a failed state, keeps the form off and neve
   expect(sent.filter(entry => entry.method === 'PUT' || entry.method === 'POST')).toEqual([])
 })
 
+test('a bot that fails to load leaves no Test chat for the previous bot', async () => {
+  testRunning = false
+  await open({ id: 'biz-preset' })
+  const chat = byId('test-chat')
+  const input = byId<HTMLTextAreaElement>('tc-input')
+  const submit = (): void => {
+    type(input, 'hello')
+    chat.querySelector<HTMLFormElement>('.tc-composer')!.requestSubmit()
+    input.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }))
+  }
+  expect(input.placeholder).toBe('Message Biz research…')
+  botReply = () => Response.json({ error: 'boom' }, { status: 500 })
+  await open({ id: 'super-dev' })
+  submit()
+  await flush()
+  expect(of('POST', '/api/bots/test')).toEqual([])
+  expect(chat.hidden).toBe(true)
+  expect(input.disabled).toBe(true)
+  botReply = null
+  byId('bot-config').querySelector<HTMLButtonElement>('.cfg-failed .bot-note-action')!.click()
+  await flush()
+  expect(chat.hidden).toBe(false)
+  expect(input.disabled).toBe(false)
+  expect(chat.querySelector('.tc-sub')?.textContent).toBe('Super Dev')
+  submit()
+  await flush()
+  expect(of('POST', '/api/bots/test').map(entry => entry.body)).toMatchObject([{ message: 'hello', draft: { name: 'Super Dev' } }])
+})
+
 test('a personal bot of a preset that allows no list of models shows the preset model read-only and never sends it', async () => {
   bots = [...BOTS, bot('po-mine', 'PO helper', 'personal', ['kumo', 'sky'], { presetId: 'po-preset', roles: [], model: 'sonnet', tools: { read: true, edit: false, web: false }, projects: ['/work/kchat'], power: 'read' })]
   await open({ id: 'po-mine' })

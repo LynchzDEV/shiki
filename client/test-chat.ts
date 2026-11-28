@@ -16,7 +16,7 @@ export type TestView = {
   cwd: string
   changes: (since: JsonRecord) => string[]
 }
-export type TestChat = { show(view: TestView): boolean; reset(): Promise<void> }
+export type TestChat = { show(view: TestView | null): boolean; reset(): Promise<void> }
 
 const ROLE_TONES: Record<string, string> = { admin: 'lilac', biz: 'sakura', po: 'sky', dev: 'mint' }
 const POLL_MS = 1500
@@ -362,7 +362,11 @@ export function createTestChat(host: HTMLElement): TestChat {
   })
 
   return {
-    show(next) { view = next; return paint() },
+    show(next) {
+      view = next
+      host.hidden = input.disabled = send.disabled = next === null
+      return paint()
+    },
     reset,
   }
 }
