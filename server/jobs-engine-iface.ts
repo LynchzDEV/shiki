@@ -61,10 +61,12 @@ export function engineSupportsResume(engine: string): boolean {
   return ENGINE_NAMES.includes(engine as EngineName)
 }
 
-async function chatProfileEnv(engine: EngineName): Promise<Record<string, string>> {
-  if (engine === 'glm') return chatEnv(engine, { claude: (await ensureChatProfile()).claude, codex: '' })
+export const BOT_CHAT_COMPACT_TOKENS = 400_000
+
+async function chatTurnEnv(engine: EngineName): Promise<Record<string, string>> {
   if (engine === 'codex') return chatEnv(engine, { claude: '', codex: (await ensureWorkerProfiles()).codex })
-  return {}
+  const compact = { CLAUDE_CODE_AUTO_COMPACT_WINDOW: String(BOT_CHAT_COMPACT_TOKENS) }
+  return engine === 'glm' ? { ...chatEnv(engine, { claude: (await ensureChatProfile()).claude, codex: '' }), ...compact } : compact
 }
 
 export const BRIDGE_ENGINES: readonly EngineName[] = ['claude', 'glm']
@@ -94,7 +96,7 @@ async function chatBridgeSpawn(
     toolGuard: params.toolGuard ?? null,
     botName: params.botName ?? null,
   }
-  const env = { ...(await buildEnv(name, { worker: false })), ...(await chatProfileEnv(name)) }
+  const env = { ...(await buildEnv(name, { worker: false })), ...(await chatTurnEnv(name)) }
   return {
     cmd: process.execPath,
     args: [join(import.meta.dir, 'chat-bridge.ts')],
@@ -124,13 +126,14 @@ export const realEngineResolver: EngineResolver = async ({ engine, prompt, resum
     : ['-p', prompt, '--tools', '', '--strict-mcp-config', '--output-format', 'stream-json', '--verbose', ...modelArgs(name, model)]
     : engineArgs(name, prompt, resumeSessionId, model)
   if (coreRules) args.unshift(...(name === 'codex' ? ['-c', `developer_instructions=${JSON.stringify(coreRules)}`] : ['--append-system-prompt', coreRules]))
+  if (purpose === 'chat' && name === 'codex') args.unshift('-c', `model_auto_compact_token_limit=${BOT_CHAT_COMPACT_TOKENS}`)
   if (purpose === 'chat' && edit === false && name !== 'codex') args.push('--disallowedTools', 'Edit,Write,MultiEdit,NotebookEdit')
   if (disallowedTools?.length) args.push('--disallowedTools', disallowedTools.join(','))
   if (purpose === 'chat' && name !== 'codex') args.push('--include-partial-messages')
   const pluginSettings = purpose !== 'chat' && name !== 'codex' ? workerPluginSettings() : null
   if (pluginSettings) args.push('--settings', pluginSettings)
   const env = purpose === 'chat'
-    ? { ...(await buildEnv(name, { worker: false })), ...(await chatProfileEnv(name)) }
+    ? { ...(await buildEnv(name, { worker: false })), ...(await chatTurnEnv(name)) }
     : await buildEnv(name, { worker: !readOnly })
   return { cmd: resolveBinary(resolveEngine(name).cmd), args, env: step === true && purpose !== 'chat' ? { ...env, ...stepEnv(name) } : env }
 }
