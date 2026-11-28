@@ -1,5 +1,5 @@
-import { ROLE_NAMES, listed, plural } from './bot-fields'
-import { basename, icon, spirit, tag, type BotLook } from './bot-picker'
+import { ROLE_NAMES, listed, plural, withSlash } from './bot-fields'
+import { icon, spirit, tag, type BotLook } from './bot-picker'
 import { turnStatus, turnsFrom, waitsForOk, WAITING_FOR_OK, type PermissionView, type ThreadMessage, type Turn, type TurnJob } from './chat-view'
 import { createLiveFeed, type LiveFeed } from './live-text'
 import { enterIntent, errorText, getJson, postJson, readArray, type JsonRecord } from './shared'
@@ -14,6 +14,7 @@ export type TestView = {
   roles: string[] | null
   dirty: boolean
   cwd: string
+  projects: Array<{ name: string; repos: string[] }>
   changes: (since: JsonRecord) => string[]
 }
 export type TestChat = { show(view: TestView | null): boolean; reset(): Promise<void> }
@@ -185,8 +186,7 @@ export function createTestChat(host: HTMLElement): TestChat {
     const ran = cards.filter(card => card.blocked === null)
     const reads = ran.filter(card => card.verb === 'Read')
     const web = ran.filter(card => WEB_VERBS.has(card.verb))
-    const projects = Array.isArray(view?.draft.projects) ? (view!.draft.projects as string[]) : []
-    const where = projects.filter(project => reads.some(card => card.target.startsWith(project))).map(basename)
+    const where = (view?.projects ?? []).filter(project => project.repos.some(repo => reads.some(card => card.target.startsWith(withSlash(repo))))).map(project => project.name)
     return [
       ...(reads.length > 0 ? [{ tone: 'mint', iconId: 'eye-icon', title: `Read ${plural(reads.length, 'file')}`, meta: where.join(', '), items: reads.map(card => card.target) }] : []),
       ...(web.length > 0 ? [{ tone: 'sky', iconId: 'search-icon', title: 'Searched the web', meta: plural(web.length, 'page'), items: web.map(card => card.target) }] : []),

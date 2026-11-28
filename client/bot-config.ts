@@ -1,8 +1,9 @@
-import { CHARACTERS, COLOURS, DEFAULT_LIMITS, DESCRIPTION_MAX, INSTRUCTIONS_MAX, LIMIT_ROWS, MEMBER_ROLES, NAME_MAX, PERSONAL_FIELDS, REACHING, ROLE_NAMES, SECTIONS, STARTERS_MAX, STARTER_MAX, alwaysFull, offers, personalModels, changedKeys, clone, fieldsOf, listed, plural, roleNames, same, sectionLabel, sectionsOf, strings, text, withSlash, type Fields, type Limits, type Provider, type RolePolicy, type Section, type Tool } from './bot-fields'
+import { CHARACTERS, COLOURS, DEFAULT_LIMITS, DESCRIPTION_MAX, INSTRUCTIONS_MAX, LIMIT_ROWS, MEMBER_ROLES, NAME_MAX, PERSONAL_FIELDS, REACHING, ROLE_NAMES, SECTIONS, STARTERS_MAX, STARTER_MAX, alwaysFull, offers, personalModels, changedKeys, clone, fieldsOf, listed, plural, roleNames, same, sectionLabel, sectionsOf, strings, text, type Fields, type Limits, type Provider, type RolePolicy, type Section, type Tool } from './bot-fields'
 import { relativeTimeLong } from './outcome-strip'
-import { POWER, basename, icon, readFeed, spirit, tag, type PickerBot } from './bot-picker'
+import { POWER, icon, readFeed, spirit, tag, type PickerBot } from './bot-picker'
 import { confirmRemoveBot, type BotConfigRequest, type BotConfigTarget } from './bots-screen'
-import { PHONE_QUERY, getJson, postJson, providerName, putJson, readArray, readRecord, reposIn, type ApiResult, type JsonRecord } from './shared'
+import { openProjectsDialog, readProjectList, type ProjectInfo } from './projects-dialog'
+import { PHONE_QUERY, getJson, postJson, providerName, putJson, readArray, readRecord, type ApiResult, type JsonRecord } from './shared'
 import { createTestChat } from './test-chat'
 
 const SHIKIDAN_BOT_ID = 'shikidan'
@@ -53,7 +54,7 @@ let feed: PickerBot[] = []
 let providers: Provider[] = []
 let policy: Record<string, RolePolicy> = {}
 let home = ''
-let homeRepos: string[] = []
+let projects: ProjectInfo[] = []
 let chats = new Map<string, number>()
 let loading = 0
 
@@ -97,8 +98,8 @@ function blockedBy(tool: Tool): string[] {
   return sharedRoles().filter(role => tool === 'edit' || policy[role]?.[tool] === 'off')
 }
 
-function cannotRead(project: string): string[] {
-  return sharedRoles().filter(role => !(policy[role]?.readProjects ?? []).some(root => withSlash(project).startsWith(withSlash(root))))
+function cannotRead(projectId: string): string[] {
+  return sharedRoles().filter(role => !(policy[role]?.readProjects ?? []).includes(projectId))
 }
 
 function errors(): Partial<Record<Section, true>> {
@@ -115,7 +116,9 @@ function errors(): Partial<Record<Section, true>> {
 
 const reads = (): boolean => form.tools.read || form.tools.edit
 const noProjects = (): boolean => !personal && form.tools.read && !form.tools.edit && form.projects.length === 0
-const goneTicked = (): boolean => !personal && form.projects.some(path => goneProjects.includes(path))
+const goneTicked = (): boolean => !personal && form.projects.some(projectId => goneProjects.includes(projectId))
+const projectOf = (projectId: string): ProjectInfo | undefined => projects.find(project => project.id === projectId)
+const byName = (a: ProjectInfo, b: ProjectInfo): number => a.name.localeCompare(b.name, undefined, { sensitivity: 'base' })
 
 const rolesShown = (): boolean => rolesMissing() && !(isNew && !dirty())
 
@@ -389,24 +392,28 @@ function paintTools(): void {
   const fullOnly = (): boolean => alwaysFull(form.engine) && form.tools.edit
   const allOn = alwaysFull(form.engine)
   const allOnWhy = `Always on for ${provider(form.engine).name} bots`
-  const candidates = [...new Set([...homeRepos, ...saved.projects, ...form.projects])].sort((a, b) => basename(a).localeCompare(basename(b)))
-  const projects = reads() || goneTicked() ? candidates.filter(path => !personal || form.projects.includes(path)).map(path => {
-    const blocked = personal ? [] : cannotRead(path)
-    const on = form.projects.includes(path)
-    const chip = check('cfg-project', basename(path), on, () => { form.projects = on ? form.projects.filter(entry => entry !== path) : [...form.projects, path]; paint() })
-    const gone = goneProjects.includes(path)
-    chip.dataset.path = path
+  const candidates = [...new Set([...projects.map(project => project.id), ...saved.projects, ...form.projects])]
+  const chips = candidates.filter(projectId => !personal || form.projects.includes(projectId)).map(projectId => {
+    const project = projectOf(projectId)
+    const label = project?.name ?? projectId
+    const blocked = personal ? [] : cannotRead(projectId)
+    const on = form.projects.includes(projectId)
+    const chip = check('cfg-project', label, on, () => { form.projects = on ? form.projects.filter(entry => entry !== projectId) : [...form.projects, projectId]; paint() })
+    const gone = goneProjects.includes(projectId)
+    chip.dataset.project = projectId
     chip.disabled = personal || ((blocked.length > 0 || gone) && !on)
-    if (gone) chip.replaceChildren(chip.firstChild!, el('s', '', basename(path)), el('span', 'cfg-gone', 'No longer exists'))
+    if (gone) chip.replaceChildren(chip.firstChild!, el('s', '', label), el('span', 'cfg-gone', 'No longer exists'))
     chip.toggleAttribute('data-dim', blocked.length > 0)
-    if (blocked.length > 0) chip.title = `${roleNames(blocked)} can’t read ${basename(path)}`
+    chip.title = blocked.length > 0 ? `${roleNames(blocked)} can’t read ${label}` : project?.description ?? ''
     return chip
-  }) : []
+  })
+  const actions = personal ? [] : [el('span', 'cfg-project-actions', button('cfg-link', 'New project', () => manageProjects({ view: 'form', project: null })), button('cfg-link', 'Manage projects', () => manageProjects({ view: 'list' })))]
+  const projectChips = reads() || goneTicked() ? [...chips, ...actions] : []
   const rows: ToolRow[] = personal ? [
-    { id: 'read', name: 'Read projects', iconId: 'eye-icon', tone: 'mint', desc: form.projects.length > 0 ? 'Read files in the ticked projects.' : `The ${from?.name ?? 'preset'} gives this bot no projects.`, on: reads(), disabled: !inPreset('read') || form.tools.edit, why: form.tools.edit ? '' : presetWhy('read'), ask: false, run: flip('read'), projects },
+    { id: 'read', name: 'Read projects', iconId: 'eye-icon', tone: 'mint', desc: form.projects.length > 0 ? 'Read files in the ticked projects.' : `The ${from?.name ?? 'preset'} gives this bot no projects.`, on: reads(), disabled: !inPreset('read') || form.tools.edit, why: form.tools.edit ? '' : presetWhy('read'), ask: false, run: flip('read'), projects: projectChips },
     { id: 'edit', name: 'Edit projects and run commands', iconId: 'terminal-icon', tone: 'peach', desc: 'Change files and run commands. Shows as Full access.', on: form.tools.edit, disabled: !inPreset('edit') || fullOnly(), why: allOn ? allOnWhy : presetWhy('edit'), ask: false, run: flip('edit') },
   ] : [
-    { id: 'read', name: 'Read projects', iconId: 'eye-icon', tone: 'mint', desc: 'Read files in the ticked projects.', on: reads(), disabled: form.tools.edit || dimmedOff('read'), why: policyWhy('read'), ask: asks('read'), run: flip('read'), projects },
+    { id: 'read', name: 'Read projects', iconId: 'eye-icon', tone: 'mint', desc: 'Read files in the ticked projects.', on: reads(), disabled: form.tools.edit || dimmedOff('read'), why: policyWhy('read'), ask: asks('read'), run: flip('read'), projects: projectChips },
     { id: 'edit', name: 'Edit projects and run commands', iconId: 'terminal-icon', tone: 'peach', desc: 'Change files and run commands. Shows as Full access.', on: form.tools.edit, disabled: (blockedBy('edit').length > 0 && !form.tools.edit) || fullOnly(), why: allOn ? allOnWhy : policyWhy('edit'), ask: false, run: flip('edit') },
   ]
   const web: ToolRow = { id: 'web', name: 'Web search and pages', iconId: 'search-icon', tone: 'sky', desc: 'Search the web and read pages it finds.', on: allOn || form.tools.web, disabled: allOn || (personal ? !inPreset('web') : dimmedOff('web')), why: allOn ? allOnWhy : personal ? presetWhy('web') : policyWhy('web'), ask: !allOn && !personal && asks('web'), run: flip('web') }
@@ -427,6 +434,23 @@ function paintTools(): void {
   tagElement.id = 'cfg-power'
   tagElement.append(POWER[power()].label)
   regions.powerTag.replaceChildren('In the picker:', tagElement, ...(allOn || form.tools.web ? ['· Web'] : []))
+}
+
+function manageProjects(start: Parameters<typeof openProjectsDialog>[0]): void {
+  const tickNew = start.view === 'form' && start.project === null
+  openProjectsDialog(start, (change) => {
+    if ('removed' in change) {
+      projects = projects.filter(project => project.id !== change.removed)
+      saved = { ...saved, projects: saved.projects.filter(projectId => projectId !== change.removed) }
+      form = { ...form, projects: form.projects.filter(projectId => projectId !== change.removed) }
+    } else {
+      const made = projectOf(change.saved.id) === undefined
+      projects = [...projects.filter(project => project.id !== change.saved.id), change.saved].sort(byName)
+      if (tickNew && made) form = { ...form, projects: [...form.projects, change.saved.id] }
+    }
+    void getJson('/api/bots').then(fresh => { if (fresh.ok) dispatchEvent(new CustomEvent('quiet:bots', { detail: fresh.data })) })
+    paint()
+  })
 }
 
 function botsChip(): HTMLButtonElement {
@@ -472,7 +496,7 @@ function turnOffBlocked(roles: string[]): void {
 }
 
 function aiLine(bot: PickerBot): string {
-  const reach = bot.power === 'full' ? POWER.full.label : bot.power === 'read' ? `Reads ${bot.projects.map(basename).join(', ')}` : bot.tools.web ? 'Web search' : POWER.talk.label
+  const reach = bot.power === 'full' ? POWER.full.label : bot.power === 'read' ? `Reads ${bot.projects.flatMap(projectId => projectOf(projectId)?.name ?? []).join(', ')}` : bot.tools.web ? 'Web search' : POWER.talk.label
   return [provider(bot.engine).name, bot.model, reach].filter(Boolean).join(' · ')
 }
 
@@ -609,6 +633,7 @@ function refresh(): void {
   const changedTest = test.show({
     draft: draftForTest(), name: draftForTest().name as string, look: form.look, engineName: provider(form.engine).name, starters: form.starters,
     roles: personal ? null : form.roles.filter(role => role !== 'admin'), dirty: dirty() || isNew, cwd: home,
+    projects: projects.filter(project => form.projects.includes(project.id)).map(({ name, repos }) => ({ name, repos })),
     changes: (since) => sectionsOf(changedKeys(fieldsOf(since), fieldsOf(draftForTest()))).map(sectionLabel),
   })
   $('bot-config').querySelector('.cfg-phone-tabs [data-pane="test"] .cfg-dot')!.toggleAttribute('hidden', !changedTest)
@@ -646,12 +671,12 @@ function followScroll(): void {
 }
 
 async function loadContext(): Promise<void> {
-  const [bots_, providers_, policy_, home_] = await Promise.all([getJson('/api/bots'), getJson('/api/providers'), getJson('/api/policy'), getJson('/api/chat/home')])
+  const [bots_, providers_, policy_, home_, projects_] = await Promise.all([getJson('/api/bots'), getJson('/api/providers'), getJson('/api/policy'), getJson('/api/chat/home'), getJson('/api/projects')])
   feed = readFeed(bots_.data)?.bots ?? feed
   providers = readArray(providers_.data.providers).filter(entry => entry.signedIn === true && typeof entry.id === 'string').map(entry => ({ id: String(entry.id), name: text(entry.name) || providerName(String(entry.id)), models: strings(entry.models), live: entry.modelsLive !== false }))
   policy = readRecord(policy_.data.policy) as unknown as Record<string, RolePolicy>
   home = home_.data.ok === true ? text(home_.data.path) : ''
-  homeRepos = await reposIn(home)
+  projects = readProjectList(projects_.data)
 }
 
 function blankFields(): Fields {

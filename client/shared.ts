@@ -50,6 +50,11 @@ export async function reposIn(home: string): Promise<string[]> {
   return folder.data.repos.filter((repo): repo is string => typeof repo === 'string').map(repo => `${base}/${repo}`)
 }
 
+export function openChatHome(): void {
+  ;(document.getElementById('settings') as HTMLDialogElement).showModal()
+  document.getElementById('access-home')!.focus()
+}
+
 export function errorText(result: ApiResult): string {
   const message = result.data.error
   const misses = Array.isArray(result.data.misses) ? result.data.misses.filter((miss): miss is string => typeof miss === 'string') : []

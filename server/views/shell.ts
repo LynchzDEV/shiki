@@ -58,6 +58,25 @@ const BOT_DIALOGS = `
     <strong id="cfg-leave-head" class="cfg-confirm-head">Leave without saving?</strong>
     <p id="cfg-leave-body" class="cfg-confirm-body"></p>
     <div class="cfg-confirm-actions"><button type="button" id="cfg-leave-stay">Stay</button><button type="button" id="cfg-leave-discard" class="cfg-confirm-danger">Discard changes</button></div>
+  </dialog>
+  <dialog id="projects" class="bot-new projects" aria-labelledby="projects-title">
+    <form id="projects-form-shell" class="bot-new-form">
+      <header class="bot-new-head"><button type="button" id="projects-back" class="bot-new-close" aria-label="Back to Projects" hidden><svg aria-hidden="true"><use href="#back-icon"/></svg></button><strong id="projects-title" class="bot-new-title">Projects</strong><span class="bot-new-from"></span><button type="button" id="projects-close" class="bot-new-close" aria-label="Close"><svg aria-hidden="true"><use href="#close-icon"/></svg></button></header>
+      <div id="projects-list" class="bot-new-body"></div>
+      <div id="projects-form" class="bot-new-body" hidden>
+        <div id="projects-banner" class="bot-new-banner" role="alert" hidden></div>
+        <label class="bot-new-field"><span class="bot-new-label">Name</span><input id="project-name" maxlength="40" autocomplete="off" spellcheck="false" aria-describedby="project-name-error"><span id="project-name-error" class="bot-new-error" hidden></span></label>
+        <label class="bot-new-field"><span class="bot-new-label bot-new-label-row"><span>Description</span><span id="project-description-count" class="bot-new-hint" data-count=""></span></span><textarea id="project-description" rows="2" maxlength="200"></textarea></label>
+        <div class="bot-new-field"><span class="bot-new-label">Repos in Chat home</span><div id="project-repos" class="cfg-projects"></div><span id="project-repos-note" class="cfg-hint"></span></div>
+      </div>
+      <footer class="bot-new-foot"><span>Every bot that ticks a project can read its repos.</span><button type="button" id="projects-cancel" class="bot-new-cancel">Cancel</button><button type="button" id="projects-save" class="bot-new-create">New project</button></footer>
+    </form>
+  </dialog>
+  <dialog id="project-confirm" class="cfg-confirm" aria-labelledby="project-confirm-head" aria-describedby="project-confirm-body">
+    <strong id="project-confirm-head" class="cfg-confirm-head"></strong>
+    <p id="project-confirm-body" class="cfg-confirm-body"></p>
+    <div class="cfg-confirm-list"></div>
+    <div class="cfg-confirm-actions"><button type="button" id="project-confirm-cancel">Cancel</button><button type="button" id="project-confirm-go" class="cfg-confirm-primary"></button></div>
   </dialog>`
 
 const BODY = `

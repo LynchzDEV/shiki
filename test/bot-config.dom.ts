@@ -19,19 +19,21 @@ const bot = (id: string, name: string, kind: string, look: [string, string], ext
 })
 const BOTS = [
   bot('shikidan', 'Shiki', 'general', ['mochi', 'lilac'], { roles: ['admin', 'biz', 'po', 'dev'], model: null, power: 'full', ownerId: 'system', tools: { read: true, edit: true, web: true } }),
-  bot('biz-preset', 'Biz research', 'preset', ['kumo', 'mint'], { roles: ['admin', 'biz'], allowedModels: ['sonnet', 'opus'], instructions: 'Answer from the docs.', starters: ['How is Acme using us?'], tools: { read: true, edit: false, web: true }, projects: ['/work/eiz', '/work/kchat'], power: 'read', canAsk: ['super-dev'] }),
-  bot('po-preset', 'PO preset', 'preset', ['ofuda', 'lilac'], { roles: ['admin', 'po'], power: 'read', tools: { read: true, edit: false, web: false }, projects: ['/work/kchat'] }),
+  bot('biz-preset', 'Biz research', 'preset', ['kumo', 'mint'], { roles: ['admin', 'biz'], allowedModels: ['sonnet', 'opus'], instructions: 'Answer from the docs.', starters: ['How is Acme using us?'], tools: { read: true, edit: false, web: true }, projects: ['proj-eiz', 'proj-kchat'], projectNames: ['eiz', 'kchat'], power: 'read', canAsk: ['super-dev'] }),
+  bot('po-preset', 'PO preset', 'preset', ['ofuda', 'lilac'], { roles: ['admin', 'po'], power: 'read', tools: { read: true, edit: false, web: false }, projects: ['proj-kchat'], projectNames: ['kchat'] }),
   bot('super-dev', 'Super Dev', 'general', ['hoshi', 'lilac'], { roles: ['admin', 'biz', 'po', 'dev'], model: 'opus' }),
   bot('market', 'Market research', 'general', ['kumo', 'sky'], { roles: ['admin', 'po'], engine: 'glm', model: 'glm-5.3' }),
   bot('codex-preset', 'Codex preset', 'preset', ['hoshi', 'sky'], { engine: 'codex', model: null, power: 'full', tools: { read: true, edit: true, web: true } }),
   bot('codex-mine', 'My Codex bot', 'personal', ['hoshi', 'peach'], { presetId: 'codex-preset', engine: 'codex', model: null, roles: [], power: 'full', tools: { read: true, edit: true, web: true } }),
-  bot('grill', 'Biz grill bot', 'personal', ['kitsune', 'peach'], { presetId: 'biz-preset', roles: [], model: 'opus', instructions: 'Grill me.', starters: ['Grill my pitch'], tools: { read: true, edit: false, web: true }, projects: ['/work/eiz', '/work/kchat'], power: 'read' }),
+  bot('grill', 'Biz grill bot', 'personal', ['kitsune', 'peach'], { presetId: 'biz-preset', roles: [], model: 'opus', instructions: 'Grill me.', starters: ['Grill my pitch'], tools: { read: true, edit: false, web: true }, projects: ['proj-eiz', 'proj-kchat'], projectNames: ['eiz', 'kchat'], power: 'read' }),
 ]
 const POLICY = {
-  biz: { read: 'allowed', edit: 'off', web: 'ask', readProjects: ['/work/eiz', '/work/kchat'] },
-  po: { read: 'allowed', edit: 'off', web: 'allowed', readProjects: ['/work/kchat'] },
+  biz: { read: 'allowed', edit: 'off', web: 'ask', readProjects: ['proj-eiz', 'proj-kchat'] },
+  po: { read: 'allowed', edit: 'off', web: 'allowed', readProjects: ['proj-kchat'] },
   dev: { read: 'allowed', edit: 'off', web: 'allowed', readProjects: [], terminal: 'off' },
 }
+const project = (name: string) => ({ id: `proj-${name}`, name, description: '', repos: [`/work/${name}`], missing: [], bots: [], roles: [] })
+const PROJECTS = [project('army'), project('eiz'), project('kchat')]
 const providers = [
   { id: 'claude', name: 'Claude', models: ['sonnet', 'opus', 'haiku'], signedIn: true },
   { id: 'glm', name: 'GLM', models: ['glm-5.3'], signedIn: true },
@@ -117,7 +119,7 @@ beforeAll(async () => {
     if (url === '/api/providers') return Response.json({ providers })
     if (url === '/api/policy') return Response.json({ policy: POLICY })
     if (url === '/api/chat/home') return Response.json({ ok: true, path: '/work' })
-    if (url.startsWith('/api/queue/folder')) return Response.json({ path: '/work', isRepo: false, repos: ['army', 'eiz', 'kchat'], skipped: 0 })
+    if (url === '/api/projects') return Response.json({ projects: PROJECTS })
     if (url === '/api/history') return Response.json({ items: [{ kind: 'chat', id: 'c1', title: 'c1', updatedAt: 1, project: null, bot: 'grill', running: false, agents: [] }] })
     if (url === '/api/roster') return Response.json({ pinned: [] })
     if (url.includes('/queue')) return Response.json({ items: [] })
@@ -390,25 +392,25 @@ test('the model select offers Default when the model is unset', async () => {
 })
 
 test('a project that no longer exists is struck through', async () => {
-  bots = BOTS.map(entry => entry.id === 'biz-preset' ? { ...entry, missingProjects: ['/work/kchat'] } : entry)
+  bots = BOTS.map(entry => entry.id === 'biz-preset' ? { ...entry, projects: ['proj-eiz', 'proj-gone'], missingProjects: ['proj-gone'] } : entry)
   await open({ id: 'biz-preset' })
-  const chip = (name: string): HTMLButtonElement => tool('read').querySelector<HTMLButtonElement>(`.cfg-project[data-path="/work/${name}"]`)!
-  expect(chip('kchat').querySelector('s')?.textContent).toBe('kchat')
-  expect(chip('kchat').querySelector('.cfg-gone')?.textContent).toBe('No longer exists')
+  const chip = (name: string): HTMLButtonElement => tool('read').querySelector<HTMLButtonElement>(`.cfg-project[data-project="proj-${name}"]`)!
+  expect(chip('gone').querySelector('s')?.textContent).toBe('proj-gone')
+  expect(chip('gone').querySelector('.cfg-gone')?.textContent).toBe('No longer exists')
   expect(chip('eiz').querySelector('.cfg-gone')).toBeNull()
-  expect(chip('kchat').disabled).toBe(false)
-  chip('kchat').click()
-  expect(chip('kchat').getAttribute('aria-pressed')).toBe('false')
-  expect(chip('kchat').disabled).toBe(true)
+  expect(chip('gone').disabled).toBe(false)
+  chip('gone').click()
+  expect(chip('gone').getAttribute('aria-pressed')).toBe('false')
+  expect(chip('gone').disabled).toBe(true)
 })
 
 test('a ticked project that no longer exists disables Save', async () => {
-  bots = BOTS.map(entry => entry.id === 'biz-preset' ? { ...entry, missingProjects: ['/work/kchat'] } : entry)
+  bots = BOTS.map(entry => entry.id === 'biz-preset' ? { ...entry, projects: ['proj-eiz', 'proj-gone'], missingProjects: ['proj-gone'] } : entry)
   await open({ id: 'biz-preset' })
   type(byId<HTMLTextAreaElement>('cfg-desc'), 'Answers from the docs')
   expect(save().disabled).toBe(true)
   expect(tab('Tools').querySelector('.cfg-dot')?.hasAttribute('data-error')).toBe(true)
-  tool('read').querySelector<HTMLButtonElement>('.cfg-project[data-path="/work/kchat"]')!.click()
+  tool('read').querySelector<HTMLButtonElement>('.cfg-project[data-project="proj-gone"]')!.click()
   expect(save().disabled).toBe(false)
   expect(tab('Tools').querySelector('.cfg-dot')?.hasAttribute('data-error')).toBe(false)
 })
@@ -898,8 +900,8 @@ test('a preset with no role but Admin cannot save, and Can ask dims general bots
   expect(switchOf(general('super-dev')).getAttribute('aria-checked')).toBe('true')
   expect(switchOf(general('market')).disabled).toBe(true)
   expect(general('market').querySelector('.cfg-general-sub')?.textContent).toBe('Not shared with Biz')
-  expect(tool('read').querySelector('.cfg-project[data-path="/work/army"]')?.hasAttribute('disabled')).toBe(true)
-  expect(tool('read').querySelector<HTMLElement>('.cfg-project[data-path="/work/army"]')?.title).toBe('Biz can’t read army')
+  expect(tool('read').querySelector('.cfg-project[data-project="proj-army"]')?.hasAttribute('disabled')).toBe(true)
+  expect(tool('read').querySelector<HTMLElement>('.cfg-project[data-project="proj-army"]')?.title).toBe('Biz can’t read army')
   expect(tool('web').querySelector('.cfg-ask')?.textContent).toBe('Asks first')
   expect(tool('edit').querySelector('.cfg-why')?.textContent).toBe('Off for Biz in Tools and access')
 })
@@ -986,7 +988,7 @@ test('a bot that fails to load leaves no Test chat for the previous bot', async 
 })
 
 test('a personal bot of a preset that allows no list of models shows the preset model read-only and never sends it', async () => {
-  bots = [...BOTS, bot('po-mine', 'PO helper', 'personal', ['kumo', 'sky'], { presetId: 'po-preset', roles: [], model: 'sonnet', tools: { read: true, edit: false, web: false }, projects: ['/work/kchat'], power: 'read' })]
+  bots = [...BOTS, bot('po-mine', 'PO helper', 'personal', ['kumo', 'sky'], { presetId: 'po-preset', roles: [], model: 'sonnet', tools: { read: true, edit: false, web: false }, projects: ['proj-kchat'], projectNames: ['kchat'], power: 'read' })]
   await open({ id: 'po-mine' })
   const select = byId<HTMLSelectElement>('cfg-model')
   expect([...select.options].map(option => option.value)).toEqual(['sonnet'])

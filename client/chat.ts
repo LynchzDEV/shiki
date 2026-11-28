@@ -1,6 +1,6 @@
 import { renderMarkdown } from './markdown'
 import { blendColor, morph, reveal, rollText } from './morph'
-import { PHONE_QUERY, copyButton, enterIntent, errorText, getJson, postJson, readArray, showInBackground, stored } from './shared'
+import { PHONE_QUERY, copyButton, enterIntent, errorText, getJson, openChatHome, postJson, readArray, showInBackground, stored } from './shared'
 import { type LaunchProvider } from './shell-launch'
 import { POWER, botCardParts, readFeed, type BotAsk, type BotLook, type BotsFeed } from './bot-picker'
 import { createOutcomeStrip } from './outcome-strip'
@@ -1236,11 +1236,6 @@ function stopPolling(): void {
   clearTimeout(pollTimer)
   clearInterval(tickTimer)
   tickTimer = 0
-}
-
-function openChatHome(): void {
-  ;($('settings') as HTMLDialogElement).showModal()
-  $('access-home').focus()
 }
 
 function chatHomeLine(): HTMLElement {

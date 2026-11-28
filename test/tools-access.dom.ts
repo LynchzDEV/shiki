@@ -558,7 +558,7 @@ test('the Tools and access link in bot settings opens this screen', async () => 
     byId('test-chat').querySelector<HTMLFormElement>('.tc-composer')!.requestSubmit()
     await flush()
   }
-  const link = (): HTMLElement => byId('bot-config').querySelector<HTMLElement>('.cfg-link')!
+  const link = (): HTMLElement => [...byId('bot-config').querySelectorAll<HTMLElement>('.cfg-link')].find(entry => entry.textContent!.startsWith('Manage tools'))!
   const deletes = (): Sent[] => sent.filter(entry => entry.method === 'PATCH' && entry.url === '/api/jobs/test-1')
 
   openBotConfig({ id: 'biz-preset' })
