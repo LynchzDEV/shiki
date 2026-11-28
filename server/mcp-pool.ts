@@ -14,6 +14,7 @@ const INHERITED_ENV = ['HOME', 'LOGNAME', 'PATH', 'SHELL', 'TERM', 'USER'] as co
 const MAX_DESCRIPTION = 1024
 const LOG_LINES = 200
 const MAX_TOOL_PAGES = 20
+const MAX_LOG_LINE = 4096
 
 export type McpPoolOptions = { store: McpStore; idleMs?: number; startMs?: number; callMs?: number; port?: number }
 type Redact = (text: string) => string
@@ -82,12 +83,12 @@ export function createMcpPool(opts: McpPoolOptions) {
     const headers = Object.fromEntries(secrets.filter(secret => secret.kind === 'header').map(secret => [secret.name, secret.value]))
     let transport: Transport
     if (spec.transport === 'stdio') {
-      const stdio = new StdioClientTransport({ command: spec.command, args: spec.args, env: serverEnv(process.env, secrets), cwd: homedir(), stderr: 'pipe' })
+      const stdio = new StdioClientTransport({ command: spec.command, args: spec.args, env: serverEnv(process.env, secrets), cwd: homedir(), stderr: onLine === undefined ? 'ignore' : 'pipe' })
       if (onLine !== undefined) {
         let partial = ''
         stdio.stderr?.on('data', (chunk: Buffer) => {
           const lines = (partial + chunk.toString('utf8')).split('\n')
-          partial = lines.pop()!
+          partial = clip(lines.pop()!, MAX_LOG_LINE)
           lines.forEach(onLine)
         })
         stdio.stderr?.on('end', () => { if (partial !== '') onLine(partial) })
@@ -120,7 +121,7 @@ export function createMcpPool(opts: McpPoolOptions) {
   }
 
   function keepLine(id: string, line: string): void {
-    const kept = [...(logs.get(id) ?? []), line]
+    const kept = [...(logs.get(id) ?? []), clip(line, MAX_LOG_LINE)]
     logs.set(id, kept.slice(-LOG_LINES))
   }
 

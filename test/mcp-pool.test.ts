@@ -138,6 +138,17 @@ describe('the MCP pool', () => {
     if (!result.ok) expect(result.error).not.toContain('sk-test-key')
   })
 
+  test('a server that floods stderr still starts, and its log lines are capped', async () => {
+    const noisy = `head -c 1000000 /dev/zero | tr '\\0' x >&2; exec '${process.execPath}' '${FIXTURE}'`
+    const quick = createMcpPool({ store, port: 7798, startMs: 5000 })
+    expect((await quick.test({ transport: 'stdio', command: 'sh', args: ['-c', noisy] }, [])).ok).toBe(true)
+    const id = (await store.add({ name: 'Noisy', line: `sh -c "${noisy}"`, tools: [], by: 'u-1', secrets: [] })).id
+    expect(bodyOf(await quick.call(id, 'echo', { text: 'hi' }))).toBe('hi')
+    await quick.stop(id)
+    await eventually(() => quick.log(id).some(line => line.startsWith('xxx')))
+    expect(Math.max(...quick.log(id).map(line => line.length))).toBeLessThanOrEqual(4096)
+  })
+
   test('the server env drops Shikidan credentials', async () => {
     process.env.SKD_TOKEN = 'leak'
     process.env.MC_TOKEN = 'leak'
