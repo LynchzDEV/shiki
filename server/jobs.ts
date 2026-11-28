@@ -722,7 +722,7 @@ export function createJobManager(options: JobManagerOptions = {}): JobManager {
     return {
       purpose: 'chat',
       edit,
-      coreRules: botRules(chatRules({ chatId: params.threadRoot ?? id, home: chatHomePath, project, edit, memory: params.memory ?? '', engine: params.engine, model: typeof params.model === 'string' && params.model !== '' ? params.model : null }), turn),
+      coreRules: botRules(chatRules({ chatId: params.threadRoot ?? id, home: chatHomePath, project, projects: turn?.guard?.projects ?? turn?.bot.projects ?? [], edit, memory: params.memory ?? '', engine: params.engine, model: typeof params.model === 'string' && params.model !== '' ? params.model : null }), turn),
       ...(turn?.guard ? { toolGuard: turn.guard } : {}),
       ...(turn === null ? {} : { botName: turn.bot.name }),
       ...(params.permissionMode === undefined ? {} : { permissionMode: params.permissionMode }),

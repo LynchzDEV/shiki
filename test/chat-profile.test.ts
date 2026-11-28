@@ -59,6 +59,11 @@ describe('chat rules', () => {
     expect(chatRules({ chatId: 'r', home: '/h', project: null, edit: false, memory: '', engine: 'glm', model: null })).toContain('Your AI: engine glm, default model.')
     expect(chatRules({ chatId: 'r', home: '/h', project: null, edit: false, memory: '' })).not.toContain('Your AI:')
   })
+  test('a bot with projects may edit only inside those folders, never the shared parent around them', () => {
+    const edits = (text: string): string | undefined => text.split('\n').find(line => line.includes('edit files directly'))
+    expect(edits(chatRules({ chatId: 'r', home: '/h', project: '/h/work', projects: ['/h/work/army', '/h/work/kchat'], edit: true, memory: '' }))).toBe('You may edit files directly. Edit files only inside: /h/work/army, /h/work/kchat. Never anywhere else. Say what you changed.')
+    expect(edits(chatRules({ chatId: 'r', home: '/h', project: null, projects: [], edit: true, memory: '' }))).toBe('You may edit files directly, only inside the chosen project; never elsewhere in Chat home. Say what you changed.')
+  })
   test('tell a Codex chat that direct edits are unavailable', () => {
     for (const edit of [true, false]) {
       const text = chatRules({ chatId: 'r', home: '/h', project: null, edit, memory: '', engine: 'codex' })

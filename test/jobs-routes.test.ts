@@ -1813,6 +1813,20 @@ describe('chats run with a bot', () => {
     expect(calls[0]!.toolGuard).toMatchObject({ projects: [army, kchat], cwd: await realpath(repo) })
   })
 
+  test('a Full access bot with several projects is told to edit only inside them, not inside the shared parent that holds its other folders', async () => {
+    const [army, kchat] = [join(repo, 'army'), join(repo, 'kchat')]
+    for (const folder of [army, kchat, join(repo, 'personal-secrets')]) await mkdir(folder, { recursive: true })
+    await createBotStore().save(readsBot({ projects: [army, kchat], tools: { read: true, edit: true, web: true } }))
+    const calls: EngineResolverParams[] = []
+    const job = (await (await startChat(buildApp(createJobManager(), capture(calls)), { bot: 'reader' })).json()) as { project?: string | null }
+    expect(job.project).toBe(await realpath(repo))
+    expect(calls[0]!.toolGuard).toBeUndefined()
+    const editLine = calls[0]!.coreRules!.split('\n').find(line => line.includes('edit files directly'))
+    expect(editLine).toStartWith(`You may edit files directly. Edit files only inside: ${army}, ${kchat}.`)
+    expect(editLine).not.toContain('personal-secrets')
+    expect(editLine).not.toContain(`only inside ${await realpath(repo)}`)
+  })
+
   test('gone project folders are dropped before the shared parent is worked out', async () => {
     const kchat = join(repo, 'nested', 'kchat')
     await mkdir(kchat, { recursive: true })
