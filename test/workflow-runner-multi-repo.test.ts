@@ -41,8 +41,13 @@ function build(agent: EngineResolver = echo) {
   manager = createJobManager({ onJobSettled: job => { void runner.onJobSettled(job) } })
   runner = createWorkflowRunner({ manager, resolver: agent, store, base: dir, requireApproval: async () => false })
 }
+const saved = async (id: string): Promise<WorkflowRun> => JSON.parse(await readFile(join(dir, 'workflow-runs', `${id}.json`), 'utf8'))
 async function finished(id: string): Promise<WorkflowRun> {
-  for (let i = 0; i < 400; i++) { const run = runner.get(id)!; if (!['running', 'paused', 'awaiting-approval'].includes(run.status)) return run; await Bun.sleep(20) }
+  for (let i = 0; i < 400; i++) {
+    const run = runner.get(id)!
+    if (!['running', 'paused', 'awaiting-approval'].includes(run.status)) { const disk = await saved(id); if (disk.status === run.status && disk.updatedAt === run.updatedAt) return run }
+    await Bun.sleep(20)
+  }
   throw new Error('Run did not settle')
 }
 async function until(id: string, predicate: (run: WorkflowRun) => boolean): Promise<WorkflowRun> {
