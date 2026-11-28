@@ -107,10 +107,13 @@ describe('allowMember', () => {
     expect(allowMember('/api/auth/status', 'GET', 'po')).toBe(false)
   })
 
-  test('a member turn token reaches only the three ask routes', () => {
+  test('a member turn token reaches only the three ask routes and the two app routes', () => {
     expect(allowMemberTurn('/api/bots/ask', 'POST')).toBe(true)
     expect(allowMemberTurn('/api/bots/asks', 'GET')).toBe(true)
     expect(allowMemberTurn('/api/bots/asks/:turn', 'GET')).toBe(true)
+    expect(allowMemberTurn('/api/apps/call', 'POST')).toBe(true)
+    expect(allowMemberTurn('/api/apps/approvals/:id', 'GET')).toBe(true)
+    expect(allowMemberTurn('/api/apps/approvals/:id', 'POST')).toBe(false)
     expect(allowMemberTurn('/api/jobs', 'GET')).toBe(false)
     expect(allowMemberTurn('/api/bots/:id', 'GET')).toBe(false)
   })

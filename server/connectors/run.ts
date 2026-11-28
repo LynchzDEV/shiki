@@ -1,15 +1,22 @@
 import { fakeEnginesEnabled } from '../engines'
 import { readEnv } from '../env'
+import { fenceAttr } from '../fence'
+import type { McpPool } from '../mcp-pool'
 import { configDir } from '../secrets'
 import { ACTIONS, CATALOG, ConnectorSignedOut, actionTitle, channelName, externalText, type ConnectorId } from './catalog'
-import { clickupAction, type PluginCaller } from './clickup'
+import { clickupAction, clickupPreCheck, clickupQuickStatus, type PluginCaller } from './clickup'
 import { driveAction } from './drive'
 import { githubAction } from './github'
-import { slackAction } from './slack'
-import { markFailure, readConnectorTokens, updateConnector, type GitHubRecord, type SlackRecord } from './token-store'
+import { slackAction, slackPostCheck } from './slack'
+import { connectorViews, markFailure, readConnectorTokens, updateConnector, type GitHubRecord, type SlackRecord } from './token-store'
 
 export type RunAction = (app: string, action: string, input: Record<string, unknown>) => Promise<string>
-export type RunDeps = { fetch: typeof fetch; plugins: () => Promise<PluginCaller>; dir?: string }
+export type RunDeps = { fetch: typeof fetch; plugins: () => Promise<PluginCaller>; pool?: Pick<McpPool, 'call'>; dir?: string }
+
+export class FencedError extends Error {}
+
+export const toolErrorText = (error: unknown): string => error instanceof FencedError ? error.message : fenceAttr(error instanceof Error ? error.message : String(error))
+const MCP_PREFIX = 'mcp:'
 
 const FAKE_LINE = '[2025-11-28 08:00 UTC] Lena Park: Renewal is Friday'
 
@@ -36,6 +43,12 @@ async function send(app: ConnectorId, action: string, input: Record<string, unkn
 
 export function createRunAction(deps: RunDeps): RunAction {
   return async (app, action, input) => {
+    if (app.startsWith(MCP_PREFIX)) {
+      if (deps.pool === undefined) throw new Error('MCP servers aren’t available here.')
+      const result = await deps.pool.call(app.slice(MCP_PREFIX.length), action, input)
+      if (result.isError) throw new FencedError(result.text)
+      return result.text
+    }
     const known = ACTIONS[action]
     if (known === undefined || known.app !== app) throw new Error(`${app} has no action ${action}.`)
     const parsed = known.input.parse(input) as Record<string, unknown>
@@ -47,5 +60,30 @@ export function createRunAction(deps: RunDeps): RunAction {
       if (error instanceof ConnectorSignedOut && known.app !== 'clickup') await markFailure(known.app, error.message, dir)
       throw error
     }
+  }
+}
+
+export type PreCheck = (app: string, action: string, input: Record<string, unknown>) => Promise<{ error: string } | { extra: Record<string, string>; input: Record<string, unknown> }>
+
+export function createPreCheck(deps: RunDeps): PreCheck {
+  return async (app, action, input) => {
+    const dir = deps.dir ?? configDir()
+    if (fakeConnectors()) return { extra: {}, input }
+    if (action === 'slack_post_message') {
+      const slack = (await readConnectorTokens(dir)).slack
+      if (slack === undefined) return { error: 'Slack isn’t connected.' }
+      const refused = await slackPostCheck(input as { channel: string }, slack, deps).catch((error: unknown) => toolErrorText(error))
+      return refused === null ? { extra: {}, input } : { error: refused }
+    }
+    if (action === 'clickup_create_task') return clickupPreCheck(input, await deps.plugins(), dir)
+    return { extra: {}, input }
+  }
+}
+
+export function createConnected(deps: RunDeps): (app: string) => Promise<boolean> {
+  return async app => {
+    const dir = deps.dir ?? configDir()
+    const views = await connectorViews(dir, await clickupQuickStatus(await deps.plugins(), dir))
+    return views.find(view => view.id === app)?.status === 'connected'
   }
 }

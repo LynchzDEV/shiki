@@ -95,6 +95,9 @@ import { createMcpPool } from './mcp-pool'
 import { createMcpStore } from './mcp-store'
 import { connectorsRoutes } from './routes/connectors'
 import { mcpRoutes } from './routes/mcp'
+import { appsRoutes } from './routes/apps'
+import { createApprovals } from './app-approvals'
+import { createConnected, createPreCheck, createRunAction, type PreCheck, type RunAction } from './connectors/run'
 
 const ROOT = resolve(import.meta.dir, '..')
 const CLIENT_DIR = join(ROOT, 'client')
@@ -206,7 +209,8 @@ function healthApi() {
   return new Elysia().get('/api/health', () => ({ ok: true }))
 }
 
-export type AppOptions = { team?: { plugin?: AuthPluginDeps; clock?: () => number }; resolver?: EngineResolver; attention?: AttentionStore; fetch?: typeof fetch }
+export type AppsOverrides = { run?: RunAction; preCheck?: PreCheck; connected?: (app: string) => Promise<boolean>; clock?: () => number }
+export type AppOptions = { team?: { plugin?: AuthPluginDeps; clock?: () => number }; resolver?: EngineResolver; attention?: AttentionStore; fetch?: typeof fetch; apps?: AppsOverrides }
 
 export async function createApp(options: AppOptions = {}): Promise<Elysia> {
   const migrated = await migrateFolderProjects().catch((error: unknown) => { throw new Error(`projects: migration failed: ${error instanceof Error ? error.message : String(error)}`) })
@@ -246,6 +250,14 @@ export async function createApp(options: AppOptions = {}): Promise<Elysia> {
   const plugins = () => clickupCaller({ installed: getInstalled, runtimes: defaultRuntimes })
   const clickupStatusCache = createClickupStatusCache()
   const appsAvailable = async () => ({ connectors: await connectorViews(undefined, await clickupQuickStatus(await plugins())), mcp: await mcpStore.list() })
+  const runDeps = { fetch: connectorFetch, plugins, pool: mcpPool }
+  const runApp = options.apps?.run ?? createRunAction(runDeps)
+  const approvals = createApprovals({
+    run: runApp,
+    connected: options.apps?.connected ?? createConnected(runDeps),
+    ...(options.apps?.clock === undefined ? {} : { clock: options.apps.clock }),
+    onLeave: approval => { void attention.resolve(attentionKey.approval(approval.jobId, approval.id)).catch(error => console.error('Attention resolve failed', error)) },
+  })
   const jobManager = createJobManager({
     groups,
     appsAvailable,
@@ -261,6 +273,7 @@ export async function createApp(options: AppOptions = {}): Promise<Elysia> {
     onJobProgress: () => runEvents.changed(),
     onJobSettled: (record) => {
       runEvents.changed()
+      approvals.endJob(record.id)
       void attentionOn.settled(record).catch(() => {})
       log(jobLine(record.stoppedAt ? 'stopped' : record.status === 'done' ? 'done' : 'failed', record))
       if (record.purpose === 'workflow-design') {
@@ -460,7 +473,7 @@ export async function createApp(options: AppOptions = {}): Promise<Elysia> {
     .use(botAsksRoutes(jobManager, botAsks, groups))
     .use(chatRoutes({ knownDirectories, manager: jobManager, groups }))
     .use(projectsRoutes({ knownDirectories, getJob: jobManager.getJob }))
-    .use(historyRoutes({ manager: jobManager, registry: terminalRegistry, attention, groups }))
+    .use(historyRoutes({ manager: jobManager, registry: terminalRegistry, attention, groups, approvals }))
     .use(terminalsRoutes(terminalRegistry))
     .use(outcomesRoutes(outcomeLedger))
     .use(attentionRoutes(attention, jobManager.getJob, groups))
@@ -476,6 +489,7 @@ export async function createApp(options: AppOptions = {}): Promise<Elysia> {
     .use(queueRoutes(queueStore, queueEngine, () => queueTree(queueStore.list()), { get: id => workflowRunner.get(id), subscribe: runEvents.subscribe }, settings => sweepRepliesEvery(settings.replyPollMinutes), toolbox, doctor))
     .use(connectorsRoutes({ fetch: connectorFetch, plugins, clickup: clickupStatusCache, port: shikidanPort, getJob: jobManager.getJob }))
     .use(mcpRoutes({ store: mcpStore, pool: mcpPool, port: shikidanPort, getJob: jobManager.getJob }))
+    .use(appsRoutes({ manager: jobManager, approvals, run: runApp, preCheck: options.apps?.preCheck ?? createPreCheck(runDeps), attention, groups, teamOn: () => team.mode().on }))
     .onStop(() => mcpPool.stopAll())
 
   await defaultRuntimes()

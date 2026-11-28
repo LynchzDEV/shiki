@@ -28,6 +28,7 @@ export function attentionRoutes(store: AttentionStore, getJob: (id: string) => J
       const item = visible(request, await groupMap()).find(entry => entry.key === key)
       if (item === undefined) { set.status = 404; return { error: 'Nothing waiting under that key' } }
       if (item.kind === 'permission') { set.status = 409; return { error: 'Answer the permission request instead' } }
+      if (item.kind === 'approval') { set.status = 409; return { error: 'Post or skip the request instead' } }
       await store.resolve(key)
       return { ok: true }
     })

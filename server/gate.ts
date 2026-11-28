@@ -57,10 +57,11 @@ const MEMBER_ROUTES: readonly MemberRow[] = [
   { methods: ['WS'], routes: ['/ws/terminal/:id'], roles: DEV },
 ]
 
-const MEMBER_TURN_ROUTES: ReadonlyArray<readonly [string, string]> = [['POST', '/api/bots/ask'], ['GET', '/api/bots/asks'], ['GET', '/api/bots/asks/:turn']]
+const MEMBER_TURN_ROUTES: ReadonlyArray<readonly [string, string]> = [['POST', '/api/bots/ask'], ['GET', '/api/bots/asks'], ['GET', '/api/bots/asks/:turn'], ['POST', '/api/apps/call'], ['GET', '/api/apps/approvals/:id']]
 
 const APP_MEMBER_ROUTES: typeof MEMBER_ROUTES = [
   { methods: ['GET'], routes: ['/api/connectors'], roles: MEMBERS },
+  { methods: ['POST'], routes: ['/api/apps/approvals/:id'], roles: MEMBERS },
 ]
 
 export function allowMember(route: string, method: string, role: MemberRole): boolean {

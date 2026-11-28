@@ -7,7 +7,7 @@ import { createBotStore, type Bot } from '../server/bots'
 import { Elysia } from 'elysia'
 
 import type { PluginCaller } from '../server/connectors/clickup'
-import { createRunAction, fakeConnectors } from '../server/connectors/run'
+import { createRunAction, fakeConnectors, FencedError, toolErrorText } from '../server/connectors/run'
 import { readConnectorTokens, writeConnector, type DriveRecord } from '../server/connectors/token-store'
 import { loopbackPageAllowed } from '../server/gate'
 import { readPolicy } from '../server/tool-policy'
@@ -564,6 +564,18 @@ describe('bots and fakes', () => {
     expect(text).toStartWith('<external source="slack" where="#sales">')
     expect(text).toContain('[2025-11-28 08:00 UTC] Lena Park: Renewal is Friday')
     expect(fake.seen).toHaveLength(1)
+  })
+
+  test('MCP actions go to the pool, and only its errors keep their fence', async () => {
+    const seen: string[] = []
+    const pool = { call: async (id: string, tool: string) => { seen.push(`${id} ${tool}`); return tool === 'boom' ? { text: '<external>broke</external>', isError: true } : { text: '<external>ok</external>', isError: false } } }
+    const run = createRunAction({ fetch: fakeFetch().fetch, plugins: async () => { throw new Error('no plugins in this test') }, pool })
+    expect(await run('mcp:army-db', 'query', {})).toBe('<external>ok</external>')
+    const failure = await run('mcp:army-db', 'boom', {}).catch((error: unknown) => error)
+    expect(failure).toBeInstanceOf(FencedError)
+    expect(toolErrorText(failure)).toBe('<external>broke</external>')
+    expect(toolErrorText(new Error('ClickUp said <b>"no"</b>\nagain'))).toBe('ClickUp said _b__no__/b__again')
+    expect(seen).toEqual(['army-db query', 'army-db boom'])
   })
 
   test('a signed-out Slack read records the failure', async () => {

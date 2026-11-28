@@ -1,5 +1,6 @@
 import { Elysia } from 'elysia'
 
+import type { Approvals } from '../app-approvals'
 import type { AttentionItem, AttentionStore } from '../attention'
 import { gate, principalOf, type Principal } from '../gate'
 import type { Group, GroupStore } from '../groups'
@@ -9,7 +10,7 @@ import { askingByChat } from '../bot-asks'
 import { createQuotaCache } from '../quota'
 import type { TerminalRegistry } from '../terminals'
 import { listUserSessions } from '../transcripts'
-import { attentionFor, firstAdminNow, isMember, memberReadsJob, ownerOf } from '../ownership'
+import { attentionFor, canWriteChat, firstAdminNow, isMember, memberReadsJob, ownerOf } from '../ownership'
 import { mayOpenTerminal, readPolicy } from '../tool-policy'
 
 const SESSION_WINDOW_MS = 30 * 24 * 60 * 60 * 1000
@@ -19,6 +20,7 @@ export type HistoryDeps = {
   manager: Pick<JobManager, 'listJobs'> & Partial<Pick<JobManager, 'getJob'>>
   registry: Pick<TerminalRegistry, 'list' | 'ended'>
   attention?: Pick<AttentionStore, 'list'>
+  approvals?: Pick<Approvals, 'pendingChats'>
   groups?: Pick<GroupStore, 'listAny'>
   projectsDir?: string
   scanTtlMs?: number
@@ -46,7 +48,11 @@ export function historyRoutes(deps: HistoryDeps) {
       const everyGroup = await deps.groups?.listAny() ?? []
       const groupMap = new Map(everyGroup.map(group => [group.id, group]))
       const groups = everyGroup.filter(group => group.deletedAt === undefined)
-      const waiting = waitingChats(principal, deps.attention?.list() ?? [], getJob, firstAdmin, groupMap)
+      const canWrite = (chatId: string) => {
+        const root = getJob(chatId)
+        return root !== undefined && canWriteChat(principal, root, root.group === undefined ? null : groupMap.get(root.group) ?? null)
+      }
+      const waiting = new Set([...waitingChats(principal, deps.attention?.list() ?? [], getJob, firstAdmin, groupMap), ...deps.approvals?.pendingChats(principal.userId, canWrite) ?? []])
       const owners = new Map([...jobs, ...deps.registry.list(), ...deps.registry.ended()].map((record) => [record.id, ownerOf(record, firstAdmin)]))
       const owned = (items: HistoryItem[]) => items.map((item) => {
         const owner = item.kind === 'claude-history' ? null : owners.get(item.id) ?? null

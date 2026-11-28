@@ -1,0 +1,115 @@
+import { randomBytes } from 'node:crypto'
+
+import { ACTIONS, CATALOG } from './connectors/catalog'
+import { toolErrorText, type RunAction } from './connectors/run'
+
+export type ApprovalState = 'pending' | 'running' | 'posted' | 'skipped' | 'failed' | 'expired' | 'test'
+
+export type Approval = {
+  id: string
+  jobId: string
+  chatId: string
+  app: string
+  action: string
+  input: Record<string, unknown>
+  editField: string | null
+  title: string
+  target: string
+  text: string
+  approver: string | null
+  test: boolean
+  state: ApprovalState
+  result?: string
+  error?: string
+  createdAt: number
+}
+
+export type ApprovalInput = Omit<Approval, 'id' | 'state' | 'createdAt' | 'result' | 'error'>
+export type Refused = { refused: 400 | 404 | 409; error: string }
+
+export type Approvals = {
+  open(input: ApprovalInput): Approval | null
+  get(id: string): Approval | null
+  decide(id: string, decision: 'post' | 'skip', text: string | undefined): Promise<Approval | Refused>
+  endJob(jobId: string): void
+  pendingChats(viewer: string | null, canWrite: (chatId: string) => boolean): Set<string>
+}
+
+export type ApprovalOptions = {
+  run: RunAction
+  connected: (app: string) => Promise<boolean>
+  clock?: () => number
+  ttlMs?: number
+  onLeave?: (approval: Approval) => void
+}
+
+export const MAX_PENDING_PER_JOB = 5
+export const ALREADY_ANSWERED = 'This request was already answered.'
+const TTL_MS = 10 * 60_000
+
+const appName = (app: string) => CATALOG.find(entry => entry.id === app)?.name ?? app
+
+export function createApprovals(options: ApprovalOptions): Approvals {
+  const clock = options.clock ?? Date.now
+  const ttlMs = options.ttlMs ?? TTL_MS
+  const all = new Map<string, Approval>()
+
+  const leave = (approval: Approval, state: ApprovalState, extra: { result?: string; error?: string } = {}): Approval => {
+    Object.assign(approval, { state }, extra)
+    options.onLeave?.(approval)
+    return approval
+  }
+  const sweep = () => {
+    for (const approval of all.values()) if (approval.state === 'pending' && clock() - approval.createdAt >= ttlMs) leave(approval, 'expired')
+  }
+  const pendingOf = (jobId: string) => [...all.values()].filter(approval => approval.jobId === jobId && approval.state === 'pending')
+
+  async function post(approval: Approval, text: string | undefined): Promise<Approval | Refused> {
+    const input = approval.editField === null || text === undefined ? approval.input : { ...approval.input, [approval.editField]: text }
+    const parsed = ACTIONS[approval.action]?.input.safeParse(input)
+    if (parsed !== undefined && !parsed.success) {
+      approval.state = 'pending'
+      return { refused: 400, error: parsed.error.issues[0]?.message ?? 'That edit doesn’t fit this request.' }
+    }
+    const sent = parsed === undefined ? input : parsed.data as Record<string, unknown>
+    if (approval.editField !== null) approval.text = String(sent[approval.editField] ?? '')
+    if (approval.test) return leave(approval, 'test')
+    if (!(await options.connected(approval.app))) return leave(approval, 'failed', { error: `${appName(approval.app)} is signed out.` })
+    try {
+      return leave(approval, 'posted', { result: await options.run(approval.app, approval.action, sent) })
+    } catch (error) {
+      return leave(approval, 'failed', { error: toolErrorText(error) })
+    }
+  }
+
+  return {
+    open(input) {
+      sweep()
+      if (pendingOf(input.jobId).length >= MAX_PENDING_PER_JOB) return null
+      const approval: Approval = { ...input, id: `ap-${randomBytes(8).toString('hex')}`, state: 'pending', createdAt: clock() }
+      all.set(approval.id, approval)
+      return approval
+    },
+    get(id) {
+      sweep()
+      return all.get(id) ?? null
+    },
+    async decide(id, decision, text) {
+      sweep()
+      const approval = all.get(id)
+      if (approval === undefined) return { refused: 404, error: 'There’s no request with that id.' }
+      if (approval.state !== 'pending') return { refused: 409, error: ALREADY_ANSWERED }
+      approval.state = 'running'
+      if (decision === 'skip') return leave(approval, 'skipped')
+      return post(approval, text)
+    },
+    endJob(jobId) {
+      for (const approval of pendingOf(jobId)) leave(approval, 'expired')
+    },
+    pendingChats(viewer, canWrite) {
+      sweep()
+      const waiting = [...all.values()].filter(approval => approval.state === 'pending' && (approval.approver === null ? canWrite(approval.chatId) : approval.approver === viewer))
+      return new Set(waiting.map(approval => approval.chatId))
+    },
+  }
+}

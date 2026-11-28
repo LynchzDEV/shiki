@@ -9,7 +9,7 @@ import { atomicJson } from './workflows'
 
 export const ATTENTION_FILE = 'attention.json'
 
-export type AttentionKind = 'permission' | 'needs' | 'loop' | 'queue'
+export type AttentionKind = 'permission' | 'approval' | 'needs' | 'loop' | 'queue'
 
 export type AttentionItem = {
   key: string
@@ -33,6 +33,7 @@ export type AttentionStore = RunEvents & {
 
 export const attentionKey = {
   permission: (jobId: string, requestId: string) => `perm:${jobId}:${requestId}`,
+  approval: (jobId: string, approvalId: string) => `approval:${jobId}:${approvalId}`,
   needs: (chatId: string) => `needs:${chatId}`,
   loop: (jobId: string) => `loop:${jobId}`,
   queue: (itemId: string) => `queue:${itemId}`,
@@ -50,7 +51,7 @@ export function attentionPath(): string {
   return join(configDir(), ATTENTION_FILE)
 }
 
-const KINDS = new Set<string>(['permission', 'needs', 'loop', 'queue'])
+const KINDS = new Set<string>(['permission', 'approval', 'needs', 'loop', 'queue'])
 const isText = (value: unknown): value is string => typeof value === 'string'
 const isTextOrNull = (value: unknown): boolean => value === null || typeof value === 'string'
 

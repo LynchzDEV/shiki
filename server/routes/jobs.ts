@@ -300,8 +300,10 @@ function chatPatch(body: Record<string, unknown>, root: JobRecord): ChatJobPatch
   return patch
 }
 
-function logHasPendingPermission(log: string, requestId: string): boolean {
-  let pending = false
+const APP_TOOL_PREFIX = 'mcp__shiki_apps__'
+
+function pendingPermission(log: string, requestId: string): { toolName: string } | null {
+  let pending: { toolName: string } | null = null
   for (const line of log.split('\n')) {
     if (!mentionsLogEvent(line, 'permission_request') && !mentionsLogEvent(line, 'permission_resolved')) continue
     let parsed: Record<string, unknown>
@@ -310,8 +312,8 @@ function logHasPendingPermission(log: string, requestId: string): boolean {
     } catch {
       continue
     }
-    if (isLogEvent(parsed.type, 'permission_request') && parsed.requestId === requestId) pending = true
-    if (isLogEvent(parsed.type, 'permission_resolved') && parsed.requestId === requestId) pending = false
+    if (isLogEvent(parsed.type, 'permission_request') && parsed.requestId === requestId) pending = { toolName: typeof parsed.toolName === 'string' ? parsed.toolName : '' }
+    if (isLogEvent(parsed.type, 'permission_resolved') && parsed.requestId === requestId) pending = null
   }
   return pending
 }
@@ -1155,8 +1157,16 @@ export function jobsRoutes(manager: JobManager, resolver: EngineResolver, option
         set.status = 404
         return { error: 'job not found' }
       }
-      const log = await readRedactedLog(manager.logPath(params.id))
-      if (job.status !== 'running' || !logHasPendingPermission(log, requestId) || !manager.sendControl(params.id, { type: 'permission', requestId, decision })) {
+      const pending = job.status === 'running' ? pendingPermission(await readRedactedLog(manager.logPath(params.id)), requestId) : null
+      if (pending === null) {
+        set.status = 409
+        return { error: 'This reply is no longer waiting' }
+      }
+      if (decision === 'allow_always' && pending.toolName.startsWith(APP_TOOL_PREFIX)) {
+        set.status = 409
+        return { error: 'Connector and MCP tools are allowed one use at a time.' }
+      }
+      if (!manager.sendControl(params.id, { type: 'permission', requestId, decision })) {
         set.status = 409
         return { error: 'This reply is no longer waiting' }
       }

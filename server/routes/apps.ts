@@ -1,0 +1,135 @@
+import { Elysia } from 'elysia'
+import { z } from 'zod'
+
+import type { Approval, Approvals } from '../app-approvals'
+import { attentionKey, type AttentionStore } from '../attention'
+import { SHIKIDAN_BOT, createBotStore } from '../bots'
+import { ACTIONS, actionTitle, channelName, taskIdOf } from '../connectors/catalog'
+import { toolErrorText, type PreCheck, type RunAction } from '../connectors/run'
+import { gate, principalOf } from '../gate'
+import type { GroupStore } from '../groups'
+import type { JobManager, JobRecord } from '../jobs'
+import { canWriteChat, firstAdminNow, firstNameOf, ownerOf } from '../ownership'
+import { groupAsker, threadRootOf } from '../threads'
+import { turnPrincipal } from '../turn-tokens'
+
+export type AppsDeps = {
+  manager: Pick<JobManager, 'getJob'>
+  approvals: Approvals
+  run: RunAction
+  preCheck: PreCheck
+  attention?: Pick<AttentionStore, 'raise'>
+  groups: Pick<GroupStore, 'get'>
+  teamOn: () => boolean
+}
+
+type Status = { status?: number | string }
+
+const FULL_PREFIX = 'mcp__shiki_apps__'
+const NO_LONGER_VALID = 'This turn token is no longer valid.'
+const TURNS_ONLY = 'App tools run only inside a bot turn.'
+const NOT_GRANTED = 'This bot can’t use that tool.'
+const OWN_REQUEST = 'A bot can’t answer its own request.'
+const TOO_MANY = 'Too many posts are waiting for an OK.'
+
+const callBody = z.object({ tool: z.string().min(1).max(200), input: z.record(z.string(), z.unknown()).default({}) })
+const answerBody = z.object({ decision: z.enum(['post', 'skip']), text: z.string().max(40_000).optional() })
+
+const failed = (set: Status, status: number, error: string) => {
+  set.status = status
+  return { error }
+}
+
+function target(action: string, input: Record<string, unknown>, extra: Record<string, string>): string {
+  const text = (key: string) => String(input[key] ?? '')
+  if (action.startsWith('slack_')) return `#${channelName(text('channel'))}`
+  if (action === 'clickup_create_task') return extra.listName ?? text('list')
+  if (action.startsWith('clickup_')) return taskIdOf(text('task')) ?? text('task')
+  return `${text('repo')}#${text('number')}`
+}
+
+const outcome = (approval: Approval) => ({
+  state: approval.state === 'running' ? 'pending' : approval.state,
+  text: approval.text,
+  ...(approval.result === undefined ? {} : { result: approval.result }),
+  ...(approval.error === undefined ? {} : { error: approval.error }),
+})
+
+const botNameOf = async (job: JobRecord): Promise<string> =>
+  job.bot === undefined ? SHIKIDAN_BOT.name : (await createBotStore().get(job.bot).catch(() => null))?.name ?? 'A bot'
+
+export function appsRoutes(deps: AppsDeps) {
+  const { manager, approvals } = deps
+
+  function approverOf(turn: JobRecord, root: JobRecord): string | null {
+    if (root.group !== undefined) return groupAsker(turn, root, manager.getJob)
+    return deps.teamOn() ? ownerOf(root, firstAdminNow()) : null
+  }
+
+  async function openApproval(turn: JobRecord, app: string, action: string, input: Record<string, unknown>) {
+    const checked = await deps.preCheck(app, action, input)
+    if ('error' in checked) return { text: checked.error, isError: true }
+    const root = manager.getJob(threadRootOf(turn)) ?? turn
+    const editField = ACTIONS[action]?.editField ?? null
+    const title = actionTitle(action, checked.input, checked.extra)
+    const approval = approvals.open({
+      jobId: turn.id, chatId: root.id, app, action, input: checked.input, editField, title,
+      target: target(action, checked.input, checked.extra), text: editField === null ? '' : String(checked.input[editField] ?? ''),
+      approver: approverOf(turn, root), test: root.ephemeral === true,
+    })
+    if (approval === null) return { text: TOO_MANY, isError: true }
+    await deps.attention?.raise({
+      key: attentionKey.approval(turn.id, approval.id), kind: 'approval', title: `${await botNameOf(turn)} wants to: ${title}`, detail: approval.text,
+      command: `shiki apps approve ${approval.id}`, chatId: root.id, jobId: turn.id, requestId: approval.id,
+    })
+    return { approval: { id: approval.id, title, target: approval.target, text: approval.text, editable: editField !== null } }
+  }
+
+  return new Elysia()
+    .onBeforeHandle(gate)
+    .post('/api/apps/call', async ({ body, request, set }) => {
+      const turn = await turnPrincipal(request, manager.getJob)
+      if (turn === 'invalid') return failed(set, 401, NO_LONGER_VALID)
+      if (turn === null) return failed(set, 403, TURNS_ONLY)
+      const job = manager.getJob(turn.turn)!
+      const parsed = callBody.safeParse(body)
+      if (!parsed.success) return failed(set, 400, parsed.error.issues[0]?.message ?? 'tool and input are required')
+      const granted = job.appGrant?.find(entry => entry.name === `${FULL_PREFIX}${parsed.data.tool}`)
+      if (granted === undefined) return failed(set, 403, NOT_GRANTED)
+      const shape = ACTIONS[granted.action]?.input.safeParse(parsed.data.input)
+      if (shape !== undefined && !shape.success) return failed(set, 400, shape.error.issues[0]?.message ?? 'That input doesn’t fit this tool.')
+      const input = shape === undefined ? parsed.data.input : shape.data as Record<string, unknown>
+      if (granted.decision === 'approve') {
+        const opened = await openApproval(job, granted.app, granted.action, input)
+        if ('approval' in opened) set.status = 202
+        return opened
+      }
+      try {
+        return { text: await deps.run(granted.app, granted.action, input), isError: false }
+      } catch (error) {
+        return { text: toolErrorText(error), isError: true }
+      }
+    })
+    .get('/api/apps/approvals/:id', async ({ params, request, set }) => {
+      const turn = await turnPrincipal(request, manager.getJob)
+      if (turn === 'invalid') return failed(set, 401, NO_LONGER_VALID)
+      const approval = approvals.get(params.id)
+      if (turn === null || approval === null || approval.jobId !== turn.turn) return failed(set, 404, 'There’s no request with that id.')
+      return outcome(approval)
+    })
+    .post('/api/apps/approvals/:id', async ({ params, body, request, set }) => {
+      if ((await turnPrincipal(request, manager.getJob)) !== null) return failed(set, 403, OWN_REQUEST)
+      const parsed = answerBody.safeParse(body)
+      if (!parsed.success) return failed(set, 400, 'decision must be post or skip, and text at most 40000 characters')
+      const approval = approvals.get(params.id)
+      const root = approval === null ? undefined : manager.getJob(approval.chatId)
+      if (approval === null || root === undefined) return failed(set, 404, 'There’s no request with that id.')
+      const principal = principalOf(request)
+      const group = root.group === undefined ? null : await deps.groups.get(root.group)
+      if (!canWriteChat(principal, root, group)) return failed(set, 404, 'There’s no request with that id.')
+      if (approval.approver !== null && principal.userId !== approval.approver) return failed(set, 403, `Only ${await firstNameOf(approval.approver) ?? 'the person who asked'} can answer this.`)
+      const decided = await approvals.decide(approval.id, parsed.data.decision, parsed.data.text)
+      if ('refused' in decided) return failed(set, decided.refused, decided.error)
+      return { state: decided.state, ...(decided.error === undefined ? {} : { error: decided.error }) }
+    })
+}

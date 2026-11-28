@@ -11,6 +11,7 @@
     "noEmit": true
   },
   "include": [
+    "server/app-approvals.ts",
     "server/app-grant.ts",
     "server/audit-log.ts",
     "server/auth-plugin.ts",
@@ -22,6 +23,7 @@
     "server/login-limit.ts",
     "server/ownership.ts",
     "server/removed-users.ts",
+    "server/routes/apps.ts",
     "server/routes/auth.ts",
     "server/routes/connectors.ts",
     "server/routes/mcp.ts",
