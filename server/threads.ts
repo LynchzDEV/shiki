@@ -32,6 +32,10 @@ export type ThreadMessage =
   | { role: 'assistant'; kind: 'permission'; jobId: string } & ThreadMessagePermission
   | { role: 'result'; kind: 'result'; jobId: string; text: string; isError: boolean }
 
+export function hiddenThread(job: Pick<JobRecord, 'ephemeral' | 'askChat'>): boolean {
+  return job.ephemeral === true || job.askChat !== undefined
+}
+
 export function threadRootOf(job: JobRecord): string {
   return job.threadRoot === '' ? job.id : job.threadRoot
 }

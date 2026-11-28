@@ -15,7 +15,6 @@ import { projectMemory } from '../chat-reports'
 import type { ChatQueue } from '../chat-queue'
 import { chatQueuePath, createChatQueue } from '../chat-queue'
 import { attentionKey, type AttentionStore } from '../attention'
-import { chatHome } from '../chat-home'
 import { returnedOriginals } from '../drops'
 import { plainFolderError, validateWorkspaceCwd } from '../workspace'
 import type { BridgeImage, BridgeImageMedia, ChatPermissionMode } from '../chat-bridge-core'
@@ -28,7 +27,8 @@ import { readRoles } from './roles'
 import { PHASE1_ROLE, SHIKIDAN_BOT_ID, SHIKI_ALIAS, botUsableBy, createBotStore, resolveBot, type ResolvedBot, type Role } from '../bots'
 import { BOT_UNAVAILABLE } from '../bot-turn'
 import { NOT_SHARED_ROLE, isFailure as botInputFailed, testRoleOf, validateBotInput } from '../bot-validation'
-import { autoStart, readPolicy } from '../tool-policy'
+import { NO_CHAT_HOME, botStartFolder } from '../tool-policy'
+import { chatHome, realHome } from '../chat-home'
 import { assembleThread, replySessionId, threadChain, threadIsRunning, threadRootOf } from '../threads'
 import { buildTurnTree, forkPointUuid, nearestSessionId, newestLeaf, type TurnTree } from '../thread-tree'
 import { isLogEvent, mentionsLogEvent } from '../log-events'
@@ -193,13 +193,7 @@ function isFailure(value: unknown): value is Failure {
   return typeof value === 'object' && value !== null && 'error' in value && 'status' in value
 }
 
-export async function realHome(): Promise<string> {
-  try {
-    return await realpath(homedir())
-  } catch {
-    return homedir()
-  }
-}
+export { realHome }
 
 function isChatRoot(job: JobRecord | undefined): job is JobRecord {
   return job !== undefined && job.purpose === 'chat' && threadRootOf(job) === job.id
@@ -239,8 +233,6 @@ function chatSpawnFields(payload: Record<string, unknown>, manager: JobManager):
   }
 }
 
-const NO_CHAT_HOME = 'Set your projects folder in Chat home first.'
-
 async function botChatFields(payload: Record<string, unknown>, knownDirectories: () => string[]): Promise<Pick<CreateJobParams, 'engine' | 'cwd'> & { project?: string } | Failure> {
   if (typeof payload.bot !== 'string') return { status: 400, error: 'bot must be a bot id' }
   const resolved = await resolveBot(createBotStore(), payload.bot)
@@ -256,12 +248,9 @@ async function chatHomeStart(sentCwd: unknown, knownDirectories: () => string[],
 }
 
 export async function botChatStart(bot: ResolvedBot, role: Role, sentCwd: unknown, knownDirectories: () => string[]): Promise<{ cwd: string; project?: string } | Failure> {
-  const home = await realHome()
-  const start = await autoStart(bot, role, await readPolicy(), home)
-  if (start === undefined) return chatHomeStart(sentCwd, knownDirectories, home)
-  const check = await validateWorkspaceCwd(start, home, { requireGit: false })
-  if (!check.ok) return { status: 400, error: plainFolderError(check.error) }
-  return { cwd: check.path, project: check.path }
+  const start = await botStartFolder(bot, role, knownDirectories, typeof sentCwd === 'string' ? sentCwd : undefined)
+  if (!start.ok) return { status: 400, error: start.error }
+  return start.project === undefined ? { cwd: start.path } : { cwd: start.path, project: start.project }
 }
 
 async function chatRootFields(payload: Record<string, unknown>): Promise<Pick<CreateJobParams, 'purpose' | 'edit' | 'project'> | Failure> {

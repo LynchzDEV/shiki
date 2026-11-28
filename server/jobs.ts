@@ -101,9 +101,7 @@ export type JobRecord = {
 
 export type JobPurpose = 'workflow-design' | 'chat'
 
-export function hiddenThread(job: Pick<JobRecord, 'ephemeral' | 'askChat'>): boolean {
-  return job.ephemeral === true || job.askChat !== undefined
-}
+export { hiddenThread } from './threads'
 
 export type ChatJobPatch = Partial<Pick<JobRecord, 'label' | 'project' | 'titleLocked' | 'landedAt' | 'stoppedAt' | 'reportedAt' | 'allowRules' | 'pinned' | 'deletedAt' | 'undone' | 'askEnded'>>
 

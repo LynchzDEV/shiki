@@ -190,6 +190,11 @@ export async function resolveBot(store: ReturnType<typeof createBotStore>, id: s
 
 export const PHASE1_ROLE: Role = 'admin'
 
+export function takesBotQuestions(bot: Pick<Bot, 'kind' | 'botsCanAsk'>): boolean {
+  if (bot.kind === 'general') return bot.botsCanAsk !== false
+  return bot.kind === 'preset' && bot.botsCanAsk === true
+}
+
 export function botUsableBy(bot: ResolvedBot, role: Role): boolean {
   if (role === 'admin') return true
   if (bot.kind === 'personal') return bot.preset !== null && bot.preset.roles.includes(role)

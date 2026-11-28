@@ -1,4 +1,10 @@
+import { realpath } from 'node:fs/promises'
+import { homedir } from 'node:os'
 import { isAbsolute, resolve, sep } from 'node:path'
+
+export async function realHome(): Promise<string> {
+  return realpath(homedir()).catch(() => homedir())
+}
 
 export type ChatHomeStatus =
   | { ok: true; path: string; source: 'config' | 'derived' }

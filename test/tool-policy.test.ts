@@ -1,10 +1,11 @@
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test'
-import { access, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
-import { tmpdir } from 'node:os'
+import { access, mkdir, mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promises'
+import { homedir, tmpdir } from 'node:os'
 import { join } from 'node:path'
-import type { ResolvedBot } from '../server/bots'
+import { SHIKIDAN_BOT_ID, type ResolvedBot } from '../server/bots'
+import { writeConfig } from '../server/secrets'
 import {
-  ALL_OFF_POLICY, DEFAULT_POLICY, PolicyError, autoStart, effectiveProjects, effectiveTools, mayOpenTerminal, powerTag, readPolicy, setAccess, setReadProjects,
+  ALL_OFF_POLICY, DEFAULT_POLICY, PolicyError, autoStart, botStartFolder, effectiveProjects, effectiveTools, mayOpenTerminal, powerTag, readPolicy, setAccess, setReadProjects,
   type Policy,
 } from '../server/tool-policy'
 
@@ -241,5 +242,23 @@ describe('autoStart', () => {
   test('a member starts from the projects the role may read', async () => {
     const granted: Policy = { ...DEFAULT_POLICY, biz: { ...DEFAULT_POLICY.biz, readProjects: [at('work/kchat')] } }
     expect(await autoStart(bot({ id: 'reader', projects: [at('work/army'), at('work/kchat')] }), 'biz', granted, home)).toBe(at('work/kchat'))
+  })
+})
+
+describe('botStartFolder', () => {
+  const shiki = () => bot({ id: SHIKIDAN_BOT_ID, projects: [] })
+
+  test('botStartFolder falls back to Chat home for Shiki', async () => {
+    const chatHomePath = await realpath(await mkdtemp(join(homedir(), 'skd-chat-home-')))
+    try {
+      await writeConfig({ chatHome: chatHomePath })
+      expect(await botStartFolder(shiki(), 'admin', () => [])).toEqual({ ok: true, path: chatHomePath, project: undefined })
+    } finally {
+      await rm(chatHomePath, { recursive: true, force: true })
+    }
+  })
+
+  test('botStartFolder refuses without a Chat home', async () => {
+    expect(await botStartFolder(shiki(), 'admin', () => [])).toEqual({ ok: false, error: 'Set your projects folder in Chat home first.' })
   })
 })

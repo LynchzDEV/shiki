@@ -2,9 +2,10 @@ import { readFile } from 'node:fs/promises'
 import { join, resolve } from 'node:path'
 import { z, ZodError } from 'zod'
 import { atomicJson } from './workflows'
-import { configDir } from './secrets'
+import { configDir, readConfig } from './secrets'
 import { BOT_TOOLS, ROLES, SHIKIDAN_BOT_ID, missingProjects, type BotTool, type ResolvedBot, type Role } from './bots'
-import { sharedRoot, underHome } from './chat-home'
+import { chatHome, realHome, sharedRoot, underHome } from './chat-home'
+import { plainFolderError, validateWorkspaceCwd } from './workspace'
 
 export { BOT_TOOLS, ROLES }
 export type Access = 'allowed' | 'ask' | 'off'
@@ -127,6 +128,22 @@ export async function autoStart(bot: ResolvedBot, role: Role, policy: Policy, ho
   const gone = await missingProjects(projects)
   const shared = sharedRoot(projects.filter(project => !gone.includes(project)))
   return shared !== null && underHome(shared, home) ? shared : undefined
+}
+
+export const NO_CHAT_HOME = 'Set your projects folder in Chat home first.'
+
+export type StartFolder = { ok: true; path: string; project: string | undefined } | { ok: false; error: string }
+
+export async function botStartFolder(bot: ResolvedBot, role: Role, knownDirectories: () => string[], sentCwd?: string): Promise<StartFolder> {
+  const home = await realHome()
+  const start = await autoStart(bot, role, await readPolicy(), home)
+  if (start !== undefined) {
+    const check = await validateWorkspaceCwd(start, home, { requireGit: false })
+    return check.ok ? { ok: true, path: check.path, project: check.path } : { ok: false, error: plainFolderError(check.error) }
+  }
+  if (sentCwd !== undefined && sentCwd !== '') return { ok: true, path: sentCwd, project: undefined }
+  const chat = chatHome(await readConfig(), knownDirectories(), home)
+  return chat.ok ? { ok: true, path: chat.path, project: undefined } : { ok: false, error: NO_CHAT_HOME }
 }
 
 export function powerTag(tools: EffectiveTools): 'talk' | 'read' | 'full' {

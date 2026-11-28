@@ -1,0 +1,228 @@
+import type { CreateJobParams, CreateJobResult, JobManager, JobRecord, OwnerRole } from './jobs'
+import type { EngineResolver } from './jobs-engine-iface'
+import { SHIKIDAN_BOT_ID, botUsableBy, createBotStore, resolveBot, takesBotQuestions, type Bot, type ResolvedBot, type Role } from './bots'
+import { BOT_UNAVAILABLE } from './bot-turn'
+import { botStartFolder } from './tool-policy'
+import { buildTurnTree, nearestSessionId } from './thread-tree'
+import { hiddenThread, jobMessages, type ThreadMessage, type ThreadMessagePermission } from './threads'
+
+export type AskTarget = { id: string; name: string; description: string }
+export type AskDeps = {
+  dir: string
+  manager: JobManager
+  resolver: EngineResolver
+  knownDirectories: () => string[]
+  ownerRole: OwnerRole
+  readLog: (id: string) => Promise<string>
+  schedule?: (run: () => void, ms: number) => void
+  now?: () => number
+}
+export type AskStatus = { status: 'running' | 'done' | 'failed' | 'stopped'; name: string; answer: string; error: string; limit: boolean }
+export type AskTurnView = { thread: string; turn: string; askedIn: string | null; bot: string; question: string; status: AskStatus['status']; permissions: ThreadMessagePermission[] }
+export type StartAskInput = { chatId: string; askTurn: string | null; targetId: string; question: string }
+export type StartAskResult = { ok: true; thread: string; turn: string } | { ok: false; status: number; error: string }
+
+const MAX_QUESTION = 4000
+const PERMISSION_RECHECK_MS = 60_000
+const ROLE_NAMES: Record<Role, string> = { admin: 'Admin', biz: 'Biz', po: 'PO', dev: 'Dev' }
+const fail = (status: number, error: string): StartAskResult => ({ ok: false, status, error })
+
+function refusal(asker: ResolvedBot, role: Role, target: Bot | null, targetId: string): string | null {
+  if (target === null) return `There's no bot called ${targetId}.`
+  if (target.kind === 'personal') return `${target.name} is a personal bot, so other bots can't ask it.`
+  if (!takesBotQuestions(target)) return `${target.name} doesn't take questions from other bots.`
+  if (!botUsableBy({ ...target, preset: null }, role)) return `${target.name} is no longer shared with ${ROLE_NAMES[role]}.`
+  const listed = asker.id === SHIKIDAN_BOT_ID || asker.canAsk.includes(target.id)
+  if (!listed || target.id === asker.id) return `${target.name} isn't in ${asker.name}'s Can ask list. Only a person can add it, in ${asker.name}'s settings.`
+  return null
+}
+
+export async function askableBots(dir: string, asker: ResolvedBot, role: Role): Promise<AskTarget[]> {
+  const bots = await createBotStore(dir).list()
+  return bots.filter(bot => refusal(asker, role, bot, bot.id) === null).map(({ id, name, description }) => ({ id, name, description }))
+}
+
+export async function askRefusal(dir: string, asker: ResolvedBot, role: Role, targetId: string): Promise<string | null> {
+  return refusal(asker, role, await createBotStore(dir).get(targetId), targetId)
+}
+
+export function askingByChat(jobs: readonly JobRecord[]): Map<string, string> {
+  const byId = new Map(jobs.map(job => [job.id, job]))
+  return new Map(jobs.flatMap(job => {
+    const bot = byId.get(job.threadRoot)?.bot
+    return job.askChat !== undefined && job.status === 'running' && bot !== undefined ? [[job.askChat, bot] as const] : []
+  }))
+}
+
+function statusOf(job: JobRecord): AskStatus['status'] {
+  if (job.status === 'running') return 'running'
+  if (job.askEnded !== undefined && job.askEnded !== 'limit') return 'failed'
+  return job.stoppedAt !== undefined ? 'stopped' : job.status
+}
+
+function resultText(log: string): string | null {
+  let found: string | null = null
+  for (const line of log.split('\n')) {
+    if (!line.includes('"result"')) continue
+    try {
+      const parsed = JSON.parse(line) as { type?: unknown; result?: unknown }
+      if (parsed.type === 'result' && typeof parsed.result === 'string' && parsed.result !== '') found = parsed.result
+    } catch {
+      continue
+    }
+  }
+  return found
+}
+
+function textAfterLastTool(messages: readonly ThreadMessage[]): string {
+  const lastTool = messages.map(message => message.kind).lastIndexOf('tool')
+  return messages.slice(lastTool + 1).flatMap(message => message.kind === 'text' && message.partial !== true ? [message.text] : []).join('\n\n')
+}
+
+function pendingOf(messages: readonly ThreadMessage[]): ThreadMessagePermission[] {
+  return messages.flatMap(message => {
+    if (message.kind !== 'permission' || message.state !== 'pending') return []
+    const { role: _role, kind: _kind, jobId: _jobId, ...permission } = message
+    return [permission]
+  })
+}
+
+export function createBotAsks(deps: AskDeps) {
+  const { manager } = deps
+  const schedule = deps.schedule ?? ((run: () => void, ms: number) => { setTimeout(run, ms).unref() })
+  const now = deps.now ?? Date.now
+  const chains = new Map<string, Promise<unknown>>()
+  const store = () => createBotStore(deps.dir)
+
+  const threadRunning = (threadId: string) => manager.listJobs().some(job => job.threadRoot === threadId && job.status === 'running')
+  const botOf = (job: JobRecord) => manager.getJob(job.threadRoot)?.bot ?? SHIKIDAN_BOT_ID
+  const nameOf = async (botId: string) => (await store().get(botId))?.name ?? botId
+
+  async function pending(job: JobRecord): Promise<ThreadMessagePermission[]> {
+    return job.status === 'running' ? pendingOf(jobMessages(job, await deps.readLog(job.id))) : []
+  }
+
+  async function expire(turnId: string): Promise<void> {
+    const job = manager.getJob(turnId)
+    if (job === undefined || job.status !== 'running') return
+    if ((await pending(job)).length > 0) {
+      schedule(() => void expire(turnId).catch(reportExpiry), PERMISSION_RECHECK_MS)
+      return
+    }
+    await manager.updateJob(turnId, { askEnded: 'limit' })
+    await manager.killJob(turnId)
+  }
+
+  function arm(turnId: string): void {
+    const deadline = manager.getJob(turnId)?.askDeadline
+    if (deadline === undefined) return
+    schedule(() => void expire(turnId).catch(reportExpiry), Math.max(0, deadline - now()))
+  }
+
+  async function startInChain(root: JobRecord, asker: ResolvedBot, role: Role, question: string, input: StartAskInput): Promise<StartAskResult> {
+    if (input.askTurn !== null) {
+      const cap = asker.limits.generalAsks
+      if (cap === 0) return fail(429, `${asker.name} can't ask other bots: its limit is 0.`)
+      const count = manager.listJobs().filter(job => job.askTurn === input.askTurn).length
+      if (count >= cap) return fail(429, `${asker.name} already asked ${cap} question${cap === 1 ? '' : 's'} in this answer, its limit.`)
+    }
+    const asked = await resolveBot(store(), input.targetId)
+    if ('unavailable' in asked) return fail(409, BOT_UNAVAILABLE)
+    const thread = manager.listJobs().find(job => job.askChat === input.chatId && job.threadRoot === job.id && job.bot === input.targetId && job.deletedAt === undefined && job.engine === asked.engine)
+    if (thread !== undefined && threadRunning(thread.id)) return fail(409, `Wait for ${asked.name}'s answer first.`)
+    const common: Omit<CreateJobParams, 'cwd' | 'label'> = {
+      purpose: 'chat', engine: asked.engine, prompt: question, askChat: input.chatId, askerName: asker.name, permissionMode: 'ask',
+      askDeadline: now() + asked.limits.maxRunMinutes * 60_000,
+      ...(input.askTurn === null ? {} : { askTurn: input.askTurn }),
+      ...(root.owner === undefined ? {} : { owner: root.owner }),
+    }
+    let created: CreateJobResult
+    if (thread !== undefined) {
+      const tree = buildTurnTree(thread.id, manager.listJobs())
+      const last = tree.turns[tree.turns.length - 1] ?? thread
+      const resumeSessionId = nearestSessionId(tree, last.id)
+      created = await manager.createJob({ ...common, cwd: thread.cwd, label: thread.label, parentJobId: last.id, threadRoot: thread.id, prevTurnId: last.id, ...(resumeSessionId === null ? {} : { resumeSessionId }) }, deps.resolver)
+    } else {
+      const start = await botStartFolder(asked, role, deps.knownDirectories)
+      if (!start.ok) return fail(409, start.error)
+      created = await manager.createJob({ ...common, bot: input.targetId, cwd: start.path, label: `Asked ${asked.name}`, askedBy: asker.id }, deps.resolver)
+    }
+    if (!created.ok) return created
+    arm(created.job.id)
+    return { ok: true, thread: created.job.threadRoot, turn: created.job.id }
+  }
+
+  async function startAsk(input: StartAskInput): Promise<StartAskResult> {
+    const root = manager.getJob(input.chatId)
+    if (root === undefined || root.purpose !== 'chat' || root.threadRoot !== root.id || hiddenThread(root) || root.deletedAt !== undefined) return fail(404, 'chat not found')
+    const question = input.question.trim()
+    if (question === '' || question.length > MAX_QUESTION) return fail(400, `Ask a question of up to ${MAX_QUESTION} characters.`)
+    const role = await deps.ownerRole(root.owner)
+    if (typeof role === 'object') return fail(409, role.refused)
+    const asker = await resolveBot(store(), root.bot ?? SHIKIDAN_BOT_ID)
+    if ('unavailable' in asker) return fail(409, BOT_UNAVAILABLE)
+    const refused = await askRefusal(deps.dir, asker, role, input.targetId)
+    if (refused !== null) return fail(403, refused)
+    const run = (chains.get(input.chatId) ?? Promise.resolve()).then(() => startInChain(root, asker, role, question, input))
+    chains.set(input.chatId, run.catch(() => {}))
+    return run
+  }
+
+  async function askStatus(turnId: string): Promise<AskStatus | null> {
+    const job = manager.getJob(turnId)
+    if (job === undefined || job.askChat === undefined) return null
+    const status = statusOf(job)
+    const name = await nameOf(botOf(job))
+    const refusalText = job.askEnded !== undefined && job.askEnded !== 'limit' ? job.askEnded : null
+    if (status === 'running') return { status, name, answer: '', error: '', limit: false }
+    const log = await deps.readLog(job.id)
+    const messages = jobMessages(job, log)
+    const failedResult = messages.find(message => message.kind === 'result' && message.isError)
+    return {
+      status,
+      name,
+      answer: status === 'done' ? resultText(log) ?? textAfterLastTool(messages) : '',
+      error: refusalText ?? (status === 'failed' && failedResult?.kind === 'result' ? failedResult.text.split('\n')[0] ?? '' : ''),
+      limit: job.askEnded === 'limit',
+    }
+  }
+
+  async function asksOfChat(chatId: string): Promise<AskTurnView[]> {
+    const turns = manager.listJobs().filter(job => job.askChat === chatId && job.deletedAt === undefined).sort((left, right) => left.startedAt - right.startedAt)
+    return Promise.all(turns.map(async job => ({
+      thread: job.threadRoot, turn: job.id, askedIn: job.askTurn ?? null, bot: botOf(job), question: job.prompt, status: statusOf(job), permissions: await pending(job),
+    })))
+  }
+
+  async function stopAsksOf(askTurn: string): Promise<void> {
+    for (const job of manager.listJobs()) {
+      if (job.askTurn === askTurn && job.status === 'running') await manager.killJob(job.id)
+    }
+  }
+
+  async function endAsksTo(botId: string): Promise<void> {
+    for (const job of manager.listJobs()) {
+      if (job.askChat === undefined || job.status !== 'running' || botOf(job) !== botId) continue
+      const role = await deps.ownerRole(job.owner)
+      const asker = await resolveBot(store(), manager.getJob(job.askChat)?.bot ?? SHIKIDAN_BOT_ID)
+      const reason = typeof role === 'object' ? role.refused : 'unavailable' in asker ? BOT_UNAVAILABLE : await askRefusal(deps.dir, asker, role, botId)
+      if (reason === null) continue
+      await manager.updateJob(job.id, { askEnded: reason })
+      await manager.killJob(job.id)
+    }
+  }
+
+  function rearm(): void {
+    for (const job of manager.listJobs()) {
+      if (job.askChat !== undefined && job.askDeadline !== undefined && job.status === 'running') arm(job.id)
+    }
+  }
+
+  return { startAsk, askStatus, asksOfChat, stopAsksOf, endAsksTo, rearm }
+}
+
+export type BotAsks = ReturnType<typeof createBotAsks>
+
+function reportExpiry(error: unknown): void {
+  console.error(`ask answer time check failed: ${error instanceof Error ? error.message : String(error)}`)
+}
