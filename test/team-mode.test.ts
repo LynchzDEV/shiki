@@ -1,11 +1,12 @@
-import { afterEach, beforeEach, describe, expect, test } from 'bun:test'
+import { afterEach, beforeEach, describe, expect, spyOn, test } from 'bun:test'
 import { createHash } from 'node:crypto'
-import { link, mkdir, mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises'
+import { link, mkdir, mkdtemp, readdir, readFile, rm, stat, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { auditAuth } from '../server/audit-log'
 import { writeConfig } from '../server/secrets'
 import { AUTH_FILE, DEFAULT_AUTH_PLUGIN, readTeamMode, setAsideBrokenTeamMode, writeTeamMode } from '../server/team-mode'
+import * as workflows from '../server/workflows'
 
 let dir: string
 beforeEach(async () => {
@@ -102,10 +103,52 @@ describe('team mode switches', () => {
     ])
   })
 
-  test('a switch that fails to write is not audited', async () => {
+  test('a switch that fails to write is not audited, and the next switch still lands', async () => {
     await mkdir(authPath())
     await expect(writeTeamMode({ on: true, plugin: 'auth', firstAdmin: 'u-1' }, 'cli')).rejects.toThrow()
     expect(await stat(join(dir, 'queue-audit', '_auth.jsonl')).catch(() => null)).toBeNull()
+    await rm(authPath(), { recursive: true })
+    expect((await writeTeamMode({ on: false, plugin: 'auth', firstAdmin: 'u-1' }, 'cli')).on).toBe(false)
+  })
+
+  function holdFirstWrite() {
+    const real = workflows.atomicJson
+    const started: string[] = []
+    let release!: () => void
+    const held = new Promise<void>(resolve => { release = resolve })
+    const spy = spyOn(workflows, 'atomicJson').mockImplementation(async (path, value) => {
+      started.push(path)
+      if (started.length === 1) await held
+      return real(path, value)
+    })
+    return { started, release, restore: () => spy.mockRestore() }
+  }
+
+  test('a second switch does not start writing while the first is still writing', async () => {
+    const write = holdFirstWrite()
+    try {
+      const first = writeTeamMode({ on: true, plugin: 'auth', firstAdmin: 'u-1' }, 'cli')
+      const second = writeTeamMode({ on: false, plugin: 'auth', firstAdmin: 'u-1' }, 'cli')
+      await Bun.sleep(30)
+      expect(write.started).toHaveLength(1)
+      write.release()
+      await Promise.all([first, second])
+      expect(write.started).toHaveLength(2)
+    } finally { write.restore() }
+  })
+
+  test('a set-aside waits for a switch that is still writing', async () => {
+    await writeFile(authPath(), '{ on: tru')
+    const write = holdFirstWrite()
+    try {
+      const switched = writeTeamMode({ on: false, plugin: 'auth', firstAdmin: null }, 'cli', dir)
+      const aside = setAsideBrokenTeamMode(dir, 1700000000000)
+      await Bun.sleep(30)
+      expect((await readdir(dir)).filter(name => name.includes('.bad-'))).toEqual([])
+      write.release()
+      await switched
+      expect(await aside).toBeNull()
+    } finally { write.restore() }
   })
 
   test('two switches at once land in the order they were asked for', async () => {
