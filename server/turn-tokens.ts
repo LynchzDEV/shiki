@@ -11,7 +11,7 @@ export const BOTS_ASK_ONLY = 'Bots reach other bots only through the ask_bot too
 export const PEOPLE_ONLY = 'Only a person can answer a permission request.'
 export const SECRETS_PEOPLE_ONLY = "Bots can't read or change the cockpit's secrets."
 export const OWN_CHAT_ONLY = 'A bot can change only its own chat.'
-export const OWN_ASKS_LOCKED = "A bot can't change who it may ask."
+export const BOT_ACCESS_LOCKED = "Bots can't change who a bot shares with or what it can do. Ask the owner to change it in bot settings."
 export const ASKED_NO_JOBS = "A bot answering another bot can't start jobs."
 
 export type TurnPrincipal = { via: 'turn'; turn: string; chatId: string; userId: string | null; role: Role }

@@ -98,8 +98,11 @@ from:
   tool.`), any `POST /api/jobs` from an ask turn (403 `A bot answering another bot can't start
   jobs.`), permission answers (403 `Only a person can answer a permission request.`), secrets writes,
   reveal and rotate (403 `Bots can't read or change the cockpit's secrets.`), changing another chat
-  (403 `A bot can change only its own chat.`), and changing its own bot's `canAsk` or `botsCanAsk`
-  (403 `A bot can't change who it may ask.`). **The limit:** a request from 127.0.0.1 with no
+  (403 `A bot can change only its own chat.`), and widening any bot's access: changing its kind, Bots
+  switch, Can ask list, roles, tools, projects, engine or limits, making a general bot, or `PUT
+  /api/policy` (403 `Bots can't change who a bot shares with or what it can do. Ask the owner to
+  change it in bot settings.`). A bot made with a turn token starts with no tools, no roles, an empty
+  Can ask list and Bots off; name, description, instructions, look and model stay editable. **The limit:** a request from 127.0.0.1 with no
   `Authorization` header still counts as the owner, and a Full access bot has a shell that can read
   `secrets.json`. Turn tokens stop the paths the chat rules teach and the path `shiki` takes (it sends
   `SKD_TOKEN` when set), not a bot that drops the header or reads the file.

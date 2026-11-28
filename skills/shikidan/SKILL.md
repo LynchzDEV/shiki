@@ -149,4 +149,5 @@ Every chat runs with a bot. The built-in bot is **Shiki** (id `shikidan`): every
 - **In the app.** Bots in the sidebar lists them by kind; a bot's menu has Configure and test, and Share with roles.
 - **Not available.** A chat whose bot or preset was deleted says "This bot is no longer available" and is read-only.
 - **Other bots.** Inside a bot's turn: reach another bot only with ask_bot (Codex: shiki bots ask); the server refuses starting or replying to chats, test chats and permission answers.
+- **Bot access.** You can't change a bot's kind, roles, tools, projects, Bots switch or Can ask list, or what a role may use; tell the owner which switch to flip in that bot's settings.
 - Chats compact themselves at 400k tokens, or sooner when the model's window is smaller; the visible history stays.

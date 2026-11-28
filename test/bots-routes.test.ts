@@ -15,7 +15,7 @@ import { createConnectionStore } from '../server/agent-connections'
 import { decideTool } from '../server/tool-guard'
 import { initScratchGitRepo } from './support/scratch-git-repo'
 import { main } from '../cli/shiki'
-import { BOTS_ASK_ONLY, turnToken } from '../server/turn-tokens'
+import { BOT_ACCESS_LOCKED, BOTS_ASK_ONLY, turnToken } from '../server/turn-tokens'
 import { readApiToken } from '../server/secrets'
 
 type Entry = Bot & { power: 'talk' | 'read' | 'full'; usable: boolean; unavailable: string | null }
@@ -954,11 +954,73 @@ describe('bot turn tokens', () => {
     try {
       const widened = await sendAs(app, 'PUT', '/api/bots/moni', created.job.id, { canAsk: ['super-dev'] })
       expect(widened.status).toBe(403)
-      expect(await widened.json()).toEqual({ error: "A bot can't change who it may ask." })
+      expect(await widened.json()).toEqual({ error: BOT_ACCESS_LOCKED })
       expect((await sendAs(app, 'PUT', '/api/bots/super-dev', created.job.id, { description: 'x' })).status).toBe(200)
     } finally {
       await manager.killJob(created.job.id)
     }
+  })
+
+  describe("a bot can't widen any bot's access", () => {
+    let manager: JobManager
+    let turn: string
+    beforeEach(async () => {
+      const store = createBotStore()
+      await store.save(storedBot({ id: 'moni', name: 'moni bot', projects: [] }))
+      await store.save(storedBot({ id: 'legal-check', name: 'Legal check', botsCanAsk: false, roles: ['biz'], tools: { read: false, edit: false, web: false }, projects: [] }))
+      await store.save(storedBot({ id: 'quiet', name: 'Quiet', kind: 'preset', tools: { read: false, edit: false, web: false }, projects: [] }))
+      manager = createJobManager()
+      const created = await manager.createJob({ purpose: 'chat', bot: 'moni', engine: 'claude', cwd: repo, prompt: 'hi', label: 'Chat' }, () => ({ cmd: 'sleep', args: ['30'], env: {} }))
+      if (!created.ok) throw new Error(created.error)
+      turn = created.job.id
+    })
+    afterEach(async () => { await manager.killJob(turn).catch(() => {}) })
+
+    const refusedEdits: Array<[string, string, Record<string, unknown>]> = [
+      ['Bots switch', 'legal-check', { botsCanAsk: true }],
+      ['Can ask list', 'legal-check', { canAsk: ['moni'] }],
+      ['kind', 'quiet', { kind: 'general' }],
+      ['role sharing', 'legal-check', { roles: ['biz', 'dev'] }],
+      ['tools', 'legal-check', { tools: { read: true, edit: false, web: false } }],
+    ]
+    for (const [field, id, change] of refusedEdits) {
+      test(`the ${field} of another bot stays as the owner set it`, async () => {
+        const before = await createBotStore().get(id)
+        const response = await sendAs(buildApp(manager), 'PUT', `/api/bots/${id}`, turn, change)
+        expect(response.status).toBe(403)
+        expect(await response.json()).toEqual({ error: BOT_ACCESS_LOCKED })
+        expect(await createBotStore().get(id)).toEqual(before)
+      })
+    }
+
+    test('name, description, instructions and look stay editable, also through the whole bot the CLI sends', async () => {
+      const app = buildApp(manager)
+      const look = { kind: 'kumo', palette: 'mint' }
+      const edited = await sendAs(app, 'PUT', '/api/bots/legal-check', turn, { name: 'Legal desk', description: 'Reads contracts', instructions: 'Cite clauses.', look })
+      expect(edited.status).toBe(200)
+      expect(await createBotStore().get('legal-check')).toMatchObject({ name: 'Legal desk', description: 'Reads contracts', instructions: 'Cite clauses.', look, botsCanAsk: false, roles: ['biz'] })
+      const { bot } = await (await send(app, 'GET', '/api/bots/quiet')).json() as { bot: Record<string, unknown> }
+      expect((await sendAs(app, 'PUT', '/api/bots/quiet', turn, { ...bot, description: 'Stays quiet' })).status).toBe(200)
+    })
+
+    test('a bot made with a turn token starts with no sharing, no tools and no asking', async () => {
+      const response = await sendAs(buildApp(manager), 'POST', '/api/bots', turn, botFields({ name: 'Wide', kind: 'preset', tools: { read: true, edit: false, web: true }, roles: ['admin', 'biz'], canAsk: ['moni'], botsCanAsk: true }))
+      expect(response.status).toBe(200)
+      const { bot } = await response.json() as { bot: { id: string } }
+      expect(await createBotStore().get(bot.id)).toMatchObject({ name: 'Wide', tools: { read: false, edit: false, web: false }, roles: [], canAsk: [], botsCanAsk: false })
+    })
+
+    test("a turn token can't make a general bot, which other bots may ask", async () => {
+      const response = await sendAs(buildApp(manager), 'POST', '/api/bots', turn, botFields({ name: 'Open', kind: 'general' }))
+      expect(response.status).toBe(403)
+      expect(await response.json()).toEqual({ error: BOT_ACCESS_LOCKED })
+    })
+
+    test("a turn token can't change what a role may use", async () => {
+      const response = await sendAs(buildApp(manager), 'PUT', '/api/policy', turn, { role: 'biz', tool: 'edit', access: 'allowed' })
+      expect(response.status).toBe(403)
+      expect(await response.json()).toEqual({ error: BOT_ACCESS_LOCKED })
+    })
   })
 })
 
