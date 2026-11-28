@@ -182,3 +182,8 @@ Owner questions, answered "yes" (the defaults stand):
 4. The description is optional, up to 200 characters, and its hint says bots read it.
 5. Parts the design doesn't draw are built from existing components only.
 6. Migration makes one project per folder; the owner merges them later.
+
+Coordinator rulings after the build review, 2026-11-29:
+- I2: the Blocked card (in chat and in Test chat) names only the file or folder the bot tried, never its path, in the text and in the tooltip. A Glob pattern that starts with `/` or `~` is cut to its last part too. Bash commands still show as typed.
+- I3: the migration never widens a role. A role's folder grant that is a link isn't turned into projects; the server log names the role and the folder, and the admin grants the projects by name in Tools and access. Likewise, a bot folder written through a link is never granted to a role through a root that holds only its real path.
+- I1: one bot file the migration can't read (a broken link, a folder named like a bot file, a file it may not open) is left alone with one log line, and the server still starts.

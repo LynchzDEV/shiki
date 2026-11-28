@@ -44,6 +44,7 @@ const KIND_BY_TITLE: Record<string, ToolCardKind> = {
 
 const BLOCKED = /^(?:PreToolUse:\S+ hook error: )?Blocked: /
 const BLOCKED_TARGET_FIELDS = ['file_path', 'path', 'pattern', 'url']
+const PATH_FIELDS = new Set(['file_path', 'path'])
 const OUTPUT_MAX_LINES = 400
 const OUTPUT_MAX_CHARS = 20_000
 const EXIT_LINE = /^Exit code (\d+)$/
@@ -64,6 +65,7 @@ const countLines = (text: string): number => {
 }
 
 const textOf = (value: unknown): string => (typeof value === 'string' ? value : '')
+const fileName = (path: string): string => path.replace(/\/+$/, '').split('/').pop() || path
 
 function editSummary(title: string, input: Record<string, unknown>): string {
   if (title === 'Edit') return `+${countLines(textOf(input.new_string))} −${countLines(textOf(input.old_string))}`
@@ -136,8 +138,12 @@ function blockedCall(title: string, input: Record<string, unknown>, result: stri
   const marker = BLOCKED.exec(result)
   if (marker === null) return null
   const fields = title === 'Bash' ? ['command', ...BLOCKED_TARGET_FIELDS] : BLOCKED_TARGET_FIELDS
-  const value = fields.map(field => textOf(input[field])).find(text => text !== '')
-  return { target: value === undefined ? title : `${title} · ${value}`, reason: result.slice(marker[0].length) }
+  const reason = result.slice(marker[0].length)
+  const field = fields.find(name => textOf(input[name]) !== '')
+  if (field === undefined) return { target: title, reason }
+  const value = textOf(input[field])
+  const pathLike = PATH_FIELDS.has(field) || (field === 'pattern' && /^[/~]/.test(value))
+  return { target: `${title} · ${pathLike ? fileName(value) : value}`, reason }
 }
 
 function summaryFor(card: Omit<ToolCard, 'summary'>, title: string, input: Record<string, unknown>, isImage: boolean): string {

@@ -180,10 +180,18 @@ describe('blocked tool calls', () => {
   })
 
   test('the target falls back to the path, pattern or url, then to the tool name alone', () => {
-    expect(cardOf('Read', { file_path: '/work/eiz/a.csv' }, 'Blocked: no').blocked?.target).toBe('Read · /work/eiz/a.csv')
+    expect(cardOf('Read', { file_path: '/work/eiz/a.csv' }, 'Blocked: no').blocked?.target).toBe('Read · a.csv')
     expect(cardOf('Glob', { pattern: '**/*.ts' }, 'Blocked: no').blocked?.target).toBe('Glob · **/*.ts')
     expect(cardOf('WebFetch', { url: 'https://x.co' }, 'Blocked: no').blocked?.target).toBe('WebFetch · https://x.co')
     expect(cardOf('mcp__slack__post', {}, 'Blocked: no').blocked?.target).toBe('mcp__slack__post')
+  })
+
+  test('the target names only the file or folder the bot tried, never its path', () => {
+    expect(cardOf('Read', { file_path: '/home/u/.config/shikidan/secrets.json' }, 'Blocked: no').blocked?.target).toBe('Read · secrets.json')
+    expect(cardOf('Glob', { pattern: '**/*.md', path: '/home/u/kt/army/' }, 'Blocked: no').blocked?.target).toBe('Glob · army')
+    expect(cardOf('Grep', { pattern: 'token', path: 'kt/api' }, 'Blocked: no').blocked?.target).toBe('Grep · api')
+    expect(cardOf('Glob', { pattern: '/home/u/kt/**/*.md' }, 'Blocked: no').blocked?.target).toBe('Glob · *.md')
+    expect(cardOf('Glob', { pattern: '~/kt/*.md' }, 'Blocked: no').blocked?.target).toBe('Glob · *.md')
   })
 
   test('any other result, even an error, is a normal tool card', () => {

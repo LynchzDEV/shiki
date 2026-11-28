@@ -196,7 +196,7 @@ Checked on 2026-11-29 on branch `named-projects`. A throwaway Shikidan (its own 
 | Bot picker | Open, rows read "Claude haiku · KlangTech", no detail card | 390 | light, dark | Match | 1D frame |
 | Bots | Preset rows name KlangTech after the role chip | 1440 | light, dark | Match | 2A frame |
 | Bots | Preset rows, roles on a second line, no projects | 390 | light, dark | Match | 2C frame |
-| Chat | Blocked card for a read outside the projects (live check) | 1440, 390 | light, dark | For the owner | The reason names no folder (D20). The target line and its `title` still show the full path the bot tried to open, which fails the plan's "no Blocked card shows a path". See For the owner |
+| Chat | Blocked card for a read outside the projects (live check) | 1440, 390 | light, dark | Fixed | The reason names no folder (D20). The target showed the full path the bot tried; since `fix(chat): a Blocked card names only the file the bot tried, never its path` (coordinator ruling I2) it reads `Read · secrets.json`, in chat and in Test chat |
 
 ## Migration check
 
@@ -214,5 +214,5 @@ Run on 2026-11-29 on a throwaway config folder, port 7813, no fake engines, with
 
 ## For the owner
 
-- **The Blocked card target, an unmet plan check.** The plan says no Blocked card shows a path. The reason line no longer does. The target still shows the full path the bot tried, here a path the person typed: in the chat card's `code` line and its `title` (`client/chat.ts:657`), and in the Test chat card's "Blocked · Read · <file>" line (`client/test-chat.ts:224`). ChatMain's blocked state draws the target as `Bash · <command>`. Options: keep it as drawn, or show the path relative to Chat home (else the file name), as repo chips do. Nothing was changed, waiting for your call.
+- **The Blocked card target** was settled by coordinator ruling I2 (2026-11-29): the file or folder name only. See the decisions file.
 - **Tool cards in chat** (Read, Glob) still show full paths for every bot and Shiki, as they did before named projects. Named projects did not change them.
