@@ -34,9 +34,8 @@ export function turnOf(authorization: string | null, apiToken: string): string |
 }
 
 export async function turnPrincipal(request: Request, getJob: (id: string) => JobRecord | undefined): Promise<TurnPrincipal | 'invalid' | null> {
-  const authorization = request.headers.get('authorization')
-  if (authorization === null || !authorization.startsWith('Bearer skt_')) return null
-  const turn = turnOf(authorization, await readApiToken())
+  if (!sentTurnToken(request)) return null
+  const turn = turnOf(request.headers.get('authorization'), await readApiToken())
   if (turn === null || turn === 'invalid') return 'invalid'
   const job = getJob(turn)
   if (job === undefined || job.status !== 'running' || job.chatRole === undefined) return 'invalid'

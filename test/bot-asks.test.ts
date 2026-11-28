@@ -4,7 +4,7 @@ import { homedir, tmpdir } from 'node:os'
 import { join } from 'node:path'
 
 import { askableBots, askingByChat, createBotAsks, type AskDeps } from '../server/bot-asks'
-import { SHIKIDAN_BOT, createBotStore, type Bot } from '../server/bots'
+import { SHIKIDAN_BOT, createBotStore, readBotRecents, type Bot } from '../server/bots'
 import { createJobManager, type JobManager, type JobRecord, type OwnerRole } from '../server/jobs'
 import type { EngineResolver, EngineResolverParams } from '../server/jobs-engine-iface'
 import { logEvent } from '../server/log-events'
@@ -185,6 +185,29 @@ describe('allowed and refused', () => {
     const { manager, asks } = setup(answering())
     const root = await chatRoot(manager)
     expect(await asks.startAsk({ chatId: root.id, askTurn: root.id, targetId: 'nope', question: 'q' })).toEqual({ ok: false, status: 403, error: "There's no bot called nope." })
+  })
+})
+
+describe('where asks can start', () => {
+  test("an ask can't start from a bot-to-bot thread or a test chat", async () => {
+    const { manager, asks } = setup(answering())
+    const root = await chatRoot(manager)
+    const first = await asks.startAsk({ chatId: root.id, askTurn: root.id, targetId: 'super-dev', question: 'q' })
+    if (!first.ok) throw new Error(first.error)
+    await settled(manager, first.turn)
+    expect(await asks.startAsk({ chatId: first.thread, askTurn: null, targetId: 'moni', question: 'q' })).toEqual({ ok: false, status: 404, error: 'chat not found' })
+    const testChat = await chatRoot(manager, { ephemeral: true })
+    expect(await asks.startAsk({ chatId: testChat.id, askTurn: null, targetId: 'super-dev', question: 'q' })).toEqual({ ok: false, status: 404, error: 'chat not found' })
+    expect(manager.listJobs().filter(job => job.askChat === first.thread || job.askChat === testChat.id)).toHaveLength(0)
+  })
+
+  test("asking a bot doesn't put it in the owner's recent bots", async () => {
+    const { manager, asks } = setup(answering())
+    const root = await chatRoot(manager)
+    const result = await asks.startAsk({ chatId: root.id, askTurn: root.id, targetId: 'super-dev', question: 'q' })
+    if (!result.ok) throw new Error(result.error)
+    await settled(manager, result.turn)
+    expect((await readBotRecents('admin')).recent).toEqual(['biz-grill'])
   })
 })
 

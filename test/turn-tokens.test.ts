@@ -3,7 +3,9 @@ import { mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
-import { turnOf, turnToken } from '../server/turn-tokens'
+import { turnOf, turnPrincipal, turnToken } from '../server/turn-tokens'
+import type { JobRecord } from '../server/jobs'
+import { readApiToken } from '../server/secrets'
 import { resolveToken } from '../cli/shiki'
 
 const key = 'k'.repeat(64)
@@ -42,5 +44,28 @@ describe('turn tokens', () => {
     await writeFile(join(tmp, 'secrets.json'), JSON.stringify({ apiToken: 'owner' }))
     const token = turnToken(id, key)
     expect(await resolveToken({ SKD_TOKEN: token, SKD_CONFIG_DIR: tmp })).toBe(token)
+  })
+})
+
+describe('turnPrincipal', () => {
+  beforeEach(() => { process.env.SKD_CONFIG_DIR = tmp })
+  afterEach(() => { delete process.env.SKD_CONFIG_DIR })
+  const turnRecord = (extra: Partial<JobRecord> = {}) => ({ id, status: 'running', purpose: 'chat', threadRoot: 'chat-1', owner: 'u-2', chatRole: 'biz', ...extra }) as JobRecord
+  const sent = async () => new Request('http://localhost/api/jobs', { headers: { authorization: `Bearer ${turnToken(id, await readApiToken())}` } })
+
+  test("a running turn names its chat, its chat's owner and the owner's role", async () => {
+    expect(await turnPrincipal(await sent(), () => turnRecord())).toEqual({ via: 'turn', turn: id, chatId: 'chat-1', userId: 'u-2', role: 'biz' })
+  })
+
+  test('a running turn with no chatRole is invalid, never Admin', async () => {
+    expect(await turnPrincipal(await sent(), () => turnRecord({ chatRole: undefined }))).toBe('invalid')
+  })
+
+  test('a turn that has ended is invalid', async () => {
+    expect(await turnPrincipal(await sent(), () => turnRecord({ status: 'done' }))).toBe('invalid')
+  })
+
+  test('a request without a turn token has no turn principal', async () => {
+    expect(await turnPrincipal(new Request('http://localhost/api/jobs'), () => turnRecord())).toBeNull()
   })
 })
