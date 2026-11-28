@@ -47,6 +47,9 @@ description: Use when the user wants to set up, start, check, configure or opera
 | Human settings | `shiki messages list\|show\|set\|reset` (ClickUp texts), `shiki studio overlay show\|set\|clear` (plugin flow step text). See section 8. |
 | Plugins | `shiki marketplace add <url>`, `shiki plugin catalog`, `shiki plugin add <git url>`, `shiki plugin list`, `shiki plugin settings <id>` |
 | Terminals and history | `shiki terminals`, `shiki terminal new`, `shiki history` |
+| Projects | `shiki projects`, `shiki projects repos`, `shiki projects add <name> --repo <repo>... [--description "<text>"]`, `shiki bots edit <id> --project <name>` |
+
+Before adding repos to a project that bots use, or that a role may read, name those bots and roles to the owner and wait for yes.
 
 Run `shiki` for every command and `shiki <group> --help` for options. Add `--json` when you parse the output (`job follow` prints NDJSON). Exit codes: `0` ok, `1` API error, `2` usage error, `3` unreachable. Target another instance with `--url` or `SKD_URL`. Non-local URLs need `SKD_TOKEN`.
 
@@ -143,9 +146,9 @@ These change every card, so they are for a human (`--as human`; anyone else gets
 Every chat runs with a bot. The built-in bot is **Shiki** (id `shikidan`): every role can use it, it starts in Chat home, and it can't be changed or removed.
 
 - **Kinds.** A **preset** is shared with roles (Biz, PO, Dev), and people make their own **personal** bots from it; a personal bot takes its AI, tools and projects from its preset. A **general** bot is shared with roles too, and other bots may ask it.
-- **Tools.** Project files (read), commands and file changes (edit), web search (web). Admin uses a bot's own tools. Biz, PO and Dev get at most what their role allows in Tools and access: `shiki access`, `shiki access set <role> <tool> allowed|ask|off`, `shiki access projects <role> <path>...`.
-- **Projects** are set in a bot's settings. Its chat starts at the shared parent folder of its projects, or in its one project; with none it starts in Chat home. A bot with limited tools reads only inside its projects.
-- **Commands.** `shiki bots` lists them. `shiki bots show <id>` shows one (`shiki bots show shiki` for Shiki). `shiki bots add <name> --kind preset|general|personal [--from <preset>] [--tools read,edit,web] [--project <path>]... [--role biz]... [--instructions "<text>"]` makes one; `shiki bots edit <id> ...` changes only what you give; `shiki bots duplicate <id> <name>`; `shiki bots remove <id> --yes`. `shiki bots test <id> "<message>" [--as <role>]` tries a bot without keeping the chat, and `shiki bots chat <id> "<prompt>"` starts a real one. `man shiki` lists every option.
+- **Tools.** Project files (read), commands and file changes (edit), web search (web). Admin uses a bot's own tools. Biz, PO and Dev get at most what their role allows in Tools and access: `shiki access`, `shiki access set <role> <tool> allowed|ask|off`, `shiki access projects <role> <project>...`.
+- **Projects** are names with a short description and the git repos they cover, made in a bot's settings or with `shiki projects`; Shikidan finds the repos under Chat home. A bot's chat starts at the shared parent folder of its projects' repos, or in its one repo; with none it starts in Chat home. A bot with limited tools reads only inside its projects.
+- **Commands.** `shiki bots` lists them. `shiki bots show <id>` shows one (`shiki bots show shiki` for Shiki). `shiki bots add <name> --kind preset|general|personal [--from <preset>] [--tools read,edit,web] [--project <name>]... [--role biz]... [--instructions "<text>"]` makes one; `shiki bots edit <id> ...` changes only what you give; `shiki bots duplicate <id> <name>`; `shiki bots remove <id> --yes`. `shiki bots test <id> "<message>" [--as <role>]` tries a bot without keeping the chat, and `shiki bots chat <id> "<prompt>"` starts a real one. `man shiki` lists every option.
 - **In the app.** Bots in the sidebar lists them by kind; a bot's menu has Configure and test, and Share with roles.
 - **Not available.** A chat whose bot or preset was deleted says "This bot is no longer available" and is read-only.
 - **Other bots.** Inside a bot's turn: reach another bot only with ask_bot (Codex: shiki bots ask); the server refuses starting or replying to chats, test chats and permission answers.

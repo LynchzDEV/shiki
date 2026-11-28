@@ -269,7 +269,7 @@ resumable. Product intent is in `docs/decisions/system-chat.md`; this section is
   (`chatTitle`).
 - **Chat home** (`server/chat-home.ts`): the folder that chats with Shiki (the built-in bot), and with bots that have no
   project of their own, run in and never leave. A bot with projects starts in "Auto": the shared
-  parent folder of its still-existing projects, or its one project (`autoStart` in
+  parent folder of its projects' still-existing repos, or its one repo (`autoStart` in
   `server/tool-policy.ts`, used by `botChatFields` and Test chat), recorded as the chat's project;
   the client starts it without reading Chat home. When the bot has no projects or they share only
   `$HOME`, it starts in Chat home with no project: the body `cwd` if given, else the server works
@@ -495,7 +495,7 @@ transpiled on the fly by `GET /js/:file`:
 
 | Script | Owns |
 |---|---|
-| `shell.js` (`client/shell.ts`) | Boot: routing between welcome/history/conversation/Studio panels, dialog wiring, the roster, the composer's bot chip and picker (`client/bot-picker.ts`), the Bots screen with its New bot and remove dialogs (`client/bots-screen.ts`), and the bot settings page (`client/bot-config.ts`, its field rules in `client/bot-fields.ts`) with its Test chat (`client/test-chat.ts`) |
+| `shell.js` (`client/shell.ts`) | Boot: routing between welcome/history/conversation/Studio panels, dialog wiring, the roster, the composer's bot chip and picker (`client/bot-picker.ts`), the Bots screen with its New bot and remove dialogs (`client/bots-screen.ts`), and the bot settings page (`client/bot-config.ts`, its field rules in `client/bot-fields.ts`) with its Test chat (`client/test-chat.ts`) and the Projects dialog (`client/projects-dialog.ts`) |
 | `shell-composer.js` | The composer form: attachments, paste and drop |
 | `chat.js` | `openChat`, sending messages, rendering a chat's turns, team cards, streaming activity |
 | `studio.js` (from `client/studio.tsx` + `studio-settings.tsx`, React) | The Studio workflow graph editor, connections manager, run viewer |
