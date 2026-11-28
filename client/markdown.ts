@@ -66,7 +66,7 @@ function wrapHtmlPreview(pre: HTMLElement): void {
     pre.hidden = !code
     frame.hidden = code
   }
-  toggle.onclick = () => show(pre.hidden)
+  toggle.onclick = () => show(toggle.getAttribute('aria-pressed') !== 'true')
   card.classList.add('html-card')
   card.querySelector('.copy-button')!.before(toggle)
   pre.before(frame)
