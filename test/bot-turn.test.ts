@@ -6,7 +6,7 @@ import { join } from 'node:path'
 import { askRules, botRules, resolveBotTurn, shikiInstructions, type BotTurn } from '../server/bot-turn'
 import { createBotStore, type Bot } from '../server/bots'
 import { CHAT_RULES, CHAT_STYLE_RULES, chatRules } from '../server/chat-profile'
-import { PROJECTS_FIRST, projectsSection, type TurnProject } from '../server/project-prompt'
+import { PROJECTS_FIRST, projectsBlock, projectsSection, type TurnProject } from '../server/project-prompt'
 import type { EffectiveTools } from '../server/tool-policy'
 import { toolsSentence } from '../server/tool-guard'
 import { seedProject } from './support/projects'
@@ -165,9 +165,15 @@ describe('askRules', () => {
     expect(rules).toContain('Biz grill, another bot in Shikidan, is asking you on behalf of its owner.')
   })
 
-  test('askRules never lists folders for a guarded bot', () => {
+  test('askRules tells an asked bot its projects right after its instructions, with no folder line', () => {
     const guarded = withTools(turn('Read my notes.', tools(true, false, false), false, false, [KT]), tools(true, false, false))
-    expect(askRules(guarded, 'Biz grill')).not.toContain('Your project folders')
+    const rules = askRules(guarded, 'Biz grill')
+    expect(rules).toContain(`Read my notes.\n\n${projectsBlock([KT])}\n\nYour only tool is project files.`)
+    expect(rules).not.toContain('Your project folders')
+  })
+
+  test('askRules adds nothing for an asked bot with no projects', () => {
+    expect(askRules(withTools(turn('Be brief.', tools(true, false, false)), tools(true, false, false)), 'Biz grill')).not.toContain('## Projects')
   })
 
   test('askRules tells a Full access bot its tools', () => {
