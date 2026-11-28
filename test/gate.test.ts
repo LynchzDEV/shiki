@@ -139,6 +139,43 @@ describe('gate with team mode off', () => {
   })
 })
 
+describe('Origin: null', () => {
+  const NULL_ORIGIN = { origin: 'null' }
+  const UNSAFE = ['POST', 'PUT', 'PATCH', 'DELETE']
+
+  test('team off: unsafe methods with Origin: null are refused, GET is not', async () => {
+    useTeam(null)
+    for (const method of UNSAFE) {
+      const refused = await admit(method, '/api/mcp/test', { headers: NULL_ORIGIN })
+      expect([method, refused.status, refused.refused]).toEqual([method, 403, { error: 'local access only' }])
+    }
+    expect((await admit('GET', '/api/jobs', { headers: NULL_ORIGIN })).refused).toBeUndefined()
+    expect((await admit('POST', '/api/mcp/test')).refused).toBeUndefined()
+    expect((await admit('POST', '/api/mcp/test', { headers: { origin: 'http://127.0.0.1:7777' } })).refused).toBeUndefined()
+  })
+
+  test('team off: a valid API token still gets through, a wrong one does not', async () => {
+    useTeam(null)
+    const token = await readApiToken()
+    for (const method of UNSAFE) expect((await admit(method, '/api/mcp/test', { headers: { ...NULL_ORIGIN, authorization: `Bearer ${token}` } })).refused).toBeUndefined()
+    expect((await admit('POST', '/api/mcp/test', { headers: { ...NULL_ORIGIN, authorization: 'Bearer wrong-token-1234' } })).status).toBe(403)
+  })
+
+  test('team on: a session cookie with Origin: null is refused on unsafe methods only', async () => {
+    const cookie = await sessionCookie(AIKO)
+    for (const method of UNSAFE) expect((await admit(method, '/api/connectors/slack', { headers: { ...NULL_ORIGIN, cookie } })).status).toBe(403)
+    expect((await admit('GET', '/api/connectors', { headers: { ...NULL_ORIGIN, cookie } })).refused).toBeUndefined()
+    expect((await admit('POST', '/api/connectors/slack', { headers: { cookie } })).refused).toBeUndefined()
+  })
+
+  test('team on: a valid API token or turn token still gets through', async () => {
+    const api = await readApiToken()
+    expect((await admit('POST', '/api/mcp/test', { headers: { ...NULL_ORIGIN, authorization: `Bearer ${api}` } })).refused).toBeUndefined()
+    runningTurn(AIKO, 'admin')
+    for (const method of UNSAFE) expect((await admit(method, '/api/bots/ask', { headers: { ...NULL_ORIGIN, authorization: `Bearer ${turnToken(TURN, api)}` } })).refused).toBeUndefined()
+  })
+})
+
 describe('gate with team mode on', () => {
   test('team on: no session is 401 with x-skd-auth signin', async () => {
     const result = await admit('GET', '/api/jobs')

@@ -111,9 +111,19 @@ export function gateSocket(context: GuardContext): Promise<void | Refusal> {
   return admit(context, 'WS')
 }
 
+const UNSAFE_METHODS = new Set(['POST', 'PUT', 'PATCH', 'DELETE'])
+
+async function nullOriginWrite(request: Request, method: string, team: Team | null): Promise<boolean> {
+  if (!UNSAFE_METHODS.has(method) || request.headers.get('origin') !== 'null') return false
+  if (await verifyBearerToken(request.headers.get('authorization'))) return false
+  const turn = team === null ? null : await turnPrincipal(request, team.getJob)
+  return turn === null || turn === 'invalid'
+}
+
 async function admit(context: GuardContext, method: string): Promise<void | Refusal> {
   const { request } = context
   const team = active
+  if (await nullOriginWrite(request, method, team)) return refuse(context, 403, LOCAL_ONLY)
   if (team === null || !team.mode().on) {
     const refused = await requireLocal(context)
     if (refused !== undefined) return refused

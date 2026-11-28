@@ -566,6 +566,31 @@ test('an isolated plugin mounts in a sandboxed frame and only its window can cal
   probe.remove()
 })
 
+test("a frame's host call and setting writes are fetched by the page, never by the sandboxed frame", async () => {
+  const probe = document.createElement('iframe')
+  probe.setAttribute('sandbox', 'allow-scripts')
+  doc.body.append(probe)
+  const target = probe.contentWindow!
+  const answers: unknown[] = []
+  Object.defineProperty(target, 'postMessage', { configurable: true, value: (data: unknown) => { answers.push(data) } })
+  const { endpoint, close } = pluginScreen.createFrameEndpoint(probe)
+  const { expose } = await import('comlink')
+  expose(hostApi.createScreenApi(clickupPlugin, () => Promise.resolve()), endpoint)
+  const fromFrame = (data: unknown): void => {
+    const event = new window.MessageEvent('message', { data })
+    Object.defineProperty(event, 'source', { value: target })
+    window.dispatchEvent(event)
+  }
+  sent.length = 0
+  fromFrame({ id: 'c1', type: 'APPLY', path: ['call'], argumentList: [{ type: 'RAW', value: 'board.list' }] })
+  fromFrame({ id: 'c2', type: 'APPLY', path: ['settings', 'set'], argumentList: [{ type: 'RAW', value: 'token' }, { type: 'RAW', value: 'pk-1' }] })
+  await flush(4)
+  expect(sent.filter(request => request.method !== 'GET').map(({ method, url }) => `${method} ${url}`)).toEqual(['POST /api/plugins/clickup-board/call', 'PUT /api/plugins/clickup-board/settings'])
+  expect(answers.length).toBeGreaterThanOrEqual(2)
+  close()
+  probe.remove()
+})
+
 test('a dropped first message lands on the clipboard with a toast that explains it', async () => {
   sent.length = 0
   clipboardWrites.length = 0
