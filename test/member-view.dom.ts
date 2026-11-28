@@ -56,6 +56,12 @@ function openMenu(): void {
   byId('open-account').click()
 }
 const item = (label: string): HTMLElement => menuItems().find(entry => entry.textContent === label)!
+async function openChatWithUsage(): Promise<HTMLElement> {
+  dispatchEvent(new window.CustomEvent('quiet:open-chat', { detail: 'c-grill' }))
+  await flush(16)
+  expect(requests).toContain('GET /api/jobs/c-grill/thread')
+  return byId('ctx-meter')
+}
 
 beforeAll(async () => {
   const dialogProto = window.HTMLDialogElement.prototype as unknown as Record<string, unknown>
@@ -98,6 +104,7 @@ beforeAll(async () => {
     if (url === '/api/terminals') return Response.json({ sessions: [] })
     if (url === '/api/auth/logout') return Response.json({ ok: true })
     if (url === '/api/auth/password') return passwordReply(JSON.parse(String(init?.body)) as { current: string; next: string })
+    if (url === '/api/jobs/c-grill/thread') return Response.json({ messages: [], usage: { contextPercent: 62, costUsd: 0.42 } })
     if (url.startsWith('/api/jobs/')) return Response.json({ items: [], jobs: [], thread: [] })
     return Response.json({})
   }) as typeof fetch
@@ -306,6 +313,17 @@ test.if(isBiz)('a member’s new chat starts without asking for Chat home', asyn
   expect(requests.some(request => request.includes('/api/chat/home'))).toBe(false)
 })
 
+test.if(isBiz)('a member’s phone ⋯ stays hidden on every screen', () => {
+  for (const screen of ['conversation', 'welcome', 'bots', 'history']) {
+    dispatchEvent(new window.CustomEvent('quiet:screen', { detail: screen }))
+    expect(byId('screen-actions').hidden, screen).toBe(true)
+  }
+})
+
+test.if(isBiz)('a member’s composer has no context and cost line', async () => {
+  expect((await openChatWithUsage()).hidden).toBe(true)
+})
+
 test.if(isBiz)('members open no admin feeds', () => {
   expect(streams.filter(url => ['/api/attention/stream', '/api/queue/stream'].includes(url) || url.startsWith('/api/studio/events'))).toEqual([])
   expect(requests.filter(request => ADMIN_ONLY.some(prefix => request.split(' ')[1]!.startsWith(prefix)))).toEqual([])
@@ -359,6 +377,12 @@ test.if(AS === 'admin')('the admin account menu in team mode', () => {
   dispatchEvent(new window.CustomEvent('quiet:show', { detail: 'tools-access' }))
   expect(byId('tools-access').hidden).toBe(false)
   expect(forAdmins()).toBe(0)
+})
+
+test.if(AS === 'admin')('an admin’s composer keeps the context and cost line', async () => {
+  const meter = await openChatWithUsage()
+  expect(meter.hidden).toBe(false)
+  expect(byId('ctx-text').textContent).toBe('62% context · $0.42 so far')
 })
 
 test.if(AS === 'admin')('a demoted admin’s page reloads once', async () => {

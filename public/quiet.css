@@ -2696,4 +2696,6 @@ body:not([data-role="admin"]) .toolbar { min-height: 82px; }
 @media (max-width: 899px) {
   .pw-field input { min-height: 44px; font-size: 16px; }
   body:not([data-role="admin"]) .toolbar { min-height: 0; }
+  body:not([data-role="admin"]) .chat-head { display: none; }
+  body:not([data-role="admin"]) .canvas[data-screen="conversation"]:has(.chat-head:not([hidden])) > .toolbar { display: flex; }
 }

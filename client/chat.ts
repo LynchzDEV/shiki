@@ -1150,7 +1150,7 @@ function paintContextMeter(usage: { contextPercent: number | null; costUsd: numb
   const meter = $('ctx-meter')
   const percent = usage === undefined || usage === null ? null : usage.contextPercent
   const cost = usage === undefined || usage === null ? null : usage.costUsd
-  if (percent === null && cost === null) {
+  if (!isAdmin() || (percent === null && cost === null)) {
     meter.hidden = true
     return
   }

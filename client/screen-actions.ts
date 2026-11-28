@@ -1,6 +1,7 @@
 import { confirmButton } from './confirm-button'
 import { reloadCurrentPluginScreen } from './plugins/plugin-screen'
 import { currentChatId, deleteChat, renameCurrentSession } from './sidebar'
+import { isAdmin } from './viewer'
 
 export type ScreenAction = { label: string; icon: string; run: () => void }
 export type ActionScreen = 'welcome' | 'history' | 'queue' | 'studio' | 'marketplace' | 'plugin'
@@ -118,7 +119,7 @@ export function initScreenActions(): void {
   let screen = 'welcome'
   addEventListener('quiet:screen', (event) => {
     screen = String((event as CustomEvent<string>).detail)
-    if (button) button.hidden = !(screen === 'conversation' || isActionScreen(screen))
+    if (button) button.hidden = !isAdmin() || !(screen === 'conversation' || isActionScreen(screen))
     closeMenu()
   })
   for (const trigger of [button, ...document.querySelectorAll<HTMLElement>('[data-screen-actions]')]) {
