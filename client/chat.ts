@@ -55,6 +55,7 @@ let stick = true
 let lastTop = 0
 let readerUntil = 0
 let readerHolds = false
+let readerDragged = false
 let loaderTimer = 0
 const head = $('chat-head')
 const notice = $('chat-notice')
@@ -1425,6 +1426,9 @@ export function openChat(id: string): void {
   closeLiveText()
   closeDetail(false)
   messages.replaceChildren()
+  readerUntil = 0
+  readerHolds = false
+  lastTop = stage.scrollTop
   showLoader()
   paintHead()
   setUrl(id)
@@ -1792,14 +1796,19 @@ stage.addEventListener('scroll', () => {
   const top = stage.scrollTop
   if (!$('conversation').hidden) {
     if (top > lastTop && fromBottom() < 80) stick = true
-    else if (top < lastTop && readerActive()) stick = false
+    else if (top < lastTop && readerActive() && fromBottom() > 1) stick = false
   }
   lastTop = top
 }, { passive: true })
 stage.addEventListener('wheel', (event) => { if (event.deltaY < 0) readerInput() }, { passive: true })
-stage.addEventListener('touchstart', () => { readerHolds = true }, { passive: true })
+messages.addEventListener('focusin', () => readerInput())
+stage.addEventListener('touchstart', () => { readerHolds = true; readerDragged = false }, { passive: true })
+stage.addEventListener('touchmove', () => { readerDragged = true }, { passive: true })
 stage.addEventListener('pointerdown', (event) => { if (event.pointerType !== 'touch') readerHolds = true })
-for (const name of ['touchend', 'touchcancel', 'pointerup', 'pointercancel', 'blur'] as const) addEventListener(name, () => { if (readerHolds) readerInput(READER_FLING_MS); readerHolds = false }, { passive: true })
+const release = (fling: boolean): void => { if (readerHolds && fling) readerInput(READER_FLING_MS); readerHolds = false }
+for (const name of ['touchend', 'touchcancel'] as const) addEventListener(name, () => release(readerDragged), { passive: true })
+for (const name of ['pointerup', 'pointercancel'] as const) window.addEventListener(name, (event) => { if (event.pointerType !== 'touch') release(false) })
+addEventListener('blur', () => release(false))
 document.addEventListener('keydown', (event) => { if (UP_KEYS.has(event.key) || (event.key === ' ' && event.shiftKey)) readerInput() })
 void getJson('/api/providers').then(result => {
   if (result.ok) providers = (readArray(result.data.providers) as unknown as LaunchProvider[]).filter(item => typeof item.id === 'string')

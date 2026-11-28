@@ -9,8 +9,13 @@ import { createApp } from '../server/index'
 
 const chromiumPath = process.env.CHROMIUM_PATH ?? (existsSync('/usr/bin/chromium') ? '/usr/bin/chromium' : undefined)
 const CHAT = 'c-live'
-const thread = { messages: [{ role: 'user', kind: 'prompt', jobId: CHAT, ts: 1000, text: 'Write a long story' }], versions: {}, branchPoints: [], running: true, live: { jobId: CHAT, offset: 0, partial: false } }
-const jobs = { jobs: [{ id: CHAT, threadRoot: CHAT, purpose: 'chat', engine: 'claude', cwd: '/tmp', label: 'story', status: 'running', startedAt: 1000, endedAt: null }] }
+const OTHER = 'c-two'
+const chart = { role: 'assistant', kind: 'text', jobId: 'c-chart', text: 'Here:\n\n```html\n<!doctype html><h1>Sales</h1>\n```' }
+const threadOf = (id: string, preview: boolean) => ({
+  messages: [...(preview ? [{ role: 'user', kind: 'prompt', jobId: 'c-chart', ts: 900, text: 'Chart sales' }, chart] : []), { role: 'user', kind: 'prompt', jobId: id, ts: 1000, text: 'Write a long story' }],
+  versions: {}, branchPoints: [], running: true, live: { jobId: id, offset: 0, partial: false },
+})
+const jobsOf = (id: string, preview: boolean) => ({ jobs: [...(preview ? [{ id: 'c-chart', threadRoot: id, purpose: 'chat', engine: 'claude', cwd: '/tmp', label: 'chart', status: 'done', startedAt: 900, endedAt: 950 }] : []), { id, threadRoot: id, purpose: 'chat', engine: 'claude', cwd: '/tmp', label: 'story', status: 'running', startedAt: 1000, endedAt: null }] })
 const sentence = 'It was a dark and stormy night, and the rain fell in torrents, except at occasional intervals. '
 const sleep = (ms: number): Promise<void> => new Promise(resolve => setTimeout(resolve, ms))
 
@@ -35,7 +40,7 @@ describe('the chat follows a fast stream only while the reader stays at the bott
     if (dir !== '') await rm(dir, { recursive: true, force: true })
   })
 
-  async function streamingChat(deltaMs: number): Promise<Page> {
+  async function streamingChat(deltaMs: number, preview = false): Promise<Page> {
     const page = await browser!.newPage({ viewport: { width: 1000, height: 600 } })
     await page.addInitScript(() => {
       const sources: Array<{ onmessage: ((event: { data: string }) => void) | null }> = []
@@ -45,9 +50,11 @@ describe('the chat follows a fast stream only while the reader stays at the bott
         push: (text: string) => sources.at(-1)?.onmessage?.({ data: JSON.stringify({ type: 'stream_event', event: { type: 'content_block_delta', delta: { type: 'text_delta', text } } }) }),
       })
     })
-    await page.route(`**/api/jobs/${CHAT}/thread*`, route => route.fulfill({ json: thread }))
-    await page.route(`**/api/jobs?chat=${CHAT}`, route => route.fulfill({ json: jobs }))
-    await page.route(`**/api/jobs/${CHAT}/queue`, route => route.fulfill({ json: { items: [] } }))
+    for (const id of [CHAT, OTHER]) {
+      await page.route(`**/api/jobs/${id}/thread*`, route => route.fulfill({ json: threadOf(id, preview && id === CHAT) }))
+      await page.route(`**/api/jobs?chat=${id}`, route => route.fulfill({ json: jobsOf(id, preview && id === CHAT) }))
+      await page.route(`**/api/jobs/${id}/queue`, route => route.fulfill({ json: { items: [] } }))
+    }
     await page.goto(`${base}/?chat=${CHAT}`)
     await page.waitForFunction(() => (window as unknown as { sources: unknown[] }).sources.length > 0)
     await page.evaluate(text => (window as unknown as { push(text: string): void }).push(`${text.repeat(60)}\n\n`), sentence)
@@ -107,6 +114,53 @@ describe('the chat follows a fast stream only while the reader stays at the bott
         await sleep(900)
         expect(Math.max(...await samples(page, gap)), target).toBeLessThan(5)
       }
+    } finally {
+      await page.close()
+    }
+  }, 20_000)
+
+  test.skipIf(chromiumPath === undefined)('opening another chat right after a small scroll up starts it following', async () => {
+    const page = await streamingChat(20)
+    try {
+      await page.mouse.wheel(0, -30)
+      await page.evaluate(() => dispatchEvent(new CustomEvent('quiet:open-chat', { detail: 'c-two' })))
+      await page.waitForFunction(() => (window as unknown as { sources: unknown[] }).sources.length > 1)
+      await page.evaluate(text => (window as unknown as { push(text: string): void }).push(`${text.repeat(60)}\n\n`), sentence)
+      await sleep(500)
+      expect(Math.max(...await samples(page, gap))).toBeLessThan(5)
+    } finally {
+      await page.close()
+    }
+  }, 20_000)
+
+  test.skipIf(chromiumPath === undefined)('pressing an earlier preview\'s Code toggle while at the bottom keeps following: a click, a tap, or a tap right after a drag', async () => {
+    for (const input of ['mouse', 'tap', 'drag'] as const) {
+      const page = await streamingChat(20, true)
+      try {
+        expect(await gap(page)).toBeLessThan(5)
+        await page.evaluate((input) => {
+          const toggle = document.querySelector<HTMLButtonElement>('#messages .code-toggle')!
+          const touch = (type: string): Event => new Event(type, { bubbles: true })
+          const events = input === 'mouse' ? [new PointerEvent('pointerdown', { bubbles: true, pointerType: 'mouse' }), new PointerEvent('pointerup', { bubbles: true, pointerType: 'mouse' })] : [touch('touchstart'), ...(input === 'drag' ? [touch('touchmove')] : []), touch('touchend')]
+          for (const event of events) toggle.dispatchEvent(event)
+          toggle.click()
+        }, input)
+        await sleep(input === 'drag' ? 1500 : 300)
+        expect(Math.max(...await samples(page, gap)), input).toBeLessThan(5)
+      } finally {
+        await page.close()
+      }
+    }
+  }, 30_000)
+
+  test.skipIf(chromiumPath === undefined)('focus moving to an earlier control in the chat leaves the reader there', async () => {
+    const page = await streamingChat(20, true)
+    try {
+      expect(await gap(page)).toBeLessThan(5)
+      await page.evaluate(() => document.querySelector<HTMLButtonElement>('#messages .code-toggle')!.focus())
+      await sleep(300)
+      expect(new Set(await samples(page, top)).size).toBe(1)
+      expect(await gap(page)).toBeGreaterThan(400)
     } finally {
       await page.close()
     }
