@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test'
 import { createHash } from 'node:crypto'
-import { mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises'
+import { chmod, link, mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { MAX_SESSIONS_PER_USER, SESSION_COOKIE, SESSION_MS, TOUCH_MS, clearedCookie, cookieToken, createSessionStore, loginOf, sessionCookie } from '../server/sessions'
@@ -16,6 +16,7 @@ beforeEach(async () => {
   now = START
 })
 afterEach(async () => {
+  await chmod(dir, 0o700)
   await rm(dir, { recursive: true, force: true })
 })
 
@@ -122,6 +123,51 @@ describe('session store', () => {
     expect((await createSessionStore({ file, clock })).count()).toBe(0)
   })
 
+  test('a revoke is written to disk', async () => {
+    const store = await createSessionStore({ file, clock })
+    const a = await store.create('u-1', 0, null)
+    const b = await store.create('u-1', 0, null)
+    await store.revoke(a.id)
+    const reloaded = await createSessionStore({ file, clock })
+    expect(reloaded.find(a.token)).toBeNull()
+    expect(reloaded.find(b.token)?.state).toBe('live')
+  })
+
+  test('a revoke whose write fails rejects and leaves the session as it was', async () => {
+    const store = await createSessionStore({ file, clock })
+    const a = await store.create('u-1', 0, null)
+    await chmod(dir, 0o500)
+    await expect(store.revoke(a.id)).rejects.toThrow()
+    await expect(store.revokeUser('u-1')).rejects.toThrow()
+    expect(store.find(a.token)?.state).toBe('live')
+    await chmod(dir, 0o700)
+    expect((await createSessionStore({ file, clock })).find(a.token)?.state).toBe('live')
+    await store.revoke(a.id)
+    expect(store.find(a.token)).toBeNull()
+  })
+
+  test('a second store on the same file cannot bring a revoked session back', async () => {
+    const first = await createSessionStore({ file, clock })
+    const revoked = await first.create('u-1', 0, null)
+    const second = await createSessionStore({ file, clock })
+    await first.revoke(revoked.id)
+    const kept = await second.create('u-2', 0, null)
+    expect(second.find(revoked.token)).toBeNull()
+    const reloaded = await createSessionStore({ file, clock })
+    expect(reloaded.find(revoked.token)).toBeNull()
+    expect(reloaded.find(kept.token)?.state).toBe('live')
+  })
+
+  test('sessions.json is replaced by a rename, never rewritten in place', async () => {
+    const store = await createSessionStore({ file, clock })
+    await store.create('u-1', 0, null)
+    const before = await readFile(file, 'utf8')
+    await link(file, `${file}.witness`)
+    await store.create('u-2', 0, null)
+    expect(await readFile(`${file}.witness`, 'utf8')).toBe(before)
+    expect(await readFile(file, 'utf8')).not.toBe(before)
+  })
+
   test('sessions expired more than 7 days ago are dropped when the store loads, and when a session is created', async () => {
     const store = await createSessionStore({ file, clock })
     const old = await store.create('u-1', 0, null)
@@ -175,7 +221,7 @@ describe('session store', () => {
     } finally {
       console.warn = original
     }
-    expect(warned).toEqual([`${file} could not be read, so everyone signs in again`, `${file} could not be read, so everyone signs in again`])
+    expect(warned).toEqual(Array(3).fill(`${file} could not be read, so everyone signs in again`))
   })
 })
 

@@ -44,95 +44,106 @@ export type SessionStore = {
 
 export const sha256Hex = (text: string): string => createHash('sha256').update(text).digest('hex')
 
-async function load(file: string): Promise<z.infer<typeof fileSchema>> {
-  const empty = { sessions: {}, lastActive: {} }
+type State = { sessions: ReadonlyMap<string, Session>; active: ReadonlyMap<string, number> }
+
+const emptyState = (): State => ({ sessions: new Map(), active: new Map() })
+
+async function readState(file: string): Promise<State> {
   let raw: string
   try {
     raw = await readFile(file, 'utf8')
   } catch (error) {
-    if ((error as NodeJS.ErrnoException).code !== 'ENOENT') console.warn(`${file} could not be read, so everyone signs in again`)
-    return empty
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return emptyState()
+    throw error
   }
   try {
-    return fileSchema.parse(JSON.parse(raw))
+    const parsed = fileSchema.parse(JSON.parse(raw))
+    return { sessions: new Map(Object.entries(parsed.sessions)), active: new Map(Object.entries(parsed.lastActive)) }
   } catch {
     console.warn(`${file} could not be read, so everyone signs in again`)
-    return empty
+    return emptyState()
   }
+}
+
+const withoutStale = (sessions: ReadonlyMap<string, Session>, now: number): Map<string, Session> =>
+  new Map([...sessions].filter(([, session]) => now - session.expiresAt <= SESSION_MS))
+
+function cappedFor(sessions: Map<string, Session>, userId: string): Map<string, Session> {
+  const own = [...sessions].filter(([, session]) => session.userId === userId).sort(([, a], [, b]) => a.createdAt - b.createdAt)
+  const dropped = new Set(own.slice(0, Math.max(0, own.length - MAX_SESSIONS_PER_USER)).map(([id]) => id))
+  return new Map([...sessions].filter(([id]) => !dropped.has(id)))
 }
 
 export async function createSessionStore(options: { file?: string; clock?: () => number } = {}): Promise<SessionStore> {
   const file = options.file ?? join(configDir(), SESSIONS_FILE)
   const clock = options.clock ?? Date.now
-  const loaded = await load(file)
-  const sessions = new Map(Object.entries(loaded.sessions))
-  const active = new Map(Object.entries(loaded.lastActive))
+  let state = await readState(file).catch(() => {
+    console.warn(`${file} could not be read, so everyone signs in again`)
+    return emptyState()
+  })
   let writes: Promise<unknown> = Promise.resolve()
 
-  function persist(): Promise<void> {
-    const snapshot = { sessions: Object.fromEntries(sessions), lastActive: Object.fromEntries(active) }
-    const next = writes.then(async () => {
-      await mkdir(dirname(file), { recursive: true, mode: DIR_MODE })
-      await atomicJson(file, snapshot)
+  function mutate<T>(change: (disk: State, now: number) => { next: State; result: T }): Promise<T> {
+    const run = writes.then(async () => {
+      const disk = await readState(file)
+      const { next, result } = change(disk, clock())
+      if (next !== disk) {
+        await mkdir(dirname(file), { recursive: true, mode: DIR_MODE })
+        await atomicJson(file, { sessions: Object.fromEntries(next.sessions), lastActive: Object.fromEntries(next.active) })
+      }
+      state = next
+      return result
     })
-    writes = next.catch(() => {})
-    return next
+    writes = run.catch(() => {})
+    return run
   }
 
-  function sweep(now: number): number {
-    const stale = [...sessions].filter(([, session]) => now - session.expiresAt > SESSION_MS)
-    for (const [id] of stale) sessions.delete(id)
-    return stale.length
+  function revokeWhere(match: (session: Session, id: string) => boolean): Promise<number> {
+    return mutate(disk => {
+      const kept = new Map([...disk.sessions].filter(([id, session]) => !match(session, id)))
+      const count = disk.sessions.size - kept.size
+      return { next: count === 0 ? disk : { ...disk, sessions: kept }, result: count }
+    })
   }
 
-  function capUser(userId: string): void {
-    const own = [...sessions].filter(([, session]) => session.userId === userId).sort(([, a], [, b]) => a.createdAt - b.createdAt)
-    for (const [id] of own.slice(0, Math.max(0, own.length - MAX_SESSIONS_PER_USER))) sessions.delete(id)
+  const now = clock()
+  if ([...state.sessions.values()].some(session => now - session.expiresAt > SESSION_MS)) {
+    await mutate(disk => ({ next: { ...disk, sessions: withoutStale(disk.sessions, now) }, result: undefined }))
   }
-
-  function revokeWhere(match: (session: Session) => boolean): Promise<number> {
-    const doomed = [...sessions].filter(([, session]) => match(session))
-    for (const [id] of doomed) sessions.delete(id)
-    return doomed.length === 0 ? Promise.resolve(0) : persist().then(() => doomed.length)
-  }
-
-  if (sweep(clock()) > 0) await persist()
 
   return {
-    async create(userId, epoch, login) {
-      const now = clock()
+    create(userId, epoch, login) {
       const token = randomBytes(32).toString('base64url')
       const id = sha256Hex(token)
-      const session: Session = { userId, epoch, login, createdAt: now, expiresAt: now + SESSION_MS, lastSeenAt: now }
-      sweep(now)
-      sessions.set(id, session)
-      active.set(userId, now)
-      capUser(userId)
-      await persist()
-      return { token, id, session }
+      return mutate((disk, at) => {
+        const session: Session = { userId, epoch, login, createdAt: at, expiresAt: at + SESSION_MS, lastSeenAt: at }
+        const sessions = cappedFor(new Map([...withoutStale(disk.sessions, at), [id, session]]), userId)
+        return { next: { sessions, active: new Map([...disk.active, [userId, at]]) }, result: { token, id, session } }
+      })
     },
     find(token) {
       if (!TOKEN_PATTERN.test(token)) return null
       const id = sha256Hex(token)
-      const session = sessions.get(id)
+      const session = state.sessions.get(id)
       if (session === undefined) return null
       return { id, session, state: session.expiresAt > clock() ? 'live' : 'expired' }
     },
     async touch(id) {
-      const now = clock()
-      const session = sessions.get(id)
-      if (session === undefined || session.expiresAt <= now || now - session.lastSeenAt < TOUCH_MS) return
-      sessions.set(id, { ...session, lastSeenAt: now })
-      active.set(session.userId, now)
-      await persist()
+      const due = (session: Session | undefined, at: number): session is Session => session !== undefined && session.expiresAt > at && at - session.lastSeenAt >= TOUCH_MS
+      if (!due(state.sessions.get(id), clock())) return
+      await mutate((disk, at) => {
+        const session = disk.sessions.get(id)
+        if (!due(session, at)) return { next: disk, result: undefined }
+        return { next: { sessions: new Map([...disk.sessions, [id, { ...session, lastSeenAt: at }]]), active: new Map([...disk.active, [session.userId, at]]) }, result: undefined }
+      })
     },
     async revoke(id) {
-      if (sessions.delete(id)) await persist()
+      await revokeWhere((_, candidate) => candidate === id)
     },
     revokeUser: userId => revokeWhere(session => session.userId === userId),
     revokeAll: () => revokeWhere(() => true),
-    lastActive: () => Object.fromEntries(active),
-    count: () => sessions.size,
+    lastActive: () => Object.fromEntries(state.active),
+    count: () => state.sessions.size,
   }
 }
 
