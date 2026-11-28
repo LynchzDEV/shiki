@@ -17,7 +17,7 @@ export async function logSecrets(): Promise<Array<string | null>> {
   const [connectors, mcp] = await Promise.all([unredactedOnError('connector', connectorSecretValues(dir)), unredactedOnError('MCP server', createMcpStore(dir).secretValues())])
   const own = [secrets.zaiAuthToken, secrets.apiToken, secrets.notifyWebhookKey]
   rememberSecrets(dir, [...own, ...connectors, ...mcp])
-  return [...own, ...rememberedSecrets(dir).filter(value => !own.includes(value))]
+  return [...own, ...rememberedSecrets(dir).filter(value => !own.includes(value)).sort((a, b) => b.length - a.length)]
 }
 
 function unredactedOnError(what: string, values: Promise<string[]>): Promise<string[]> {

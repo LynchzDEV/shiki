@@ -39,6 +39,8 @@ describe('logSecrets', () => {
     process.env.SKD_CONFIG_DIR = dir
     await createMcpStore(dir).add({ name: 'Pins', line: 'pins-mcp', tools: [], by: 'u-1', secrets: [{ kind: 'env', name: 'PIN', value: '4821' }] })
     expect(redactAll('pin 4821 sent', await logSecrets())).toBe('pin [REDACTED] sent')
+    await createMcpStore(dir).add({ name: 'Wide', line: 'wide-mcp', tools: [], by: 'u-1', secrets: [{ kind: 'env', name: 'WIDE', value: 'xx4821yy' }] })
+    expect(redactAll('key xx4821yy', await logSecrets())).toBe('key [REDACTED]')
     await rm(dir, { recursive: true, force: true })
   })
 
