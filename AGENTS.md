@@ -2,7 +2,7 @@
 
 Shikidan is a local cockpit that runs AI coding agents (Claude Code, Codex, GLM, Grok and others) from one chat, with a CLI called `shiki`. It is a Bun server on `127.0.0.1:7777` that keeps its state as JSON files in `~/.config/shikidan`. It has no database and no build step.
 
-If someone asks you to set it up, follow **Setting up Shikidan** step by step and check each step before you move on. Once it is running, the `shikidan` skill (linked into `~/.claude/skills` by `bun install`) covers day-to-day use. If a queue card is stuck or was handled wrong, read **Fixing a stuck card**. If you are changing this repo's code, read **Working on this repo**.
+If someone asks you to set it up, follow **Setting up Shikidan** step by step and check each step before you move on. Once it is running, the `shikidan` skill (linked into `~/.claude/skills` by `bun install`) covers day-to-day use. **Bots and chats** says how chats, bots, roles and projects fit together. If a queue card is stuck or was handled wrong, read **Fixing a stuck card**. If you are changing this repo's code, read **Working on this repo**.
 
 ## Setting up Shikidan
 
@@ -16,7 +16,7 @@ If someone asks you to set it up, follow **Setting up Shikidan** step by step an
    - `another instance is running, refusing to double-bind`: it was already up. Don't start a second copy.
 5. **CLI**: run `bun link` in the clone so `shiki` is on PATH (`~/.bun/bin` must be on PATH). `bun cli/shiki.ts <command>` works without linking.
 6. **Verify**: `shiki status` lists usage per AI and which AI plays each role. Default roles are plan: Claude, execute: GLM, review: Codex. If a role's AI isn't connected (for example `glm: unavailable (zaiAuthToken not configured)`), either have the user add it (GLM: browser → **Studio** → Manage AIs → GLM, base URL `https://api.z.ai/api/anthropic` plus their key) or move the role to an AI they have: `shiki roles set execute claude --model sonnet`.
-7. **First use**: the user opens http://127.0.0.1:7777. Chats with Shikidan run in **Chat home**, which Shikidan works out from the user's projects. On a fresh install with no projects yet, the first chat says to set it instead of starting. The user sets it in Settings → Chat home, or you run `shiki chat-home set <folder>`. It must be a folder under their home directory, because jobs only run in folders under `$HOME`. `shiki chat-home` shows the current one.
+7. **First use**: the user opens http://127.0.0.1:7777. Every chat runs with a bot, and the built-in one is **Shiki**. Chats with Shiki, and with bots that have no projects, run in **Chat home**, which Shikidan works out from the user's projects. On a fresh install with no projects yet, the first chat says to set it instead of starting. The user sets it in Settings → Chat home, or you run `shiki chat-home set <folder>`. It must be a folder under their home directory, because jobs only run in folders under `$HOME`. `shiki chat-home` shows the current one.
 
 Optional, only when asked:
 - Man page: `mkdir -p ~/.local/share/man/man1 && ln -sfn "$PWD/man/shiki.1" ~/.local/share/man/man1/shiki.1`
@@ -24,7 +24,16 @@ Optional, only when asked:
 - Reach it from another device: Tailscale Serve only (README → Remote access). Never `tailscale funnel`, never a public reverse proxy. Shikidan gives full terminal and credential access to the machine.
 - Start on boot (Windows): `scripts/windows/install-autostart.ps1`.
 
-**Updating**: `git pull && bun install` in the clone, then restart the server. The skill links follow the clone, so they update with it.
+**Updating**: `git pull && bun install` in the clone, then restart the server; if it runs as a service, restart the service. The skill links follow the clone, so they update with it.
+
+## Bots and chats
+
+- Every chat runs with a bot. **Shiki** is built in (id `shikidan`): every role can use it, it knows the app from `skills/shikidan/SKILL.md`, and it can't be changed or removed. Old chats with no bot belong to it.
+- Kinds: a **preset** is shared with roles, and people make their own **personal** bots from it, which take the preset's AI, tools and projects. A **general** bot is shared with roles too, and other bots may ask it.
+- Roles are Admin, Biz, PO and Dev. Admin uses a bot's own tools. The others get at most what **Tools and access** allows: `shiki access`, `shiki access set <role> <tool> allowed|ask|off`, `shiki access projects <role> <path>...`. A bot with limited tools reads only inside its projects.
+- Projects are set in a bot's settings, never in the message box. A bot's chat starts at the shared parent folder of its projects, or in its one project. Shiki and bots without projects start in Chat home (`shiki chat-home`, `shiki chat-home set <folder>`).
+- Commands: `shiki bots` lists them; `shiki bots show <id>` (`shiki bots show shiki` for Shiki), `add`, `edit`, `duplicate`, `remove --yes`, `test <id> "<message>" [--as <role>]` and `chat <id> "<prompt>"`. `man shiki` has every option.
+- Claude and GLM chats compact themselves at 400k tokens. The chat's visible history stays.
 
 ## Fixing a stuck card
 
@@ -52,8 +61,10 @@ A queue card that is stuck or was handled wrong is fixed with `shiki queue` comm
 
 ## Working on this repo
 
-- Tests: `bun test` runs the full suite offline with no AI CLIs needed. Run one file with `bun test test/<name>.test.ts`. Type checks: `bun run typecheck:studio` and `bun run typecheck:cli`.
-- Never test against the user's real instance (port 7777, `~/.config/shikidan`). Run a throwaway copy instead: `SKD_CONFIG_DIR=$(mktemp -d) SKD_PORT=7790 SKD_FAKE_ENGINES=1 bun server/index.ts`
+- Tests: `bun test` runs the full suite offline with no AI CLIs needed; `CHROMIUM_PATH=/usr/bin/chromium bun test` also runs the real-browser tests, which skip without Chromium. Run one file with `bun test test/<name>.test.ts`. Type checks: `bun run typecheck:studio`, `bun run typecheck:cli` and `bunx tsc -p tsconfig.shell.json`.
+- Never test against the user's real instance (port 7777, `~/.config/shikidan`). Every server start links Shikidan's skills into `$HOME/.claude/skills` from the folder it runs in, so give a throwaway copy its own home as well: `HOME=$(mktemp -d) SKD_CONFIG_DIR=$(mktemp -d) SKD_PORT=7790 SKD_FAKE_ENGINES=1 bun server/index.ts`. Stop it by its PID.
+- Never run `bun install` in a git worktree: its postinstall relinks `~/.claude/skills` and `~/.codex` to that worktree. Link `node_modules` and copy `public/vendor` from the main checkout instead.
+- The real instance serves the client from the clone, so new client code shows up as soon as `main` moves, but server code changes only on a restart. Tell the user to restart it; if it runs as a service, restart the service.
 - Every app feature ships with a matching `shiki` command (`cli/commands/`) and a line in `man/shiki.1`. Write it in the same change, not as a follow-up.
 - Layout: `server/` is the Elysia server and its routes, `client/` is browser code bundled on demand, `cli/` is `shiki`, `skills/` holds skills linked into `~/.claude/skills`, and `public/quiet.css` is the single stylesheet.
-- Specs and decisions: `docs/SPEC.md`, `docs/workflow-studio.md`, `docs/decisions/`.
+- Specs and decisions: `docs/SPEC.md`, `docs/workflow-studio.md`, `docs/superpowers/specs/2026-11-26-team-bots-design.md` (team bots), `docs/decisions/`.
