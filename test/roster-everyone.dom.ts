@@ -53,6 +53,8 @@ const THREADS: Record<string, unknown[]> = { 'c-m1': [{ role: 'user', kind: 'pro
   { role: 'assistant', kind: 'permission', jobId: 'c-m1', requestId: 'req-1', toolName: 'Bash', title: 'Grill wants to run a command', description: 'To count the rows', command: 'wc -l rows.csv', target: null, plan: null, suppressAlways: false, state: 'pending' }] }
 
 let history: Json[] = HISTORY
+let users = USERS
+let usersAsked = 0
 let phone = false
 const opened: unknown[] = []
 const flush = async (times = 14): Promise<void> => { for (let index = 0; index < times; index++) await new Promise(resolve => setTimeout(resolve, 0)) }
@@ -93,7 +95,7 @@ beforeAll(async () => {
   globalThis.fetch = (async (input: string) => {
     const url = String(input)
     if (url === '/api/auth/me') return Response.json({ ...ME, via: 'session', user: null, terminal: true })
-    if (url === '/api/users') return ME.teamMode && ME.role === 'admin' ? Response.json(USERS) : Response.json({ error: 'Admins only.' }, { status: 403 })
+    if (url === '/api/users') { usersAsked++; return ME.teamMode && ME.role === 'admin' ? Response.json(users) : Response.json({ error: 'Admins only.' }, { status: 403 }) }
     if (url === '/api/history') return Response.json({ items: history })
     if (url === '/api/bots') return Response.json({ bots: BOTS, recent: [], lastBotId: null, removed: [] })
     if (url === '/api/roster') return Response.json({ pinned: [], terminals: [] })
@@ -282,6 +284,31 @@ if (VIEWER !== 'admin') {
       expect(list().querySelector('.sb-person-empty')!.textContent).toBe('No one else has chats yet.')
       history = HISTORY
       await repoll()
+    })
+
+    test('someone added elsewhere gets their name once their chat shows up, and focus refetches people', async () => {
+      await showEveryone()
+      const asked = usersAsked
+      users = { ...USERS, users: [...USERS.users, person('u-9', 'Nora Lin', 'biz')] }
+      history = [...HISTORY, chat('c-n1', 'First chat', NOW, 'u-9')]
+      await repoll()
+      await repoll()
+      await Bun.sleep(400)
+      await flush()
+      expect(groupNames()).toContain('Nora Lin')
+      expect(usersAsked).toBe(asked + 1)
+      users = { ...users, users: users.users.map(entry => entry.id === 'u-4' ? { ...entry, role: 'dev' } : entry) }
+      window.dispatchEvent(new window.Event('focus'))
+      window.dispatchEvent(new window.Event('focus'))
+      await Bun.sleep(400)
+      await flush()
+      expect(usersAsked).toBe(asked + 2)
+      expect(group('Tom Reyes').querySelector('.sb-person-role')!.textContent).toBe('Dev')
+      users = USERS
+      history = HISTORY
+      window.dispatchEvent(new window.Event('focus'))
+      await Bun.sleep(400)
+      await flush()
     })
 
     test('Mine comes back and is remembered', async () => {

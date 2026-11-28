@@ -42,3 +42,23 @@ export function forgetPeople(): void {
   listed = null
   dispatchEvent(new Event('quiet:people'))
 }
+
+const REFETCH_MS = 300
+const askedAbout = new Set<string>()
+let refetch: ReturnType<typeof setTimeout> | undefined
+
+function refetchSoon(): void {
+  if (listed === null) return
+  clearTimeout(refetch)
+  refetch = setTimeout(forgetPeople, REFETCH_MS)
+}
+
+export function knowOwners(owners: Iterable<string | undefined>, known: ReadonlyMap<string, Person>): void {
+  for (const owner of owners) {
+    if (owner === undefined || known.has(owner) || askedAbout.has(owner)) continue
+    askedAbout.add(owner)
+    refetchSoon()
+  }
+}
+
+if (typeof addEventListener === 'function') addEventListener('focus', refetchSoon)

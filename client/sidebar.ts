@@ -8,7 +8,7 @@ import { confirmButton } from './confirm-button'
 import { botMiniElement, botOf, botRowElement, droppedPinned, keepRowlessPins, presetBots, presetRowElement, railRows, readBots, rosterRows, sectionHead, shortTime, terminalOrder, terminalPinKey, terminalRowElement, type BotRow, type RosterBot, type TerminalItem } from './roster'
 import type { TerminalDrag } from './terminals'
 import { isAdmin } from './viewer'
-import { me, people, seesEveryone, type Me, type Person } from './people'
+import { knowOwners, me, people, seesEveryone, type Me, type Person } from './people'
 import { everyoneElements, everyoneGroups, groupSignature, isMine, openGroups, ownerOfItem, readScope, saveGroupOpen, saveScope, type Scope } from './roster-everyone'
 
 type PinField = 'pinned' | 'terminals'
@@ -646,7 +646,10 @@ async function poll(): Promise<void> {
     const seen = pinVersion
     const [feed, botFeed, rosterFeed, who] = await Promise.all([getJson('/api/history'), getJson('/api/bots'), getJson('/api/roster'), me()])
     if (viewer !== who) { viewer = who; scope = readScope(who) }
-    if (seesEveryone(who)) names = await people()
+    if (seesEveryone(who)) {
+      names = await people()
+      if (feed.ok) knowOwners((readArray(feed.data.items) as unknown as HistoryItem[]).map(ownerOfItem), names)
+    }
     knownBots = (botFeed.ok ? readBots(botFeed.data) : null) ?? knownBots
     dispatchEvent(new CustomEvent('quiet:bots', { detail: botFeed.ok ? botFeed.data : null }))
     if (feed.ok) dispatchEvent(new CustomEvent('quiet:history', { detail: feed.data.items }))
