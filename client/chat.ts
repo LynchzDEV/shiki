@@ -9,7 +9,8 @@ import { ansiHtml, capOutput, type ToolCard, type ToolCardKind } from './tool-ca
 import { collectRowStates, rowScrollOf, setRowScroll, trackRowScroll, type RowState } from './tool-row-scroll'
 import { createLiveFeed, steadyLiveText, type LiveFeed } from './live-text'
 import { isBadApple, playBadApple } from './badapple'
-import { askCard, askCardBot, askGroups, askerRow, runningAsk, type AskCardActions, type AskTurnView } from './bot-asks'
+import { askCardBot, askGroups, runningAsk, type AskTurnView } from './ask-groups'
+import { askCard, askerRow, type AskCardActions } from './bot-asks'
 
 const $ = (id: string): HTMLElement => document.getElementById(id) as HTMLElement
 const RUNNING_POLL_MS = 700

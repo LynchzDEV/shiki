@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test'
 import { join } from 'node:path'
-import { askGroups } from '../client/bot-asks'
+import { askGroups } from '../client/ask-groups'
 import { TOOLS_SHOWN_INLINE, chatBot, chatModeChoice, chatSignal, costText, foldLine, settledLine, toolFold, turnStatus, filterSlashCommands, headStatus, historyAction, historyDay, historyLabel, historyOpen, mentionMarks, mentionToken, parseAgentReport, runningLabel, slashQuery, stepText, teamRows, titleFrom, turnTime, turnsFrom } from '../client/chat-view'
 
 // Own process: client/shell.ts and chat.ts bind to the shell markup when they load, so they need their own DOM and module cache.
