@@ -396,6 +396,10 @@ export function parseActivity(logText: string, max: number = DEFAULT_ACTIVITY_MA
   return parseStream(logText, max, TICKER_LIMITS)
 }
 
+export function lastText(log: string): string {
+  return parseThread(log).filter(event => event.kind === 'text').at(-1)?.detail.trim() ?? ''
+}
+
 export function parseThread(logText: string): ActivityEvent[] {
   return parseStream(logText, FULL_TEXT, THREAD_LIMITS)
 }

@@ -7,13 +7,14 @@ import { atomicJson } from './workflows'
 
 export const CHAT_QUEUE_FILE = 'chat-queue.json'
 
-export type ChatQueueItem = { id: string; chatId: string; text: string; queuedAt: number }
+export type ChatQueueItem = { id: string; chatId: string; text: string; queuedAt: number; by?: string | null }
 
 export type ChatQueue = {
   list(chatId: string): ChatQueueItem[]
-  add(chatId: string, text: string): Promise<ChatQueueItem>
+  add(chatId: string, text: string, by?: string | null): Promise<ChatQueueItem>
   remove(chatId: string, id: string): Promise<boolean>
   take(chatId: string): Promise<ChatQueueItem[]>
+  takeOne(chatId: string): Promise<ChatQueueItem | null>
   restore(chatId: string, items: readonly ChatQueueItem[]): Promise<void>
   chats(): string[]
 }
@@ -25,7 +26,7 @@ export function chatQueuePath(): string {
 function isItem(value: unknown): value is ChatQueueItem {
   if (typeof value !== 'object' || value === null) return false
   const item = value as Record<string, unknown>
-  return typeof item.id === 'string' && typeof item.chatId === 'string' && typeof item.text === 'string' && typeof item.queuedAt === 'number'
+  return typeof item.id === 'string' && typeof item.chatId === 'string' && typeof item.text === 'string' && typeof item.queuedAt === 'number' && (item.by === undefined || item.by === null || typeof item.by === 'string')
 }
 
 function load(path: string): ChatQueueItem[] {
@@ -55,8 +56,8 @@ export function createChatQueue(path: string): ChatQueue {
 
   return {
     list: ofChat,
-    async add(chatId, text) {
-      const item = { id: crypto.randomUUID(), chatId, text, queuedAt: Date.now() }
+    async add(chatId, text, by) {
+      const item = { id: crypto.randomUUID(), chatId, text, queuedAt: Date.now(), ...(by === undefined ? {} : { by }) }
       items = [...items, item]
       await save()
       return item
@@ -74,6 +75,13 @@ export function createChatQueue(path: string): ChatQueue {
       items = items.filter((item) => item.chatId !== chatId)
       await save()
       return taken
+    },
+    async takeOne(chatId) {
+      const first = ofChat(chatId)[0]
+      if (first === undefined) return null
+      items = items.filter((item) => item !== first)
+      await save()
+      return first
     },
     async restore(chatId, restored) {
       if (restored.length === 0) return

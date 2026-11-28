@@ -1,6 +1,9 @@
-import { oneLine, parseThread, reportedJobOutcome } from './activity'
+import { lastText, oneLine, reportedJobOutcome } from './activity'
 import { SHIKIDAN_BOT_ID } from './bots'
 import type { ChatQueue, ChatQueueItem } from './chat-queue'
+import { createBotStore } from './bots'
+import { flushGroup, type GroupFlushDeps } from './group-flush'
+import { createGroupStore } from './groups'
 import { hiddenThread, type JobManager, type JobRecord } from './jobs'
 import type { EngineResolver } from './jobs-engine-iface'
 import { firstAdminNow, ownerOf } from './ownership'
@@ -40,6 +43,7 @@ export type ChatFlusherOptions = {
   retryLimit?: number
   schedule?: (retry: () => Promise<void>, ms: number) => void
   bootAt?: number
+  group?: Pick<GroupFlushDeps, 'groups' | 'bots' | 'knownDirectories' | 'name'>
 }
 
 export type ChatFlusher = {
@@ -48,11 +52,6 @@ export type ChatFlusher = {
   onRunSettled(run: WorkflowRun): Promise<void>
   onSessionStep(run: WorkflowRun): Promise<void>
   recoverAll(): Promise<void>
-}
-
-function lastText(log: string): string {
-  const texts = parseThread(log).filter((event) => event.kind === 'text')
-  return texts[texts.length - 1]?.detail.trim() ?? ''
 }
 
 function outcome(job: JobRecord, failed: boolean): string {
@@ -115,7 +114,7 @@ export async function projectMemory(jobs: readonly JobRecord[], project: string,
   const now = Date.now()
   const mine = (job: JobRecord): boolean => ownerOf(job, firstAdmin) === owner
   const roots = jobs
-    .filter((job) => job.purpose === 'chat' && threadRootOf(job) === job.id && job.project === project && job.id !== exceptRoot && !hiddenThread(job) && (job.bot ?? SHIKIDAN_BOT_ID) === bot && mine(job))
+    .filter((job) => job.purpose === 'chat' && threadRootOf(job) === job.id && job.group === undefined && job.project === project && job.id !== exceptRoot && !hiddenThread(job) && (job.bot ?? SHIKIDAN_BOT_ID) === bot && mine(job))
     .sort(newestFirst)
     .slice(0, MEMORY_ITEMS)
   const lines: string[] = []
@@ -236,9 +235,15 @@ export function createChatFlusher(manager: JobManager, resolver: EngineResolver,
     }, retryMs)
   }
 
+  const groupDeps = opts.group ?? { groups: createGroupStore(), bots: createBotStore(), knownDirectories: () => [], name: async (userId: string | null) => userId ?? 'Owner' }
+
   const flush = async (chatId: string): Promise<void> => {
     const root = chatRootFor(chatId)
     if (root === undefined) return
+    if (root.group !== undefined) {
+      await flushGroup(root, { ...groupDeps, manager, resolver, queue: opts.queue, readLog: await opts.logReader(), wait: (waiting) => wait(waiting, [], true), needsYou: async (waiting, text) => { await opts.needsYou?.(waiting, text) } })
+      return
+    }
     const agents = unreported(chatId)
     const hasUserMessages = opts.queue.list(chatId).length > 0
     if (agents.length === 0 && !hasUserMessages) {
@@ -303,7 +308,8 @@ export function createChatFlusher(manager: JobManager, resolver: EngineResolver,
       return run.chatId && sessionStepsToNudge(run).length > 0 ? kick(run.chatId) : Promise.resolve()
     },
     async recoverAll() {
-      const chats = new Set([...opts.queue.chats(), ...manager.listJobs().filter(needsReport).map((job) => job.chatId as string), ...unreportedRuns().map((run) => run.chatId as string), ...runsWithSessionSteps().map((run) => run.chatId as string)])
+      const rounds = manager.listJobs().filter((job) => job.group !== undefined && (job.queueBots?.length ?? 0) > 0).map((job) => job.id)
+      const chats = new Set([...opts.queue.chats(), ...rounds, ...manager.listJobs().filter(needsReport).map((job) => job.chatId as string), ...unreportedRuns().map((run) => run.chatId as string), ...runsWithSessionSteps().map((run) => run.chatId as string)])
       await Promise.all([...chats].map(kick))
     },
   }
