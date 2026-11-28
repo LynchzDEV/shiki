@@ -1,0 +1,84 @@
+import { z } from 'zod'
+import { configDir } from '../secrets'
+import { ConnectorSignedOut, INPUTS, externalText, taskIdOf } from './catalog'
+import { clearFailure, markFailure, type ClickUpStatus } from './token-store'
+
+export type PluginCaller = { installed(id: string): boolean; enabled(id: string): boolean; call(id: string, method: string, params: unknown): Promise<unknown> }
+
+export const CLICKUP_PLUGIN = 'clickup-board'
+const TOKEN_REJECTED = "ClickUp didn't accept this token"
+const NO_TOKEN = 'Connect ClickUp first'
+const SIGNED_OUT = 'ClickUp is signed out'
+const NOT_CONNECTED = 'ClickUp isn’t connected'
+
+const checkResult = z.object({ ok: z.literal(true), user: z.object({ username: z.string(), email: z.string() }), workspace: z.string().optional() })
+const dossierResult = z.object({ markdown: z.string() })
+const commentResult = z.object({ url: z.string().max(2048) })
+const listResult = z.object({ id: z.string().regex(/^\d{1,20}$/), name: z.string().max(500) })
+const createResult = z.object({ id: z.string().max(200), url: z.string().max(2048) })
+
+const messageOf = (error: unknown) => error instanceof Error ? error.message : String(error)
+
+async function callPlugin<T>(runtime: PluginCaller, method: string, params: unknown, schema: z.ZodType<T>): Promise<T> {
+  const parsed = schema.safeParse(await runtime.call(CLICKUP_PLUGIN, method, params))
+  if (!parsed.success) throw new Error(`${CLICKUP_PLUGIN} returned an unexpected ${method} result`)
+  return parsed.data
+}
+
+async function recorded(error: unknown, dir: string): Promise<unknown> {
+  const message = messageOf(error)
+  const marked = message === TOKEN_REJECTED ? SIGNED_OUT : message === NO_TOKEN ? NOT_CONNECTED : null
+  if (marked === null) return error
+  await markFailure('clickup', marked, dir)
+  return new ConnectorSignedOut(marked)
+}
+
+export async function clickupStatus(runtime: PluginCaller, dir = configDir()): Promise<ClickUpStatus> {
+  if (!runtime.installed(CLICKUP_PLUGIN) || !runtime.enabled(CLICKUP_PLUGIN)) return { status: 'not-connected', reason: 'plugin' }
+  try {
+    const checked = await callPlugin(runtime, 'token.check', {}, checkResult)
+    await clearFailure('clickup', dir)
+    return { status: 'connected', as: checked.user.email || checked.user.username || null, what: checked.workspace ? `Workspace: ${checked.workspace}` : '' }
+  } catch (error) {
+    const marked = await recorded(error, dir)
+    if (!(marked instanceof ConnectorSignedOut)) return { status: 'connected', as: null, what: '' }
+    return marked.message === SIGNED_OUT ? { status: 'signed-out' } : { status: 'not-connected', reason: 'settings' }
+  }
+}
+
+export async function clickupPreCheck(input: Record<string, unknown>, runtime: PluginCaller, dir = configDir()): Promise<{ error: string } | { extra: { listName: string }; input: Record<string, unknown> }> {
+  const parsed = INPUTS.clickup_create_task.parse(input)
+  try {
+    const list = await callPlugin(runtime, 'connector.list', { list: parsed.list }, listResult)
+    return { extra: { listName: list.name }, input: { ...parsed, list: list.id } }
+  } catch (error) {
+    return { error: messageOf(await recorded(error, dir)) }
+  }
+}
+
+async function send(action: string, input: Record<string, unknown>, runtime: PluginCaller): Promise<string> {
+  switch (action) {
+    case 'clickup_read_task': {
+      const taskId = taskIdOf(INPUTS.clickup_read_task.parse(input).task)!
+      return externalText('clickup', taskId, (await callPlugin(runtime, 'task.dossier', { taskId }, dossierResult)).markdown)
+    }
+    case 'clickup_comment': {
+      const { task, text } = INPUTS.clickup_comment.parse(input)
+      const taskId = taskIdOf(task)!
+      return `Commented on ${taskId} in ClickUp: ${(await callPlugin(runtime, 'connector.comment', { taskId, text }, commentResult)).url}`
+    }
+    case 'clickup_create_task': {
+      const { list, name, description } = INPUTS.clickup_create_task.parse(input)
+      return `Created ${name} in ClickUp: ${(await callPlugin(runtime, 'connector.create', { listId: list, name, description }, createResult)).url}`
+    }
+    default: throw new Error(`ClickUp has no action ${action}.`)
+  }
+}
+
+export async function clickupAction(action: string, input: Record<string, unknown>, runtime: PluginCaller, dir = configDir()): Promise<string> {
+  try {
+    return await send(action, input, runtime)
+  } catch (error) {
+    throw await recorded(error, dir)
+  }
+}
