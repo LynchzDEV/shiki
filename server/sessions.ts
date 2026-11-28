@@ -11,6 +11,7 @@ export const SESSION_COOKIE = 'skd_session'
 export const TAILNET_SESSION_COOKIE = `__Host-${SESSION_COOKIE}`
 export const SESSION_MS = 604_800_000
 export const TOUCH_MS = 60_000
+export const REPLACED_MS = 60_000
 export const MAX_SESSIONS_PER_USER = 20
 export const SESSIONS_FILE = 'sessions.json'
 
@@ -35,6 +36,8 @@ export type Session = z.infer<typeof sessionSchema>
 export type SessionStore = {
   create(userId: string, epoch: number, login: string | null): Promise<{ token: string; id: string; session: Session }>
   find(token: string): { id: string; session: Session; state: 'live' | 'expired' } | null
+  replaced(token: string): boolean
+  markReplaced(id: string): void
   touch(id: string): Promise<void>
   reissue(id: string, epoch: number): Promise<{ token: string; id: string; session: Session } | null>
   revoke(id: string): Promise<void>
@@ -84,6 +87,12 @@ export async function createSessionStore(options: { file?: string; clock?: () =>
     return emptyState()
   })
   let writes: Promise<unknown> = Promise.resolve()
+  const replacedUntil = new Map<string, number>()
+  const markReplaced = (id: string): void => {
+    const at = clock()
+    for (const [replacedId, until] of replacedUntil) if (until <= at) replacedUntil.delete(replacedId)
+    replacedUntil.set(id, at + REPLACED_MS)
+  }
 
   function mutate<T>(change: (disk: State, now: number) => { next: State; result: T }): Promise<T> {
     const run = writes.then(async () => {
@@ -130,6 +139,8 @@ export async function createSessionStore(options: { file?: string; clock?: () =>
       if (session === undefined) return null
       return { id, session, state: session.expiresAt > clock() ? 'live' : 'expired' }
     },
+    replaced: token => (replacedUntil.get(sha256Hex(token)) ?? 0) > clock(),
+    markReplaced,
     async touch(id) {
       const due = (session: Session | undefined, at: number): session is Session => session !== undefined && session.expiresAt > at && at - session.lastSeenAt >= TOUCH_MS
       if (!due(state.sessions.get(id), clock())) return
@@ -139,16 +150,18 @@ export async function createSessionStore(options: { file?: string; clock?: () =>
         return { next: { sessions: new Map([...disk.sessions, [id, { ...session, lastSeenAt: at }]]), active: new Map([...disk.active, [session.userId, at]]) }, result: undefined }
       })
     },
-    reissue(id, epoch) {
+    async reissue(id, epoch) {
       const token = randomBytes(32).toString('base64url')
       const nextId = sha256Hex(token)
-      return mutate((disk, at) => {
+      const reissued = await mutate((disk, at) => {
         const current = disk.sessions.get(id)
         if (current === undefined || current.expiresAt <= at) return { next: disk, result: null }
         const session: Session = { ...current, epoch, lastSeenAt: at }
         const sessions = new Map([...[...disk.sessions].filter(([, other]) => other.userId !== current.userId), [nextId, session]])
         return { next: { sessions, active: new Map([...disk.active, [current.userId, at]]) }, result: { token, id: nextId, session } }
       })
+      if (reissued !== null) markReplaced(id)
+      return reissued
     },
     async revoke(id) {
       await revokeWhere((_, candidate) => candidate === id)

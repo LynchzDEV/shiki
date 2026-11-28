@@ -376,6 +376,41 @@ describe('change password', () => {
     expect((await login(team, 'mai@kumo.co', 'a-much-longer-password')).status).toBe(200)
   })
 
+  test('a request still in flight with the replaced cookie is refused without clearing the new one, for 60 seconds', async () => {
+    const team = await teamApp()
+    const here = await team.signIn('mai@kumo.co', 'long-password-2')
+    expect((await team.call('POST', '/api/auth/password', { cookie: here, body: { current: 'long-password-2', next: 'a-much-longer-password' } })).status).toBe(200)
+    const late = await team.call('GET', '/api/jobs', { cookie: here })
+    expect(late.status).toBe(401)
+    expect(late.headers.get('x-skd-auth')).toBe('signin')
+    expect(late.headers.get('set-cookie')).toBeNull()
+    team.clock.now += 60_000
+    const later = await team.call('GET', '/api/jobs', { cookie: here })
+    expect(later.status).toBe(401)
+    expect(later.headers.get('set-cookie')).toStartWith('skd_session=;')
+  })
+
+  test('a request with the old cookie while the password is changing is refused without clearing the cookie', async () => {
+    const team = await teamApp()
+    const here = await team.signIn('mai@kumo.co', 'long-password-2')
+    team.clock.now += 31_000
+    let late: Promise<Response> | null = null
+    team.fake.after('users.reset', () => team.fake.after('users.get', () => {
+      late ??= team.call('GET', '/api/jobs', { cookie: here })
+    }))
+    expect((await team.call('POST', '/api/auth/password', { cookie: here, body: { current: 'long-password-2', next: 'a-much-longer-password' } })).status).toBe(200)
+    const answer = await late!
+    expect(answer.status).toBe(401)
+    expect(answer.headers.get('set-cookie')).toBeNull()
+  })
+
+  test('an unknown session token always clears the cookie', async () => {
+    const team = await teamApp()
+    const unknown = await team.call('GET', '/api/jobs', { cookie: `skd_session=${'x'.repeat(43)}` })
+    expect(unknown.status).toBe(401)
+    expect(unknown.headers.get('set-cookie')).toStartWith('skd_session=;')
+  })
+
   test('with a temporary password, a success makes tempPassword false', async () => {
     const team = await teamApp()
     const cookie = await team.signIn('mai@kumo.co', 'long-password-2')

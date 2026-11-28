@@ -188,6 +188,20 @@ describe('session store', () => {
     expect(reloaded.count()).toBe(2)
   })
 
+  test('the token reissue replaced stays known as replaced for 60 seconds, the person\'s other tokens never do', async () => {
+    const store = await createSessionStore({ file, clock })
+    const current = await store.create('u-1', 0, null)
+    const other = await store.create('u-1', 0, null)
+    await store.reissue(current.id, 1)
+    expect(store.replaced(current.token)).toBe(true)
+    expect(store.replaced(other.token)).toBe(false)
+    expect(store.replaced('x'.repeat(43))).toBe(false)
+    now = START + 59_999
+    expect(store.replaced(current.token)).toBe(true)
+    now = START + 60_000
+    expect(store.replaced(current.token)).toBe(false)
+  })
+
   test('reissue answers null for a session that is gone or expired, and changes nothing', async () => {
     const store = await createSessionStore({ file, clock })
     const other = await store.create('u-1', 0, null)

@@ -110,7 +110,7 @@ async function admit(context: GuardContext, method: string): Promise<void | Refu
   if (request.headers.has('authorization')) return admitToken(context, team, peer)
   if (!localRequestAllowed(request, peer)) return refuse(context, 403, LOCAL_ONLY)
   const signedIn = await sessionPrincipal(team, request)
-  if (signedIn === 'signin') return refuse(context, 401, SIGN_IN_FIRST, 'signin')
+  if (signedIn === 'signin' || signedIn === 'replaced') return refuse(context, 401, SIGN_IN_FIRST, 'signin')
   if (signedIn === 'ended' || signedIn === 'invalid') return refuse(context, 401, SIGN_IN_FIRST, 'signin', true)
   if (signedIn === 'unavailable') return refuse(context, 503, SIGN_IN_UNAVAILABLE, 'unavailable')
   if (signedIn.role !== 'admin' && !allowMember(route, method, signedIn.role)) return refuse(context, 403, ADMINS_ONLY, 'role')
@@ -133,18 +133,20 @@ async function admitToken(context: GuardContext, team: Team, peer: string | null
   principals.set(request, principal('token', 'admin', team.mode().firstAdmin))
 }
 
-type SessionAnswer = Principal | 'signin' | 'ended' | 'invalid' | 'unavailable'
+type SessionAnswer = Principal | 'signin' | 'replaced' | 'ended' | 'invalid' | 'unavailable'
 
 async function sessionPrincipal(team: Team, request: Request): Promise<SessionAnswer> {
   const token = cookieToken(request)
   if (token === null) return 'signin'
   const found = team.sessions.find(token)
+  if (found === null && team.sessions.replaced(token)) return 'replaced'
   if (found === null || found.session.login !== loginOf(request)) return 'invalid'
   if (found.state === 'expired') return 'ended'
   if (team.mode().broken || (await team.installState()) !== 'ok') return 'unavailable'
   const user = await team.users.get(found.session.userId).then(value => value, () => 'unavailable' as const)
   if (user === 'unavailable') return user
-  if (user === null || user.epoch !== found.session.epoch) return 'invalid'
+  if (user === null) return 'invalid'
+  if (user.epoch !== found.session.epoch) return team.sessions.replaced(token) ? 'replaced' : 'invalid'
   touch(team, found.id, found.session)
   return principal('session', user.role, user.id, { user, sessionId: found.id })
 }
@@ -166,6 +168,6 @@ export async function pageViewer(request: Request, server: PeerServer | null): P
   if (team.mode().broken) return { kind: 'sign-in', banner: 'unavailable' }
   const signedIn = await sessionPrincipal(team, request)
   if (signedIn === 'ended' || signedIn === 'unavailable') return { kind: 'sign-in', banner: signedIn }
-  if (signedIn === 'signin' || signedIn === 'invalid') return { kind: 'sign-in', banner: 'none' }
+  if (signedIn === 'signin' || signedIn === 'replaced' || signedIn === 'invalid') return { kind: 'sign-in', banner: 'none' }
   return { kind: 'shell', principal: signedIn }
 }

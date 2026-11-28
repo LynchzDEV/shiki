@@ -200,6 +200,7 @@ async function changePassword(team: Team, set: Set, request: Request, principal:
   } finally {
     attempt.cancel()
   }
+  team.sessions.markReplaced(principal.sessionId)
   try {
     await team.plugin().reset(user.id, next)
   } catch (error) {
