@@ -3,6 +3,7 @@ import { personalModels } from './bot-fields'
 import { PHONE_QUERY, getJson, providerName, readArray } from './shared'
 import { startChat } from './sidebar'
 import { me, people, seesEveryone, type Me, type Person } from './people'
+import { isAdmin } from './viewer'
 
 export type BotConfigTarget = { id: string } | { draftFrom: string } | { blank: true }
 export type BotConfigRequest = { target: BotConfigTarget; section?: 'roles' }
@@ -256,7 +257,7 @@ function newBotDialog(onCreated: (id: string) => void) {
       blank.dataset.blank = ''
       blank.innerHTML = `${icon('plus-icon')}Blank`
       blank.onclick = () => { dialog.close(); openBotConfig({ blank: true }) }
-      start.querySelector('.bot-new-starts')!.replaceChildren(...pills, blank)
+      start.querySelector('.bot-new-starts')!.replaceChildren(...pills, ...(isAdmin() ? [blank] : []))
       start.hidden = false
       name.value = ''
       if (presets[0]) startFrom(presets[0])
@@ -366,6 +367,7 @@ export function initBotsScreen(): void {
     const duplicate = { label: 'Duplicate', icon: 'duplicate-icon', run: () => { if (bot.kind !== 'personal') return openBotConfig({ draftFrom: bot.id }); remember(bot); dialog.duplicate(bot) } }
     const remove = { label: 'Remove…', icon: 'trash-icon', danger: true, run: () => { remember(bot); void confirmRemoveBot(bot.id).then(returnFocus) } }
     if (bot.kind === 'personal') return [{ label: 'Edit', icon: 'pencil-icon', run: () => openBotConfig({ id: bot.id }) }, duplicate, 'divider', remove]
+    if (!isAdmin()) return []
     return [{ label: 'Configure and test', icon: 'pencil-icon', run: () => openBotConfig({ id: bot.id }) }, { label: 'Share with roles…', icon: 'users-icon', run: () => openBotConfig({ id: bot.id }, 'roles') }, duplicate, 'divider', remove]
   }
 
@@ -407,7 +409,7 @@ export function initBotsScreen(): void {
     if (bot.kind === 'personal') actions.append(button('bots-alt', 'pencil-icon', 'Edit', () => openBotConfig({ id: bot.id })))
     if (bot.kind === 'preset' && !builtIn) actions.append(button('bots-alt', 'plus-icon', 'Use preset', usePreset))
     if (!isTheirs(bot)) actions.append(button('bots-chat', 'mk-chat', 'Chat', () => void chat(bot)))
-    if (!builtIn) {
+    if (!builtIn && menuEntries(bot).length > 0) {
       const more = button('bots-more', 'more-icon', '', () => openMenu(more, bot.name, menuEntries(bot)))
       for (const [name, value] of [['aria-label', `More for ${bot.name}`], ['title', 'More'], ['aria-haspopup', 'menu'], ['aria-expanded', 'false']]) more.setAttribute(name, value)
       actions.append(more)
@@ -455,7 +457,7 @@ export function initBotsScreen(): void {
       const card = tag('div', 'bots-empty')
       const words = tag('span', '')
       const presets = bots.some(bot => bot.kind === 'preset')
-      words.append(tag('strong', '', 'No bots of your own yet'), tag('p', '', presets ? 'Pick a preset below and make it yours, or start a chat with one directly.' : 'Make one with New bot, or start a chat with a bot below.'))
+      words.append(tag('strong', '', 'No bots of your own yet'), tag('p', '', presets ? 'Pick a preset below and make it yours, or start a chat with one directly.' : isAdmin() ? 'Make one with New bot, or start a chat with a bot below.' : 'Start a chat with a bot below.'))
       const browse = button('', 'search-icon', 'Browse presets', () => {
         const presets = host.querySelector<HTMLElement>('.bots-section[data-kind="preset"]')
         presets?.scrollIntoView({ behavior: 'smooth', block: 'start' })
@@ -517,7 +519,9 @@ export function initBotsScreen(): void {
     closeMenu(false)
     const bots = listed()
     screen.querySelector('.bots-count')!.textContent = `${plural(bots.length, 'bot')} · ${ROLES.length} roles`
-    paintFilter(bots)
+    filters.hidden = !isAdmin()
+    if (isAdmin()) paintFilter(bots)
+    newBot.hidden = !isAdmin() && copyable().length === 0
     const query = search.value.trim()
     const active = document.activeElement instanceof HTMLElement && host.contains(document.activeElement) ? document.activeElement : null
     const kept = active ? { bot: active.closest<HTMLElement>('.bots-row')?.dataset.bot ?? null, part: active.classList[0] } : null
