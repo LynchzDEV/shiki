@@ -94,4 +94,15 @@ describe('GET /api/history', () => {
     const { items } = await (await instance.handle(local())).json() as { items: HistoryItem[] }
     expect(items.filter(item => item.kind === 'chat').map(item => item.id)).toEqual(['c1'])
   })
+
+  test('ask threads and test chats stay out of Everyone, and each chat names its owner', async () => {
+    const instance = new Elysia().use(historyRoutes({
+      manager: { listJobs: () => [{ ...chatRoot, owner: 'u-2' }, { ...chatRoot, id: 'ask-2', threadRoot: 'ask-2', owner: 'u-2', askChat: 'c1' }, { ...chatRoot, id: 'test-2', threadRoot: 'test-2', owner: 'u-2', ephemeral: true }] },
+      registry: { list: () => [], ended: () => [] },
+      projectsDir,
+      now: () => NOW,
+    }))
+    const { items } = await (await instance.handle(local())).json() as { items: Array<HistoryItem & { owner?: string }> }
+    expect(items.filter(item => item.kind === 'chat').map(item => [item.id, item.owner])).toEqual([['c1', 'u-2']])
+  })
 })

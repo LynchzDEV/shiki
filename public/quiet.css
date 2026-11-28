@@ -2804,3 +2804,41 @@ body:not([data-role="admin"]) .toolbar { min-height: 82px; }
   .users-input input, .users-input input:focus-visible { font-size: 16px; }
   .users-seg button, .users-copy { min-height: 44px; }
 }
+.sb-scope { display: flex; gap: 4px; padding: 3px; margin-top: 6px; border-radius: var(--r-button); corner-shape: var(--corner); background: var(--field); }
+.sb-scope[hidden] { display: none; }
+.sb-scope button { flex: 1; padding: 6px 10px; border: 0; border-radius: var(--r-sm); corner-shape: var(--corner); background: transparent; font-size: 12.5px; color: var(--text-soft); }
+.sb-scope button:hover:not(:disabled) { transform: none; }
+.sb-scope button[aria-pressed="true"] { background: var(--paper); box-shadow: var(--raised); color: var(--text-strong); }
+.sb-scope span { color: var(--muted); }
+.sb-person-head { display: flex; align-items: center; gap: 10px; width: 100%; padding: 8px 8px 8px 10px; margin-top: 6px; border: 0; border-radius: var(--r-button); corner-shape: var(--corner); background: transparent; text-align: left; color: var(--text); }
+.sb-person-head:hover:not(:disabled) { transform: none; background: color-mix(in srgb, var(--hi) 30%, var(--paper)); color: var(--text); }
+.sb-person-ini { display: grid; place-items: center; flex: 0 0 24px; width: 24px; height: 24px; border-radius: 7px; corner-shape: var(--corner); background: var(--role-admin); color: var(--text-strong); font-size: 9.5px; font-weight: 600; }
+.sb-person-who { flex: 1; min-width: 0; display: flex; align-items: center; gap: 6px; white-space: nowrap; overflow: hidden; }
+.sb-person-name { overflow: hidden; text-overflow: ellipsis; font-size: 13px; font-weight: 500; color: var(--text-strong); }
+.sb-person-role { flex: none; padding: 0 6px; border-radius: 5px; background: var(--role-admin); font-size: 10.5px; line-height: 16px; color: var(--text-strong); }
+:is(.sb-person-ini, .sb-person-role)[data-role="biz"] { background: var(--role-biz); }
+:is(.sb-person-ini, .sb-person-role)[data-role="po"] { background: var(--role-po); }
+:is(.sb-person-ini, .sb-person-role)[data-role="dev"] { background: var(--role-dev); }
+:is(.sb-person-ini, .sb-person-role)[data-role="removed"] { background: var(--field); }
+.sb-person-live { flex: none; width: 6px; height: 6px; border-radius: 50%; background: var(--accent); }
+.sb-person-count { font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; }
+.sb-person-chev { flex: none; width: 14px; height: 14px; margin: 0 4px; stroke-width: 1.8; color: var(--muted); transition: rotate 160ms; }
+.sb-person-head[aria-expanded="false"] .sb-person-chev { rotate: -90deg; }
+.sb-person-rows { display: grid; gap: 2px; margin: 0 0 4px 21px; padding-left: 8px; border-left: 1px solid var(--line); }
+.sb-row.sb-person-row { --tone: var(--tone-lilac); gap: 10px; padding: 6px 8px; margin: 0; border-radius: var(--r-button); font-size: 13px; }
+.sb-row.sb-person-row.sel { background: color-mix(in srgb, var(--tone) 14%, var(--paper)); }
+.sb-person-tile { flex: none; display: grid; place-items: center; width: 30px; height: 30px; border-radius: 9px; corner-shape: var(--corner); background: color-mix(in srgb, var(--tone) 26%, var(--paper)); color: var(--text-soft); }
+.sb-person-row.sel .sb-person-tile { background: color-mix(in srgb, var(--tone) 40%, var(--paper)); }
+.sb-person-row:not([style]) .sb-person-tile { background: var(--field); }
+.sb-person-tile svg { width: 15px; height: 15px; }
+.sb-person-text { flex: 1; min-width: 0; display: grid; white-space: nowrap; }
+.sb-person-row-name { overflow: hidden; text-overflow: ellipsis; color: var(--text-strong); }
+.sb-person-row-preview { overflow: hidden; text-overflow: ellipsis; font-size: 11px; color: var(--muted); }
+.sb-person-row-preview[data-tone="live"] { color: var(--accent); }
+.sb-person-more { justify-self: start; padding: 3px 8px 6px; border: 0; background: transparent; font-size: 12px; color: var(--muted); }
+.sb-person-more:hover:not(:disabled) { transform: none; }
+.sb-person-empty { margin: 14px 10px; font-size: 12.5px; color: var(--muted); }
+.chat-notice-tile { display: grid; place-items: center; width: 28px; height: 28px; border-radius: var(--r-xs); corner-shape: var(--corner); background: var(--field); color: var(--text-soft); }
+.chat-notice-tile svg { width: 15px; height: 15px; }
+.bots-owner-group { display: grid; gap: 8px; }
+.bots-owner { margin: 4px 4px 0; font-size: 12.5px; font-weight: 500; color: var(--text-soft); }

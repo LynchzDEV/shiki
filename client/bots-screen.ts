@@ -2,6 +2,7 @@ import { POWER, icon, readFeed, readableProjects, spirit, tag, type BotLook, typ
 import { personalModels } from './bot-fields'
 import { PHONE_QUERY, getJson, providerName, readArray } from './shared'
 import { startChat } from './sidebar'
+import { me, people, seesEveryone, type Me, type Person } from './people'
 
 export type BotConfigTarget = { id: string } | { draftFrom: string } | { blank: true }
 export type BotConfigRequest = { target: BotConfigTarget; section?: 'roles' }
@@ -24,6 +25,7 @@ const FRESH_MS = 2000
 const MENU_GAP = 7
 const MENU_PAST_TRIGGER = 44
 const VIEWPORT_MARGIN = 8
+const PEOPLE_HINT = 'Bots each person made for themselves. Only they can chat with them.'
 const UNDOABLE = 'This can’t be undone.'
 const SAVE_FAILED = 'Couldn’t save. Your changes are kept.'
 
@@ -35,12 +37,16 @@ let feed: BotsFeed | null = null
 let chats = new Map<string, number>()
 let providers = new Map<string, { name: string; models: string[] }>()
 let removing: { bot: PickerBot; settle: (removed: boolean) => void } | null = null
+let owners = new Map<string, { owner: string | null; mine: boolean }>()
+let viewer: Me = { teamMode: false, role: 'admin', userId: null }
+let names: ReadonlyMap<string, Person> = new Map()
 
 const listed = (): PickerBot[] => feed?.bots.filter(bot => bot.usable) ?? []
 const botById = (id: string | null | undefined): PickerBot | undefined => feed?.bots.find(bot => bot.id === id)
 const engineName = (engine: string): string => providers.get(engine)?.name ?? providerName(engine)
 const chatsOf = (id: string): number => chats.get(id) ?? 0
 const madeFrom = (id: string): PickerBot[] => feed?.bots.filter(bot => bot.kind === 'personal' && bot.presetId === id) ?? []
+const isTheirs = (bot: PickerBot): boolean => bot.kind === 'personal' && owners.get(bot.id)?.mine === false
 const copyable = (): PickerBot[] => listed().filter(bot => bot.kind === 'preset' && bot.id !== SHIKIDAN_BOT_ID)
 
 export function openBotConfig(target: BotConfigTarget, section?: 'roles'): void {
@@ -401,7 +407,7 @@ export function initBotsScreen(): void {
     const actions = tag('span', 'bots-actions')
     if (bot.kind === 'personal') actions.append(button('bots-alt', 'pencil-icon', 'Edit', () => openBotConfig({ id: bot.id })))
     if (bot.kind === 'preset' && !builtIn) actions.append(button('bots-alt', 'plus-icon', 'Use preset', usePreset))
-    actions.append(button('bots-chat', 'mk-chat', 'Chat', () => void chat(bot)))
+    if (!isTheirs(bot)) actions.append(button('bots-chat', 'mk-chat', 'Chat', () => void chat(bot)))
     if (!builtIn) {
       const more = button('bots-more', 'more-icon', '', () => openMenu(more, bot.name, menuEntries(bot)))
       for (const [name, value] of [['aria-label', `More for ${bot.name}`], ['title', 'More'], ['aria-haspopup', 'menu'], ['aria-expanded', 'false']]) more.setAttribute(name, value)
@@ -416,7 +422,7 @@ export function initBotsScreen(): void {
     tap.setAttribute('aria-label', builtIn ? `Chat with ${bot.name}` : bot.name)
     if (!builtIn) tap.setAttribute('aria-haspopup', 'menu')
     tap.onclick = builtIn ? () => void chat(bot) : () => openMenu(tap, bot.name, [
-      { label: 'Chat', icon: 'mk-chat', run: () => void chat(bot) },
+      ...(isTheirs(bot) ? [] : [{ label: 'Chat', icon: 'mk-chat', run: () => void chat(bot) }]),
       ...(bot.kind === 'preset' ? [{ label: 'Use preset', icon: 'plus-icon', run: usePreset }] : []),
       ...menuEntries(bot),
     ])
@@ -425,7 +431,7 @@ export function initBotsScreen(): void {
   }
 
   function sectionElement(section: Section, bots: PickerBot[], query: string): HTMLElement[] {
-    const all = bots.filter(bot => bot.kind === section.kind)
+    const all = bots.filter(bot => bot.kind === section.kind && !isTheirs(bot))
     if (all.length === 0 && section.kind !== 'personal') return []
     if (section.kind === 'personal') all.sort((a, b) => (created.indexOf(a.id) + 1 || Infinity) - (created.indexOf(b.id) + 1 || Infinity))
     const allowed = role !== null && section.kind !== 'personal' ? all.filter(bot => bot.roles.includes(role!)) : all
@@ -463,6 +469,36 @@ export function initBotsScreen(): void {
     return [element]
   }
 
+  function peopleSection(bots: PickerBot[], query: string): HTMLElement[] {
+    if (!seesEveryone(viewer)) return []
+    const ownerOf = (bot: PickerBot): string => owners.get(bot.id)?.owner ?? ''
+    const theirs = bots.filter(isTheirs)
+    if (theirs.length === 0) return []
+    const allowed = role === null ? theirs : theirs.filter(bot => names.get(ownerOf(bot))?.role === role)
+    const rows = allowed.filter(bot => matches(bot, query))
+    const element = tag('section', 'bots-section')
+    element.dataset.kind = 'people'
+    element.setAttribute('aria-label', 'People’s bots')
+    element.toggleAttribute('data-empty', rows.length === 0)
+    const head = tag('div', 'bots-section-head')
+    const count = tag('span', 'bots-n', String(rows.length))
+    count.hidden = rows.length === 0
+    head.append(tag('strong', '', 'People’s bots'), count, tag('span', 'bots-hint', rows.length > 0 ? PEOPLE_HINT : query !== '' ? `No people’s bots match ‘${query}’.` : `No people’s bots for ${roleName(role ?? '')}.`))
+    element.append(head)
+    const byOwner = new Map<string, PickerBot[]>()
+    for (const bot of rows) byOwner.set(ownerOf(bot), [...byOwner.get(ownerOf(bot)) ?? [], bot])
+    const nameOf = (id: string): string => names.get(id)?.name ?? 'Removed person'
+    for (const id of [...byOwner.keys()].sort((a, b) => nameOf(a).localeCompare(nameOf(b)))) {
+      const group = tag('div', 'bots-owner-group')
+      group.dataset.owner = id
+      const card = tag('div', 'bots-card')
+      card.append(...byOwner.get(id)!.map(rowElement))
+      group.append(tag('p', 'bots-owner', nameOf(id)), card)
+      element.append(group)
+    }
+    return [element]
+  }
+
   function paintFilter(bots: PickerBot[]): void {
     const focused = filters.contains(document.activeElement) ? [...filters.querySelectorAll('button')].indexOf(document.activeElement as HTMLButtonElement) : -1
     const shared = bots.filter(bot => bot.kind !== 'personal')
@@ -486,12 +522,12 @@ export function initBotsScreen(): void {
     const query = search.value.trim()
     const active = document.activeElement instanceof HTMLElement && host.contains(document.activeElement) ? document.activeElement : null
     const kept = active ? { bot: active.closest<HTMLElement>('.bots-row')?.dataset.bot ?? null, part: active.classList[0] } : null
-    host.replaceChildren(...SECTIONS.flatMap(section => sectionElement(section, bots, query)))
+    host.replaceChildren(...SECTIONS.flatMap(section => sectionElement(section, bots, query)), ...peopleSection(bots, query))
     if (kept?.part) rowFor(kept.bot)?.querySelector<HTMLElement>(`.${kept.part}`)?.focus()
   }
 
   function repaint(): void {
-    const next = JSON.stringify([feed, [...chats], [...providers]])
+    const next = JSON.stringify([feed, [...chats], [...providers], [...owners], viewer, [...names]])
     if (next === signature) return
     signature = next
     paint()
@@ -509,9 +545,11 @@ export function initBotsScreen(): void {
     if (opened && event.target instanceof Node && !opened.contains(event.target) && !(event.target as Element).closest?.('.bots-menu')) closeMenu(false)
   })
   addEventListener('quiet:bots', (event) => {
-    const next = readFeed((event as CustomEvent<unknown>).detail)
+    const detail = (event as CustomEvent<unknown>).detail
+    const next = readFeed(detail)
     if (next === null) return
     feed = next
+    owners = new Map(readArray((detail as { bots?: unknown } | null)?.bots).flatMap(entry => typeof entry.id === 'string' ? [[entry.id, { owner: typeof entry.owner === 'string' ? entry.owner : null, mine: entry.mine !== false }] as const] : []))
     repaint()
   })
   addEventListener('quiet:history', (event) => {
@@ -524,6 +562,13 @@ export function initBotsScreen(): void {
     closeMenu(false)
     if ((event as CustomEvent<string>).detail === 'bots') void reload()
   })
+  async function learnViewer(): Promise<void> {
+    viewer = await me()
+    if (seesEveryone(viewer)) names = await people()
+    repaint()
+  }
+  void learnViewer()
+  addEventListener('quiet:people', () => void learnViewer())
   void getJson('/api/providers').then(result => {
     if (!result.ok) return
     const models = (value: unknown): string[] => Array.isArray(value) ? value.filter((model): model is string => typeof model === 'string') : []

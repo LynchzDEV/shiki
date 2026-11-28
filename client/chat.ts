@@ -12,6 +12,7 @@ import { isBadApple, playBadApple } from './badapple'
 import { askCardBot, askGroups, runningAsk, type AskTurnView } from './ask-groups'
 import { askCard, askerRow, type AskCardActions } from './bot-asks'
 import { isAdmin } from './viewer'
+import { UNKNOWN_PERSON, firstName, me, people, seesEveryone, type Me, type Person } from './people'
 
 const $ = (id: string): HTMLElement => document.getElementById(id) as HTMLElement
 const RUNNING_POLL_MS = 700
@@ -35,6 +36,9 @@ const NO_CHAT_HOME = 'Set your projects folder in Chat home first.'
 let root: string | null = null
 let rootBot: string | null | undefined
 let historyBot: string | undefined
+let rootOwner: string | null | undefined
+let viewer: Me = { teamMode: false, role: 'admin', userId: null }
+let names: ReadonlyMap<string, Person> = new Map()
 let sendWhenBotsLoad = false
 let easterEggRun: AbortController | null = null
 let rootCwd: string | null = null
@@ -52,7 +56,7 @@ let askedIn: { id: string; title: string } | null = null
 let shownProject: string | null = null
 let feed: BotsFeed | null = null
 let feedSignature = ''
-let botChats: Array<{ id: string; bot: string }> = []
+let botChats: Array<{ id: string; bot: string; owner?: string }> = []
 let refusedChat: string | null = null
 let refusedDraft: { text: string; images: string[] } | null = null
 let headSignature = ''
@@ -80,7 +84,13 @@ const shownBot = (): ChatBot | null => {
   return root === null || bot === undefined ? null : chatBot(feed, bot, refusedChat === root)
 }
 const askThread = (): { by: { id: string; name: string }; in: { id: string; title: string } } | null => (askedBy === null || askedIn === null ? null : { by: askedBy, in: askedIn })
-const readOnly = (): boolean => (shownBot()?.unavailable ?? null) !== null || askThread() !== null
+const chatOwner = (): string | null => rootOwner ?? botChats.find(chat => chat.id === root)?.owner ?? null
+const othersChat = (): Person | null => {
+  const owner = chatOwner()
+  if (root === null || owner === null || !seesEveryone(viewer) || owner === viewer.userId) return null
+  return names.get(owner) ?? { ...UNKNOWN_PERSON, id: owner }
+}
+const readOnly = (): boolean => (shownBot()?.unavailable ?? null) !== null || askThread() !== null || othersChat() !== null
 
 function setSpirit(host: HTMLElement, look: BotLook, size: number, state: string, track = false): void {
   const spirit = host.querySelector('shiki-spirit') ?? host.appendChild(document.createElement('shiki-spirit'))
@@ -102,11 +112,23 @@ function aboutParts(bot: ChatBot): HTMLElement[] {
   return [...(text === '' ? [] : [Object.assign(document.createElement('span'), { className: 'chat-head-desc', textContent: text })]), ...chips]
 }
 
+function paintOthersNotice(owner: Person): void {
+  if (noticeTitle !== null) noticeTitle.textContent = `${owner.name}’s chat`
+  if (noticeText !== null) noticeText.textContent = `You can read it. Only ${firstName(owner.name)} can reply.`
+  noticeButton.hidden = true
+  const tile = Object.assign(document.createElement('span'), { className: 'chat-notice-tile', innerHTML: '<svg aria-hidden="true"><use href="#eye-icon"/></svg>' })
+  $('chat-notice-spirit').replaceChildren(tile)
+}
+
 function paintNotice(bot: ChatBot | null): void {
   const asked = bot === null ? null : askThread()
-  const gone = (bot?.unavailable ?? null) !== null || asked !== null
+  const others = asked === null ? othersChat() : null
+  const gone = (bot?.unavailable ?? null) !== null || asked !== null || others !== null
   composer.hidden = gone
   notice.hidden = !gone
+  if (others !== null) { paintOthersNotice(others); return }
+  noticeButton.hidden = false
+  $('chat-notice-spirit').querySelector('.chat-notice-tile')?.remove()
   if (noticeTitle !== null) noticeTitle.textContent = asked === null ? NOTICE_TITLE : `Only ${asked.by.name} writes here`
   if (noticeText !== null) noticeText.textContent = asked === null ? bot?.notice ?? NOTICE_DEFAULT : `${asked.by.name} asked ${bot?.name ?? ''} these questions in “${asked.in.title}”.`
   noticeButton.innerHTML = asked === null ? NOTICE_BUTTON : '<svg class="chat-notice-back" aria-hidden="true"><use href="#chevron-icon"/></svg>Back to chat'
@@ -120,8 +142,13 @@ function paintHead(): void {
   const heading = headStatus(shownTurns, Date.now(), askingName([...shownTurns].reverse().find(turn => turn.running)), asks.some(ask => ask.status === 'running' && ask.permissions.some(permission => permission.state === 'pending') && shownTurns.some(turn => turn.running && turn.id === ask.askedIn)))
   const asked = askThread()
   const status = bot?.unavailable ? 'No longer available' : asked !== null ? `Asked by ${asked.by.name} in “${asked.in.title}”` : heading.text
-  const chats = bot === null || asked !== null ? 0 : botChats.filter(chat => chat.bot === bot.id).length
-  const signature = JSON.stringify([bot, status, chats, phone.matches, asked])
+  const owner = chatOwner()
+  const others = othersChat()
+  if (owner === null) delete document.body.dataset.chatOwner
+  else document.body.dataset.chatOwner = owner
+  document.body.toggleAttribute('data-chat-others', others !== null)
+  const chats = bot === null || asked !== null ? 0 : botChats.filter(chat => chat.bot === bot.id && (owner === null || chat.owner === undefined || chat.owner === owner)).length
+  const signature = JSON.stringify([bot, status, chats, phone.matches, asked, others?.name ?? null])
   if (signature === headSignature) return
   headSignature = signature
   head.hidden = bot === null
@@ -154,7 +181,7 @@ function takeFeed(payload: unknown): void {
 }
 
 function takeHistory(items: unknown): void {
-  botChats = readArray(items).flatMap(item => item.kind === 'chat' && typeof item.id === 'string' && typeof item.bot === 'string' ? [{ id: item.id, bot: item.bot }] : [])
+  botChats = readArray(items).flatMap(item => item.kind === 'chat' && typeof item.id === 'string' && typeof item.bot === 'string' ? [{ id: item.id, bot: item.bot, ...(typeof item.owner === 'string' ? { owner: item.owner } : {}) }] : [])
   paintHead()
 }
 
@@ -993,7 +1020,8 @@ const readerInput = (ms = READER_INPUT_MS): void => { readerUntil = performance.
 
 function assistantRow(turn: Turn, rows: TeamRow[], project: string | null): HTMLElement {
   const row = ($('assistant-row') as HTMLTemplateElement).content.firstElementChild!.cloneNode(true) as HTMLElement
-  row.querySelector('time')!.textContent = turnTime(turn.started, Date.now())
+  const others = othersChat()
+  row.querySelector('time')!.textContent = others === null ? turnTime(turn.started, Date.now()) : `${others.name} · ${turnTime(turn.started, Date.now())}`
   paintAvatar(row, turn)
   const body = row.querySelector('.msg-body')!
   body.append(activityNode(turn))
@@ -1035,7 +1063,7 @@ function paint(turns: Turn[], project: string | null): void {
   shownTurns = turns
   shownProject = project
   settleAnswered(turns)
-  const botKey = JSON.stringify([shownBot(), phone.matches])
+  const botKey = JSON.stringify([shownBot(), phone.matches, othersChat()?.name ?? null])
   for (const turn of turns) {
     const rows = teamRows(agents, turn.id)
     if (turn.branchFrom !== null) ordered.push(existing.get(`${turn.id}:branch`) ?? branchDivider(turn))
@@ -1119,12 +1147,13 @@ async function refresh(): Promise<void> {
     chatError(`Could not reach the chat: ${errorText(thread)}. Retrying…`); schedule(); return
   }
   clearChatError()
-  const all = readArray(jobs.ok ? jobs.data.jobs : []) as unknown as Array<AgentJob & TurnJob & { threadRoot?: string; purpose?: string; project?: string | null; cwd?: string | null; bot?: string }>
+  const all = readArray(jobs.ok ? jobs.data.jobs : []) as unknown as Array<AgentJob & TurnJob & { threadRoot?: string; purpose?: string; project?: string | null; cwd?: string | null; bot?: string; owner?: string }>
   const turnsJobs = all.filter(job => job.threadRoot === root)
   agents = all.filter(job => job.purpose !== 'chat')
   const rootJob = all.find(job => job.id === root)
   if (typeof rootJob?.engine === 'string' && rootJob.engine !== '') document.body.dataset.chatEngine = rootJob.engine
   if (rootJob !== undefined) showChatBot(typeof rootJob.bot === 'string' ? rootJob.bot : null)
+  if (rootJob !== undefined) rootOwner = typeof rootJob.owner === 'string' ? rootJob.owner : null
   rootCwd = rootJob?.cwd ?? null
   const project = rootJob?.project ?? null
   threadVersions = (thread.data.versions ?? {}) as Record<string, VersionEntry>
@@ -1476,6 +1505,7 @@ export function openChat(id: string): void {
   clearEasterEgg()
   root = id
   rootBot = undefined
+  rootOwner = undefined
   historyBot = botChats.find(chat => chat.id === id)?.bot
   refusedChat = null
   refusedDraft = null
@@ -1829,7 +1859,7 @@ message.addEventListener('keydown', event => {
 })
 
 addEventListener('quiet:chat-agents', (event) => outcomes.setSource(`chat=${encodeURIComponent((event as CustomEvent<string>).detail)}`))
-addEventListener('quiet:new-chat', () => { clearEasterEgg(); stopLoader(); outcomes.setSource(null); liveShown.clear(); liveRendered = new WeakMap(); root = null; rootBot = undefined; refusedChat = null; refusedDraft = null; closeDetail(false); paintHead(); agents = []; shownTurns = []; asks = []; askedBy = null; askedIn = null; threadVersions = {}; branchPoints = []; pendingFrom = null; paintComposerBanner(); closeLiveText(); messages.replaceChildren(); paintQueue([]); setRunning(false); stopPolling(); setUrl(null); delete document.body.dataset.chat; delete document.body.dataset.chatEngine; delete document.body.dataset.chatBot; dispatchEvent(new CustomEvent('quiet:activity-scope', { detail: null })) })
+addEventListener('quiet:new-chat', () => { clearEasterEgg(); stopLoader(); outcomes.setSource(null); liveShown.clear(); liveRendered = new WeakMap(); root = null; rootBot = undefined; rootOwner = undefined; refusedChat = null; refusedDraft = null; closeDetail(false); paintHead(); agents = []; shownTurns = []; asks = []; askedBy = null; askedIn = null; threadVersions = {}; branchPoints = []; pendingFrom = null; paintComposerBanner(); closeLiveText(); messages.replaceChildren(); paintQueue([]); setRunning(false); stopPolling(); setUrl(null); delete document.body.dataset.chat; delete document.body.dataset.chatEngine; delete document.body.dataset.chatBot; dispatchEvent(new CustomEvent('quiet:activity-scope', { detail: null })) })
 addEventListener('quiet:open-chat', (event) => openChat((event as CustomEvent<string>).detail))
 addEventListener('quiet:bots', (event) => {
   takeFeed((event as CustomEvent<unknown>).detail)
@@ -1848,6 +1878,13 @@ document.addEventListener('visibilitychange', () => { if (document.visibilitySta
 addEventListener('quiet:history', (event) => takeHistory((event as CustomEvent<unknown>).detail))
 void getJson('/api/bots').then(result => { if (result.ok && feed === null) takeFeed(result.data) })
 void getJson('/api/history').then(result => { if (result.ok && botChats.length === 0) takeHistory(result.data.items) })
+async function learnViewer(): Promise<void> {
+  viewer = await me()
+  if (seesEveryone(viewer)) names = await people()
+  repaint()
+}
+void learnViewer()
+addEventListener('quiet:people', () => void learnViewer())
 phone.addEventListener('change', repaint)
 noticeButton.onclick = () => {
   const asked = askThread()

@@ -5,7 +5,7 @@ import { readArray } from './shared'
 import { currentChatId, deleteChat, renameChat } from './sidebar'
 import { renameValue } from './terminal-state'
 
-type BotChat = { id: string; title: string; updatedAt: number; bot: string }
+type BotChat = { id: string; title: string; updatedAt: number; bot: string; owner?: string }
 
 const tag = <K extends keyof HTMLElementTagNameMap>(name: K, className: string, text?: string): HTMLElementTagNameMap[K] => Object.assign(document.createElement(name), { className, ...(text === undefined ? {} : { textContent: text }) })
 const icon = (id: string): string => `<svg aria-hidden="true"><use href="#${id}"/></svg>`
@@ -92,7 +92,8 @@ export function initBotChats(): void {
     const exported = Object.assign(menuRow('a', 'Export as Markdown', 'export-icon'), { href: chatExportUrl(chat.id) })
     const remove = Object.assign(menuRow('button', 'Delete chat', 'trash-icon'), { type: 'button' })
     remove.classList.add('danger')
-    list.append(rename, exported, tag('div', 'divider'), remove)
+    if (document.body.hasAttribute('data-chat-others')) list.append(exported)
+    else list.append(rename, exported, tag('div', 'divider'), remove)
     confirmButton(remove, 'Delete chat', () => { close(false); void deleteChat(chat.id) })
     list.addEventListener('keydown', (event) => {
       if (event.key !== 'Escape') return
@@ -146,8 +147,9 @@ export function initBotChats(): void {
     stale = false
     const bot = document.body.dataset.chatBot
     const openId = currentChatId()
-    const mine = chats.filter(chat => chat.bot === bot).sort((a, b) => b.updatedAt - a.updatedAt)
-    const next = JSON.stringify([openId, mine])
+    const owner = document.body.dataset.chatOwner
+    const mine = chats.filter(chat => chat.bot === bot && (owner === undefined || chat.owner === undefined || chat.owner === owner)).sort((a, b) => b.updatedAt - a.updatedAt)
+    const next = JSON.stringify([openId, mine, document.body.hasAttribute('data-chat-others')])
     if (next === signature) return
     signature = next
     const active = document.activeElement
@@ -172,7 +174,7 @@ export function initBotChats(): void {
   document.addEventListener('click', (event) => { if (menu !== null && !(event.target instanceof Node && host.contains(event.target))) close(false) })
   addEventListener('quiet:history', (event) => {
     chats = readArray((event as CustomEvent<unknown>).detail).flatMap(entry => entry.kind === 'chat' && typeof entry.id === 'string' && typeof entry.bot === 'string'
-      ? [{ id: entry.id, title: typeof entry.title === 'string' ? entry.title : '', updatedAt: typeof entry.updatedAt === 'number' ? entry.updatedAt : 0, bot: entry.bot }]
+      ? [{ id: entry.id, title: typeof entry.title === 'string' ? entry.title : '', updatedAt: typeof entry.updatedAt === 'number' ? entry.updatedAt : 0, bot: entry.bot, ...(typeof entry.owner === 'string' ? { owner: entry.owner } : {}) }]
       : [])
     paint()
   })

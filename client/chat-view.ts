@@ -262,8 +262,8 @@ export function historyDay(at: number, now: number): string {
 }
 
 export type HistoryItem =
-  | { kind: 'chat'; id: string; title: string; updatedAt: number; project: string | null; bot?: string; waiting?: boolean; asking?: string; running: boolean; agents: SignalJob[] }
-  | { kind: 'terminal'; id: string; title: string; updatedAt: number; cwd: string; engine: string; sessionId: string | null; live: boolean }
+  | { kind: 'chat'; id: string; title: string; updatedAt: number; project: string | null; bot?: string; waiting?: boolean; asking?: string; running: boolean; agents: SignalJob[]; owner?: string }
+  | { kind: 'terminal'; id: string; title: string; updatedAt: number; cwd: string; engine: string; sessionId: string | null; live: boolean; owner?: string }
   | { kind: 'claude-history'; id: string; title: string; updatedAt: number; cwd: string; bytes: number }
 
 export type ResumeRequest = { sessionId: string; cwd: string; title: string; engine: string }
