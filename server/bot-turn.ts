@@ -26,7 +26,7 @@ export async function resolveBotTurn(dir: string, botId: string, cwd: string, dr
 export function botRules(rules: string, turn: BotTurn | null): string {
   if (turn === null || turn.builtIn) return rules
   const instructions = turn.bot.instructions.trim()
-  if (turn.guard !== null) return guardedRules(instructions, turn.guard.tools)
+  if (turn.guard !== null && !turn.guard.webOnly) return guardedRules(instructions, turn.guard.tools)
   return instructions === '' ? rules : `${rules}\n\n## This bot\n${turn.bot.instructions}`
 }
 

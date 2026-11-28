@@ -6,9 +6,9 @@ import type { EffectiveTools } from '../server/tool-policy'
 
 const RULES = '# Shikidan chat\nYou are the system chat of Shikidan.'
 const tools = (read: boolean, edit: boolean, web: boolean): EffectiveTools => ({ read: read ? 'allowed' : 'off', edit: edit ? 'allowed' : 'off', web: web ? 'ask' : 'off' })
-const turn = (instructions: string, guardTools: EffectiveTools | null, builtIn = false): BotTurn => ({
+const turn = (instructions: string, guardTools: EffectiveTools | null, builtIn = false, webOnly = false): BotTurn => ({
   id: 'b', bot: { instructions } as BotTurn['bot'], builtIn,
-  guard: guardTools === null ? null : { botName: 'Bot', tools: guardTools, projects: [], cwd: '/work' },
+  guard: guardTools === null ? null : { botName: 'Bot', tools: guardTools, projects: [], cwd: '/work', ...(webOnly ? { webOnly: true as const } : {}) },
   overrides: { engine: 'claude', edit: false, worktree: false },
 })
 
@@ -31,5 +31,9 @@ describe('botRules', () => {
     expect(botRules(RULES, turn('', null))).toBe(RULES)
     expect(botRules(RULES, turn('Be brief.', null, true))).toBe(RULES)
     expect(botRules(RULES, null)).toBe(RULES)
+  })
+
+  test('a Full access admin bot with web off (the web-only guard) keeps the chat rules like any Full access admin bot', () => {
+    expect(botRules(RULES, turn('Be brief.', tools(true, true, false), false, true))).toBe(`${RULES}\n\n## This bot\nBe brief.`)
   })
 })

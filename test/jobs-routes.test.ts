@@ -1825,6 +1825,16 @@ describe('chats run with a bot', () => {
     for (const cockpit of ['$SKD_URL', 'system chat', 'spawn agents', '## This chat', 'Never push']) expect(calls[0]!.coreRules).not.toContain(cockpit)
   })
 
+  test('a Full access admin bot with web off keeps the chat rules and the project line', async () => {
+    await createBotStore().save(readsBot({ tools: { read: true, edit: true, web: false }, projects: [] }))
+    const calls: EngineResolverParams[] = []
+    await startChat(buildApp(createJobManager(), capture(calls)), { bot: 'reader' })
+    expect(calls[0]!.toolGuard).toMatchObject({ webOnly: true })
+    expect(calls[0]!.coreRules).toStartWith(CHAT_RULES)
+    expect(calls[0]!.coreRules).toMatch(/\n## This chat\nChat id [^\n]+ Project[^\n]*\nYou may edit files directly, only inside/)
+    expect(calls[0]!.coreRules).toEndWith('## This bot\nBe brief.')
+  })
+
   test('a Full access admin bot keeps the Shikidan chat rules with its instructions after them', async () => {
     await createBotStore().save(readsBot({ tools: { read: true, edit: true, web: true }, projects: [] }))
     const calls: EngineResolverParams[] = []
