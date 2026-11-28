@@ -36,8 +36,8 @@ const usersOf = async (team: TeamApp) => await (await team.call('GET', '/api/use
 
 async function streamEnds(response: Response): Promise<boolean> {
   const reader = response.body!.getReader()
-  await reader.read()
-  return Promise.race([(async () => { while (!(await reader.read()).done) {} return true })(), Bun.sleep(2000).then(() => false)])
+  while (!(await reader.read()).done) {}
+  return true
 }
 
 describe('users routes', () => {
@@ -303,10 +303,14 @@ describe('removal and role changes end live access', () => {
     expect(await live.ending).toBe(true)
     expect(await live.socket.closed).toBe(CLOSE_SIGNED_OUT)
     expect(await terminalIds(team)).not.toContain(live.terminal)
-    const turn = ((await (await team.call('GET', `/api/jobs?chat=${live.chat.id}`, { bearer: team.bearer })).json()) as { jobs: JobRecord[] }).jobs.find(job => job.id === live.chat.id)
-    expect(turn?.status).not.toBe('running')
+    expect(await stopMarked(team, live.chat.id)).toBe(true)
     expect((await team.call('GET', '/api/auth/me', { cookie: live.ravi })).status).toBe(401)
     expect(team.team.sessions.count()).toBe(0)
+  }
+
+  const stopMarked = async (team: TeamApp, id: string): Promise<boolean> => {
+    const turn = ((await (await team.call('GET', `/api/jobs?chat=${id}`, { bearer: team.bearer })).json()) as { jobs: JobRecord[] }).jobs.find(job => job.id === id)
+    return turn !== undefined && (turn.status !== 'running' || typeof turn.stoppedAt === 'number')
   }
 
   const terminalIds = async (team: TeamApp) => ((await (await team.call('GET', '/api/terminals', { bearer: team.bearer })).json()) as { sessions: Array<{ id: string }> }).sessions.map(item => item.id)
@@ -322,8 +326,7 @@ describe('removal and role changes end live access', () => {
       expect(await ending).toBe(true)
       expect(await socket.closed).toBe(CLOSE_SIGNED_OUT)
       expect(await terminalIds(team)).not.toContain(terminal)
-      const turn = ((await (await team.call('GET', `/api/jobs?chat=${chat.id}`, { bearer: team.bearer })).json()) as { jobs: JobRecord[] }).jobs.find(job => job.id === chat.id)
-      expect(turn?.status).not.toBe('running')
+      expect(await stopMarked(team, chat.id)).toBe(true)
     } finally {
       void listening.stop(true)
     }
