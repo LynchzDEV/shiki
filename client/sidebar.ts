@@ -1,5 +1,5 @@
 import Sortable from 'sortablejs'
-import { getJson, PHONE_QUERY, readArray } from './shared'
+import { getJson, isPhone, readArray } from './shared'
 import { currentQueueItems, openQueueStream, QUEUE_KEY, queueGroup, queueRail } from './sidebar-queue'
 import { blendColor, fold, glide, settleIn, still } from './morph'
 import { historyDay, historyOpen, type HistoryItem } from './chat-view'
@@ -588,7 +588,7 @@ function paint(items: HistoryItem[]): void {
   const allTerminals = everyoneOn ? everyTerminal.filter(item => isMine(item, viewer)) : everyTerminal
   const groups = everyoneOn && knownBots !== null ? everyoneGroups(items, recentTerminals(everyTerminal, now), knownBots, names, viewer, now) : []
   const openChat = items.find(item => item.kind === 'chat' && item.id === openChatId)
-  const openIds = openGroups(groups, rankedOpen, viewer, openChat === undefined ? null : ownerOfItem(openChat) ?? null, matchMedia(PHONE_QUERY).matches)
+  const openIds = openGroups(groups, rankedOpen, viewer, openChat === undefined ? null : ownerOfItem(openChat) ?? null, isPhone())
   const order = terminalOrder(allTerminals, recentTerminals(visibleItems(allTerminals, hidden), now), pins.terminals)
   const terminals = [...order.pinned, ...order.rest]
   const clearable = clearableItems(order.rest)
