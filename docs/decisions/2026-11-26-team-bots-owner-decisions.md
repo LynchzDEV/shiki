@@ -38,3 +38,31 @@ Rejected: D2 A ("Removed bot" for every deleted bot), D2 C (hide those chats), D
 - The drag rules are the same as for bots, and rows never move between the Bots and Terminals sections.
 - Dragging a live terminal onto the terminal screen still opens it beside or below the current one. The sidebar passes the pointer to the terminal screen during the drag, so the screen shows its usual drop zones. Letting go there splits the screen and leaves the sidebar order as it was. Ended terminals and Claude sessions only pin and reorder.
 - On a terminal row, the ⋯ menu button sits just left of the Remove button. The ⋯ button hides while Remove asks for confirmation and while you rename a row.
+
+## Owner checks, 2026-11-28
+
+On 2026-11-28 the owner answered the first round of owner checks from `docs/design/team-bots/VERIFY.md`.
+
+| # | Question | Pick | What it means in the app |
+|---|---|---|---|
+| Q2 | Header while a chat waits for your OK | A | The chat header reads "Waiting for your OK" (soft text) while a permission is pending, and "Answering…" (accent) while the bot replies. |
+| Q3 | What limited bots are told | A (spec changed) | A limited bot (one with a tool guard) gets only its own instructions and one plain line naming its tools, not `CHAT_RULES`. The built-in Shikidan bot and Full access admin bots keep `CHAT_RULES`. |
+| Q4 | Web switch on a Full access bot | C | The Web search switch stays as is. |
+| Q5 | Dot grid in light theme | A, with lower opacity | Light dots use the design's dot colour (`--studio-dots`, #cfd5e3) at 60% of the mock's strength. Dark and touch devices are unchanged. |
+| Q6 | Card title when a bot asks first | A | The approval card names the bot: "<bot> wants to search the web", "<bot> wants to open a web page", otherwise "<bot> wants to use <tool>". |
+| Q7 | How a personal bot names its preset | A | "Started from <preset>. Yours to change." and "Set by <preset>." |
+| Q8 | Marketplace row while Marketplace is open | B | The Marketplace footer row is not marked current. |
+| K3 | Recent bot pills on a phone | Change ("only one row allow") | On a phone the recent pills and "All bots" stay on one row. Pills that don't fit are left out. |
+| K6 | Shikidan's second line in the bot picker | Change ("remove ai name") | The built-in Shikidan row drops the AI name. |
+
+### How the build applies Q3, Q6 and K6
+
+These are build calls on top of the owner's picks, not owner picks.
+- Q3: "limited" means any turn with a tool guard: Talk only, Reads files, used by a member role, and also Full access with web off (its web-only guard). Like the others, a web-off Full access bot gets no `SKD_URL` or token, so the cockpit rules could only mislead it. It also loses the "## This chat" block (project line, edit-inside-the-project rule, project memory).
+- Q3: two generic parts of `CHAT_RULES` stay for limited bots: the Style section (Markdown subset, no emoji, no tables), always, and "What always needs the owner's click … Never push.", only when the bot can run commands.
+- Q6: the built-in Shikidan bot is left out, so its chats keep today's titles ("Claude wants to run a command"). Passing its name would have changed every admin chat.
+- K6: the line was the bot picker's, not the sidebar's (a sidebar row never shows an AI name). With nothing but "web" left after dropping the AI name, the Shikidan row shows its description, the line a sidebar row shows when a bot has no chat.
+
+Kept as built: K4 (five phone screens follow their desktop frame), K5 (the look while dragging a row), K7 (seven Bots screen details) and K9 (Tools and access details).
+
+Still open, for the second decision round: Q1 (the message box in a Shikidan chat, owner decision D1), K1 (each chat's own menu left the sidebar, build ruling R18), K2 (four chat extras the design doesn't draw), K8 (five bot settings details) and the K9 icons question (should connectors get an icon too?).

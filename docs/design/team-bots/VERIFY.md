@@ -18,8 +18,8 @@ Results:
 
 | Screen | State | Size | Theme | Result | Fix commit or reference |
 |---|---|---|---|---|---|
-| New chat | Recent bot pills, last bot pressed | 1440 | light, dark | Match, with listed differences | Dot grid: For the owner (1) |
-| New chat | Recent bot pills | 390 | light, dark | For the owner | Pills wrap to two rows (2) |
+| New chat | Recent bot pills, last bot pressed | 1440 | light, dark | Match, with listed differences | Dot grid: owner check Q5, light dots at 60% of the mock's strength (`fix(ui): light theme backdrop dots use the design dot colour, a bit lighter than the mock`) |
+| New chat | Recent bot pills | 390 | light, dark | Fixed | Owner check K3: `fix(ui): on a phone the recent bot pills and All bots stay on one row` |
 | Bot picker | Open, admin | 1440 | light, dark | Fixed | `fix(ui): Talk-only bots list no projects in the picker and on Bots`: a Talk-only bot listed its preset's projects |
 | Bot picker | Open | 390 | light, dark | Fixed | `fix(ui): Talk-only bots list no projects in the picker and on Bots` |
 | Bot picker | Detail card for the built-in Shikidan | 1440 | light, dark | Match, with listed differences | Build ruling: no Projects line on the built-in bot's card |
@@ -31,21 +31,21 @@ Results:
 | Bots | Make from preset dialog | 1440 | light, dark | Match | 620px wide, as drawn. Height follows content: 617 against 622, because the mock's Can ask row holds two bot chips |
 | Bots | New bot sheet | 390 | light, dark | Match | |
 | Bots | Remove preset confirm | 1440 | light, dark | Match | Bots states sheet, "Remove a preset (admin)" |
-| Bots | Remove preset confirm | 390 | light, dark | For the owner | Not drawn at this size (6) |
+| Bots | Remove preset confirm | 390 | light, dark | Not drawn | Owner check K4: kept as built, follows the desktop frame |
 | Bot settings | Admin preset, Identity open, Test chat beside | 1440 | light, dark | Match | |
 | Bot settings | Test chat with a reply | 1440, 390 | light, dark | Match | |
-| Bot settings | Personal bot | 1440 | light, dark | Match, with listed differences | "Started from the <preset>" copy: For the owner (3) |
-| Bot settings | Personal bot | 390 | light, dark | For the owner | Not drawn at this size (6) |
+| Bot settings | Personal bot | 1440 | light, dark | Match, with listed differences | Owner check Q7: `fix(ui): personal bot hints read "Started from <preset>" and "Set by <preset>"` |
+| Bot settings | Personal bot | 390 | light, dark | Not drawn | Owner check K4: kept as built, follows the desktop frame |
 | Bot settings | Settings and Test chat tabs | 390 | light, dark | Match | Task 13 owner check: Back only, no sidebar |
 | Bot settings | Save preset confirm | 1440 | light, dark | Match | 02E states sheet, "Save reaches existing bots". Height follows the number of bots listed |
-| Bot settings | Save preset confirm | 390 | light, dark | For the owner | Not drawn at this size (6) |
+| Bot settings | Save preset confirm | 390 | light, dark | Not drawn | Owner check K4: kept as built, follows the desktop frame |
 | Bot settings | Leave without saving confirm | 1440 | light, dark | Match | 02E states sheet, "Leaving with unsaved changes" |
-| Bot settings | Leave without saving confirm | 390 | light, dark | For the owner | Not drawn at this size (6) |
+| Bot settings | Leave without saving confirm | 390 | light, dark | Not drawn | Owner check K4: kept as built, follows the desktop frame |
 | Tools and access | By role | 1440 | light, dark | Match, with listed differences | Task 14 decision 1: tab counts and role people counts show only above 0, so phase 1 shows only Admin 1 |
 | Tools and access | By role, one role at a time | 390 | light, dark | Match, with listed differences | Task 14 decision 9 and owner check: the phone keeps the tabs row, so the mock's top-bar ⋯ isn't built |
 | Tools and access | Turn on terminals for Dev confirm | 1440, 390 | light, dark | Not drawn | Built like the drawn "Turn off Slack posting for Biz?" confirm (same 420px card, tile, title and buttons). Its copy is a Task 14 owner check |
 | Tools and access | Connectors tab | 1440 | light, dark | Match, with listed differences | Task 14 decision 7: phase 1 has nothing connected, so every card uses the mock's not-connected (Notion) card. The Connectors footer row shows as current |
-| Tools and access | Connectors tab | 390 | light, dark | For the owner | Not drawn at this size (6) |
+| Tools and access | Connectors tab | 390 | light, dark | Not drawn | Owner check K4: kept as built, follows the desktop frame |
 | Account menu | Open from the account row | 1440, 390 | light, dark | Match, with listed differences | Task 14 decision 10: Tools and access and Settings only. Users and Sign out come in phase 3; Marketplace is in the footer (owner decision O1) |
 | Sidebar | Bots with two pinned, deleted bot row, Terminals with two pinned | 1440 | light, dark | Match, with listed differences | Owner decisions D2 (deleted bot keeps name and look), D3 (Groups hidden), D4 (264px), D5 and D7 (pin glyphs) |
 | Sidebar | Same | 390 | light, dark | Match, with listed differences | Owner decision O1: footer is Bots, Connectors, Marketplace. Mine/Everyone is phase 3 |
@@ -65,27 +65,13 @@ Results:
 
 These are not defects. The design doesn't decide them, or a build ruling was written and still needs your OK.
 
-Found in this check:
-1. **Dot grid behind chats.** Every chat and new-chat frame draws a 22px dot grid (`--studio-dots`). The app already draws its own animated 22px dot backdrop on these screens. In dark it looks like the mock. In light its dots are almost white, so the screen reads as plain paper. On phones (touch) the backdrop is off, so the phone frames' dots are missing. The backdrop is shared with screens outside this feature, so it was left alone.
-2. **Recent pills on a phone.** No phone frame draws the new-chat pills. At 390px the three pills and All bots wrap onto two rows.
-3. **"Started from the Biz research."** The personal bot's Instructions hint reads "Started from the <preset name>. Yours to change." The mock's preset is called "Biz preset", so it reads well there. With a preset name that doesn't end in "preset", it reads oddly. The same goes for "Set by the <preset name>".
-4. **Marketplace footer row.** No frame draws the Marketplace footer row as current, so it doesn't show as current.
-5. **Asks-first card title.** In the live check, a web search that needs your OK showed the existing approval card titled "Claude wants to use WebSearch". It names the AI, not the bot. The only Asks-first frame in the mockups is a Slack post with its own title ("Post to #sales in Slack"), and connectors can't be connected in phase 1, so web search is the only Asks-first case today.
-6. **Phone versions of five screens.** No phone frame draws these, so each follows its desktop frame: the Remove preset, Save preset and Leave without saving confirms show the same dialog 358px wide; a personal bot's settings use the same phone tabs as the drawn preset page; the Connectors tab stacks its cards in one column.
-
-Still open from earlier tasks (owner checks in the build ledger):
-- Task 9b: the drop line and drag clone while dragging a row have no drawing.
-- Task 10: the built-in Shikidan's row line reads "Claude · web" (not drawn).
-- Task 11: desktop toolbar above the chat header (D1); phone ⋯ button (D2); the fold card when a turn used more than 3 tools; the "This session" strip and context meter (D4).
-- Task 12: unusable bots (for example, a preset whose AI is signed out) are hidden from Bots; a phone row tap opens the row menu; count line "N bots · 4 roles"; only the W tool tile; search-miss lines; the blank-only New bot dialog; locked Tools line "Talk only, Web".
-- Task 13: Kind can switch between preset and general; phone bot settings has Back only; Instructions can't show paragraph gaps; general-bot roles error "Pick Biz, PO or Dev."; Codex copy "Always on for Codex bots" and "Codex bots always have all of them on."
-- Task 14: undrawn copy ("No bots yet", "No <Role> bots use it yet", "None added yet", "No MCP servers yet.", the Dev terminal confirm, the turn-off confirm, "Couldn’t load Tools and access."); the phone top-bar ⋯ isn't built.
-- Task 11: while a permission is pending, the chat header says "Thinking…". The mock (ChatMain.dc.html) says "Answering…", and "Waiting for your OK" / "Needs your OK" while it waits.
-- Guarded bots (Talk only, Reads files, or used by a member role) get the Shikidan chat rules too, which tell them to call `curl $SKD_URL` and spawn agents. They can't do either. The spec (line 120) appends the bot's instructions after those rules, so the build keeps them.
-- Full access bots with web off: web off stops only WebSearch and WebFetch. Commands and MCP tools can still reach the web.
+The owner answered the first round on 2026-11-28 ("Owner checks, 2026-11-28" in the decisions file named at the end of this section). These are still open:
+- K2, Task 11: desktop toolbar above the chat header (D1); phone ⋯ button (D2); the fold card when a turn used more than 3 tools; the "This session" strip and context meter (D4).
+- K8, Task 13: Kind can switch between preset and general; phone bot settings has Back only; Instructions can't show paragraph gaps; general-bot roles error "Pick Biz, PO or Dev."; Codex copy "Always on for Codex bots" and "Codex bots always have all of them on."
 - Upgrading Claude Code: re-run the live guard check below on every Claude Code upgrade. Glob and Grep safety relies on Claude Code not following links, and on it reading brace alternatives the way the guard expands them.
-- Build ruling R18: the per-chat row menu left the sidebar. Rename and Delete moved to the chat header's chat list. Pin to top was dropped.
-- Owner decision D1 is still open ("isn't the project picked with the bot?"). The build follows option A meanwhile.
+- K1, build ruling R18: the per-chat row menu left the sidebar. Rename and Delete moved to the chat header's chat list. Pin to top was dropped.
+- Q1, owner decision D1 ("isn't the project picked with the bot?"). The build follows option A meanwhile.
+- K9 icons: should connectors get an icon too? Today tools have icon tiles and connectors have letter tiles, as drawn.
 
 Owner decisions and build rulings this check relied on are listed in the table above. Plugin and queue rows and Terminals "Clear all" stay in the sidebar (owner decision D6). The owner decisions are in `docs/decisions/2026-11-26-team-bots-owner-decisions.md`.
 
