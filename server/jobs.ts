@@ -291,7 +291,7 @@ export type LogRedactor = {
 
 // The longest suffix of `text` that is also a prefix of `secret` (capped at maxLen) — the
 // part of `text` that could still grow into a full match once more input arrives.
-function suffixPrefixOverlap(text: string, secret: string, maxLen: number): number {
+export function suffixPrefixOverlap(text: string, secret: string, maxLen: number): number {
   const upper = Math.min(maxLen, text.length)
   for (let len = upper; len > 0; len--) {
     if (text.endsWith(secret.slice(0, len))) return len

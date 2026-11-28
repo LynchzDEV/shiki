@@ -7,7 +7,7 @@ import type { Transport } from '@modelcontextprotocol/sdk/shared/transport.js'
 import { ErrorCode, McpError } from '@modelcontextprotocol/sdk/types.js'
 import { externalText } from './connectors/catalog'
 import { clip } from './fence'
-import { checkServerUrl, serverSpec, type McpSecret, type McpStore, type ServerSpec, type ToolInfo } from './mcp-store'
+import { checkServerUrl, isSecretValue, serverSpec, type McpSecret, type McpStore, type ServerSpec, type ToolInfo } from './mcp-store'
 import { listenTarget } from './secrets'
 
 const INHERITED_ENV = ['HOME', 'LOGNAME', 'PATH', 'SHELL', 'TERM', 'USER'] as const
@@ -41,7 +41,7 @@ const noRedirectFetch = async (url: string | URL, init?: RequestInit): Promise<R
 }
 
 function redactor(secrets: readonly McpSecret[]): Redact {
-  const values = secrets.map(secret => secret.value).filter(value => value !== '').sort((a, b) => b.length - a.length)
+  const values = secrets.filter(isSecretValue).map(secret => secret.value).filter(value => value !== '').sort((a, b) => b.length - a.length)
   return line => values.reduce((text, value) => text.replaceAll(value, '[secret]'), line)
 }
 

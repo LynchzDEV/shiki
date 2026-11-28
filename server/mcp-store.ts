@@ -7,7 +7,7 @@ import { configDir } from './secrets'
 import { atomicJson } from './workflows'
 
 export type ServerSpec = { transport: 'stdio'; command: string; args: string[] } | { transport: 'http' | 'sse'; url: string }
-export type McpSecret = { kind: 'env' | 'header'; name: string; value: string }
+export type McpSecret = { kind: 'env' | 'header'; name: string; value: string; treatAs?: 'secret' | 'setting' }
 export type ToolInfo = { name: string; description: string; inputSchema: Record<string, unknown>; readOnly: boolean }
 export type McpServer = {
   id: string; name: string; line: string; transport: ServerSpec['transport']; command?: string; args?: string[]; url?: string
@@ -24,6 +24,7 @@ const ENV_NAME = /^[A-Z_][A-Z0-9_]{0,63}$/
 const HEADER_NAME = /^[A-Za-z0-9-]{1,64}$/
 const STATUS_ERROR_LENGTH = 40
 const MAX_ERROR = 500
+const SECRET_NAME = /key|token|secret|pass|auth|cred|session|cookie/i
 
 export function parseServerLine(line: string): ServerSpec | { error: string } {
   const trimmed = line.trim()
@@ -120,7 +121,7 @@ const serverSchema = z.object({
   command: z.string().optional(), args: z.array(z.string()).optional(), url: z.string().optional(),
   tools: z.array(toolSchema), addedAt: z.number(), addedBy: z.string().nullable(), lastOk: z.number().nullable(), lastError: z.string().nullable(),
 })
-const secretSchema = z.object({ kind: z.enum(['env', 'header']), name: z.string(), value: z.string() })
+const secretSchema = z.object({ kind: z.enum(['env', 'header']), name: z.string(), value: z.string(), treatAs: z.enum(['secret', 'setting']).optional() })
 const fileSchema = z.object({ servers: z.array(serverSchema), secrets: z.record(z.string(), z.array(secretSchema)) })
 type McpFile = z.infer<typeof fileSchema>
 
@@ -135,9 +136,12 @@ function checkSecret(secret: McpSecret): void {
   if (secret.kind === 'header' && !HEADER_NAME.test(secret.name)) throw new McpError('Header names use letters, digits and -.')
 }
 
-const secretValuesOf = (file: McpFile): string[] => Object.values(file.secrets).flat().map(secret => secret.value)
+export const isSecretValue = (secret: McpSecret): boolean => (secret.treatAs ?? (secret.kind === 'header' || SECRET_NAME.test(secret.name) ? 'secret' : 'setting')) === 'secret'
 
-const withSecret = (secrets: McpSecret[], secret: McpSecret): McpSecret[] => [...secrets.filter(stored => stored.name !== secret.name), secret]
+const secretValuesOf = (file: McpFile): string[] => Object.values(file.secrets).flat().filter(isSecretValue).map(secret => secret.value)
+
+const withSecret = (secrets: McpSecret[], secret: McpSecret): McpSecret[] =>
+  [...secrets.filter(stored => stored.name !== secret.name), { ...secret, treatAs: isSecretValue(secret) ? 'secret' : 'setting' }]
 
 export function serverSpec(server: McpServer): ServerSpec {
   return server.transport === 'stdio' ? { transport: 'stdio', command: server.command!, args: server.args ?? [] } : { transport: server.transport, url: server.url! }

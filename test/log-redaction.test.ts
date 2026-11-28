@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
 import { clearConnector, updateConnector, writeConnector } from '../server/connectors/token-store'
-import { logSecrets, redactAll, redactLine, shortSecretWarning } from '../server/log-redaction'
+import { createSecretsRedactor, logSecrets, redactAll, redactLine, shortSecretWarning } from '../server/log-redaction'
 import { createMcpStore } from '../server/mcp-store'
 
 const TOKEN = 'mct_0123456789abcdef0123456789abcdef'
@@ -34,13 +34,29 @@ describe('logSecrets', () => {
     await rm(dir, { recursive: true, force: true })
   })
 
-  test('a short env value leaves a log line valid JSON, and an 8-character secret is redacted', async () => {
+  test('settings are never redacted, and secrets are', async () => {
     const dir = await mkdtemp(join(tmpdir(), 'mc-logsecrets-'))
     process.env.SKD_CONFIG_DIR = dir
-    await createMcpStore(dir).add({ name: 'Debug', line: 'debug-mcp', tools: [], by: 'u-1', secrets: [{ kind: 'env', name: 'DEBUG', value: 'true' }] })
-    expect(JSON.parse(redactAll('{"type":"result","is_error":true}', await logSecrets()))).toEqual({ type: 'result', is_error: true })
-    await createMcpStore(dir).add({ name: 'Pins', line: 'pins-mcp', tools: [], by: 'u-1', secrets: [{ kind: 'env', name: 'PIN', value: '48213579' }, { kind: 'env', name: 'WIDE', value: 'xx48213579yy' }] })
-    expect(redactAll('pin 48213579 key xx48213579yy', await logSecrets())).toBe('pin [REDACTED] key [REDACTED]')
+    const settings = [{ kind: 'env' as const, name: 'DEBUG', value: 'true' }, { kind: 'env' as const, name: 'LEVEL', value: '1' }, { kind: 'env' as const, name: 'NODE_ENV', value: 'production' }]
+    await createMcpStore(dir).add({ name: 'Army', line: 'army-mcp', tools: [], by: 'u-1', secrets: [...settings, { kind: 'header', name: 'Authorization', value: 'Bearer hdr-secret-1' }] })
+    const secrets = await logSecrets()
+    expect(redactAll('{"ok":true,"n":1,"env":"production"}', secrets)).toBe('{"ok":true,"n":1,"env":"production"}')
+    expect(redactAll('auth Bearer hdr-secret-1', secrets)).toBe('auth [REDACTED]')
+    await rm(dir, { recursive: true, force: true })
+  })
+
+  test('an all-digit secret is redacted without breaking JSON, however the stream is cut', async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'mc-logsecrets-'))
+    process.env.SKD_CONFIG_DIR = dir
+    await createMcpStore(dir).add({ name: 'Pins', line: 'pins-mcp', tools: [], by: 'u-1', secrets: [{ kind: 'env', name: 'PIN', value: '48213579', treatAs: 'secret' }, { kind: 'env', name: 'WIDE_TOKEN', value: 'xx48213579yy' }] })
+    const secrets = await logSecrets()
+    const line = '{"pin":48213579,"neg":-48213579,"twice":4821357948213579,"ts":1764448213579,"cost":0.48213579,"note":"pin \\"48213579\\"","wide":"xx48213579yy"}\n'
+    const redacted = redactAll(line, secrets)
+    expect(JSON.parse(redacted)).toEqual({ pin: 10000000, neg: -10000000, twice: 1000000000000000, ts: 1764400000000, cost: 0, note: 'pin "[REDACTED]"', wide: '[REDACTED]' })
+    for (let cut = 1; cut < line.length; cut += 1) {
+      const redactor = createSecretsRedactor(secrets)
+      expect(redactor.redact(line.slice(0, cut)) + redactor.redact(line.slice(cut)) + redactor.flush()).toBe(redacted)
+    }
     await rm(dir, { recursive: true, force: true })
   })
 

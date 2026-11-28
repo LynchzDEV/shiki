@@ -35,7 +35,7 @@ afterEach(async () => {
 const reply = (id: string, tool: string, text: string, isError = false) => ({ text: externalText(`mcp:${id}`, tool, text), isError })
 const bodyOf = (result: { text: string }) => result.text.split('\n').slice(1, -2).join('\n')
 const addLowLevel = async (secrets: McpSecret[] = []) => (await store.add({ name: 'Low', line: LOWLEVEL, tools: [], by: 'u-1', secrets })).id
-const addFake = async (secrets: McpSecret[] = []) => (await store.add({ name: 'Fake', line: LINE, tools: [], by: 'u-1', secrets })).id
+const addFake = async (secrets: McpSecret[] = [], name = 'Fake') => (await store.add({ name, line: LINE, tools: [], by: 'u-1', secrets })).id
 
 function serve(handler: (request: Request) => Response | Promise<Response>): string {
   const server = Bun.serve({ port: 0, hostname: '127.0.0.1', fetch: handler })
@@ -101,6 +101,13 @@ describe('the MCP pool', () => {
     expect(result.isError).toBe(true)
     expect((await store.get(id))!.lastError).toMatch(/ENOENT|not found/)
     expect(pool.running(id)).toBe(false)
+  })
+
+  test('settings are never redacted from results, secrets are, longest first', async () => {
+    const id = await addFake([{ kind: 'env', name: 'DEBUG', value: 'true' }, { kind: 'env', name: 'LEVEL', value: '1' }, { kind: 'header', name: 'Authorization', value: 'Bearer hdr-secret-1' }])
+    expect(bodyOf(await pool.call(id, 'echo', { text: '{"ok":true,"n":1} Bearer hdr-secret-1' }))).toBe('{"ok":true,"n":1} [secret]')
+    const nested = await addFake([{ kind: 'env', name: 'A_TOKEN', value: 's3cr3t' }, { kind: 'env', name: 'B_TOKEN', value: 'xx-s3cr3t-yy' }], 'Nested')
+    expect(bodyOf(await pool.call(nested, 'env', { name: 'B_TOKEN' }))).toBe('[secret]')
   })
 
   test('secret values never reach the log', async () => {

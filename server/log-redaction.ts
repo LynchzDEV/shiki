@@ -1,4 +1,4 @@
-import { MIN_REDACTED_SECRET_LENGTH, createLogRedactor, readLogFile, readLogTail } from './jobs'
+import { MIN_REDACTED_SECRET_LENGTH, createLogRedactor, readLogFile, readLogTail, suffixPrefixOverlap } from './jobs'
 import type { LogRedactor } from './jobs'
 import { configDir, readSecrets } from './secrets'
 import { TURN_TOKEN_PATTERN } from './turn-tokens'
@@ -31,8 +31,49 @@ const withoutTurnTokens = (text: string): string => text.replace(TURN_TOKEN_PATT
 export const shortSecretWarning = (value: string): string | null =>
   value.length < MIN_REDACTED_SECRET_LENGTH ? `Values shorter than ${MIN_REDACTED_SECRET_LENGTH} characters aren’t hidden in logs.` : null
 
+function createDigitRedactor(secret: string): LogRedactor {
+  let carry = ''
+  let inString = false
+  let escaped = false
+  let last = ''
+  const emit = (text: string): string => {
+    for (const char of text) {
+      if (char === '\n') inString = escaped = false
+      else if (escaped) escaped = false
+      else if (inString && char === '\\') escaped = true
+      else if (char === '"') inString = !inString
+    }
+    last = text.at(-1) ?? last
+    return text
+  }
+  const mask = (): string => inString ? REDACTED : (/[\d.eE+]/.test(last) ? '0' : '1') + '0'.repeat(secret.length - 1)
+  return {
+    redact(chunk) {
+      const text = carry + chunk
+      let out = ''
+      let from = 0
+      for (let at = text.indexOf(secret); at !== -1; at = text.indexOf(secret, from)) {
+        out += emit(text.slice(from, at))
+        out += emit(mask())
+        from = at + secret.length
+      }
+      const tail = text.slice(from)
+      const held = suffixPrefixOverlap(tail, secret, secret.length - 1)
+      carry = tail.slice(tail.length - held)
+      return out + emit(tail.slice(0, tail.length - held))
+    },
+    flush() {
+      const rest = carry
+      carry = ''
+      return emit(rest)
+    },
+  }
+}
+
+const isDigits = (secret: string | null): secret is string => secret !== null && secret.length >= MIN_REDACTED_SECRET_LENGTH && /^\d+$/.test(secret)
+
 export function createSecretsRedactor(secrets: ReadonlyArray<string | null>): LogRedactor {
-  const redactors = secrets.map((secret) => createLogRedactor(secret))
+  const redactors = secrets.map((secret) => isDigits(secret) ? createDigitRedactor(secret) : createLogRedactor(secret))
   return {
     // shortcut: a token split across two stream chunks is not redacted; it can't start chats or answer permissions.
     redact: (chunk) => withoutTurnTokens(redactors.reduce((text, redactor) => redactor.redact(text), chunk)),
