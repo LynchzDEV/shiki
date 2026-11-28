@@ -99,6 +99,22 @@ describe('bots belong to a person', () => {
     expect(root?.owner).toBe('u-2')
   })
 
+  test("a member's test chat ignores the folder it sends", async () => {
+    const team = await teamApp()
+    const { mkdir } = await import('node:fs/promises')
+    const other = join(team.home, 'other-folder')
+    await mkdir(other, { recursive: true })
+    const { mai, maiBot } = await people(team)
+    const cwdOf = async (init: Init) => {
+      const started = await team.call('POST', '/api/bots/test', { ...init, body: { draft: draftOf(maiBot), message: 'hi', cwd: other } })
+      expect(started.status).toBe(200)
+      const { id } = await started.json() as { id: string }
+      return (await jobsOf(team, { bearer: team.bearer }, id)).find(job => job.id === id)?.cwd
+    }
+    expect(await cwdOf({ cookie: mai })).not.toBe(other)
+    expect(await cwdOf({ bearer: team.bearer })).toBe(other)
+  })
+
   test("a member's test chat refuses a non-personal draft", async () => {
     const team = await teamApp()
     const { mai } = await people(team)
