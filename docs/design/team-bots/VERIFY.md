@@ -120,10 +120,14 @@ Not drawn, built from the nearest drawn part:
 - **The bot-to-bot thread**: the chat area read-only. Each question is credited to the asking bot (its spirit, name and time). The header reads "Asked by Biz grill in “…”", and the notice reads "Only Biz grill writes here" with Back to chat.
 
 For the owner:
-- The app's Stop icon is filled; A1 draws it outlined. It is the app's shared `stop-icon`, so it was left alone.
 - The drawing shows the question, a streamed answer and a footnote inside the card. The built card is the header row only, and the thread view holds the conversation (owner Q1).
-- An asked bot that isn't guarded shows "Always allow in this chat" on its permission card. "This chat" is the hidden bot-to-bot thread, not the owner's chat.
-- The Limits row is still labelled "Questions to general bots", though presets can be asked now.
+
+Fixed after the independent review (owner rulings):
+- The ask card's Stop icon is outlined, as A1 draws it (its own `stop-outline-icon`; the composer's Stop keeps the filled one).
+- Ask threads offer only Allow once and Deny; "Always allow in this chat" is gone there.
+- The Limits row reads "Questions to other bots — Per answer, across all bots it asks."
+- At 390×844 the permission card inside an ask card keeps every word whole (a Chromium test measures each word); the lock note sits under the title.
+- The 390 pill wrap stays, as the drawing's name row wraps too.
 
 ## Task 0 spike
 

@@ -95,8 +95,10 @@ from:
   `userId` = its `owner ?? null`, `role` = its `chatRole`). The gate (`requireLocal`, `allowToken`) is
   unchanged; the routes refuse a turn token, `'invalid'` included: starting or replying to a chat, a
   `bot` field on `POST /api/jobs`, and test chats (403 `Bots reach other bots only through the ask_bot
-  tool.`), any `POST /api/jobs` from an ask turn (403 `A bot answering another bot can't start
-  jobs.`), permission answers (403 `Only a person can answer a permission request.`), secrets writes,
+  tool.`), any `POST /api/jobs` or `POST /api/studio/runs` from an ask turn (403 `A bot answering
+  another bot can't start jobs.`), a `chat` on `POST /api/jobs` other than the turn's own chat (403
+  `A bot can change only its own chat.`), every `/api/terminals` route (403 `Only a person can use
+  terminals.`), permission answers (403 `Only a person can answer a permission request.`), secrets writes,
   reveal and rotate (403 `Bots can't read or change the cockpit's secrets.`), changing another chat
   (403 `A bot can change only its own chat.`), and widening any bot's access: changing its kind, Bots
   switch, Can ask list, roles, tools, projects, engine or limits, making a general bot, or `PUT
@@ -377,7 +379,8 @@ resumable. Product intent is in `docs/decisions/system-chat.md`; this section is
     roster and project memory. People can't reply in it (409 `Only the bot that asked writes in this
     thread.`).
   - **The asked turn** runs with the owner's role and its own guarded tools, `permissionMode: 'ask'`,
-    `askRules` (no `CHAT_RULES`, no ask tool, no project memory), and no `SKD_CHAT_ID`. Its permission
+    `askRules` (no `CHAT_RULES`, no ask tool, no project memory), no `SKD_CHAT_ID`, and `neverAlways` on
+    the bridge launch, so its permission cards offer only Allow once and Deny. Its permission
     requests point attention at the owner's chat (`chatOfJob` returns `askChat`).
   - **Limits:** the asker's `limits.generalAsks` caps asks per asking turn (429); the asked bot's
     `maxRunMinutes` sets `askDeadline` (the clock pauses while a permission card is open, measured
