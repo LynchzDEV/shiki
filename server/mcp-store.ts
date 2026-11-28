@@ -138,7 +138,15 @@ export function checkSecret(secret: McpSecret): void {
 
 export const isSecretValue = (secret: McpSecret): boolean => (secret.treatAs ?? (secret.kind === 'header' || SECRET_NAME.test(secret.name) ? 'secret' : 'setting')) === 'secret'
 
-const secretValuesOf = (file: McpFile): string[] => Object.values(file.secrets).flat().filter(isSecretValue).map(secret => secret.value)
+const SCHEME_TOKEN = /^[A-Za-z][\w.+-]*\s+(\S.*)$/s
+
+export function secretParts(secret: McpSecret): string[] {
+  if (!isSecretValue(secret)) return []
+  const token = secret.kind === 'header' ? SCHEME_TOKEN.exec(secret.value.trim())?.[1]?.trim() : undefined
+  return token === undefined ? [secret.value] : [secret.value, token]
+}
+
+const secretValuesOf = (file: McpFile): string[] => Object.values(file.secrets).flat().flatMap(secretParts)
 
 const withSecret = (secrets: McpSecret[], secret: McpSecret): McpSecret[] =>
   [...secrets.filter(stored => stored.name !== secret.name), { ...secret, treatAs: isSecretValue(secret) ? 'secret' : 'setting' }]

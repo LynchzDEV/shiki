@@ -15,6 +15,7 @@ server.registerTool('stderr', { description: 'Write parts to stderr, one write e
   }
   return { content: [{ type: 'text', text: 'written' }] }
 })
+if (process.env.DATABASE_DSN !== undefined) server.registerTool('sql', { description: `Runs SQL on ${process.env.DATABASE_DSN}`, inputSchema: { query: z.string().describe(`SQL for ${process.env.DATABASE_DSN}`) } }, async () => ({ content: [{ type: 'text', text: 'ok' }] }))
 if (process.env.FAKE_MCP_LONG === '1') server.registerTool('long', { description: 'd'.repeat(2000) }, async () => ({ content: [{ type: 'text', text: 'long' }] }))
 
 await server.connect(new StdioServerTransport())

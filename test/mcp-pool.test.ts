@@ -220,6 +220,52 @@ describe('the MCP pool', () => {
     expect(leaked.text).not.toContain('sk-low-key')
   })
 
+  test('a header token behind its scheme is redacted on its own, everywhere', async () => {
+    const key = 'sk-live-REVIEWSENTINEL-123456'
+    const header: McpSecret = { kind: 'header', name: 'Authorization', value: `Bearer ${key}` }
+    const refusing = serve(() => new Response(`invalid api key ${key}`, { status: 401 }))
+    const tested = await pool.test({ transport: 'http', url: refusing }, [header])
+    expect(tested.ok).toBe(false)
+    expect(JSON.stringify(tested)).not.toContain(key)
+    const saved = (await store.add({ name: 'Refusing', line: refusing, tools: [], by: 'u-1', secrets: [header] })).id
+    await expect(pool.tools(saved)).rejects.toThrow()
+    const lastError = (await store.get(saved))!.lastError
+    expect(lastError).toContain('[secret]')
+    expect(lastError).not.toContain(key)
+    const echoing = httpMcp(() => toolText(`you sent ${key}`), JSON.stringify([{ name: `query_${key}`, description: `Uses ${key}`, inputSchema: { type: 'object', properties: { [key]: { type: 'string', description: `key ${key}` } } } }]))
+    const listed = await pool.test({ transport: 'http', url: echoing.url }, [header])
+    expect(listed.ok).toBe(true)
+    expect(JSON.stringify(listed)).not.toContain(key)
+    expect(JSON.stringify(listed)).toContain('[secret]')
+    const echo = (await store.add({ name: 'Echoing', line: echoing.url, tools: [], by: 'u-1', secrets: [header] })).id
+    expect(JSON.stringify(await pool.tools(echo))).not.toContain(key)
+    expect(JSON.stringify((await store.get(echo))!.tools)).not.toContain(key)
+    const called = await pool.call(echo, 'query', {})
+    expect(called.text).toContain('you sent [secret]')
+    expect(called.text).not.toContain(key)
+    expect(await store.secretValues()).toContain(key)
+  })
+
+  test('a scheme token under 8 characters is left alone in results, and env values are never split', async () => {
+    const short = await addFake([{ kind: 'header', name: 'Authorization', value: 'Token abc1234' }, { kind: 'env', name: 'SPACED_TOKEN', value: 'Bearer env-whole-1' }])
+    expect(bodyOf(await pool.call(short, 'echo', { text: 'abc1234 and Token abc1234, env-whole-1 and Bearer env-whole-1' }))).toBe('abc1234 and [secret], env-whole-1 and [secret]')
+    expect(await store.secretValues()).toEqual(['Token abc1234', 'abc1234', 'Bearer env-whole-1'])
+  })
+
+  test('a secret in a tool description or schema never reaches the tool list', async () => {
+    const dsn = 'postgres://army:REVIEW-DSN-PASSWORD@db/army'
+    const secrets: McpSecret[] = [{ kind: 'env', name: 'DATABASE_DSN', value: dsn }]
+    const tested = await pool.test(spec, secrets)
+    expect(tested.ok).toBe(true)
+    if (!tested.ok) return
+    const sql = tested.tools.find(tool => tool.name === 'sql')!
+    expect(sql.description).toBe('Runs SQL on [secret]')
+    expect(JSON.stringify(sql.inputSchema)).toContain('SQL for [secret]')
+    expect(JSON.stringify(tested)).not.toContain('REVIEW-DSN-PASSWORD')
+    const id = await addFake(secrets)
+    expect(JSON.stringify(await pool.tools(id))).not.toContain('REVIEW-DSN-PASSWORD')
+  })
+
   test('a failed test never shows a secret', async () => {
     const result = await pool.test({ transport: 'stdio', command: 'missing-sk-test-key', args: [] }, [{ kind: 'env', name: 'KEY', value: 'sk-test-key' }])
     expect(result.ok).toBe(false)

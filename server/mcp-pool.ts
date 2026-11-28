@@ -11,7 +11,7 @@ import { z } from 'zod'
 import { externalText } from './connectors/catalog'
 import { clip } from './fence'
 import { MIN_REDACTED_SECRET_LENGTH } from './jobs'
-import { checkServerUrl, isSecretValue, serverSpec, type McpSecret, type McpStore, type ServerSpec, type ToolInfo } from './mcp-store'
+import { checkServerUrl, secretParts, serverSpec, type McpSecret, type McpStore, type ServerSpec, type ToolInfo } from './mcp-store'
 import { listenTarget } from './secrets'
 
 const INHERITED_ENV = ['HOME', 'LOGNAME', 'PATH', 'SHELL', 'TERM', 'USER'] as const
@@ -46,8 +46,15 @@ const noRedirectFetch = async (url: string | URL, init?: RequestInit): Promise<R
 }
 
 function redactor(secrets: readonly McpSecret[]): Redact {
-  const values = secrets.filter(isSecretValue).map(secret => secret.value).filter(value => value.length >= MIN_REDACTED_SECRET_LENGTH).sort((a, b) => b.length - a.length)
+  const values = secrets.flatMap(secretParts).filter(value => value.length >= MIN_REDACTED_SECRET_LENGTH).sort((a, b) => b.length - a.length)
   return line => values.reduce((text, value) => text.replaceAll(value, '[secret]'), line)
+}
+
+function redactDeep(value: unknown, redact: Redact): unknown {
+  if (typeof value === 'string') return redact(value)
+  if (Array.isArray(value)) return value.map(item => redactDeep(item, redact))
+  if (typeof value !== 'object' || value === null) return value
+  return Object.fromEntries(Object.entries(value).map(([key, item]) => [redact(key), redactDeep(item, redact)]))
 }
 
 type ListedTool = { name?: unknown; description?: unknown; inputSchema?: unknown; annotations?: { readOnlyHint?: unknown } }
@@ -69,9 +76,12 @@ function toolProblem(tool: ListedTool): string | null {
   return null
 }
 
-function toolInfo(tool: ListedTool): ToolInfo {
+function toolInfo(tool: ListedTool, redact: Redact): ToolInfo {
   const description = typeof tool.description === 'string' ? tool.description : ''
-  return { name: String(tool.name), description: clip(description, MAX_DESCRIPTION), inputSchema: tool.inputSchema as Record<string, unknown>, readOnly: tool.annotations?.readOnlyHint === true }
+  return {
+    name: redact(String(tool.name)), description: clip(redact(description), MAX_DESCRIPTION),
+    inputSchema: redactDeep(tool.inputSchema, redact) as Record<string, unknown>, readOnly: tool.annotations?.readOnlyHint === true,
+  }
 }
 
 const UNREADABLE_RESULT = 'The server sent a result Shikidan can’t read.'
@@ -156,7 +166,7 @@ export function createMcpPool(opts: McpPoolOptions) {
     return client
   }
 
-  async function listTools(client: Client, label: string): Promise<ToolInfo[]> {
+  async function listTools(client: Client, label: string, redact: Redact): Promise<ToolInfo[]> {
     const deadline = Date.now() + listMs
     const late = new SlowListing(`Listing its tools took longer than ${listMs / 1000} s.`)
     const inTime = () => { if (Date.now() >= deadline) throw late }
@@ -170,8 +180,8 @@ export function createMcpPool(opts: McpPoolOptions) {
           if (index % CHECKS_PER_TURN === CHECKS_PER_TURN - 1) await nextTurn()
           inTime()
           const problem = toolProblem(tool)
-          if (problem === null) tools.push(toolInfo(tool))
-          else console.warn(`MCP server ${label}: dropped tool ${JSON.stringify(clip(String((tool as ListedTool | null)?.name), 120))}: ${problem}.`)
+          if (problem === null) tools.push(toolInfo(tool, redact))
+          else console.warn(`MCP server ${label}: dropped tool ${JSON.stringify(clip(redact(String((tool as ListedTool | null)?.name)), 120))}: ${redact(problem)}.`)
         }
         cursor = result.nextCursor ?? undefined
         if (cursor === undefined) break
@@ -265,7 +275,7 @@ export function createMcpPool(opts: McpPoolOptions) {
       let client: Client | null = null
       try {
         client = await connect(spec, secrets)
-        return { ok: true, tools: await listTools(client, spec.transport === 'stdio' ? spec.command : spec.url) }
+        return { ok: true, tools: await listTools(client, spec.transport === 'stdio' ? spec.command : spec.url, redactor(secrets)) }
       } catch (error) {
         return { ok: false, error: redactor(secrets)(isUnreadableResult(error) ? UNREADABLE_RESULT : firstLine(error)) }
       } finally {
@@ -274,17 +284,18 @@ export function createMcpPool(opts: McpPoolOptions) {
     },
 
     async tools(id: string): Promise<ToolInfo[]> {
-      const tools = await use(id, client => listTools(client, id))
+      const tools = await use(id, (client, redact) => listTools(client, id, redact))
       await store.recordOk(id, tools)
       return tools
     },
 
     async call(id: string, tool: string, args: Record<string, unknown>): Promise<{ text: string; isError: boolean }> {
-      const fenced = (text: string, isError: boolean) => ({ text: externalText(`mcp:${id}`, tool, text), isError })
+      const redact = redactor(await store.secrets(id))
+      const fenced = (text: string, isError: boolean) => ({ text: externalText(`mcp:${id}`, tool, redact(text)), isError })
       try {
-        const { result, redact } = await use(id, async (client, redact) => ({ result: await client.callTool({ name: tool, arguments: args }, undefined, { timeout: callMs }), redact }))
+        const result = await use(id, client => client.callTool({ name: tool, arguments: args }, undefined, { timeout: callMs }))
         await store.recordOk(id)
-        return fenced(redact(resultText(result.content)), result.isError === true)
+        return fenced(resultText(result.content), result.isError === true)
       } catch (error) {
         return fenced(firstLine(error), true)
       }
