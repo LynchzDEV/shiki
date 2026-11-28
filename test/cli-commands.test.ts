@@ -568,6 +568,13 @@ describe('help', () => {
     expect(h.calls).toEqual([])
   })
 
+  test('root help says the token is needed for every call while team mode is on', async () => {
+    const h = harness()
+    expect(await main(['--help'], h.deps)).toBe(0)
+    expect(h.out()).toContain('Needed for non-local URLs, and for every call while team mode is on, where it acts as the owner')
+    expect(h.out()).not.toContain('needed only for non-local URLs')
+  })
+
   test('no arguments shows the Shikidan banner, the version and help', async () => {
     const h = harness()
     expect(await main([], h.deps)).toBe(0)

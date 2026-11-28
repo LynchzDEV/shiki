@@ -49,7 +49,7 @@ const OUT_OF_SCOPE = 'Not covered here (use the browser): secrets reveal/rotate/
 
 const EXIT_CODES = 'Exit codes: 0 ok, 1 API error, 2 usage error, 3 Shikidan unreachable.'
 
-const ENVIRONMENT = 'Environment: SKD_URL (server URL), SKD_TOKEN (API token; default: apiToken in secrets.json, needed only for non-local URLs).'
+const ENVIRONMENT = 'Environment: SKD_URL (server URL), SKD_TOKEN (API token; default: apiToken in secrets.json. Needed for non-local URLs, and for every call while team mode is on, where it acts as the owner).'
 
 type ParseConfig = Parameters<typeof parseArgs>[0] & {}
 type ParseOptions = NonNullable<ParseConfig['options']>
