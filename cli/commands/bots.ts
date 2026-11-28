@@ -18,13 +18,15 @@ const ROLES = ['admin', 'biz', 'po', 'dev'] as const
 const ACCESS = ['allowed', 'ask', 'off'] as const
 const CHARACTERS = ['mochi', 'kitsune', 'kumo', 'ofuda', 'hoshi', 'tama'] as const
 const COLOURS = ['sakura', 'lilac', 'sky', 'mint', 'peach', 'paper'] as const
-const POLICY_TOOLS = ['read', 'edit', 'web', 'terminal', 'slack', 'drive', 'clickup', 'github', 'mcp'] as const
+const POLICY_TOOLS = ['read', 'edit', 'web', 'terminal', 'slack-read', 'slack-post', 'drive', 'clickup', 'github'] as const
+const APPS = ['slack', 'drive', 'clickup', 'github'] as const
+const MCP_APP = /^mcp:[a-z][a-z0-9-]{0,19}$/
 const MEMBER_ROLES = ['biz', 'po', 'dev'] as const
 const POWER_LABEL: Record<string, string> = { talk: 'Talk only', read: 'Reads files', full: 'Full access' }
 const ACCESS_LABEL: Record<string, string> = { allowed: 'allowed', ask: 'asks first', off: 'off' }
 const SERVER_ONLY_FIELDS = ['power', 'usable', 'unavailable', 'missingProjects', 'projectNames', 'hasRepos']
-const FROM_PRESET_FIELDS = ['model', 'engine', 'projects', 'tools']
-const SETTINGS_FIELDS = ['description', 'kind', 'look', 'engine', 'model', 'allowedModels', 'instructions', 'starters', 'tools', 'projects', 'roles', 'botsCanAsk', 'canAsk', 'limits']
+const FROM_PRESET_FIELDS = ['model', 'engine', 'projects', 'tools', 'apps']
+const SETTINGS_FIELDS = ['description', 'kind', 'look', 'engine', 'model', 'allowedModels', 'instructions', 'starters', 'tools', 'apps', 'projects', 'roles', 'botsCanAsk', 'canAsk', 'limits']
 const DEFAULT_LOOK = { kind: 'mochi', palette: 'sky' }
 const DEFAULT_LIMITS = { maxRunMinutes: 5, answersPerDay: 0, generalAsks: 3 }
 const TERMINAL_WARNING = "A Dev terminal can read everything on this machine: other people's chats, saved secrets and the API token. Re-run with --yes."
@@ -39,6 +41,7 @@ const BOT_OPTIONS: Record<string, OptionSpec> = {
   engine: { type: 'string', description: 'AI the bot runs on (default: claude)', placeholder: 'ID' },
   model: { type: 'string', description: 'model for that AI; default for no model of its own', placeholder: 'MODEL' },
   tools: { type: 'string', description: 'tools the bot may use: read,edit,web (default: none; a personal bot gets every tool its preset allows)', placeholder: 'LIST' },
+  apps: { type: 'string', description: 'connectors and MCP servers the bot may use: slack,drive,clickup,github,mcp:<id>; empty for none', placeholder: 'LIST' },
   project: { type: 'string', multiple: true, description: 'project the bot works on, by name; an empty value clears them', placeholder: 'NAME' },
   role: { type: 'string', multiple: true, description: 'role that may use the bot; an empty value clears them', placeholder: 'ROLE' },
   instructions: { type: 'string', description: 'the bot instructions', placeholder: 'TEXT' },
@@ -64,6 +67,15 @@ function toolsOpt(ctx: Context): Json | undefined {
   if (raw === undefined) return undefined
   const wanted = raw.split(',').map((tool) => tool.trim()).filter((tool) => tool !== '').map((tool) => oneOf(tool, TOOLS, 'a tool'))
   return Object.fromEntries(TOOLS.map((tool) => [tool, wanted.includes(tool)]))
+}
+
+function appsOpt(ctx: Context): string[] | undefined {
+  const raw = stringOpt(ctx, 'apps')
+  if (raw === undefined) return undefined
+  const apps = raw.split(',').map((app) => app.trim()).filter((app) => app !== '')
+  const unknown = apps.find((app) => !(APPS as readonly string[]).includes(app) && !MCP_APP.test(app))
+  if (unknown !== undefined) throw new UsageError(`an app must be one of ${APPS.join(', ')}, mcp:<id>; got ${unknown}`)
+  return apps
 }
 
 function lookOpt(ctx: Context, saved: unknown): Json | undefined {
@@ -117,6 +129,7 @@ async function optionFields(ctx: Context, saved: Json = {}): Promise<Json> {
     model: model === 'default' ? null : model,
     description: stringOpt(ctx, 'description'),
     tools: toolsOpt(ctx),
+    apps: appsOpt(ctx),
     projects: await projectsOpt(ctx),
     roles: clearableList(ctx, 'role')?.map((role) => oneOf(role, ROLES, 'a role')),
     instructions: await instructionsOpt(ctx),
@@ -135,7 +148,7 @@ function limitsText(limits: unknown): string {
   return `${cell(maxRunMinutes)} min · ${answersPerDay === 0 ? 'no daily cap' : `${cell(answersPerDay)} answers a day`} · ${cell(generalAsks)} asks`
 }
 
-function readable({ missingProjects, projectNames, hasRepos: _hasRepos, toolsOff, botsCanAsk, ...bot }: Json): Json {
+function readable({ missingProjects, projectNames, hasRepos: _hasRepos, toolsOff, appsOff: _appsOff, botsCanAsk, ...bot }: Json): Json {
   const tools = TOOLS.filter((tool) => isRecord(bot.tools) && bot.tools[tool] === true)
   const look = isRecord(bot.look) ? bot.look : {}
   const list = (value: unknown): string => strings(value).join(', ') || 'none'
@@ -143,7 +156,7 @@ function readable({ missingProjects, projectNames, hasRepos: _hasRepos, toolsOff
     ...bot,
     tools: tools.join(', ') || 'none',
     look: `${cell(look.kind)} · ${cell(look.palette)}`,
-    roles: list(bot.roles), projects: list(projectNames), starters: list(bot.starters),
+    apps: list(bot.apps), roles: list(bot.roles), projects: list(projectNames), starters: list(bot.starters),
     allowedModels: list(bot.allowedModels), canAsk: list(bot.canAsk),
     limits: limitsText(bot.limits),
     ...(typeof botsCanAsk === 'boolean' ? { 'bots can ask': botsCanAsk ? 'yes' : 'no' } : {}),
@@ -331,17 +344,18 @@ async function listAsks(ctx: Context): Promise<void> {
   ]))
 }
 
-function policyText(value: unknown, names: Map<string, string>): string {
+function policyText(value: unknown, names: Map<string, string>, servers: string[]): string {
   const policy = isRecord(value) && isRecord(value.policy) ? value.policy : {}
   const member = (role: string): Json => (isRecord(policy[role]) ? policy[role] : {})
+  const label = (access: unknown): string => typeof access === 'string' ? ACCESS_LABEL[access] ?? access : 'off'
   const cellFor = (role: string, tool: string): string => {
     if (tool === 'terminal') return role === 'dev' ? ACCESS_LABEL[String(member('dev').terminal)] ?? 'off' : '—'
-    const access = member(role)[tool]
-    return typeof access === 'string' ? ACCESS_LABEL[access] ?? access : 'off'
+    const apps = member(role).apps
+    return label(TOOLS.includes(tool as typeof TOOLS[number]) ? member(role)[tool] : isRecord(apps) ? apps[tool] : undefined)
   }
-  const matrix = table([...POLICY_TOOLS], [
+  const matrix = table([...POLICY_TOOLS, ...servers.map((id) => `mcp:${id}`)], [
     { header: 'TOOL', value: (tool) => tool },
-    { header: 'ADMIN', value: () => 'allowed' },
+    { header: 'ADMIN', value: (tool) => (tool === 'slack-post' ? ACCESS_LABEL.ask! : 'allowed') },
     ...MEMBER_ROLES.map((role) => ({ header: role.toUpperCase(), value: (tool: string) => cellFor(role, tool) })),
   ])
   const projects = MEMBER_ROLES.map((role) => {
@@ -352,8 +366,9 @@ function policyText(value: unknown, names: Map<string, string>): string {
 }
 
 async function emitPolicy(ctx: Context, policy: unknown, projects?: Json[]): Promise<void> {
-  const names = namesIn(projects ?? await projectList(ctx))
-  emit(ctx, policy, (value) => policyText(value, names))
+  const [list, mcp] = await Promise.all([projects ?? projectList(ctx), ctx.client.get('/api/mcp')])
+  const servers = records(mcp, 'servers').map((server) => String(server.id))
+  emit(ctx, policy, (value) => policyText(value, namesIn(list), servers))
 }
 
 async function showPolicy(ctx: Context): Promise<void> {

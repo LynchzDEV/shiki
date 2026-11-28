@@ -368,9 +368,27 @@ describe('shiki access', () => {
     expect(lines[1]).toMatch(/^read\s+allowed\s+allowed\s+allowed\s+allowed$/)
     expect(lines[3]).toMatch(/^web\s+allowed\s+asks first\s+allowed\s+allowed$/)
     expect(lines[4]).toMatch(/^terminal\s+allowed\s+—\s+—\s+off$/)
-    expect(lines[5]).toMatch(/^slack\s+allowed\s+off\s+off\s+off$/)
+    expect(lines[5]).toMatch(/^slack-read\s+allowed\s+off\s+off\s+off$/)
     expect(h.out()).toContain('Read projects (biz): none')
     expect(h.out()).toContain('Read projects (po): /p')
+  })
+
+  test('shiki access lists app rows', async () => {
+    const policy = { ...POLICY, biz: { ...POLICY.biz, apps: { 'slack-read': 'allowed', 'slack-post': 'ask' } }, dev: { ...POLICY.dev, apps: { 'mcp:army-db': 'allowed' } } }
+    const h = harness((call) => call.path === '/api/mcp' ? Response.json({ servers: [{ id: 'army-db', name: 'army-db' }] }) : Response.json({ policy }))
+    expect(await main(['access'], h.deps)).toBe(0)
+    const rows = h.out().split('\n').slice(1).filter(line => line !== '' && !line.startsWith('Read projects'))
+    expect(rows.map(line => line.split(/\s+/)[0])).toEqual(['read', 'edit', 'web', 'terminal', 'slack-read', 'slack-post', 'drive', 'clickup', 'github', 'mcp:army-db'])
+    const biz = (row: string) => h.out().split('\n').find(line => line.startsWith(`${row} `))!.trim().split(/\s{2,}/)
+    expect(['slack-read', 'slack-post', 'drive', 'clickup', 'github', 'mcp:army-db'].map(row => biz(row)[2])).toEqual(['allowed', 'asks first', 'off', 'off', 'off', 'off'])
+    expect(biz('slack-post')[1]).toBe('asks first')
+    expect(biz('mcp:army-db')[4]).toBe('allowed')
+  })
+
+  test('access set refuses Allowed on Slack posting', async () => {
+    const h = harness(() => Response.json({ error: 'Posting always asks first.' }, { status: 400 }))
+    expect(await main(['access', 'set', 'biz', 'slack-post', 'allowed'], h.deps)).toBe(1)
+    expect(h.err()).toContain('Posting always asks first.')
   })
 
   test('access set posts role, tool and access', async () => {
@@ -401,6 +419,37 @@ describe('shiki access', () => {
     expect(puts()[0]!.body).toEqual({ role: 'po', readProjects: ['proj-kt', 'proj-moni'] })
     expect(await main(['access', 'projects', 'po'], h.deps)).toBe(0)
     expect(puts()[1]!.body).toEqual({ role: 'po', readProjects: [] })
+  })
+})
+
+describe('bot app switches', () => {
+  test('shiki bots edit takes --apps', async () => {
+    const h = harness((call) => call.method === 'GET' ? Response.json({ bot: { ...BOT, id: 'biz-research', apps: ['github'] } }) : Response.json({ bot: BOT }))
+    expect(await main(['bots', 'edit', 'biz-research', '--apps', 'slack,drive'], h.deps)).toBe(0)
+    expect(h.calls[1]!.body).toMatchObject({ apps: ['slack', 'drive'] })
+    expect(await main(['bots', 'edit', 'biz-research', '--apps', 'mcp:army-db'], h.deps)).toBe(0)
+    expect(h.calls[3]!.body).toMatchObject({ apps: ['mcp:army-db'] })
+    expect(await main(['bots', 'edit', 'biz-research', '--apps', ''], h.deps)).toBe(0)
+    expect(h.calls[5]!.body).toMatchObject({ apps: [] })
+    expect(await main(['bots', 'edit', 'biz-research', '--apps', 'jira'], h.deps)).toBe(2)
+    expect(h.err()).toContain('an app must be one of slack, drive, clickup, github, mcp:<id>')
+  })
+
+  test('a personal bot edit leaves the app switches alone unless --apps is given', async () => {
+    const personal = { ...BOT, id: 'mine', kind: 'personal', presetId: 'bot-1', apps: ['slack'], appsOff: ['drive'] }
+    const h = harness((call) => call.method === 'GET' ? Response.json({ bot: personal }) : Response.json({ bot: personal }))
+    expect(await main(['bots', 'edit', 'mine', '--description', 'x'], h.deps)).toBe(0)
+    expect(h.calls[1]!.body).not.toHaveProperty('apps')
+    expect(await main(['bots', 'edit', 'mine', '--apps', 'slack,drive'], h.deps)).toBe(0)
+    expect(h.calls[3]!.body).toMatchObject({ apps: ['slack', 'drive'] })
+  })
+
+  test('bots add takes --apps and bots show lists them', async () => {
+    const h = harness((call) => call.method === 'POST' ? Response.json({ bot: { ...BOT, id: 'new' } }) : Response.json({ bot: { ...BOT, apps: ['slack', 'mcp:army-db'] } }))
+    expect(await main(['bots', 'add', 'Research', '--kind', 'preset', '--apps', 'slack'], h.deps)).toBe(0)
+    expect(h.calls[0]!.body).toMatchObject({ apps: ['slack'] })
+    expect(await main(['bots', 'show', 'bot-1'], h.deps)).toBe(0)
+    expect(h.out()).toContain("apps: slack, mcp:army-db\n")
   })
 })
 

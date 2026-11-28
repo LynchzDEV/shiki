@@ -621,7 +621,7 @@ yes or no.
 shows the built\-in bot, Shiki, whose id is
 .BR shikidan .
 .TP
-.BI "shiki bots add " name " \fB\-\-kind\fR preset|general|personal \fR[\fB\-\-from\fR \fIpreset\fR] [\fB\-\-engine\fR \fIid\fR] [\fB\-\-model\fR \fImodel\fR] [\fB\-\-tools\fR \fIread,edit,web\fR] [\fB\-\-project\fR \fIname\fR]... [\fB\-\-role\fR \fIrole\fR]... [\fB\-\-instructions\fR \fItext\fR | \fB\-\-instructions\-file\fR \fIfile\fR] [\fB\-\-character\fR \fIkind\fR] [\fB\-\-colour\fR \fIcolour\fR] [\fB\-\-description\fR \fItext\fR] [\fB\-\-starter\fR \fItext\fR]... [\fB\-\-allowed\-model\fR \fImodel\fR]... [\fB\-\-can\-ask\fR \fIid\fR]... [\fB\-\-bots\fR | \fB\-\-no\-bots\fR] [\fB\-\-max\-minutes\fR \fIn\fR] [\fB\-\-answers\-per\-day\fR \fIn\fR] [\fB\-\-general\-asks\fR \fIn\fR]"
+.BI "shiki bots add " name " \fB\-\-kind\fR preset|general|personal \fR[\fB\-\-from\fR \fIpreset\fR] [\fB\-\-engine\fR \fIid\fR] [\fB\-\-model\fR \fImodel\fR] [\fB\-\-tools\fR \fIread,edit,web\fR] [\fB\-\-apps\fR \fIlist\fR] [\fB\-\-project\fR \fIname\fR]... [\fB\-\-role\fR \fIrole\fR]... [\fB\-\-instructions\fR \fItext\fR | \fB\-\-instructions\-file\fR \fIfile\fR] [\fB\-\-character\fR \fIkind\fR] [\fB\-\-colour\fR \fIcolour\fR] [\fB\-\-description\fR \fItext\fR] [\fB\-\-starter\fR \fItext\fR]... [\fB\-\-allowed\-model\fR \fImodel\fR]... [\fB\-\-can\-ask\fR \fIid\fR]... [\fB\-\-bots\fR | \fB\-\-no\-bots\fR] [\fB\-\-max\-minutes\fR \fIn\fR] [\fB\-\-answers\-per\-day\fR \fIn\fR] [\fB\-\-general\-asks\fR \fIn\fR]"
 Create a bot. It runs on claude and has no tools unless you say so.
 A personal bot needs
 .BR \-\-from ;
@@ -632,6 +632,17 @@ For a codex bot,
 .B \-\-tools
 must include edit; the bot then runs with every tool on, since codex can't hold a switch off.
 A personal bot made from a codex preset also runs with every tool on.
+.B \-\-apps
+lists the connectors and MCP servers the bot may use:
+.BR slack ,
+.BR drive ,
+.BR clickup ,
+.B github
+and
+.BI mcp: id\fR;
+an empty value turns them all off. A personal bot starts with every app its preset has on, and
+.B \-\-apps
+keeps only the ones you list.
 .B \-\-character
 is mochi, kitsune, kumo, ofuda, hoshi or tama;
 .B \-\-colour
@@ -750,11 +761,22 @@ it names those bots and roles and changes nothing.
 .TP
 .BR "shiki access" ", " "shiki access show"
 What each role lets bots use: one row per tool, one column per role, then the projects each role may read.
+App rows are
+.BR slack\-read ,
+.BR slack\-post ,
+.BR drive ,
+.BR clickup ,
+.B github
+and one
+.BI mcp: id
+row per MCP server.
 .TP
-.BI "shiki access set " "role tool " allowed|ask|off " \fR[\fB\-\-yes\fR]"
+.BI "shiki access set " "role row " allowed|ask|off " \fR[\fB\-\-yes\fR]"
 Change one cell. Giving a Dev terminal needs
 .BR \-\-yes ;
-the server refuses combinations that are not allowed.
+the server refuses combinations that are not allowed, such as Allowed on
+.B slack\-post
+("Posting always asks first.").
 .TP
 .BI "shiki access projects " "role " "\fR[\fIname\fR...]"
 Set the projects a role may read, by name; no name clears them.
@@ -799,6 +821,69 @@ reads the message from stdin.
 .TP
 .BI "shiki groups say " "chat message"
 Queue a message in a group chat. With no mention, the bot that spoke last answers.
+.SS Connectors and MCP servers
+An admin connects Slack, Google Drive, ClickUp and GitHub, and adds MCP servers. Tokens and secret values are read from stdin, never from the command line, and no command prints them back.
+.TP
+.BR "shiki connectors" ", " "shiki connectors show \fIid\fR"
+Lists connectors with their status, account and roles; show adds how many bots use it and why it stopped working, if it did.
+.TP
+.BI "shiki connectors connect slack" " \fR[\fB\-\-roles\fR \fIbiz,po,dev\fR]"
+Reads a Slack bot token from stdin. The roles you list get Slack reading Allowed and posting Asks first.
+.B "shiki connectors slack\-manifest"
+prints the app manifest to create the Slack app from.
+.TP
+.BI "shiki connectors connect github" " \fR[\fB\-\-roles\fR \fIbiz,po,dev\fR]"
+Reads a fine\-grained GitHub token from stdin.
+.TP
+.BI "shiki connectors connect drive \-\-client\-id" " id " "\fR[\fB\-\-roles\fR \fIbiz,po,dev\fR]"
+Reads the client secret from stdin, prints the Google sign\-in URL, and waits up to 10 minutes for the sign\-in. Open the URL in a browser on the computer running Shikidan; through Tailscale it is refused.
+.TP
+.BI "shiki connectors drives " name ...
+Limits Drive to these shared drives.
+.TP
+.BI "shiki connectors disconnect " id " \-\-yes"
+Revokes a connector's token at Slack and Google, then forgets it. For GitHub, also delete the token on GitHub. ClickUp connects through its plugin, so its token is removed in the plugin's Settings.
+.TP
+.BR "shiki mcp" ", " "shiki mcp show \fIid\fR"
+Lists MCP servers, their tools and status; show adds the line and the names of its secrets.
+.TP
+.BI "shiki mcp test" " \fR[\fB\-\-env\fR \fINAME\fR]... [\fB\-\-header\fR \fINAME\fR]... [\fB\-\-setting\fR] \fB\-\-\fR \fIcommand\fR|\fIURL\fR"
+Starts the server (for a URL, reaches it) and lists its tools without saving it. Each
+.B \-\-env
+or
+.B \-\-header
+name takes one stdin line as its value, in the order given; use one kind per command. Values count as secrets, hidden in logs and from bots, unless
+.B \-\-setting
+marks them all as settings. A secret shorter than 8 characters can't be hidden, and the command says so.
+.TP
+.BI "shiki mcp add " name " \fR[\fB\-\-env\fR \fINAME\fR]... [\fB\-\-header\fR \fINAME\fR]... [\fB\-\-setting\fR] \fB\-\-\fR \fIcommand\fR|\fIURL\fR"
+Tests, then adds a server with its secrets, read from stdin as for
+.BR "shiki mcp test" .
+The arguments after
+.B \-\-
+are kept exactly, quoting included. A URL that needs a header must use https://.
+.TP
+.BI "shiki mcp edit " id " \fR[\fB\-\-name\fR \fItext\fR] [\fB\-\-\fR \fIcommand\fR|\fIURL\fR]"
+Changes a server; a new line is tested first, and the running server stops so the next use starts the new one.
+.TP
+.BI "shiki mcp remove " id " \-\-yes"
+Removes a server, its role rows and bot switches.
+.TP
+.BI "shiki mcp restart " id
+Restarts a server and prints its status.
+.TP
+.BI "shiki mcp log " id
+Prints the server's last 200 log lines, with secrets hidden.
+.TP
+.BI "shiki mcp secret set " "id NAME" " \fR[\fB\-\-header\fR] [\fB\-\-setting\fR]"
+Reads the value from stdin: an env variable for a command,
+.B \-\-header
+for a URL.
+.B \-\-setting
+marks it as a setting, shown in logs and to bots.
+.TP
+.BI "shiki mcp secret unset " "id NAME"
+Removes a secret.
 .SS Team mode and users
 Team mode makes people sign in with an email and password and gives each person a role. While it is off, anyone who can reach the server gets full access. The sign\-in plugin
 .RB ( skd\-plugin\-auth )

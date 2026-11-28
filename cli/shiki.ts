@@ -10,6 +10,8 @@ import { ApiError, createClient, UnreachableError, type FetchLike } from './clie
 import { UsageError, type Command, type Context, type OptionSpec, type OptionValues } from './command'
 import { badAppleCommands } from './commands/badapple'
 import { clickupCommands } from './commands/clickup'
+import { connectorCommands } from './commands/connectors'
+import { mcpCommands } from './commands/mcp'
 import { jobCommands } from './commands/jobs'
 import { botCommands } from './commands/bots'
 import { groupCommands } from './commands/groups'
@@ -37,7 +39,7 @@ export type MainDeps = {
   pollMs?: number
 }
 
-export const COMMANDS: Command[] = [...systemCommands, ...jobCommands, ...studioCommands, ...pluginCommands, ...botCommands, ...groupCommands, ...projectCommands, ...clickupCommands, ...queueCommands, ...doctorCommands, ...messageCommands, ...notifyCommands, ...teamCommands, ...badAppleCommands]
+export const COMMANDS: Command[] = [...systemCommands, ...jobCommands, ...studioCommands, ...pluginCommands, ...botCommands, ...groupCommands, ...connectorCommands, ...mcpCommands, ...projectCommands, ...clickupCommands, ...queueCommands, ...doctorCommands, ...messageCommands, ...notifyCommands, ...teamCommands, ...badAppleCommands]
 
 const GLOBAL_OPTIONS: Record<string, OptionSpec> = {
   url: { type: 'string', description: `Shikidan URL (default: $SKD_URL, then ${DEFAULT_URL})`, placeholder: 'URL' },
