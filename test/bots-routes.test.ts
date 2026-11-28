@@ -16,7 +16,7 @@ import { decideTool } from '../server/tool-guard'
 import { initScratchGitRepo } from './support/scratch-git-repo'
 import { seedProject } from './support/projects'
 import { main } from '../cli/shiki'
-import { BOT_ACCESS_LOCKED, BOTS_ASK_ONLY, turnToken } from '../server/turn-tokens'
+import { BOT_ACCESS_LOCKED, BOTS_ASK_ONLY, BOTS_REMOVE_LOCKED, turnToken } from '../server/turn-tokens'
 import { readApiToken } from '../server/secrets'
 
 type Entry = Bot & { power: 'talk' | 'read' | 'full'; usable: boolean; unavailable: string | null }
@@ -984,6 +984,25 @@ describe('bot turn tokens', () => {
       expect(widened.status).toBe(403)
       expect(await widened.json()).toEqual({ error: BOT_ACCESS_LOCKED })
       expect((await sendAs(app, 'PUT', '/api/bots/super-dev', created.job.id, { description: 'x' })).status).toBe(200)
+    } finally {
+      await manager.killJob(created.job.id)
+    }
+  })
+
+  test("a bot can't remove a bot, its own included", async () => {
+    const store = createBotStore()
+    await store.save(storedBot({ id: 'moni', name: 'moni bot', projects: [] }))
+    await store.save(storedBot({ id: 'legal-check', name: 'Legal check', projects: [] }))
+    const manager = createJobManager()
+    const created = await manager.createJob({ purpose: 'chat', bot: 'moni', engine: 'claude', cwd: repo, prompt: 'hi', label: 'Chat' }, () => ({ cmd: 'sleep', args: ['30'], env: {} }))
+    if (!created.ok) throw new Error(created.error)
+    try {
+      for (const id of ['legal-check', 'moni']) {
+        const response = await sendAs(buildApp(manager), 'DELETE', `/api/bots/${id}`, created.job.id, undefined)
+        expect(response.status).toBe(403)
+        expect(await response.json()).toEqual({ error: BOTS_REMOVE_LOCKED })
+        expect(await store.stored(id)).toBeTrue()
+      }
     } finally {
       await manager.killJob(created.job.id)
     }

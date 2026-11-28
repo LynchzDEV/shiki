@@ -12,6 +12,7 @@ export const PEOPLE_ONLY = 'Only a person can answer a permission request.'
 export const SECRETS_PEOPLE_ONLY = "Bots can't read or change the cockpit's secrets."
 export const OWN_CHAT_ONLY = 'A bot can change only its own chat.'
 export const BOT_ACCESS_LOCKED = "Bots can't change who a bot shares with or what it can do. Ask the owner to change it in bot settings."
+export const BOTS_REMOVE_LOCKED = "Bots can't remove bots. Ask the owner to remove it in bot settings."
 export const PROJECT_REPOS_LOCKED = "Bots can't change which repos a project covers or remove a project. Ask the owner to change it in Projects."
 export const ASKED_NO_JOBS = "A bot answering another bot can't start jobs."
 export const TERMINALS_PEOPLE_ONLY = 'Only a person can use terminals.'

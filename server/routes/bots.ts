@@ -12,7 +12,7 @@ import { createProjectStore } from '../projects'
 import { PolicyError, effectiveTools, powerTag, readPolicy, readProjectsSchema, setAccess, setReadProjects, type Access, type Policy } from '../tool-policy'
 import { MAX_TERMINAL_PINS, TERMINAL_PIN_KEY, TOO_MANY_TERMINALS } from '../terminal-pin-key'
 import { botChatStart } from './jobs'
-import { BOT_ACCESS_LOCKED, BOTS_ASK_ONLY, turnPrincipal } from '../turn-tokens'
+import { BOT_ACCESS_LOCKED, BOTS_ASK_ONLY, BOTS_REMOVE_LOCKED, turnPrincipal } from '../turn-tokens'
 
 const OWNER = 'owner'
 const NOT_FOUND = 'bot not found'
@@ -132,7 +132,8 @@ export function botsRoutes(manager: JobManager, resolver: EngineResolver, knownD
       await endAsksTo(saved.id)
       return { bot: (await entries([saved]))[0] }
     })
-    .delete('/api/bots/:id', async ({ params, set }) => {
+    .delete('/api/bots/:id', async ({ params, request, set }) => {
+      if ((await turnPrincipal(request, manager.getJob)) !== null) { set.status = 403; return { error: BOTS_REMOVE_LOCKED } }
       if (params.id === SHIKIDAN_BOT.id) { set.status = 400; return { error: 'Shiki is built in.' } }
       if (!(await store().stored(params.id))) { set.status = 404; return { error: NOT_FOUND } }
       await store().remove(params.id)
