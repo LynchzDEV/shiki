@@ -6,7 +6,7 @@ import { basename, join, resolve } from 'node:path'
 import { Elysia } from 'elysia'
 
 import { ADMINS_ONLY, gate, principalOf, type Principal } from '../gate'
-import { botOwnerOf, canRead, canWrite, firstAdminNow, isMember, jobOwnership, onlyOwnerCanReply, ownerOf, recentsKey, type JobOwnership } from '../ownership'
+import { CHAT_OWNER_ONLY, botOwnerOf, canRead, canWrite, canWriteChat, firstAdminNow, isMember, jobOwnership, onlyOwnerCanReply, ownerOf, recentsKey, type JobOwnership } from '../ownership'
 import { personalBotRefusal } from './bots'
 import { liveSignal } from '../live-connections'
 import { oneLine, parseActivity, parseThread } from '../activity'
@@ -551,6 +551,11 @@ export function jobsRoutes(manager: JobManager, resolver: EngineResolver, option
       if (isFailure(chatSpawn)) {
         set.status = chatSpawn.status
         return { error: chatSpawn.error }
+      }
+      const spawnRoot = chatSpawn.chatId === undefined ? undefined : manager.getJob(chatSpawn.chatId)
+      if (spawnRoot !== undefined && !canWriteChat(principalOf(request), manager.getJob, spawnRoot)) {
+        set.status = 403
+        return { error: CHAT_OWNER_ONLY }
       }
 
       let images: BridgeImage[] = []

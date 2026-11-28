@@ -239,3 +239,54 @@ describe('chats belong to a person', () => {
     expect((await team.call('PATCH', `/api/jobs/${chat.id}`, { body: { label: 'Renamed' } })).status).toBe(200)
   })
 })
+
+describe('only the chat owner starts work in a chat', () => {
+  const OWNER_ONLY = { error: "Only the chat's owner can write in it." }
+
+  async function gitRepo(team: TeamApp): Promise<string> {
+    const repo = join(team.home, 'agent-repo')
+    await mkdir(repo, { recursive: true })
+    Bun.spawnSync(['git', 'init', '-q', repo])
+    return repo
+  }
+
+  const agentBody = (repo: string, chat: string) => ({ engine: 'claude', cwd: repo, prompt: 'look around', label: 'Injected', chat })
+  const turnsIn = async (team: TeamApp, chat: string) => ((await (await team.call('GET', `/api/jobs?chat=${chat}`, { bearer: team.bearer })).json()) as { jobs: JobRecord[] }).jobs.length
+
+  test("an admin cannot start an agent in someone else's chat", async () => {
+    const team = await teamApp()
+    const repo = await gitRepo(team)
+    const maiCookie = await mai(team)
+    const maiChat = await startChat(team, { cookie: maiCookie })
+    await settled(team, maiChat.id)
+    const before = await turnsIn(team, maiChat.id)
+    for (const init of [{ cookie: await aiko(team) }, { bearer: team.bearer }]) {
+      const refused = await team.call('POST', '/api/jobs', { ...init, body: agentBody(repo, maiChat.id) })
+      expect(refused.status).toBe(403)
+      expect(await refused.json()).toEqual(OWNER_ONLY)
+    }
+    const member = await team.call('POST', '/api/jobs', { cookie: maiCookie, body: agentBody(repo, maiChat.id) })
+    expect(member.status).toBe(403)
+    expect(await turnsIn(team, maiChat.id)).toBe(before)
+    const own = await startChat(team, { bearer: team.bearer })
+    await settled(team, own.id)
+    expect((await team.call('POST', '/api/jobs', { bearer: team.bearer, body: agentBody(repo, own.id) })).status).toBe(200)
+  })
+
+  test("an admin cannot start a Studio flow in someone else's chat", async () => {
+    const team = await teamApp()
+    const repo = await gitRepo(team)
+    const maiChat = await startChat(team, { cookie: await mai(team) })
+    await settled(team, maiChat.id)
+    const runBody = (chat: string) => ({ cwd: repo, request: 'Check the build', label: 'Injected', chat })
+    for (const init of [{ cookie: await aiko(team) }, { bearer: team.bearer }]) {
+      const refused = await team.call('POST', '/api/studio/runs', { ...init, body: runBody(maiChat.id) })
+      expect(refused.status).toBe(403)
+      expect(await refused.json()).toEqual(OWNER_ONLY)
+    }
+    const own = await startChat(team, { bearer: team.bearer }, { prompt: 'fixture:slow' })
+    const started = await team.call('POST', '/api/studio/runs', { bearer: turnToken(own.id, team.bearer), body: runBody(own.id) })
+    expect(started.status).toBe(200)
+    await team.call('POST', `/api/jobs/${own.id}/kill`, { bearer: team.bearer })
+  })
+})

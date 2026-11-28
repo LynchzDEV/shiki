@@ -24,6 +24,12 @@ export function canWrite(principal: Principal, owner: string | null): boolean {
   return principal.via === 'open' || principal.userId === owner
 }
 
+export const CHAT_OWNER_ONLY = "Only the chat's owner can write in it."
+
+export function canWriteChat(principal: Principal, getJob: (id: string) => JobRecord | undefined, root: JobRecord): boolean {
+  return canWrite(principal, jobOwnership(getJob, root).owner)
+}
+
 export function recentsKey(userId: string | null, firstAdmin: string | null): string {
   return userId === null || userId === firstAdmin ? LEGACY_RECENTS_KEY : userId
 }
