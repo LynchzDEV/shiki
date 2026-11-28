@@ -11,7 +11,7 @@ const RIPPLE_LIFE = 1100
 const PAUSED_KEY = 'skd.motion.paused'
 const INTERACTIVE = 'button, a, input, textarea, select, pre, .session-card, dialog, nav, header, .term-host, .composer, .skd-panes, .md'
 const isDark = (): boolean => document.documentElement.dataset.theme === 'dark'
-const dotColor = (mix: number): string => isDark() ? `rgb(${59 + mix * 106}, ${64 + mix * 75}, ${76 + mix * 150})` : `rgb(${250 - mix * 122}, ${251 - mix * 153}, ${255 - mix * 66})`
+export const dotColor = (mix: number, dark: boolean): string => dark ? `rgb(${59 + mix * 106}, ${64 + mix * 75}, ${76 + mix * 150})` : `rgb(${207 - mix * 79}, ${213 - mix * 115}, ${227 - mix * 38})`
 
 type Dot = { x: number; y: number; phase: number; speed: number; near: number }
 type Ripple = { x: number; y: number; start: number }
@@ -54,6 +54,7 @@ if (canvas && motion && context && !isTouchLayout()) {
     if (mouse.x < -1e3 || lens.x < -1e3) { lens.x = mouse.x; lens.y = mouse.y } else { lens.x += (mouse.x - lens.x) * FOLLOW; lens.y += (mouse.y - lens.y) * FOLLOW }
     while (ripples.length && time - ripples[0].start > RIPPLE_LIFE) ripples.shift()
     context.globalAlpha = DOT_ALPHA
+    const dark = isDark()
     for (const dot of dots) {
       let wave = 0
       for (const ripple of ripples) {
@@ -67,7 +68,7 @@ if (canvas && motion && context && !isTouchLayout()) {
       const push = dot.near * 4 + wave * 5
       const angle = Math.atan2(dot.y - lens.y, dot.x - lens.x)
       const mix = Math.min(1, twinkle * 0.35 + dot.near * 0.35 + wave * 0.8)
-      context.fillStyle = dotColor(mix)
+      context.fillStyle = dotColor(mix, dark)
       context.beginPath()
       context.arc(dot.x + Math.cos(angle) * push, dot.y + Math.sin(angle) * push, 1.4 + twinkle * 0.8 + dot.near * 0.9 + wave * 1.6, 0, Math.PI * 2)
       context.fill()
