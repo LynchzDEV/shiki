@@ -217,6 +217,9 @@ describe('the MCP pool', () => {
     const bad = await pool.call(id, 'rpcerr', {})
     expect(bad.isError).toBe(true)
     expect(bad.text).toContain('-32602')
+    const busy = await pool.call(id, 'busy', {})
+    expect(busy.isError).toBe(true)
+    expect(busy.text).toContain('the server is busy')
     expect(pool.running(id)).toBe(true)
     expect(statusLabel((await store.get(id))!)).toBe('Running')
     expect(await bystander).toEqual(reply(id, 'slow5', 'slow5 done'))
@@ -245,6 +248,17 @@ describe('the MCP pool', () => {
     })
     const id = (await store.add({ name: 'Flaky', line: url, tools: [], by: 'u-1', secrets: [] })).id
     expect((await pool.call(id, 'echo', {})).isError).toBe(true)
+    expect(statusLabel((await store.get(id))!)).toStartWith('Failing · ')
+    expect(pool.running(id)).toBe(false)
+  })
+
+  test('a call in flight when the server dies records the crash', async () => {
+    const id = await addLowLevel()
+    const inFlight = pool.call(id, 'slow5', {})
+    await Bun.sleep(100)
+    await pool.call(id, 'die', {})
+    const lost = await within(2000, inFlight)
+    expect(lost.isError).toBe(true)
     expect(statusLabel((await store.get(id))!)).toStartWith('Failing · ')
     expect(pool.running(id)).toBe(false)
   })

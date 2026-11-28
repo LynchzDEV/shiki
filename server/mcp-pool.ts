@@ -20,7 +20,7 @@ const MAX_SCHEMA_CHARS = 32_768
 
 export type McpPoolOptions = { store: McpStore; idleMs?: number; startMs?: number; callMs?: number; port?: number }
 type Redact = (text: string) => string
-type Live = { client: Promise<Client>; ready: Client | null; abort: AbortController; redact: Redact; idle: ReturnType<typeof setTimeout> | null; busy: number }
+type Live = { client: Promise<Client>; ready: Client | null; closed: boolean; abort: AbortController; redact: Redact; idle: ReturnType<typeof setTimeout> | null; busy: number }
 
 export function serverEnv(base: NodeJS.ProcessEnv, secrets: readonly McpSecret[]): Record<string, string> {
   const env: Record<string, string> = {}
@@ -49,7 +49,6 @@ function toolInfo(tool: { name: string; description?: string; inputSchema: Recor
   return { name: tool.name, description: clip(tool.description ?? '', MAX_DESCRIPTION), inputSchema: tool.inputSchema, readOnly: tool.annotations?.readOnlyHint === true }
 }
 
-const isCallError = (error: unknown) => error instanceof McpError && error.code !== ErrorCode.ConnectionClosed && error.code !== ErrorCode.RequestTimeout
 const isTimeout = (error: unknown) => error instanceof McpError && error.code === ErrorCode.RequestTimeout
 
 function settleWithin<T>(work: Promise<T>, ms: number, signal?: AbortSignal): Promise<T> {
@@ -158,9 +157,10 @@ export function createMcpPool(opts: McpPoolOptions) {
       try {
         return await run(client, entry.redact)
       } catch (error) {
-        if (entry.abort.signal.aborted || isCallError(error)) throw failure(error)
+        const answered = error instanceof McpError && !entry.closed
+        if (entry.abort.signal.aborted || (answered && !isTimeout(error))) throw failure(error)
         await store.recordError(id, failure(error).message)
-        if (!isTimeout(error)) await stopEntry(id, entry)
+        if (!answered) await stopEntry(id, entry)
         throw failure(error)
       }
     } finally {
@@ -170,12 +170,15 @@ export function createMcpPool(opts: McpPoolOptions) {
   }
 
   function spawn(id: string): Live {
-    const starting: Omit<Live, 'client'> = { ready: null, abort: new AbortController(), redact: text => text, idle: null, busy: 0 }
+    const starting: Omit<Live, 'client'> = { ready: null, closed: false, abort: new AbortController(), redact: text => text, idle: null, busy: 0 }
     const entry: Live = Object.assign(starting, { client: start(id, starting) })
     live.set(id, entry)
     entry.client.then(client => {
       entry.ready = client
-      client.onclose = () => dropLive(id, entry)
+      client.onclose = () => {
+        entry.closed = true
+        dropLive(id, entry)
+      }
     }, () => dropLive(id, entry))
     return entry
   }

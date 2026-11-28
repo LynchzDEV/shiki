@@ -16,6 +16,7 @@ server.setRequestHandler(ListToolsRequestSchema, async () => {
 server.setRequestHandler(CallToolRequestSchema, async request => {
   switch (request.params.name) {
     case 'rpcerr': throw new McpError(ErrorCode.InvalidParams, 'bad params from a model')
+    case 'busy': throw new McpError(-32000, 'the server is busy')
     case 'hang': return await new Promise<never>(() => {})
     case 'slow5': await Bun.sleep(5000); return text('slow5 done')
     case 'die': setTimeout(() => process.exit(1), 10); return text('bye')
