@@ -24,7 +24,7 @@ const ENV_NAME = /^[A-Z_][A-Z0-9_]{0,63}$/
 const HEADER_NAME = /^[A-Za-z0-9-]{1,64}$/
 const STATUS_ERROR_LENGTH = 40
 const MAX_ERROR = 500
-const SECRET_NAME = /key|token|secret|pass|auth|cred|session|cookie/i
+const SECRET_NAME = /(^|_)(key|secret|pass|password|token|auth|cred|creds|credential|credentials|session|cookie|dsn|pat|jwt|private|cert)(_|$)|_URL$/i
 
 export function parseServerLine(line: string): ServerSpec | { error: string } {
   const trimmed = line.trim()
