@@ -1,11 +1,13 @@
-import { describe, expect, test } from 'bun:test'
+import { afterEach, describe, expect, test } from 'bun:test'
 import { APPS_RULE, appGrantFor, mcpToolName, mcpToolNames, type AppGrant } from '../server/app-grant'
 import { askRules, botRules, groupRules, type BotTurn } from '../server/bot-turn'
 import { permissionTitle } from '../server/chat-bridge-core'
+import { createBotStore, type Bot, type ResolvedBot } from '../server/bots'
+import { writeConnector, type ConnectorView } from '../server/connectors/token-store'
+import type { JobRecord } from '../server/jobs'
 import { decideTool, toolGuardFor, type ToolGuard } from '../server/tool-guard'
-import type { ResolvedBot } from '../server/bots'
-import type { ConnectorView } from '../server/connectors/token-store'
 import { DEFAULT_POLICY, type Policy } from '../server/tool-policy'
+import { closeTeamApps, teamApp, type TeamApp } from './support/team-app'
 
 const FULL = 'mcp__shiki_apps__'
 const TOOL_NAME = /^[a-zA-Z0-9_-]{1,64}$/
@@ -145,6 +147,7 @@ describe('the guard and the prompt', () => {
     expect(await decideTool(guardWith({ 'mcp__shiki_apps__slack_read_channel': 'allow' }), 'WebFetch', { url: 'https://x.test' })).toEqual({ decision: 'ask' })
     expect(await decideTool(guardWith(undefined), 'WebFetch', { url: 'https://x.test' })).toEqual({ decision: 'allow' })
     expect(await decideTool(guardWith({ 'mcp__shiki_apps__slack_read_channel': 'allow' }), 'WebSearch', { query: 'x' })).toEqual({ decision: 'allow' })
+    expect((await decideTool(guardWith({ 'mcp__shiki_apps__slack_read_channel': 'allow' }, 'off'), 'WebFetch', { url: 'https://x.test' })).decision).toBe('deny')
   })
 
   test('the prompt carries APPS_RULE and the notes when the grant has them', () => {
@@ -168,5 +171,43 @@ describe('the guard and the prompt', () => {
     expect(permissionTitle('Bash', {}, 'Biz research', 'Claude wants to run a command')).toBe('Biz research wants to run a command')
     expect(permissionTitle('WebFetch', {}, 'Biz research')).toBe('Biz research wants to open a web page')
     expect(permissionTitle('Bash', {}, null, 'Run a command')).toBe('Run a command')
+  })
+})
+
+describe('turns that hold apps', () => {
+  afterEach(closeTeamApps)
+
+  async function settled(team: TeamApp, id: string): Promise<JobRecord> {
+    const deadline = Date.now() + 8000
+    for (;;) {
+      const job = team.team.getJob(id)
+      if (job !== undefined && job.status !== 'running') return job
+      if (Date.now() > deadline) throw new Error(`job ${id} kept running`)
+      await Bun.sleep(25)
+    }
+  }
+
+  test('store their grant on the job and get strict previews; a turn without apps does not', async () => {
+    const team = await teamApp()
+    await writeConnector('slack', { token: 'xoxb-test-token', team: 'Kumo', url: 'kumo.slack.com', as: '@shikidan', by: 'u-1', connectedAt: 1 })
+    const store = createBotStore()
+    await store.save({ ...bot(['slack']), id: 'research', engine: 'claude', ownerId: 'u-1', roles: ['admin'] } as unknown as Bot)
+    await store.save({ ...bot([]), id: 'plain', name: 'Plain', engine: 'claude', ownerId: 'u-1', roles: ['admin'] } as unknown as Bot)
+    const aiko = await team.signIn('aiko@kumo.co', 'long-password-1')
+    const chatWith = async (botId: string) => {
+      const started = await (await team.call('POST', '/api/jobs', { cookie: aiko, body: { purpose: 'chat', engine: 'claude', cwd: team.home, prompt: 'hi', bot: botId } })).json() as JobRecord
+      const job = await settled(team, started.id)
+      const thread = await (await team.call('GET', `/api/jobs/${job.id}/thread`, { cookie: aiko })).json() as { messages: Array<{ role: string; strictPreview?: boolean }> }
+      return { job, assistant: thread.messages.filter(message => message.role === 'assistant') }
+    }
+    const held = await chatWith('research')
+    expect(held.job.appGrant?.map(entry => entry.name)).toContain('mcp__shiki_apps__slack_read_channel')
+    expect(JSON.stringify(held.job.appGrant)).not.toContain('inputSchema')
+    expect(held.assistant.length).toBeGreaterThan(0)
+    expect(held.assistant.every(message => message.strictPreview === true)).toBe(true)
+    const plain = await chatWith('plain')
+    expect(plain.job.appGrant).toBeUndefined()
+    expect(plain.assistant.length).toBeGreaterThan(0)
+    expect(plain.assistant.every(message => message.strictPreview === false)).toBe(true)
   })
 })
