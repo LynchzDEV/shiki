@@ -263,7 +263,8 @@ const queued = $('queued')
 function paintQueue(items: QueuedItem[]): void {
   const waiting = unanswered(items)
   for (const row of messages.querySelectorAll<HTMLElement>(':scope > .pending')) if (!waiting.includes(row)) row.remove()
-  const signature = items.map(item => item.id).join()
+  const others = othersChat() !== null
+  const signature = [others, ...items.map(item => item.id)].join()
   if (queued.dataset.sig === signature) return
   queued.dataset.sig = signature
   queued.replaceChildren(...items.map(item => {
@@ -273,7 +274,7 @@ function paintQueue(items: QueuedItem[]): void {
     const cancel = document.createElement('button'); cancel.type = 'button'; cancel.className = 'round queued-x'; cancel.setAttribute('aria-label', 'Remove this queued message'); cancel.insertAdjacentHTML('afterbegin', '<svg><use href="#close-icon"/></svg>')
     cancel.onclick = async () => { if (!root) return; await fetch(`/api/jobs/${encodeURIComponent(root)}/queue/${encodeURIComponent(item.id)}`, { method: 'DELETE' }); void refresh() }
     const column = document.createElement('div'); column.className = 'queued-column'; column.append(bubble, meta)
-    row.append(column, cancel)
+    row.append(column, ...(others ? [] : [cancel]))
     return row
   }))
 }
@@ -656,7 +657,7 @@ function diffCard(card: ToolCard, turn: Turn): HTMLElement {
   const spacer = document.createElement('span')
   spacer.className = 'sp'
   head.append(spacer)
-  if (diff.tool !== 'Write') {
+  if (diff.tool !== 'Write' && othersChat() === null) {
     const undo = document.createElement('button')
     undo.type = 'button'
     undo.className = 'text-button diff-undo'
@@ -783,7 +784,8 @@ function permissionCard(turnId: string, permission: PermissionView, cwd: string 
   const note = document.createElement('span')
   note.className = 'chat-perm-note'
   note.insertAdjacentHTML('afterbegin', '<svg><use href="#lock-icon"/></svg>')
-  note.append('Nothing runs until you choose')
+  const owner = othersChat()
+  note.append(owner === null ? 'Nothing runs until you choose' : `Nothing runs until ${firstName(owner.name)} chooses`)
   head.append(icon, title, note)
   card.append(head)
   if (permission.plan !== null) {
@@ -818,8 +820,9 @@ function permissionCard(turnId: string, permission: PermissionView, cwd: string 
   const reason = document.createElement('p')
   reason.className = 'chat-reason'
   reason.textContent = permission.description
-  footer.append(reason, permissionButton(turnId, permission, 'Deny', 'text-button', 'deny'), permissionButton(turnId, permission, 'Allow once', 'pill', 'allow_once'))
-  if (!permission.suppressAlways) footer.append(permissionButton(turnId, permission, 'Always allow in this chat', 'pill chat-primary', 'allow_always'))
+  footer.append(reason)
+  if (owner === null) footer.append(permissionButton(turnId, permission, 'Deny', 'text-button', 'deny'), permissionButton(turnId, permission, 'Allow once', 'pill', 'allow_once'))
+  if (owner === null && !permission.suppressAlways) footer.append(permissionButton(turnId, permission, 'Always allow in this chat', 'pill chat-primary', 'allow_always'))
   card.append(footer)
   return card
 }

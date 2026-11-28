@@ -48,7 +48,9 @@ const HISTORY = [
   terminal('t-ravi', 'army', 'u-3'),
 ]
 const ROOTS: Record<string, Json> = { 'c-m1': { id: 'c-m1', threadRoot: 'c-m1', purpose: 'chat', engine: 'claude', cwd: '/work', label: 'Grill the Q3 pitch', status: 'done', startedAt: NOW - 2 * MIN, endedAt: NOW - MIN, bot: 'grill', owner: 'u-2' } }
-const THREADS: Record<string, unknown[]> = { 'c-m1': [{ role: 'user', kind: 'prompt', jobId: 'c-m1', ts: NOW - 2 * MIN, text: 'Would a CFO believe we cut onboarding from 3 days to 1?' }, { role: 'assistant', kind: 'text', jobId: 'c-m1', text: 'Maybe. Show the import time.' }] }
+const THREADS: Record<string, unknown[]> = { 'c-m1': [{ role: 'user', kind: 'prompt', jobId: 'c-m1', ts: NOW - 2 * MIN, text: 'Would a CFO believe we cut onboarding from 3 days to 1?' }, { role: 'assistant', kind: 'text', jobId: 'c-m1', text: 'Maybe. Show the import time.' },
+  { role: 'assistant', kind: 'tool', jobId: 'c-m1', title: 'Edit', detail: '/work/pitch.md', input: JSON.stringify({ file_path: '/work/pitch.md', old_string: '3 days', new_string: '1 day' }), result: 'The file was updated', resultIsError: false, toolUseId: 'tu-1' },
+  { role: 'assistant', kind: 'permission', jobId: 'c-m1', requestId: 'req-1', toolName: 'Bash', title: 'Grill wants to run a command', description: 'To count the rows', command: 'wc -l rows.csv', target: null, plan: null, suppressAlways: false, state: 'pending' }] }
 
 let history: Json[] = HISTORY
 let phone = false
@@ -100,6 +102,7 @@ beforeAll(async () => {
     if (url.startsWith('/api/jobs?chat=') && chatId) return Response.json({ jobs: ROOTS[chatId] ? [ROOTS[chatId]] : [] })
     const thread = /^\/api\/jobs\/([^/]+)\/thread/.exec(url)?.[1]
     if (thread) return Response.json({ messages: THREADS[thread] ?? [], versions: {}, branchPoints: [], running: false })
+    if (url === '/api/jobs/c-m1/queue') return Response.json({ items: [{ id: 'q-1', text: 'and the churn numbers', queuedAt: NOW }] })
     if (url.includes('/queue')) return Response.json({ items: [] })
     return Response.json({})
   }) as typeof fetch
@@ -212,6 +215,19 @@ if (VIEWER !== 'admin') {
       expect(doc.querySelector<HTMLElement>('.composer')!.hidden).toBe(true)
       expect(doc.querySelector('.msg.assistant time')!.textContent).toMatch(/^Mai Tanaka · /)
       expect(doc.body.dataset.chatOwner).toBe('u-2')
+    })
+
+    test('someone else’s chat offers no answer to a permission, no queued × and no Undo this edit', async () => {
+      groupRows('Mai Tanaka')[0]!.click()
+      await flush(30)
+      const card = doc.querySelector('.chat-perm')!
+      expect(card).not.toBeNull()
+      expect(card.querySelectorAll('.chat-perm-actions button')).toHaveLength(0)
+      expect(card.querySelector('.chat-perm-note')!.textContent).toBe('Nothing runs until Mai chooses')
+      expect(byId('queued').querySelector('.queued-row')).not.toBeNull()
+      expect(byId('queued').querySelector('.queued-x')).toBeNull()
+      expect(doc.querySelector('.diff-undo')).toBeNull()
+      expect(doc.querySelector('.diff-open')).not.toBeNull()
     })
 
     test('on a phone only the group holding the open chat starts open', async () => {
