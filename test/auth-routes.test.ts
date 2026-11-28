@@ -120,6 +120,12 @@ describe('sign in and sign out', () => {
     expect((await login(team, 'aiko@kumo.co', 'long-password-1', { origin: 'http://evil.example' })).status).toBe(403)
   })
 
+  test('login is refused from Origin: null, so a sandboxed form cannot sign a browser in', async () => {
+    const team = await teamApp()
+    expect((await login(team, 'aiko@kumo.co', 'long-password-1', { origin: 'null' })).status).toBe(403)
+    expect((await login(team, 'aiko@kumo.co', 'long-password-1')).status).toBe(200)
+  })
+
   test('login with team mode off is 409', async () => {
     const team = await teamApp({ on: false })
     const response = await login(team, 'aiko@kumo.co', 'long-password-1')

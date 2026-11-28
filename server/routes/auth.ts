@@ -104,7 +104,7 @@ async function startSession(team: Team, set: Set, request: Request, user: Public
 
 function loginRoute(team: Team): Elysia {
   return new Elysia().post('/api/auth/login', async ({ body, request, server, set }) => {
-    if (!localRequestAllowed(request, peerAddress(server, request))) return answer(set, 403, LOCAL_ONLY)
+    if (!localRequestAllowed(request, peerAddress(server, request)) || request.headers.get('origin') === 'null') return answer(set, 403, LOCAL_ONLY)
     if (!team.mode().on) return answer(set, 409, TEAM_MODE_OFF)
     const payload = bodyOf(body)
     const email = text(payload.email)?.trim().toLowerCase() || null
