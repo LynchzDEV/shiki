@@ -1984,13 +1984,14 @@ describe('chats run with a bot', () => {
     expect(await readFile(manager.logPath(id), 'utf8')).toMatch(/URL=\[http:\/\/127\.0\.0\.1:\d+\|http:\/\/127\.0\.0\.1:\d+\] TOKEN=\[[^|\]]+\|[^\]]+\]/)
   })
 
-  test('a Biz-role Shiki turn gets its name, the guide and its tools line under the Biz guard, never the chat rules', async () => {
+  test('a Biz-role Shiki turn runs on Shiki\'s own engine under the Biz guard, with its name, the guide and its tools line, never the chat rules', async () => {
     const calls: EngineResolverParams[] = []
     const manager = createJobManager()
     const created = await manager.createJob({ engine: 'codex', cwd: repo, prompt: 'hi', label: 'x', purpose: 'chat', ephemeral: true, bot: 'shikidan', testRole: 'biz', permissionMode: 'bypassPermissions' }, capture(calls))
     if (!created.ok) throw new Error(created.error)
     expect(calls[0]!.toolGuard).toMatchObject({ botName: 'Shiki', tools: { read: 'allowed', edit: 'off', web: 'allowed' } })
     expect(calls[0]!.permissionMode).toBe('ask')
+    expect([calls[0]!.engine, calls[0]!.edit]).toEqual(['claude', false])
     expect(calls[0]!.coreRules).toStartWith('You are Shiki, the built-in guide to Shikidan, talking with its owner.\n\nHelp people use the app')
     expect(calls[0]!.coreRules).toContain('# Shikidan: setup and everyday use')
     expect(calls[0]!.coreRules).toContain('Your tools are project files and web search.')
