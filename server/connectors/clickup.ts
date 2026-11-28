@@ -65,11 +65,11 @@ async function send(action: string, input: Record<string, unknown>, runtime: Plu
     case 'clickup_comment': {
       const { task, text } = INPUTS.clickup_comment.parse(input)
       const taskId = taskIdOf(task)!
-      return `Commented on ${taskId} in ClickUp: ${(await callPlugin(runtime, 'connector.comment', { taskId, text }, commentResult)).url}`
+      return externalText('clickup', taskId, `Commented on ${taskId} in ClickUp: ${(await callPlugin(runtime, 'connector.comment', { taskId, text }, commentResult)).url}`)
     }
     case 'clickup_create_task': {
       const { list, name, description } = INPUTS.clickup_create_task.parse(input)
-      return `Created ${name} in ClickUp: ${(await callPlugin(runtime, 'connector.create', { listId: list, name, description }, createResult)).url}`
+      return externalText('clickup', list, `Created ${name} in ClickUp: ${(await callPlugin(runtime, 'connector.create', { listId: list, name, description }, createResult)).url}`)
     }
     default: throw new Error(`ClickUp has no action ${action}.`)
   }

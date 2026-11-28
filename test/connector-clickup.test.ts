@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, test } from 'bun:test'
 import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { ConnectorSignedOut } from '../server/connectors/catalog'
+import { ConnectorSignedOut, externalText } from '../server/connectors/catalog'
 import { clickupAction, clickupPreCheck, clickupStatus, type PluginCaller } from '../server/connectors/clickup'
 import { markFailure, readConnectorTokens } from '../server/connectors/token-store'
 
@@ -79,7 +79,7 @@ describe('ClickUp actions', () => {
 
   test('clickup_comment posts through the plugin', async () => {
     const { caller, calls } = runtime(() => ({ url: 'https://app.clickup.com/t/abc' }))
-    expect(await clickupAction('clickup_comment', { task: 'abc', text: 'Booked.' }, caller, dir)).toBe('Commented on abc in ClickUp: https://app.clickup.com/t/abc')
+    expect(await clickupAction('clickup_comment', { task: 'abc', text: 'Booked.' }, caller, dir)).toBe(externalText('clickup', 'abc', 'Commented on abc in ClickUp: https://app.clickup.com/t/abc'))
     expect(calls[0]).toEqual({ id: 'clickup-board', method: 'connector.comment', params: { taskId: 'abc', text: 'Booked.' } })
   })
 
@@ -100,7 +100,7 @@ describe('ClickUp actions', () => {
     expect(checked).toEqual({ extra: { listName: 'Renewals' }, input: { list: '901234', name: 'Renewal call', description: '' } })
     expect(calls[0]).toEqual({ id: 'clickup-board', method: 'connector.list', params: { list: '901234' } })
     if ('error' in checked) throw new Error(checked.error)
-    expect(await clickupAction('clickup_create_task', checked.input, caller, dir)).toBe('Created Renewal call in ClickUp: https://app.clickup.com/t/t9')
+    expect(await clickupAction('clickup_create_task', checked.input, caller, dir)).toBe(externalText('clickup', '901234', 'Created Renewal call in ClickUp: https://app.clickup.com/t/t9'))
     expect(calls[1]).toEqual({ id: 'clickup-board', method: 'connector.create', params: { listId: '901234', name: 'Renewal call', description: '' } })
   })
 

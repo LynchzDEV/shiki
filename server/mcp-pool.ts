@@ -5,6 +5,7 @@ import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js'
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js'
 import type { Transport } from '@modelcontextprotocol/sdk/shared/transport.js'
 import { ErrorCode, McpError } from '@modelcontextprotocol/sdk/types.js'
+import { externalText } from './connectors/catalog'
 import { clip } from './fence'
 import { checkServerUrl, serverSpec, type McpSecret, type McpStore, type ServerSpec, type ToolInfo } from './mcp-store'
 import { listenTarget } from './secrets'
@@ -213,12 +214,13 @@ export function createMcpPool(opts: McpPoolOptions) {
     },
 
     async call(id: string, tool: string, args: Record<string, unknown>): Promise<{ text: string; isError: boolean }> {
+      const fenced = (text: string, isError: boolean) => ({ text: externalText(`mcp:${id}`, tool, text), isError })
       try {
         const { result, redact } = await use(id, async (client, redact) => ({ result: await client.callTool({ name: tool, arguments: args }, undefined, { timeout: callMs }), redact }))
         await store.recordOk(id)
-        return { text: redact(resultText(result.content)), isError: result.isError === true }
+        return fenced(redact(resultText(result.content)), result.isError === true)
       } catch (error) {
-        return { text: firstLine(error), isError: true }
+        return fenced(firstLine(error), true)
       }
     },
 

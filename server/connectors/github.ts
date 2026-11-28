@@ -1,3 +1,4 @@
+import { fenceAttr } from '../fence'
 import { ConnectorSignedOut, INPUTS, externalText } from './catalog'
 import type { GitHubRecord } from './token-store'
 
@@ -19,7 +20,7 @@ async function githubFetch(token: string, path: string, deps: Deps, post?: unkno
   const response = await deps.fetch(`${API}${path}`, post === undefined ? { headers } : { method: 'POST', headers: { ...headers, 'content-type': 'application/json' }, body: JSON.stringify(post) })
   const body = await response.json().catch(() => null) as { message?: unknown } | null
   if (response.ok) return body
-  const said = typeof body?.message === 'string' ? `GitHub said ${body.message}.` : `GitHub answered ${response.status}.`
+  const said = typeof body?.message === 'string' ? `GitHub said ${fenceAttr(body.message)}.` : `GitHub answered ${response.status}.`
   throw new GitHubError(response.status, said)
 }
 
@@ -78,12 +79,12 @@ export async function githubAction(action: string, input: Record<string, unknown
     case 'github_comment': {
       const { repo, number, body } = INPUTS.github_comment.parse(input)
       const comment = await call(record, `/repos/${repo}/issues/${number}/comments`, deps, { body }) as { html_url?: string }
-      return `Commented on ${repo}#${number}: ${comment.html_url}`
+      return externalText('github', `${repo}#${number}`, `Commented on ${repo}#${number}: ${comment.html_url}`)
     }
     case 'github_create_issue': {
       const { repo, title, body } = INPUTS.github_create_issue.parse(input)
       const opened = await call(record, `/repos/${repo}/issues`, deps, { title, body }) as Issue
-      return `Opened ${repo}#${opened.number}: ${opened.html_url}`
+      return externalText('github', `${repo}#${opened.number}`, `Opened ${repo}#${opened.number}: ${opened.html_url}`)
     }
     default: throw new Error(`GitHub has no action ${action}.`)
   }

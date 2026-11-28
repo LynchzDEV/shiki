@@ -1,3 +1,4 @@
+import { fenceAttr } from '../fence'
 import { ConnectorSignedOut, INPUTS, channelName, externalText } from './catalog'
 import type { SlackRecord } from './token-store'
 
@@ -31,14 +32,14 @@ async function slackCall(token: string, method: string, deps: Deps, params: Reco
   const body = await slackBody(token, method, deps, params, post)
   if (body.ok === true) return body
   if (SIGNED_OUT.has(String(body.error))) throw new ConnectorSignedOut('Slack is signed out')
-  throw new Error(`Slack said ${String(body.error)}.`)
+  throw new Error(`Slack said ${fenceAttr(String(body.error))}.`)
 }
 
 export async function connectSlack(token: string, deps: Deps): Promise<Omit<SlackRecord, 'by'> | { error: string }> {
   if (!token.startsWith(TOKEN_PREFIX)) return { error: 'Sign-in failed: this isn’t a Slack bot token (it starts with xoxb-).' }
   try {
     const body = await slackBody(token, 'auth.test', deps)
-    if (body.ok !== true) return { error: `Sign-in failed: Slack said ${String(body.error)}.` }
+    if (body.ok !== true) return { error: `Sign-in failed: Slack said ${fenceAttr(String(body.error))}.` }
     return { token, team: String(body.team ?? ''), url: new URL(String(body.url)).host, as: `@${String(body.user ?? '')}`, connectedAt: Date.now() }
   } catch (error) {
     return { error: `Sign-in failed: ${(error instanceof Error ? error.message : String(error)).replace(/\.$/, '')}.` }
@@ -109,7 +110,7 @@ export async function slackAction(action: string, input: Record<string, unknown>
       const id = await channelId(record, channel, deps)
       const posted = await slackCall(record.token, 'chat.postMessage', deps, {}, { channel: id, text, ...(thread_ts === undefined ? {} : { thread_ts }) })
       const link = await slackCall(record.token, 'chat.getPermalink', deps, { channel: String(posted.channel), message_ts: String(posted.ts) })
-      return `Posted to #${channelName(channel)} in Slack: ${String(link.permalink)}`
+      return externalText('slack', `#${channelName(channel)}`, `Posted to #${channelName(channel)} in Slack: ${String(link.permalink)}`)
     }
     default: throw new Error(`Slack has no action ${action}.`)
   }

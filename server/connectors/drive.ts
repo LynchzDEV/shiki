@@ -1,3 +1,4 @@
+import { fenceAttr } from '../fence'
 import { ConnectorSignedOut, INPUTS, externalText } from './catalog'
 import type { PendingSignIn } from './oauth'
 import type { DriveRecord } from './token-store'
@@ -120,7 +121,7 @@ export async function driveAction(action: string, input: Record<string, unknown>
       let text: string
       if (exportAs !== undefined) text = await readText(`${DRIVE_API}/files/${fileId}/export?${new URLSearchParams({ mimeType: exportAs })}`, token, deps)
       else if (mimeType.startsWith('text/') || mimeType === 'application/json') text = await readText(`${DRIVE_API}/files/${fileId}?alt=media&supportsAllDrives=true`, token, deps, { range: `bytes=0-${MAX_READ_BYTES - 1}` })
-      else throw new Error(`Shikidan can’t read ${mimeType} files yet.`)
+      else throw new Error(`Shikidan can’t read ${fenceAttr(mimeType)} files yet.`)
       return externalText('drive', file.name ?? fileId, text)
     }
     default: throw new Error(`Google Drive has no action ${action}.`)

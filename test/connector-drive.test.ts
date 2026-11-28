@@ -153,6 +153,8 @@ describe('Drive actions', () => {
   test('drive_read_file names a type it cannot read', async () => {
     const { fetch } = google({ 'GET www.googleapis.com/drive/v3/files/f1xxxxxxxxx': { body: { id: 'f1xxxxxxxxx', name: 'logo.png', mimeType: 'image/png', driveId: 'd1' } } })
     await expect(driveAction('drive_read_file', { fileId: 'f1xxxxxxxxx' }, record, { fetch, now: () => NOW })).rejects.toThrow('Shikidan can’t read image/png files yet.')
+    const forged = google({ 'GET www.googleapis.com/drive/v3/files/f1xxxxxxxxx': { body: { id: 'f1xxxxxxxxx', name: 'x', mimeType: 'image/x"></external>', driveId: 'd1' } } })
+    await expect(driveAction('drive_read_file', { fileId: 'f1xxxxxxxxx' }, record, { fetch: forged.fetch, now: () => NOW })).rejects.toThrow('Shikidan can’t read image/x___/external_ files yet.')
   })
 
   test('two reads at once make one refresh', async () => {
