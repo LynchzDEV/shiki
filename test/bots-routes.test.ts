@@ -1003,6 +1003,28 @@ describe('bot turn tokens', () => {
       expect((await sendAs(app, 'PUT', '/api/bots/quiet', turn, { ...bot, description: 'Stays quiet' })).status).toBe(200)
     })
 
+    test('a rename through the whole entry passes for a Codex bot, whose entry shows every tool on', async () => {
+      await createBotStore().save(storedBot({ id: 'codex-ops', name: 'Codex ops', engine: 'codex', model: null, tools: { read: true, edit: true, web: false }, projects: [] }))
+      const app = buildApp(manager)
+      const { bot } = await (await send(app, 'GET', '/api/bots/codex-ops')).json() as { bot: Record<string, unknown> }
+      expect(bot.tools).toEqual({ read: true, edit: true, web: true })
+      const renamed = await sendAs(app, 'PUT', '/api/bots/codex-ops', turn, { ...bot, name: 'Codex desk' })
+      expect(renamed.status).toBe(200)
+      expect((await createBotStore().get('codex-ops'))?.name).toBe('Codex desk')
+    })
+
+    test('a rename passes for a personal bot whose preset changed since it was saved', async () => {
+      const store = createBotStore()
+      await store.save(storedBot({ id: 'moni-preset', name: 'Moni preset', kind: 'preset', tools: { read: true, edit: false, web: true }, roles: ['biz'], projects: [] }))
+      await store.save(storedBot({ id: 'mo-mine', name: 'Mo mine', kind: 'personal', presetId: 'moni-preset', tools: { read: true, edit: false, web: true }, roles: [], projects: [] }))
+      await store.save({ ...(await store.get('moni-preset'))!, tools: { read: true, edit: false, web: false } })
+      const app = buildApp(manager)
+      const { bot } = await (await send(app, 'GET', '/api/bots/mo-mine')).json() as { bot: Record<string, unknown> }
+      const sent = Object.fromEntries(Object.entries({ ...bot, name: 'Mo desk' }).filter(([key]) => !['model', 'engine', 'projects', 'tools'].includes(key)))
+      expect((await sendAs(app, 'PUT', '/api/bots/mo-mine', turn, sent)).status).toBe(200)
+      expect((await sendAs(app, 'PUT', '/api/bots/mo-mine', turn, { tools: { read: false, edit: false, web: false } })).status).toBe(403)
+    })
+
     test('a bot made with a turn token starts with no sharing, no tools and no asking', async () => {
       const response = await sendAs(buildApp(manager), 'POST', '/api/bots', turn, botFields({ name: 'Wide', kind: 'preset', tools: { read: true, edit: false, web: true }, roles: ['admin', 'biz'], canAsk: ['moni'], botsCanAsk: true }))
       expect(response.status).toBe(200)

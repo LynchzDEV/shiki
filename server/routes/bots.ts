@@ -52,7 +52,9 @@ function botsWithChats(manager: JobManager): Set<string> {
 }
 
 const sorted = (items: readonly string[]): string[] => [...items].sort()
-const accessOf = (bot: Bot): string => JSON.stringify([bot.kind, takesBotQuestions(bot), sorted(bot.canAsk), sorted(bot.roles), bot.tools, bot.toolsOff ?? [], sorted(bot.projects), bot.engine, bot.limits])
+const accessOf = (bot: Bot): string => JSON.stringify(bot.kind === 'personal'
+  ? [bot.kind, bot.presetId, sorted(bot.toolsOff ?? []), sorted(bot.canAsk), bot.limits]
+  : [bot.kind, takesBotQuestions(bot), sorted(bot.canAsk), sorted(bot.roles), engineTools(bot).tools, sorted(bot.projects), bot.engine, bot.limits])
 const NO_ACCESS = { tools: { read: false, edit: false, web: false }, toolsOff: undefined, roles: [], canAsk: [], botsCanAsk: false }
 const PERSONAL_DEFAULTS = { tools: { read: true, edit: true, web: true }, toolsOff: undefined, roles: [], canAsk: [] }
 
