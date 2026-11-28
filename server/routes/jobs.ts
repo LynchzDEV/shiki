@@ -6,7 +6,7 @@ import { join, resolve } from 'node:path'
 import { Elysia } from 'elysia'
 
 import { ADMINS_ONLY, gate, principalOf, type Principal } from '../gate'
-import { CHAT_OWNER_ONLY, GROUP_NO_AGENTS, GROUP_PEOPLE_ONLY, botOwnerOf, canDeleteGroupChat, canRead, canReadChat, canStopGroupChat, canWrite, canWriteChat, firstAdminNow, groupOwnerGone, isMember, jobOwnership, onlyOwnerCanReply, onlyOwnerChangesGroup, ownerOf, recentsKey, type JobOwnership } from '../ownership'
+import { CHAT_OWNER_ONLY, GROUP_NO_AGENTS, GROUP_PEOPLE_ONLY, botOwnerOf, canDeleteGroupChat, canRead, canReadChat, canStopGroupChat, canUseGroup, canWrite, canWriteChat, firstAdminNow, firstNameOf, groupOwnerGone, isMember, jobOwnership, onlyOwnerCanReply, onlyOwnerChangesGroup, ownerOf, recentsKey, type JobOwnership } from '../ownership'
 import { createGroupStore, type Group, type GroupStore } from '../groups'
 import { groupCast, lastSpeaker, NO_BOT_AWAKE } from '../group-flush'
 import { speakersFor } from '../group-route'
@@ -36,7 +36,7 @@ import { BOT_UNAVAILABLE } from '../bot-turn'
 import { NOT_SHARED_ROLE, isFailure as botInputFailed, testRoleOf, validateBotInput } from '../bot-validation'
 import { NO_CHAT_HOME, botStartFolder } from '../tool-policy'
 import { chatHome, realHome } from '../chat-home'
-import { assembleThread, groupRootOf, replySessionId, threadChain, threadIsRunning, threadRootOf } from '../threads'
+import { assembleThread, groupAsker, groupRootOf, replySessionId, threadChain, threadIsRunning, threadRootOf } from '../threads'
 import { buildTurnTree, forkPointUuid, nearestSessionId, newestLeaf, type TurnTree } from '../thread-tree'
 import { isLogEvent, mentionsLogEvent } from '../log-events'
 import type { BotAsks } from '../bot-asks'
@@ -459,7 +459,7 @@ const chatOwnership = (manager: JobManager, job: JobRecord): JobOwnership => job
 
 type AccessContext = { params?: Record<string, string | undefined>; request: Request; route: string; set: { status?: number | string }; body?: unknown }
 
-async function groupAccess(principal: Principal, head: JobRecord, group: Group, key: string, body: unknown, set: AccessContext['set']): Promise<{ error: string } | undefined> {
+async function groupAccess(principal: Principal, job: JobRecord, head: JobRecord, group: Group, key: string, body: unknown, set: AccessContext['set'], getJob: (id: string) => JobRecord | undefined): Promise<{ error: string } | undefined> {
   const writing = CHAT_WRITES.has(key)
   if (!canReadChat(principal, head, group)) {
     set.status = writing ? 403 : 404
@@ -469,7 +469,12 @@ async function groupAccess(principal: Principal, head: JobRecord, group: Group, 
     set.status = 403
     return { error: GROUP_PEOPLE_ONLY }
   }
-  if (key === 'POST /api/jobs/:id/permission') return
+  if (key === 'POST /api/jobs/:id/permission') {
+    const asker = groupAsker(job, head, getJob)
+    if (canUseGroup(principal, group) && (asker === null || asker === principal.userId)) return
+    set.status = 403
+    return { error: asker === null ? GROUP_PEOPLE_ONLY : `Only ${await firstNameOf(asker) ?? 'the person who asked'} can answer this.` }
+  }
   if (key === 'PATCH /api/jobs/:id' && (body as { deleted?: unknown } | null)?.deleted === true) {
     if (canDeleteGroupChat(principal, group, await groupOwnerGone(group))) return
     set.status = 403
@@ -488,7 +493,7 @@ function chatAccess(manager: JobManager, groups: GroupStore) {
     if (job === undefined || principal.via === 'open') return
     const head = groupRootOf(job, manager.getJob)
     const group = head === undefined ? null : await groups.get(head.group!)
-    if (head !== undefined && group !== null) return groupAccess(principal, head, group, `${request.method} ${route}`, body, set)
+    if (head !== undefined && group !== null) return groupAccess(principal, job, head, group, `${request.method} ${route}`, body, set, manager.getJob)
     const { isChat, inChat, owner } = chatOwnership(manager, job)
     if (isMember(principal) && (!isChat || !canRead(principal, owner))) {
       set.status = 404
@@ -1133,6 +1138,9 @@ export function jobsRoutes(manager: JobManager, resolver: EngineResolver, option
       return { ok: true }
     })
     .post('/api/jobs/:id/kill', async ({ params, set }) => {
+      const job = manager.getJob(params.id)
+      const root = job === undefined ? undefined : manager.getJob(threadRootOf(job))
+      if (root?.group !== undefined && job?.status === 'running') await manager.updateJob(root.id, { queueBots: [] })
       const result = await manager.killJob(params.id)
       if (!result.ok) {
         set.status = result.status

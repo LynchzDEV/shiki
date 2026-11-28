@@ -18,7 +18,7 @@ import { botAsksRoutes } from './routes/bot-asks'
 import { attentionEvents } from './attention-events'
 import { createChatFlusher } from './chat-reports'
 import { chatQueuePath, createChatQueue } from './chat-queue'
-import { threadRootOf } from './threads'
+import { groupRootOf, threadRootOf } from './threads'
 import { readRedactedLog, redactedTailReader } from './log-redaction'
 import { createTerminalRegistry } from './terminals'
 import { createTerminalLog } from './terminal-log'
@@ -222,12 +222,17 @@ export async function createApp(options: AppOptions = {}): Promise<Elysia> {
   void notifier.resume()
   let queueItems: () => QueueItem[] = () => []
   const notifyOn = createNotifyEvents({ notifier, items: () => queueItems(), run: id => workflowRunner.get(id) })
-  const team = await createTeam({ ...options.team, getJob: id => jobManager.getJob(id) })
+  const groups = createGroupStore()
+  const groupRoleOf = async (chatId: string) => {
+    const job = jobManager.getJob(chatId)
+    const head = job === undefined ? undefined : groupRootOf(job, jobManager.getJob)
+    return head === undefined ? null : (await groups.get(head.group!))?.role ?? 'gone'
+  }
+  const team = await createTeam({ ...options.team, getJob: id => jobManager.getJob(id), groupRoleOf })
   useTeam(team)
   const ownerRole: OwnerRole = team.ownerRole
   const resolver = options.resolver ?? realEngineResolver
   let asks: BotAsks | undefined
-  const groups = createGroupStore()
   const jobManager = createJobManager({
     groups,
     ownerRole,
@@ -432,7 +437,7 @@ export async function createApp(options: AppOptions = {}): Promise<Elysia> {
     .use(retiredPageRedirects())
     .use(healthApi())
     .use(authRoutes(team))
-    .use(usersRoutes(team, { manager: jobManager, registry: terminalRegistry, asks: botAsks }))
+    .use(usersRoutes(team, { manager: jobManager, registry: terminalRegistry, asks: botAsks, queue: chatQueue }))
     .use(quotaRoutes({ externalSessions: () => externalSessionsCache.get() }))
     .use(metaRoutes(jobManager))
     .use(jobsRoutes(jobManager, resolver, { queue: chatQueue, terminals: terminalRegistry, attention, knownDirectories, asks: botAsks, groups, onQueued: chatId => { void chatFlusher.kick(chatId).catch(error => console.error('Chat queue failed', error)) } }))
@@ -444,7 +449,7 @@ export async function createApp(options: AppOptions = {}): Promise<Elysia> {
     .use(historyRoutes({ manager: jobManager, registry: terminalRegistry, attention }))
     .use(terminalsRoutes(terminalRegistry))
     .use(outcomesRoutes(outcomeLedger))
-    .use(attentionRoutes(attention, jobManager.getJob))
+    .use(attentionRoutes(attention, jobManager.getJob, groups))
     .use(studioRoutes(workflowStore, workflowRunner, workflowBuilder, runEvents, () => jobManager.listJobs()))
     .use(secretsRoutes(() => notifier.clear(), jobManager.getJob))
     .use(notifyRoutes(notifier, () => queueStore.list()))

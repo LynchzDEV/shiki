@@ -4,7 +4,7 @@ import { currentTeam, principalOf, type Principal } from './gate'
 import type { Group } from './groups'
 import type { JobRecord } from './jobs'
 import { readRemovedUsers } from './removed-users'
-import { threadRootOf } from './threads'
+import { groupAsker, threadRootOf } from './threads'
 
 export const LEGACY_BOT_OWNER = 'owner'
 export const LEGACY_RECENTS_KEY = 'admin'
@@ -127,12 +127,17 @@ export function ownsBot(principal: Principal, bot: Bot, firstAdmin = firstAdminN
   return principal.via === 'open' || botOwnerOf(bot, firstAdmin) === principal.userId
 }
 
-export function attentionFor(principal: Principal, items: readonly AttentionItem[], getJob: GetJob, firstAdmin = firstAdminNow()): AttentionItem[] {
+export function attentionFor(principal: Principal, items: readonly AttentionItem[], getJob: GetJob, firstAdmin = firstAdminNow(), groupOf: (id: string) => Group | null = () => null): AttentionItem[] {
   if (principal.via === 'open') return [...items]
   return items.filter(item => {
     const chat = item.chatId === null ? undefined : getJob(item.chatId)
     if (chat === undefined || chat.purpose !== 'chat') return !isMember(principal)
-    return ownerOf(chat, firstAdmin) === principal.userId
+    const group = chat.group === undefined ? null : groupOf(chat.group)
+    if (group === null) return ownerOf(chat, firstAdmin) === principal.userId
+    if (!canUseGroup(principal, group)) return false
+    const job = item.kind === 'permission' && item.jobId !== null ? getJob(item.jobId) : undefined
+    const asker = job === undefined ? null : groupAsker(job, chat, getJob)
+    return asker === null || asker === principal.userId
   })
 }
 

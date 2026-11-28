@@ -1,0 +1,190 @@
+import { afterEach, describe, expect, test } from 'bun:test'
+import { mkdtemp, rm } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+
+import { createAttentionStore, type AttentionStore } from '../server/attention'
+import { createGroupStore } from '../server/groups'
+import { attentionFor } from '../server/ownership'
+
+import { createBotStore, type Bot } from '../server/bots'
+import { gate, principalOf } from '../server/gate'
+import type { JobRecord } from '../server/jobs'
+import { readApiToken } from '../server/secrets'
+import { setAccess } from '../server/tool-policy'
+import { turnToken } from '../server/turn-tokens'
+import { closeTeamApps, GROUP_SEED, teamApp, type TeamApp } from './support/team-app'
+
+const PASSWORDS: Record<string, string> = { aiko: 'long-password-1', mai: 'long-password-2', ravi: 'long-password-3', ken: 'long-password-4', lena: 'long-password-5' }
+const apps: Setup[] = []
+const scratches: string[] = []
+
+afterEach(async () => {
+  for (const t of apps.splice(0)) for (const job of await allJobs(t)) if (job.status === 'running') await t.call('POST', `/api/jobs/${job.id}/kill`, { bearer: t.bearer })
+  await closeTeamApps()
+  for (const scratch of scratches.splice(0)) await rm(scratch, { recursive: true, force: true })
+})
+
+function botFixture(overrides: Partial<Bot> & Pick<Bot, 'id' | 'name'>): Bot {
+  return {
+    description: '', kind: 'general', ownerId: 'u-1', presetId: null, look: { kind: 'kumo', palette: 'sky' }, engine: 'claude', model: null,
+    allowedModels: [], instructions: '', starters: [], tools: { read: false, edit: false, web: false }, projects: [], roles: ['biz', 'po', 'dev'], canAsk: [],
+    limits: { maxRunMinutes: 5, answersPerDay: 0, generalAsks: 3 }, ...overrides,
+  }
+}
+
+type Setup = TeamApp & { as(who: string): Promise<string>; group: string; attention: AttentionStore }
+
+async function setup(): Promise<Setup> {
+  const scratch = await mkdtemp(join(tmpdir(), 'skd-group-askers-'))
+  scratches.push(scratch)
+  const attention = createAttentionStore(join(scratch, 'attention.json'))
+  const t = await teamApp({ seed: GROUP_SEED, attention })
+  const store = createBotStore()
+  await store.save(botFixture({ id: 'm', name: 'Market research' }))
+  await store.save(botFixture({ id: 'b', name: 'Biz grill bot', tools: { read: false, edit: false, web: true } }))
+  await store.save(botFixture({ id: 's', name: 'Super Dev' }))
+  const cookies = new Map<string, string>()
+  const as = async (who: string) => cookies.get(who) ?? cookies.set(who, await t.signIn(`${who}@kumo.co`, PASSWORDS[who]!)).get(who)!
+  const made = await t.call('POST', '/api/groups', { cookie: await as('mai'), body: { bots: ['m', 'b', 's'], people: ['ken@kumo.co', 'lena@kumo.co'], name: 'Q3 launch review' } })
+  const setupApp = { ...t, as, attention, group: ((await made.json()) as { id: string }).id }
+  apps.push(setupApp)
+  return setupApp
+}
+
+async function allJobs(t: TeamApp): Promise<JobRecord[]> {
+  return ((await (await t.call('GET', '/api/jobs', { bearer: t.bearer })).json()) as { jobs: JobRecord[] }).jobs
+}
+
+async function until<T>(read: () => Promise<T | undefined>, what: string): Promise<T> {
+  const deadline = Date.now() + 12000
+  for (;;) {
+    const value = await read()
+    if (value !== undefined) return value
+    if (Date.now() > deadline) throw new Error(`timed out waiting for ${what}`)
+    await Bun.sleep(25)
+  }
+}
+
+const spawned = (t: TeamApp, id: string) => until(async () => t.team.getJob(id)?.sessionId ? true : undefined, `${id} to start`)
+
+async function startGroupChat(t: Setup, who: string, message: string): Promise<string> {
+  const response = await t.call('POST', `/api/groups/${t.group}/chats`, { cookie: await t.as(who), body: { message } })
+  expect(response.status).toBe(201)
+  const chat = ((await response.json()) as { chat: string }).chat
+  await spawned(t, chat)
+  return chat
+}
+
+async function turnPrincipalOf(turn: string) {
+  const request = new Request('http://127.0.0.1:7777/api/bots/ask', { method: 'POST', headers: { authorization: `Bearer ${turnToken(turn, await readApiToken())}` } })
+  const set: { status?: number | string; headers: Record<string, string | number> } = { headers: {} }
+  const refused = await gate({ request, set, route: '/api/bots/ask', server: null })
+  return { refused, status: set.status, principal: refused === undefined ? principalOf(request) : null }
+}
+
+describe('group turn tokens', () => {
+  test('a group turn token carries the group role', async () => {
+    const t = await setup()
+    expect((await t.call('PUT', `/api/groups/${t.group}`, { cookie: await t.as('mai'), body: { people: ['u-4', 'u-5', 'u-1'] } })).status).toBe(200)
+    const chat = await startGroupChat(t, 'aiko', '@Market research fixture:hold')
+    expect((await turnPrincipalOf(chat)).principal).toMatchObject({ via: 'turn', role: 'biz', chatId: chat })
+    const own = await t.call('POST', '/api/jobs', { cookie: await t.as('aiko'), body: { purpose: 'chat', engine: 'claude', cwd: t.home, prompt: 'fixture:hold' } })
+    const ownId = ((await own.json()) as JobRecord).id
+    expect((await turnPrincipalOf(ownId)).principal).toMatchObject({ via: 'turn', role: 'admin', userId: 'u-1' })
+  })
+
+  test("a removed group's turn token is refused", async () => {
+    const t = await setup()
+    const chat = await startGroupChat(t, 'mai', '@Market research fixture:hold')
+    expect((await t.call('DELETE', `/api/groups/${t.group}`, { cookie: await t.as('mai') })).status).toBe(200)
+    expect(await turnPrincipalOf(chat)).toEqual({ refused: { error: 'This turn token is no longer valid.' }, status: 401, principal: null })
+  })
+
+  test('a one-bot turn follows its owner’s role change mid-turn', async () => {
+    const t = await setup()
+    const started = await t.call('POST', '/api/jobs', { cookie: await t.as('mai'), body: { purpose: 'chat', engine: 'claude', cwd: t.home, prompt: 'fixture:hold' } })
+    const turn = ((await started.json()) as JobRecord).id
+    expect((await turnPrincipalOf(turn)).principal).toMatchObject({ role: 'biz' })
+    t.fake.users.set('u-2', { ...t.fake.users.get('u-2')!, role: 'dev' })
+    t.team.users.drop('u-2')
+    expect((await turnPrincipalOf(turn)).principal).toMatchObject({ role: 'dev' })
+  })
+
+  test("a group turn keeps the group's role when the chat's owner changes role", async () => {
+    const t = await setup()
+    const chat = await startGroupChat(t, 'mai', '@Market research fixture:hold')
+    t.fake.users.set('u-2', { ...t.fake.users.get('u-2')!, role: 'dev' })
+    t.team.users.drop('u-2')
+    expect((await turnPrincipalOf(chat)).principal).toMatchObject({ role: 'biz' })
+  })
+})
+
+describe('stop', () => {
+  test('stop is open to group people and admins', async () => {
+    const t = await setup()
+    const first = await startGroupChat(t, 'mai', '@Market research fixture:hold')
+    expect((await t.call('POST', `/api/jobs/${first}/kill`, { cookie: await t.as('lena') })).status).toBe(200)
+    const second = await startGroupChat(t, 'mai', '@Market research fixture:hold')
+    expect((await t.call('POST', `/api/jobs/${second}/kill`, { cookie: await t.as('ravi') })).status).toBe(404)
+    expect((await t.call('POST', `/api/jobs/${second}/kill`, { cookie: await t.as('aiko') })).status).toBe(200)
+  })
+
+  test('stop clears the round before the kill', async () => {
+    const t = await setup()
+    const chat = await startGroupChat(t, 'mai', '@Market research @Biz grill bot fixture:hold')
+    expect(t.team.getJob(chat)?.queueBots).toEqual(['b'])
+    expect((await t.call('POST', `/api/jobs/${chat}/kill`, { cookie: await t.as('ken') })).status).toBe(200)
+    expect(t.team.getJob(chat)?.queueBots).toEqual([])
+    await until(async () => (await allJobs(t)).some(job => job.threadRoot === chat && job.status === 'running') ? undefined : true, 'the stop to settle')
+    await Bun.sleep(300)
+    expect((await allJobs(t)).filter(job => job.threadRoot === chat && job.speaker === 'b')).toEqual([])
+  })
+})
+
+describe('askers', () => {
+  test('only the asker answers a permission card, and only the asker sees it', async () => {
+    const t = await setup()
+    await setAccess('biz', 'web', 'ask')
+    expect((await t.call('PUT', `/api/groups/${t.group}`, { cookie: await t.as('mai'), body: { people: ['u-4', 'u-5', 'u-1'] } })).status).toBe(200)
+    const chat = await startGroupChat(t, 'mai', '@Market research hi')
+    await until(async () => (await allJobs(t)).some(job => job.threadRoot === chat && job.status === 'running') ? undefined : true, 'the first turn')
+    expect((await t.call('POST', `/api/jobs/${chat}/reply`, { cookie: await t.as('ken'), body: { message: '@Biz grill bot fixture:web-permission' } })).status).toBe(202)
+    const card = await until(async () => {
+      const thread = (await (await t.call('GET', `/api/jobs/${chat}/thread`, { cookie: await t.as('ken') })).json()) as { messages: Array<{ kind: string; jobId: string; requestId: string }> }
+      return thread.messages.find(message => message.kind === 'permission')
+    }, 'the permission card')
+    expect(t.team.getJob(card.jobId)).toMatchObject({ speaker: 'b', said: { by: 'u-4' } })
+    const item = await until(async () => t.attention.list().find(entry => entry.kind === 'permission'), 'the attention item')
+    const group = await createGroupStore().get(t.group)
+    const seen = (userId: string) => attentionFor({ via: 'session', role: 'biz', userId, user: null, sessionId: null, turn: null, chatId: null }, [item], t.team.getJob, 'u-1', () => group).length
+    expect([seen('u-4'), seen('u-2'), seen('u-5')]).toEqual([1, 0, 0])
+    const aikos = ((await (await t.call('GET', '/api/attention', { cookie: await t.as('aiko') })).json()) as { items: Array<{ kind: string }> }).items
+    expect(aikos.filter(entry => entry.kind === 'permission')).toEqual([])
+    const body = { requestId: card.requestId, decision: 'allow_once' }
+    const mais = await t.call('POST', `/api/jobs/${card.jobId}/permission`, { cookie: await t.as('mai'), body })
+    expect({ status: mais.status, body: await mais.json() }).toEqual({ status: 403, body: { error: 'Only Ken can answer this.' } })
+    expect((await t.call('POST', `/api/jobs/${card.jobId}/permission`, { cookie: await t.as('aiko'), body })).status).toBe(403)
+    expect((await t.call('POST', `/api/jobs/${card.jobId}/permission`, { cookie: await t.as('ken'), body })).status).toBe(200)
+  })
+
+  test('removing a person stops only what they asked', async () => {
+    const t = await setup()
+    const chat = await startGroupChat(t, 'mai', '@Market research hi')
+    await until(async () => (await allJobs(t)).some(job => job.threadRoot === chat && job.status === 'running') ? undefined : true, 'the first turn')
+    expect((await t.call('POST', `/api/jobs/${chat}/reply`, { cookie: await t.as('ken'), body: { message: '@Market research @Biz grill bot fixture:hold' } })).status).toBe(202)
+    const kens = await until(async () => (await allJobs(t)).find(job => job.threadRoot === chat && job.said?.by === 'u-4' && job.status === 'running'), "Ken's turn")
+    await spawned(t, kens.id)
+    expect(t.team.getJob(chat)?.queueBots).toEqual(['b'])
+    await t.call('POST', `/api/jobs/${chat}/reply`, { cookie: await t.as('lena'), body: { message: 'lena asks' } })
+    await t.call('POST', `/api/jobs/${chat}/reply`, { cookie: await t.as('ken'), body: { message: 'ken asks again' } })
+    expect((await t.call('DELETE', '/api/users/u-4', { bearer: t.bearer })).status).toBe(200)
+    expect(t.team.getJob(kens.id)?.stoppedAt).toBeNumber()
+    expect(t.team.getJob(chat)?.queueBots).toEqual([])
+    const queued = ((await (await t.call('GET', `/api/jobs/${chat}/queue`, { bearer: t.bearer })).json()) as { items: Array<{ text: string }> }).items
+    expect(queued.map(item => item.text)).not.toContain('ken asks again')
+    await until(async () => (await allJobs(t)).some(job => job.threadRoot === chat && job.said?.text === 'lena asks') ? true : undefined, "Lena's message")
+    const turns = (await allJobs(t)).filter(job => job.threadRoot === chat)
+    expect(turns.filter(job => job.said?.text === 'ken asks again' || job.speaker === 'b')).toEqual([])
+  })
+})

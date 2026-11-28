@@ -129,7 +129,9 @@ async function admit(context: GuardContext, method: string): Promise<void | Refu
 async function admitTurn(context: GuardContext, team: Team, turn: TurnPrincipal, route: string, method: string, peer: string | null): Promise<void | Refusal> {
   if (proxied(context.request) || !localRequestAllowed(context.request, peer)) return refuse(context, 403, LOCAL_ONLY)
   const userId = turn.userId ?? team.mode().firstAdmin
-  const role = await team.ownerRole(userId ?? undefined)
+  const groupRole = await team.groupRoleOf(turn.chatId)
+  if (groupRole === 'gone') return refuse(context, 401, TURN_TOKEN_INVALID)
+  const role = groupRole ?? await team.ownerRole(userId ?? undefined)
   if (typeof role !== 'string') return refuse(context, 409, role.refused)
   if (role !== 'admin' && !allowMemberTurn(route, method)) return refuse(context, 403, ADMINS_ONLY, 'role')
   principals.set(context.request, principal('turn', role, userId, { turn: turn.turn, chatId: turn.chatId }))

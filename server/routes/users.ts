@@ -3,14 +3,15 @@ import { Elysia } from 'elysia'
 import { auditAuth, type AuthEvent } from '../audit-log'
 import { CHANGE_UNCONFIRMED, ChangeUnconfirmed, ENTER_A_NAME, PluginDown, Refused, isPersonName, type PublicUser } from '../auth-plugin'
 import type { BotAsks } from '../bot-asks'
+import type { ChatQueue } from '../chat-queue'
 import { ROLES, botUsableBy, createBotStore, type Bot, type Role } from '../bots'
 import { gate, principalOf } from '../gate'
-import { hiddenThread, type JobManager } from '../jobs'
+import { hiddenThread, type JobManager, type JobRecord } from '../jobs'
 import { closeUser, revokeTerminal } from '../live-connections'
 import { botOwnerOf, jobOwnership, ownerOf } from '../ownership'
 import type { Team } from '../team'
 import type { TerminalRegistry } from '../terminals'
-import { threadRootOf } from '../threads'
+import { groupAsker, groupRootOf, threadRootOf } from '../threads'
 import { mayOpenTerminal, readPolicy } from '../tool-policy'
 import { clearResetUnconfirmed, confirmRemovedUser, forgetRemovedUser, markResetUnconfirmed, readRemovedUsers, readUnconfirmedResets, recordRemovedUser } from '../removed-users'
 import { PEOPLE_LOCKED, turnPrincipal } from '../turn-tokens'
@@ -26,9 +27,10 @@ const MAX_PASSWORD = 200
 export { readRemovedUsers, recordRemovedUser, USERS_REMOVED_FILE, type RemovedUser } from '../removed-users'
 
 export type UsersDeps = {
-  manager: Pick<JobManager, 'listJobs' | 'getJob' | 'killJob'>
+  manager: Pick<JobManager, 'listJobs' | 'getJob' | 'killJob' | 'updateJob'>
   registry: Pick<TerminalRegistry, 'list' | 'remove'>
   asks?: Pick<BotAsks, 'endAsksTo'>
+  queue?: Pick<ChatQueue, 'list' | 'remove'>
 }
 
 type Set = { status?: number | string }
@@ -53,6 +55,19 @@ export function usersRoutes(team: Team, deps: UsersDeps) {
     }
   }
 
+  function answersTo(job: JobRecord): string | null {
+    const head = groupRootOf(job, deps.manager.getJob)
+    return head === undefined ? jobOwnership(deps.manager.getJob, job, null).owner : groupAsker(job, head, deps.manager.getJob)
+  }
+
+  async function endTurnsOf(userId: string): Promise<void> {
+    const jobs = deps.manager.listJobs()
+    const groupRoots = jobs.filter(job => job.group !== undefined && threadRootOf(job) === job.id)
+    for (const root of groupRoots) if (root.groupAsk?.by === userId && (root.queueBots?.length ?? 0) > 0) await deps.manager.updateJob(root.id, { queueBots: [] })
+    for (const root of groupRoots) for (const item of deps.queue?.list(root.id) ?? []) if (item.by === userId) await deps.queue?.remove(root.id, item.id)
+    await Promise.all(jobs.filter(job => job.status === 'running' && answersTo(job) === userId).map(job => deps.manager.killJob(job.id)))
+  }
+
   async function signOutEverywhere(userId: string, why: string, actor: string): Promise<void> {
     team.users.drop(userId)
     closeUser(userId)
@@ -61,7 +76,7 @@ export function usersRoutes(team: Team, deps: UsersDeps) {
   }
 
   const stopTurnsOf = (userId: string) => Promise.all(deps.manager.listJobs()
-    .filter(job => job.status === 'running' && jobOwnership(deps.manager.getJob, job, null).owner === userId)
+    .filter(job => job.status === 'running' && groupRootOf(job, deps.manager.getJob) === undefined && jobOwnership(deps.manager.getJob, job, null).owner === userId)
     .map(job => deps.manager.killJob(job.id)))
 
   async function afterRoleChange(userId: string, role: Role): Promise<void> {
@@ -75,7 +90,7 @@ export function usersRoutes(team: Team, deps: UsersDeps) {
     const steps = [
       () => signOutEverywhere(userId, 'removed', actor),
       async () => endTerminalsOf(userId),
-      () => stopTurnsOf(userId),
+      () => endTurnsOf(userId),
     ]
     for (const step of steps) await step().catch((error: unknown) => console.error(`Ending ${userId}'s access failed`, error))
   }
