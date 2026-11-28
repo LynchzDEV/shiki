@@ -1,5 +1,5 @@
 export type SeenRequest = { url: string; method: string; headers: Record<string, string>; body: string }
-export type FakeAnswer = { status?: number; body?: unknown; text?: string }
+export type FakeAnswer = { status?: number; body?: unknown; text?: string; headers?: Record<string, string> }
 
 export function fakeFetch(answer: (request: SeenRequest) => FakeAnswer | Promise<FakeAnswer>) {
   const requests: SeenRequest[] = []
@@ -13,7 +13,7 @@ export function fakeFetch(answer: (request: SeenRequest) => FakeAnswer | Promise
     requests.push(request)
     const reply = await answer(request)
     const text = reply.text ?? JSON.stringify(reply.body ?? {})
-    return new Response(text, { status: reply.status ?? 200, headers: { 'content-type': reply.text === undefined ? 'application/json' : 'text/plain' } })
+    return new Response(text, { status: reply.status ?? 200, headers: { 'content-type': reply.text === undefined ? 'application/json' : 'text/plain', ...reply.headers } })
   }) as typeof globalThis.fetch
   return { fetch: impl, requests }
 }

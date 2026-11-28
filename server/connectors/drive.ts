@@ -1,5 +1,5 @@
 import { fenceAttr } from '../fence'
-import { ConnectorSignedOut, INPUTS, externalText } from './catalog'
+import { ConnectorSignedOut, INPUTS, externalText, throwIfRateLimited } from './catalog'
 import type { PendingSignIn } from './oauth'
 import type { DriveRecord } from './token-store'
 
@@ -42,6 +42,7 @@ export function driveSignInUrl(input: { clientId: string; port: number; state: s
 
 async function bearerJson(url: string, token: string, deps: Deps): Promise<unknown> {
   const response = await deps.fetch(url, { headers: { authorization: `Bearer ${token}` } })
+  throwIfRateLimited('Google Drive', response)
   if (!response.ok) throw new DriveRefused(response.status)
   return response.json()
 }
@@ -97,6 +98,7 @@ function searchQuery(query: string): string {
 
 async function readText(url: string, token: string, deps: Deps, headers: Record<string, string> = {}): Promise<string> {
   const response = await deps.fetch(url, { headers: { authorization: `Bearer ${token}`, ...headers } })
+  throwIfRateLimited('Google Drive', response)
   if (!response.ok) throw new DriveRefused(response.status)
   return response.text()
 }

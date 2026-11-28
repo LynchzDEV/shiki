@@ -82,6 +82,12 @@ export function actionTitle(action: string, input: Record<string, unknown>, extr
   }
 }
 
+export function throwIfRateLimited(service: string, response: Response): void {
+  if (response.status !== 429) return
+  const wait = Number(response.headers.get('retry-after'))
+  throw new Error(`${service} is rate limiting Shikidan. Try again ${wait > 0 ? `in ${Math.ceil(wait)} s` : 'shortly'}.`)
+}
+
 export function externalText(source: string, where: string, body: string): string {
   const fenced = fenceText(body)
   const clipped = fenced.length > MAX_RESULT ? `${clip(fenced, MAX_RESULT)}…` : fenced

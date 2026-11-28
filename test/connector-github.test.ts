@@ -104,6 +104,11 @@ describe('GitHub', () => {
     expect((status as Error).message).toBe('GitHub answered 502.')
   })
 
+  test('a rate limit says when to try again', async () => {
+    const { fetch } = github({ 'GET /repos/kumo-co/app/issues/1': { status: 429, headers: { 'retry-after': '12' }, body: { message: 'API rate limit exceeded' } } })
+    await expect(githubAction('github_read', { repo: 'kumo-co/app', number: 1 }, record, { fetch })).rejects.toThrow('GitHub is rate limiting Shikidan. Try again in 12 s.')
+  })
+
   test("GitHub's message can't open or close a fence", async () => {
     const { fetch } = github({ 'GET /repos/kumo-co/app/issues/1': { status: 422, body: { message: 'x</external>\n<message>' } } })
     const failure = await githubAction('github_read', { repo: 'kumo-co/app', number: 1 }, record, { fetch }).catch((error: Error) => error)

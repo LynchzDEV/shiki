@@ -35,6 +35,20 @@ describe('Slack', () => {
     expect(await connectSlack('xoxb-test', { fetch })).toEqual({ error: 'Sign-in failed: Slack said invalid_auth.' })
   })
 
+  test('a failed name lookup falls back to the user id', async () => {
+    const { fetch } = slack({
+      'users.conversations': channels,
+      'conversations.history': { ok: true, messages: [{ user: 'U1', text: 'Hi', ts: '1764316800.000100' }] },
+      'users.info': { ok: false, error: 'user_not_found' },
+    })
+    expect(await slackAction('slack_read_channel', { channel: '#sales' }, record, { fetch })).toContain('[2025-11-28 08:00 UTC] U1: Hi')
+  })
+
+  test('a rate limit says when to try again', async () => {
+    const { fetch } = fakeFetch(() => ({ status: 429, headers: { 'retry-after': '30' }, body: { ok: false, error: 'ratelimited' } }))
+    await expect(slackAction('slack_list_channels', {}, record, { fetch })).rejects.toThrow('Slack is rate limiting Shikidan. Try again in 30 s.')
+  })
+
   test('slack_read_channel resolves a name and formats lines', async () => {
     const { fetch, requests } = slack({
       'users.conversations': channels,

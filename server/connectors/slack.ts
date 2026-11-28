@@ -1,5 +1,5 @@
 import { fenceAttr } from '../fence'
-import { ConnectorSignedOut, INPUTS, channelName, externalText } from './catalog'
+import { ConnectorSignedOut, INPUTS, channelName, externalText, throwIfRateLimited } from './catalog'
 import type { SlackRecord } from './token-store'
 
 type Deps = { fetch: typeof fetch }
@@ -24,6 +24,7 @@ async function slackBody(token: string, method: string, deps: Deps, params: Reco
   const response = await deps.fetch(url, post === undefined
     ? { headers: { authorization: `Bearer ${token}` } }
     : { method: 'POST', headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json; charset=utf-8' }, body: JSON.stringify(post) })
+  throwIfRateLimited('Slack', response)
   if (!response.ok) throw new Error(`Slack answered ${response.status}.`)
   return await response.json() as SlackBody
 }
@@ -69,6 +70,9 @@ async function messageLines(record: SlackRecord, messages: Message[], deps: Deps
       names.set(user, slackCall(record.token, 'users.info', deps, { user }).then(body => {
         const info = body.user as { real_name?: string; name?: string } | undefined
         return info?.real_name || info?.name || user
+      }, (error: unknown) => {
+        if (error instanceof ConnectorSignedOut) throw error
+        return user
       }))
     }
     return names.get(user)!

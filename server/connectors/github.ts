@@ -1,5 +1,5 @@
 import { fenceAttr } from '../fence'
-import { ConnectorSignedOut, INPUTS, externalText } from './catalog'
+import { ConnectorSignedOut, INPUTS, externalText, throwIfRateLimited } from './catalog'
 import type { GitHubRecord } from './token-store'
 
 type Deps = { fetch: typeof fetch }
@@ -20,6 +20,7 @@ async function githubFetch(token: string, path: string, deps: Deps, post?: unkno
   const response = await deps.fetch(`${API}${path}`, post === undefined ? { headers } : { method: 'POST', headers: { ...headers, 'content-type': 'application/json' }, body: JSON.stringify(post) })
   const body = await response.json().catch(() => null) as { message?: unknown } | null
   if (response.ok) return body
+  throwIfRateLimited('GitHub', response)
   const said = typeof body?.message === 'string' ? `GitHub said ${fenceAttr(body.message)}.` : `GitHub answered ${response.status}.`
   throw new GitHubError(response.status, said)
 }

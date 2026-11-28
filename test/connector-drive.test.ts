@@ -192,6 +192,11 @@ describe('Drive actions', () => {
     await expect(driveAction('drive_search', { query: 'a' }, record, { fetch: revoked.fetch, now: () => NOW })).rejects.toBeInstanceOf(ConnectorSignedOut)
   })
 
+  test('a rate limit says when to try again', async () => {
+    const { fetch } = google({ 'GET www.googleapis.com/drive/v3/files': { status: 429, headers: { 'retry-after': 'Wed, 21 Oct 2026 07:28:00 GMT' }, body: {} } })
+    await expect(driveAction('drive_search', { query: 'a' }, record, { fetch, now: () => NOW })).rejects.toThrow('Google Drive is rate limiting Shikidan. Try again shortly.')
+  })
+
   test('a bad file id never reaches Drive', async () => {
     const { fetch, requests } = google({})
     const stale = { ...record, expiresAt: 0 }
