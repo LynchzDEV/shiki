@@ -57,12 +57,21 @@ export function canEditGroup(principal: Principal, group: Group, ownerGone: bool
 export const canDeleteGroupChat = canEditGroup
 
 export function canReadChat(principal: Principal, root: JobRecord, group: Group | null): boolean {
-  if (group === null) return canRead(principal, ownerOf(root, firstAdminNow()))
-  return principal.via === 'open' || (roleFits(principal, group) && (principal.role === 'admin' || ownerOf(root, firstAdminNow()) === principal.userId || inGroup(principal, group)))
+  if (root.group === undefined) return canRead(principal, ownerOf(root, firstAdminNow()))
+  if (principal.via === 'open' || principal.role === 'admin') return true
+  return group !== null && roleFits(principal, group) && (ownerOf(root, firstAdminNow()) === principal.userId || inGroup(principal, group))
 }
 
 export function canWriteChat(principal: Principal, root: JobRecord, group: Group | null): boolean {
-  return group === null ? canWrite(principal, ownerOf(root, firstAdminNow())) : canUseGroup(principal, group)
+  if (root.group === undefined) return canWrite(principal, ownerOf(root, firstAdminNow()))
+  return group !== null && canUseGroup(principal, group)
+}
+
+export function memberReadsJob(principal: Principal, job: JobRecord, getJob: GetJob, groupOf: (id: string) => Group | null, firstAdmin = firstAdminNow()): boolean {
+  const head = groupRootOf(job, getJob)
+  if (head !== undefined) return canReadChat(principal, head, groupOf(head.group!))
+  const { isChat, owner } = jobOwnership(getJob, job, firstAdmin)
+  return isChat && owner === principal.userId
 }
 
 export function canStopGroupChat(principal: Principal, group: Group): boolean {
@@ -132,9 +141,9 @@ export function attentionFor(principal: Principal, items: readonly AttentionItem
   return items.filter(item => {
     const chat = item.chatId === null ? undefined : getJob(item.chatId)
     if (chat === undefined || chat.purpose !== 'chat') return !isMember(principal)
-    const group = chat.group === undefined ? null : groupOf(chat.group)
-    if (group === null) return ownerOf(chat, firstAdmin) === principal.userId
-    if (!canUseGroup(principal, group)) return false
+    if (chat.group === undefined) return ownerOf(chat, firstAdmin) === principal.userId
+    const group = groupOf(chat.group)
+    if (group === null || !canUseGroup(principal, group)) return false
     const job = item.kind === 'permission' && item.jobId !== null ? getJob(item.jobId) : undefined
     const asker = job === undefined ? null : groupAsker(job, chat, getJob)
     return asker === null || asker === principal.userId

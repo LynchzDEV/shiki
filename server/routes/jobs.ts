@@ -6,7 +6,7 @@ import { join, resolve } from 'node:path'
 import { Elysia } from 'elysia'
 
 import { ADMINS_ONLY, gate, principalOf, type Principal } from '../gate'
-import { CHAT_OWNER_ONLY, GROUP_NO_AGENTS, GROUP_PEOPLE_ONLY, botOwnerOf, canDeleteGroupChat, canRead, canReadChat, canStopGroupChat, canUseGroup, canWrite, canWriteChat, firstAdminNow, firstNameOf, groupOwnerGone, groupPeople, isMember, jobOwnership, onlyOwnerCanReply, onlyOwnerChangesGroup, ownerOf, recentsKey, type JobOwnership } from '../ownership'
+import { CHAT_OWNER_ONLY, GROUP_NO_AGENTS, GROUP_PEOPLE_ONLY, botOwnerOf, canDeleteGroupChat, canRead, canReadChat, canStopGroupChat, canUseGroup, canWrite, canWriteChat, firstAdminNow, firstNameOf, groupOwnerGone, groupPeople, isMember, jobOwnership, memberReadsJob, onlyOwnerCanReply, onlyOwnerChangesGroup, ownerOf, recentsKey, type JobOwnership } from '../ownership'
 import { createGroupStore, type Group, type GroupStore } from '../groups'
 import { groupCast, lastSpeaker, NO_BOT_AWAKE } from '../group-flush'
 import { speakersFor } from '../group-route'
@@ -461,12 +461,17 @@ const chatOwnership = (manager: JobManager, job: JobRecord): JobOwnership => job
 
 type AccessContext = { params?: Record<string, string | undefined>; request: Request; route: string; set: { status?: number | string }; body?: unknown }
 
-async function groupAccess(principal: Principal, job: JobRecord, head: JobRecord, group: Group, key: string, body: unknown, set: AccessContext['set'], getJob: (id: string) => JobRecord | undefined): Promise<{ error: string } | undefined> {
+async function groupAccess(principal: Principal, job: JobRecord, head: JobRecord, group: Group | null, key: string, body: unknown, set: AccessContext['set'], getJob: (id: string) => JobRecord | undefined): Promise<{ error: string } | undefined> {
   const writing = CHAT_WRITES.has(key)
+  if (group === null && writing) {
+    set.status = 409
+    return { error: GROUP_REMOVED }
+  }
   if (!canReadChat(principal, head, group)) {
     set.status = writing ? 403 : 404
     return { error: writing ? GROUP_PEOPLE_ONLY : 'job not found' }
   }
+  if (group === null) return
   if (key === 'POST /api/jobs/:id/kill' && !canStopGroupChat(principal, group)) {
     set.status = 403
     return { error: GROUP_PEOPLE_ONLY }
@@ -495,8 +500,7 @@ function chatAccess(manager: JobManager, groups: GroupStore) {
     const principal = principalOf(request)
     if (job === undefined || principal.via === 'open') return
     const head = groupRootOf(job, manager.getJob)
-    const group = head === undefined ? null : await groups.get(head.group!)
-    if (head !== undefined && group !== null) return groupAccess(principal, job, head, group, `${request.method} ${route}`, body, set, manager.getJob)
+    if (head !== undefined) return groupAccess(principal, job, head, await groups.get(head.group!), `${request.method} ${route}`, body, set, manager.getJob)
     const { isChat, inChat, owner } = chatOwnership(manager, job)
     if (isMember(principal) && (!isChat || !canRead(principal, owner))) {
       set.status = 404
@@ -659,12 +663,7 @@ export function jobsRoutes(manager: JobManager, resolver: EngineResolver, option
       const principal = principalOf(request)
       const owned = manager.listJobs().map((job) => ({ job, ...chatOwnership(manager, job) }))
       const groupMap = isMember(principal) ? new Map((await groups.list()).map(group => [group.id, group])) : new Map<string, Group>()
-      const readsGroupChat = (job: JobRecord): boolean => {
-        const head = groupRootOf(job, manager.getJob)
-        const group = head === undefined ? undefined : groupMap.get(head.group!)
-        return head !== undefined && group !== undefined && canReadChat(principal, head, group)
-      }
-      const readable = isMember(principal) ? owned.filter(({ job, isChat, owner }) => isChat && (owner === principal.userId || readsGroupChat(job))) : owned
+      const readable = isMember(principal) ? owned.filter(({ job }) => memberReadsJob(principal, job, manager.getJob, id => groupMap.get(id) ?? null)) : owned
       const visible = readable.filter(({ job }) => !hiddenThread(job) || job.threadRoot === chat || job.chatId === chat)
       const listed = chat === null ? visible : visible.filter(({ job }) => job.chatId === chat || job.threadRoot === chat)
       const redact = await activityRedactor()

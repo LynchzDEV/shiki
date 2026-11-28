@@ -4,11 +4,11 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
 import { createAttentionStore, type AttentionStore } from '../server/attention'
-import { createGroupStore } from '../server/groups'
-import { attentionFor, pingsServerOwner } from '../server/ownership'
+import { createGroupStore, type Group } from '../server/groups'
+import { attentionFor, memberReadsJob, pingsServerOwner } from '../server/ownership'
 
 import { createBotStore, type Bot } from '../server/bots'
-import { gate, principalOf } from '../server/gate'
+import { gate, principalOf, type Principal } from '../server/gate'
 import type { JobRecord } from '../server/jobs'
 import { readApiToken } from '../server/secrets'
 import { setAccess } from '../server/tool-policy'
@@ -138,6 +138,61 @@ describe('job write routes', () => {
     expect((await t.call('PATCH', `/api/jobs/${chat}`, { cookie: await t.as('mai'), body: { pinned: true, ...forged } })).status).toBe(403)
     expect((await t.call('PATCH', `/api/jobs/${chat}`, { cookie: await t.as('aiko'), body: { pinned: true, ...forged } })).status).toBe(200)
     expect(t.team.getJob(chat)).toMatchObject({ pinned: true, groupAsk: before.groupAsk, queueBots: ['b'] })
+  })
+})
+
+async function settled(t: Setup, chat: string): Promise<void> {
+  await until(async () => {
+    const queue = ((await (await t.call('GET', `/api/jobs/${chat}/queue`, { bearer: t.bearer })).json()) as { items: unknown[] }).items
+    const busy = (await allJobs(t)).some(job => job.threadRoot === chat && job.status === 'running') || queue.length > 0 || (t.team.getJob(chat)?.queueBots?.length ?? 0) > 0
+    return busy ? undefined : true
+  }, `${chat} to settle`)
+}
+
+describe('role isolation', () => {
+  test('a root owner moved out of the group role reads nothing of the group chat', async () => {
+    const t = await setup()
+    const opened = await t.call('POST', `/api/groups/${t.group}/chats`, { cookie: await t.as('lena'), body: { message: '@Market research lena opens' } })
+    const chat = ((await opened.json()) as { chat: string }).chat
+    await settled(t, chat)
+    const lena = await t.as('lena')
+    expect((await t.call('PUT', '/api/users/u-5/role', { bearer: t.bearer, body: { role: 'dev' } })).status).toBe(200)
+    expect((await t.call('POST', `/api/jobs/${chat}/reply`, { cookie: await t.as('ken'), body: { message: 'KEN SECRET BIZ PLAN' } })).status).toBe(202)
+    await settled(t, chat)
+    const history = await t.call('GET', '/api/history', { cookie: lena })
+    expect(history.status).toBe(200)
+    const historyText = await history.text()
+    expect(historyText).not.toContain(chat)
+    expect(historyText).not.toContain('KEN SECRET BIZ PLAN')
+    const jobs = await t.call('GET', '/api/jobs', { cookie: lena })
+    expect(jobs.status).toBe(200)
+    const jobsText = await jobs.text()
+    expect(jobsText).not.toContain(chat)
+    expect(jobsText).not.toContain('KEN SECRET BIZ PLAN')
+    expect((await t.call('GET', `/api/jobs?chat=${chat}`, { cookie: lena })).status).toBe(200)
+    expect(await (await t.call('GET', `/api/jobs?chat=${chat}`, { cookie: lena })).json()).toEqual({ jobs: [] })
+    expect((await t.call('GET', `/api/bots/asks?chat=${chat}`, { cookie: lena })).status).toBe(404)
+    expect((await t.call('GET', `/api/chat/files?root=${chat}`, { cookie: lena })).status).toBe(403)
+    expect((await t.call('GET', `/api/jobs/${chat}/stream`, { cookie: lena })).status).toBe(404)
+    expect((await t.call('GET', `/api/jobs/${chat}/thread`, { cookie: lena })).status).toBe(404)
+    expect((await t.call('POST', `/api/bots/ask`, { cookie: lena, body: { chat, bot: 's', question: 'peek' } })).status).toBe(403)
+    expect(await (await t.call('GET', `/api/jobs/${chat}/thread`, { cookie: await t.as('ken') })).text()).toContain('KEN SECRET BIZ PLAN')
+  }, 30_000)
+})
+
+describe('member job lists', () => {
+  test('ask threads inside a group chat follow the group rule, not the ask root owner', async () => {
+    const t = await setup()
+    const group = (await createGroupStore().get(t.group))!
+    const record = (fields: Partial<JobRecord>) => ({ purpose: 'chat', status: 'done', ...fields }) as JobRecord
+    const jobs = [record({ id: 'r', threadRoot: 'r', owner: 'u-5', group: t.group }), record({ id: 'a', threadRoot: 'a', owner: 'u-5', askChat: 'r', askTurn: 'r' }), record({ id: 'a2', threadRoot: 'a' })]
+    const getJob = (id: string) => jobs.find(job => job.id === id)
+    const person = (userId: string, role: 'biz' | 'dev') => ({ via: 'session', userId, role, sessionId: 's' }) as Principal
+    const reads = (principal: Principal, groupOf: (id: string) => Group | null = () => group) => jobs.map(job => memberReadsJob(principal, job, getJob, groupOf))
+    expect(reads(person('u-5', 'biz'))).toEqual([true, true, true])
+    expect(reads(person('u-5', 'dev'))).toEqual([false, false, false])
+    expect(reads(person('u-3', 'biz'))).toEqual([false, false, false])
+    expect(reads(person('u-5', 'biz'), () => null)).toEqual([false, false, false])
   })
 })
 

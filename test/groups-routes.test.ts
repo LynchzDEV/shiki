@@ -318,7 +318,7 @@ describe('group routes', () => {
     expect((await t.call('DELETE', `/api/groups/${id}`, { cookie: await t.as('mai') })).status).toBe(200)
     expect(await json(await t.call('POST', `/api/jobs/${chat}/reply`, { cookie: await t.as('mai'), body: { message: 'still there?' } })))
       .toEqual({ status: 409, body: { error: 'This group was removed. You can read this chat but not continue it.' } })
-    expect((await t.call('GET', `/api/jobs/${chat}/thread`, { cookie: await t.as('mai') })).status).toBe(200)
+    expect((await t.call('GET', `/api/jobs/${chat}/thread`, { cookie: await t.as('aiko') })).status).toBe(200)
   })
 
   test('a group chat refuses agents and workflows', async () => {

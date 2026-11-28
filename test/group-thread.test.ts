@@ -111,7 +111,7 @@ describe('thread payload', () => {
     const t = await setup()
     const chat = await openChat(t, '@Biz grill bot hi')
     expect((await t.call('DELETE', `/api/groups/${t.group}`, { cookie: await t.as('mai') })).status).toBe(200)
-    const thread = await threadOf(t, chat)
+    const thread = await threadOf(t, chat, 'aiko')
     expect(thread.group).toMatchObject({ id: t.group, name: 'Removed group', removed: true, people: [], speakers: { [chat]: 'b' } })
     expect((thread.group!.bots as Array<{ id: string }>).map(bot => bot.id)).toEqual(['b'])
   })

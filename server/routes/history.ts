@@ -9,8 +9,7 @@ import { askingByChat } from '../bot-asks'
 import { createQuotaCache } from '../quota'
 import type { TerminalRegistry } from '../terminals'
 import { listUserSessions } from '../transcripts'
-import { attentionFor, canReadChat, firstAdminNow, isMember, jobOwnership, ownerOf } from '../ownership'
-import { threadRootOf } from '../threads'
+import { attentionFor, firstAdminNow, isMember, memberReadsJob, ownerOf } from '../ownership'
 import { mayOpenTerminal, readPolicy } from '../tool-policy'
 
 const SESSION_WINDOW_MS = 30 * 24 * 60 * 60 * 1000
@@ -30,8 +29,7 @@ function waitingChats(principal: Principal, items: readonly AttentionItem[], get
   return new Set(items.flatMap(item => {
     if (item.kind !== 'permission' || item.chatId === null) return []
     const chat = getJob(item.chatId)
-    const inGroup = chat?.group !== undefined && groups.has(chat.group)
-    return !inGroup || attentionFor(principal, [item], getJob, firstAdmin, id => groups.get(id) ?? null).length > 0 ? [item.chatId] : []
+    return chat?.group === undefined || attentionFor(principal, [item], getJob, firstAdmin, id => groups.get(id) ?? null).length > 0 ? [item.chatId] : []
   }))
 }
 
@@ -58,15 +56,7 @@ export function historyRoutes(deps: HistoryDeps) {
         return { items: owned(buildHistory({ jobs: jobs.filter((job) => !hiddenThread(job)), terminals: deps.registry.list(), ended: deps.registry.ended(), sessions, waiting, asking: askingByChat(jobs), groups })) }
       }
       const mine = (record: { owner?: string }) => ownerOf(record, firstAdmin) === principal.userId
-      const readsGroupChat = (job: JobRecord): boolean => {
-        const root = getJob(threadRootOf(job))
-        const group = root?.group === undefined ? undefined : groupMap.get(root.group)
-        return root !== undefined && group !== undefined && canReadChat(principal, root, group)
-      }
-      const ownChats = jobs.filter((job) => {
-        const { isChat, owner } = jobOwnership(getJob, job, firstAdmin)
-        return !hiddenThread(job) && isChat && (owner === principal.userId || readsGroupChat(job))
-      })
+      const ownChats = jobs.filter(job => !hiddenThread(job) && memberReadsJob(principal, job, getJob, id => groupMap.get(id) ?? null, firstAdmin))
       const terminalsAllowed = mayOpenTerminal(principal.role, await readPolicy())
       const terminals = terminalsAllowed ? deps.registry.list().filter(mine) : []
       const ended = terminalsAllowed ? deps.registry.ended().filter(mine) : []

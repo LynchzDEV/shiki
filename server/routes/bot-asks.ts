@@ -2,27 +2,23 @@ import { Elysia } from 'elysia'
 
 import { gate, principalOf } from '../gate'
 import type { BotAsks } from '../bot-asks'
-import { hiddenThread, type JobManager } from '../jobs'
+import { hiddenThread, type JobManager, type JobRecord } from '../jobs'
 import type { GroupStore } from '../groups'
-import { canReadChat, canWrite, firstAdminNow, isMember, onlyOwnerCanReply, ownerOf } from '../ownership'
+import { GROUP_PEOPLE_ONLY, canReadChat, canWriteChat, firstAdminNow, isMember, onlyOwnerCanReply, ownerOf } from '../ownership'
 import { turnPrincipal } from '../turn-tokens'
 
 const TURN_CANT_ASK = "This turn can't ask other bots."
 const ASK_NOT_FOUND = 'ask not found'
 
 export function botAsksRoutes(manager: JobManager, asks: BotAsks, groups?: Pick<GroupStore, 'get'>): Elysia {
-  const chatOwner = (chatId: string): string | null => {
-    const root = manager.getJob(chatId)
-    return root === undefined ? null : ownerOf(root, firstAdminNow())
-  }
+  const groupOf = async (root: JobRecord) => root.group === undefined ? null : await groups?.get(root.group) ?? null
   const mayReadAsksOf = async (request: Request, chatId: string | undefined): Promise<boolean> => {
     const principal = principalOf(request)
     if (!isMember(principal)) return true
     if (chatId === undefined) return false
     if (principal.via === 'turn') return principal.chatId === chatId
     const root = manager.getJob(chatId)
-    const group = root?.group === undefined ? null : await groups?.get(root.group) ?? null
-    return root !== undefined && canReadChat(principal, root, group)
+    return root !== undefined && canReadChat(principal, root, await groupOf(root))
   }
   return new Elysia()
     .onBeforeHandle(gate)
@@ -41,8 +37,8 @@ export function botAsksRoutes(manager: JobManager, asks: BotAsks, groups?: Pick<
       } else {
         if (typeof payload.chat !== 'string' || payload.chat === '') { set.status = 400; return { error: 'Send chat with the chat id.' } }
         chatId = payload.chat
-        const owner = chatOwner(chatId)
-        if (manager.getJob(chatId) !== undefined && principalOf(request).via !== 'open' && !canWrite(principalOf(request), owner)) { set.status = 403; return { error: await onlyOwnerCanReply(owner) } }
+        const root = manager.getJob(chatId)
+        if (root !== undefined && !canWriteChat(principalOf(request), root, await groupOf(root))) { set.status = 403; return { error: root.group === undefined ? await onlyOwnerCanReply(ownerOf(root, firstAdminNow())) : GROUP_PEOPLE_ONLY } }
       }
       const result = await asks.startAsk({ chatId, askTurn, targetId: payload.bot, question: payload.question })
       if (!result.ok) { set.status = result.status; return { error: result.error } }
