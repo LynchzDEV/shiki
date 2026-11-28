@@ -275,7 +275,7 @@ resumable. Product intent is in `docs/decisions/system-chat.md`; this section is
   through an agent (no direct-edit toggle exists for Codex); other engines get a rule permitting or
   forbidding direct file writes (including via shell) based on the chat's `edit` flag, scoped to the
   chosen project.
-- **Compaction**: chat turns compact at 400k tokens (`BOT_CHAT_COMPACT_TOKENS` in `jobs-engine-iface.ts`): Claude and GLM turns get `CLAUDE_CODE_AUTO_COMPACT_WINDOW=400000`, which Claude Code caps at the model's own window, and Codex turns get `-c model_auto_compact_token_limit=400000`. Worker jobs, reviews and terminals keep the engine default.
+- **Compaction**: Claude and GLM chat turns compact at 400k tokens (`BOT_CHAT_COMPACT_TOKENS` in `jobs-engine-iface.ts`) through `CLAUDE_CODE_AUTO_COMPACT_WINDOW=400000`, which Claude Code caps at the model's own window. Codex chat turns keep Codex's own default, which compacts before its window is full; a higher limit isn't proven to be capped. Worker jobs, reviews and terminals keep the engine default.
 - **Shared memory** (`projectMemory` in `server/chat-reports.ts`): up to 8 other chat roots and 8
   other non-chat jobs in the same project (excluding the current chat), each summarized to one line
   (title/relative day/last text, or agent label+status), fed into `coreRules` on job creation
