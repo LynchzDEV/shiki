@@ -10,6 +10,7 @@ import { closeUser } from '../server/live-connections'
 import { createQueueStore } from '../server/queue-store'
 import { queueRoutes } from '../server/routes/queue'
 import { CLOSE_SIGNED_OUT } from '../server/routes/terminals'
+import { turnToken } from '../server/turn-tokens'
 import { closeTeamApps, teamApp, type TeamApp } from './support/team-app'
 
 afterEach(closeTeamApps)
@@ -120,8 +121,8 @@ describe('team mode on: every entry point is gated', () => {
 describe('the terminal socket in team mode', () => {
   type Socket = { opened: Promise<void>; closed: Promise<number> }
 
-  function openSocket(port: number, id: string, cookie: string): Socket {
-    const socket = new WebSocket(`ws://127.0.0.1:${port}/ws/terminal/${id}`, { headers: { host: `127.0.0.1:${port}`, origin: `http://127.0.0.1:${port}`, cookie } } as unknown as string[])
+  function openSocket(port: number, id: string, cookie: string, authorization?: string): Socket {
+    const socket = new WebSocket(`ws://127.0.0.1:${port}/ws/terminal/${id}`, { headers: { host: `127.0.0.1:${port}`, origin: `http://127.0.0.1:${port}`, cookie, ...(authorization === undefined ? {} : { authorization }) } } as unknown as string[])
     let resolveClosed: (code: number) => void = () => {}
     const closed = new Promise<number>(resolve => { resolveClosed = resolve })
     const opened = new Promise<void>((resolve, reject) => {
@@ -154,6 +155,21 @@ describe('the terminal socket in team mode', () => {
       await expect(openSocket(port, id, '').opened).rejects.toBeDefined()
       await openSocket(port, id, ravi).opened
     })
+  })
+
+  test("a turn token never attaches to a terminal, even in an admin's chat", async () => {
+    const team = await teamApp()
+    const aiko = await team.signIn('aiko@kumo.co', 'long-password-1')
+    const chat = await (await team.call('POST', '/api/jobs', { cookie: aiko, body: { purpose: 'chat', engine: 'claude', cwd: team.home, prompt: 'fixture:slow' } })).json() as { id: string }
+    try {
+      await withTerminal(team, { cookie: aiko }, async (port, id) => {
+        expect((await team.call('GET', '/api/auth/me', { bearer: turnToken(chat.id, team.bearer) })).status).toBe(200)
+        await expect(openSocket(port, id, '', `Bearer ${turnToken(chat.id, team.bearer)}`).opened).rejects.toBeDefined()
+        await openSocket(port, id, aiko).opened
+      })
+    } finally {
+      await team.call('POST', `/api/jobs/${chat.id}/kill`, { bearer: team.bearer })
+    }
   })
 
   test("a dev's socket closes with 4401 when they are closed", async () => {

@@ -242,6 +242,10 @@ function terminalSocket(registry: TerminalRegistry, roleOf: (request: Request) =
       const { request, set } = context
       const refused = await gateSocket(context as unknown as GuardContext)
       if (refused !== undefined) return refused
+      if (sentTurnToken(request)) {
+        set.status = 403
+        return TERMINALS_PEOPLE_ONLY
+      }
       if (!sameOrigin(request)) {
         set.status = 403
         return 'local access only'
