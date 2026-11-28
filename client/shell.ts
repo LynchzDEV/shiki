@@ -12,14 +12,16 @@ import { initBotConfig, leaveGuard } from './bot-config'
 import { initToolsAccess } from './tools-access'
 import { initAccountMenu } from './account-menu'
 import { ADMIN_SCREENS, FOR_ADMINS, adminLink, canOpenTerminal, isAdmin } from './viewer'
+import { initUsersScreen } from './users-screen'
 
 initBotPicker()
 initBotsScreen()
 initBotConfig()
 initToolsAccess()
+initUsersScreen()
 
 const $ = (id: string): HTMLElement => document.getElementById(id) as HTMLElement
-const screens = ['welcome', 'history', 'conversation', 'studio', 'plugin', 'marketplace', 'queue', 'queue-review', 'bots', 'bot-config', 'tools-access'] as const
+const screens = ['welcome', 'history', 'conversation', 'studio', 'plugin', 'marketplace', 'queue', 'queue-review', 'bots', 'bot-config', 'tools-access', 'users'] as const
 const agents = $('agents') as HTMLDialogElement
 const flow = $('flow')
 const message = $('message') as HTMLTextAreaElement
@@ -42,7 +44,7 @@ if (!isAdmin() && adminLink(new URL(location.href), canOpenTerminal())) {
   else addEventListener('load', forAdmins, { once: true })
 }
 
-const STUDIO_LAYOUT = new Set<string>(['plugin', 'marketplace', 'queue', 'queue-review', 'bots', 'bot-config', 'tools-access'])
+const STUDIO_LAYOUT = new Set<string>(['plugin', 'marketplace', 'queue', 'queue-review', 'bots', 'bot-config', 'tools-access', 'users'])
 const layoutOf = (name: (typeof screens)[number]): string => STUDIO_LAYOUT.has(name) ? 'studio' : name
 
 const leavingBotConfig = (retry: () => void): boolean => !$('bot-config').hidden && leaveGuard(retry)

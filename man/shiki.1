@@ -799,6 +799,9 @@ Add a person and print their temporary password once, or use the password read f
 .BI "shiki users role " "user role"
 Change a person's role. The owner stays admin and the last admin can't be demoted. The change reaches the person's browser and new chats at once; a chat turn that is already running keeps the tools of the role it started with until it ends.
 .TP
+.BI "shiki users impact " "user role"
+Show what changing a person's role would do before you change it: which of their own bots stop working because their preset isn't shared with the new role, and how many chats they keep. Changes nothing.
+.TP
 .BI "shiki users reset " user " \fR[\fB\-\-password\-stdin\fR]"
 Give a person a new password, generated and printed once or read from standard input, and sign them out everywhere.
 People change their own password in the browser, from Change password in the account menu; it keeps them signed in on that device and signs them out everywhere else.

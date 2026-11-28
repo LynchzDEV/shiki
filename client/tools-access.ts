@@ -2,6 +2,7 @@ import { plural, strings } from './bot-fields'
 import { icon, readFeed, spirit, tag, type PickerBot } from './bot-picker'
 import { readProjectList, type ProjectInfo } from './projects-dialog'
 import { PHONE_QUERY, getJson, putJson, readRecord, type ApiResult, type JsonRecord } from './shared'
+import { createUndoToast, type UndoToast } from './undo-toast'
 
 type Access = 'allowed' | 'ask' | 'off'
 type Member = 'biz' | 'po' | 'dev'
@@ -12,7 +13,6 @@ type Cell = { kind: 'always' } | { kind: 'locked'; why: string } | { kind: 'proj
 type Open = { role: Member; tool: string }
 type Status = 'loading' | 'ready' | 'failed'
 
-const UNDO_MS = 8000
 const NOT_YET = 'Not available yet.'
 const COULD_NOT_SAVE = 'Couldn’t save. Nothing changed.'
 const COULD_NOT_LOAD = 'Couldn’t load Tools and access.'
@@ -62,10 +62,7 @@ let open: Open | null = null
 let shownProjects: string[] = []
 let loading = 0
 let status: Status = 'loading'
-let undoTimer = 0
-let undoLeft = 0
-let undoStarted = 0
-const undoHolds = new Set<string>()
+let undo: UndoToast | null = null
 let writes: Promise<unknown> = Promise.resolve()
 let confirmed: (() => void) | null = null
 
@@ -411,40 +408,12 @@ async function save(at: Open, access: Access, before: Access | null): Promise<vo
   if (before !== null && status === 'ready') showUndo(at, access, before)
 }
 
-function hideUndo(): void {
-  clearTimeout(undoTimer)
-  undoHolds.clear()
-  $('ta-toast').hidden = true
-}
-
-function runUndoTimer(ms: number): void {
-  clearTimeout(undoTimer)
-  undoLeft = ms
-  undoStarted = Date.now()
-  if (undoHolds.size === 0) undoTimer = window.setTimeout(hideUndo, ms)
-}
-
-function holdUndo(reason: 'hover' | 'focus', held: boolean): void {
-  if ($('ta-toast').hidden) return
-  if (held && undoHolds.size === 0) {
-    clearTimeout(undoTimer)
-    undoLeft = Math.max(0, undoLeft - (Date.now() - undoStarted))
-  }
-  if (held) undoHolds.add(reason)
-  else if (undoHolds.delete(reason) && undoHolds.size === 0) runUndoTimer(undoLeft)
-}
-
 function showUndo(at: Open, access: Access, before: Access): void {
-  const toast = $('ta-toast')
-  toast.querySelector('span')!.textContent = `${toolOf(at.tool).name} set to ${STATE[access].label} for ${ROLE_NAME[at.role]}.`
-  toast.hidden = false
-  runUndoTimer(UNDO_MS)
-  toast.querySelector('button')!.onclick = () => {
-    hideUndo()
+  undo?.show(`${toolOf(at.tool).name} set to ${STATE[access].label} for ${ROLE_NAME[at.role]}.`, () => {
     focusCell(at)
     if (turnsOnTerminal(at, before)) confirmTerminal(at, () => void save(at, before, null))
     else void save(at, before, null)
-  }
+  })
 }
 
 async function pick(at: Open, access: Access): Promise<void> {
@@ -520,7 +489,7 @@ export function initToolsAccess(): void {
     const wanted = landing
     landing = null
     closeMenu(false)
-    hideUndo()
+    undo?.hide()
     if ((event as CustomEvent<string>).detail !== 'tools-access') { $('open-connectors').removeAttribute('aria-current'); return }
     tab = wanted ?? 'role'
     phoneRole = 'biz'
@@ -531,11 +500,7 @@ export function initToolsAccess(): void {
     const target = event.target as Element
     if (!target.closest('.ta-menu, #ta-sheet') && target.closest('[data-cell]') !== cellNode(open)) closeMenu(false)
   })
-  const toast = $('ta-toast')
-  toast.addEventListener('pointerenter', () => holdUndo('hover', true))
-  toast.addEventListener('pointerleave', () => holdUndo('hover', false))
-  toast.addEventListener('focusin', () => holdUndo('focus', true))
-  toast.addEventListener('focusout', () => holdUndo('focus', false))
+  undo = createUndoToast($('ta-toast'))
   sheet().addEventListener('click', (event) => { if (event.target === sheet()) closeMenu(true) })
   sheet().addEventListener('close', () => { if (open !== null) closeMenu(true) })
   phone.addEventListener('change', () => { closeMenu(false); if (!section().hidden) render() })

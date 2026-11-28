@@ -164,6 +164,18 @@ describe('shiki users', () => {
     expect(h.err()).toBe('Error: That person isn’t in the list.\n')
   })
 
+  test('users impact names the bots a role change stops', async () => {
+    const h = harness((call) => call.path === '/api/users/u-4/impact' ? Response.json({ stops: [{ id: 'scribe', name: 'Sprint scribe', preset: 'PO preset' }], chats: 6 }) : undefined)
+    expect(await main(['users', 'impact', 'tom.reyes@kumo.co', 'dev'], h.deps)).toBe(0)
+    expect(h.calls.find(call => call.path === '/api/users/u-4/impact')?.search).toBe('?role=dev')
+    expect(h.out()).toBe('Moving tom.reyes@kumo.co to dev: Sprint scribe (PO preset) stops working. Their 6 chats stay.\n')
+    const none = harness((call) => call.path === '/api/users/u-2/impact' ? Response.json({ stops: [], chats: 1 }) : undefined)
+    expect(await main(['users', 'impact', 'mai@kumo.co', 'po'], none.deps)).toBe(0)
+    expect(none.out()).toBe('Moving mai@kumo.co to po: no bots stop working. Their 1 chat stays.\n')
+    expect(none.calls.some(call => call.method !== 'GET')).toBe(false)
+    expect(await main(['users', 'impact', 'mai@kumo.co', 'boss'], harness().deps)).toBe(2)
+  })
+
   test('users reset prints the new password', async () => {
     const h = harness((call) => call.path === '/api/users/u-2/reset' ? Response.json({ user: { id: 'u-2', email: 'mai@kumo.co' }, password: 'cedar-lamp-17' }) : undefined)
     expect(await main(['users', 'reset', 'mai@kumo.co'], h.deps)).toBe(0)

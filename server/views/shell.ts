@@ -2,6 +2,7 @@ import { LEGACY_STORAGE_COPY } from './legacy-storage'
 import { remoteAccessEnabled } from '../local-access'
 import { SCREEN_LINK } from './screen-link'
 import { SYMBOLS } from './symbols'
+import { USERS_DIALOG, USERS_SCREEN } from './users'
 
 export type ViewerRole = 'admin' | 'biz' | 'po' | 'dev'
 export type Viewer = { teamMode: boolean; role: ViewerRole; user: { id: string; name: string; email: string } | null; terminal: boolean; listen: string }
@@ -223,6 +224,7 @@ ${SYMBOLS}
       </section>
       <section id="tools-access" class="studio ta" aria-label="Tools and access" hidden><div class="ta-page"></div><div id="ta-toast" class="toast cfg-toast" role="status" hidden><span></span><button type="button">Undo</button></div><dialog id="ta-sheet" class="ta-sheet"></dialog></section>
       <section id="queue-review" class="studio q-review" aria-label="Pick a design" hidden></section>
+      ${USERS_SCREEN}
     </div>
 
     <div class="composer-area content-width">
@@ -301,6 +303,7 @@ ${SYMBOLS}
     <article class="team-card"><header><strong>Team for this task</strong><span class="muted"></span><button type="button" class="text-button" data-open-agents>Open in Agents <svg><use href="#open-icon"/></svg></button></header><ol></ol><div class="team-progress" hidden><span></span></div></article>
   </template>
 ${BOT_DIALOGS}
+  ${USERS_DIALOG}
 `
 }
 

@@ -82,6 +82,25 @@ async function setRole(ctx: Context): Promise<void> {
   emit(ctx, changed, () => `${emailOf(changed)} is now ${role}.\n`)
 }
 
+function impactText(email: string, role: string, value: unknown): string {
+  const impact = record(value)
+  const stops = (Array.isArray(impact.stops) ? impact.stops : []).map(stop => {
+    const bot = record(stop)
+    return typeof bot.preset === 'string' ? `${String(bot.name)} (${bot.preset})` : String(bot.name)
+  })
+  const chats = typeof impact.chats === 'number' ? impact.chats : 0
+  const stopped = stops.length === 0 ? 'no bots stop working' : `${stops.join(', ')} ${stops.length === 1 ? 'stops' : 'stop'} working`
+  return `Moving ${email} to ${role}: ${stopped}. ${chats === 1 ? 'Their 1 chat stays' : `Their ${chats} chats stay`}.\n`
+}
+
+async function roleImpact(ctx: Context): Promise<void> {
+  const role = oneOf(arg(ctx, 'role'), ROLES, 'role')
+  const { users } = await people(ctx)
+  const person = findPerson(users, arg(ctx, 'user'))
+  const impact = await ctx.client.get(`/api/users/${segment(String(person.id))}/impact`, { role })
+  emit(ctx, impact, () => impactText(String(person.email), role, impact))
+}
+
 async function resetPassword(ctx: Context): Promise<void> {
   const path = await personPath(ctx, '/reset')
   const chosen = flag(ctx, 'password-stdin') ? await passwordFromStdin(ctx) : null
@@ -124,6 +143,7 @@ export const teamCommands: Command[] = [
     run: addUser,
   },
   { path: ['users', 'role'], args: ['user', 'role'], summary: "Change a person's role (user: id or email)", run: setRole },
+  { path: ['users', 'impact'], args: ['user', 'role'], summary: "Show which of a person's bots stop working if their role changes", run: roleImpact },
   { path: ['users', 'reset'], args: ['user'], summary: 'Give a person a new password and sign them out everywhere', options: PASSWORD_STDIN, run: resetPassword },
   { path: ['users', 'remove'], args: ['user'], summary: 'Remove a person; their own bots go, their chats stay', options: YES('remove the person'), run: removeUser },
 ]
