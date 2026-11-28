@@ -1,3 +1,5 @@
+import { createHash } from 'node:crypto'
+
 export const LOGIN_FAILS = 5
 export const LOGIN_LOCK_MS = 60_000
 export const LIMITER_MAX_KEYS = 1000
@@ -10,11 +12,11 @@ export type LoginTry =
   | { ok: true; matched(): void; failed(): { locked: boolean }; cancel(): void }
   | { ok: false; waitMs: number }
 
-export type LoginLimiter = { reserve(email: string, login: string | null): LoginTry }
+export type LoginLimiter = { reserve(email: string, login: string | null): LoginTry; keys(): string[] }
 
 export function createLoginLimiter(clock: () => number = Date.now): LoginLimiter {
   const entries = new Map<string, Entry>()
-  const keyOf = (email: string, login: string | null): string => JSON.stringify([email.trim().toLowerCase(), login])
+  const keyOf = (email: string, login: string | null): string => createHash('sha256').update(JSON.stringify([email.trim().toLowerCase(), login])).digest('hex')
   const droppable = (entry: Entry, now: number): boolean => entry.pending === 0 && entry.lockedUntil <= now && now - entry.lastFailAt >= LOGIN_LOCK_MS
 
   function makeRoom(now: number): boolean {
@@ -62,7 +64,7 @@ export function createLoginLimiter(clock: () => number = Date.now): LoginLimiter
     }
   }
 
-  return { reserve }
+  return { reserve, keys: () => [...entries.keys()] }
 }
 
 export class Busy extends Error {

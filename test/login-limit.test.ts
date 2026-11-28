@@ -157,6 +157,26 @@ describe('login limiter', () => {
     expect(waitOf(limiter, 'new@kumo.co')).toBe(60_000)
   })
 
+  test('1,000 failed sign-ins with 200 KB emails keep 1,000 keys of 64 characters', () => {
+    const { limiter } = limiterAt()
+    const padding = 'a'.repeat(200_000)
+    for (let n = 0; n < 1000; n += 1) failOnce(limiter, `${padding}${n}@kumo.co`, `${padding}@example.com`)
+    const keys = limiter.keys()
+    expect(keys).toHaveLength(1000)
+    expect(keys.every(key => /^[0-9a-f]{64}$/.test(key))).toBe(true)
+    expect(failOnce(limiter, `${padding}1000@kumo.co`)).toBe('refused')
+    expect(limiter.keys()).toHaveLength(1000)
+  })
+
+  test('a settled try with nothing left to count keeps no key', () => {
+    const { limiter } = limiterAt()
+    reserved(limiter).cancel()
+    reserved(limiter).matched()
+    expect(limiter.keys()).toEqual([])
+    failOnce(limiter)
+    expect(limiter.keys()).toHaveLength(1)
+  })
+
   test('an email with a try waiting for its answer is never dropped to make room', () => {
     const { time, limiter } = limiterAt()
     const waiting = reserved(limiter)
