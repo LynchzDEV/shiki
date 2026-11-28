@@ -415,6 +415,21 @@ describe('bots CRUD', () => {
     expect((await createBotStore().list()).map(bot => bot.name)).not.toContain('Nobody')
   })
 
+  test('Shiki can be duplicated into a normal custom bot and test-run, under both names', async () => {
+    const manager = createJobManager()
+    const app = buildApp(manager, capture([]), () => [join(repo, 'a'), join(repo, 'b')])
+    let out = ''
+    let err = ''
+    const run = (args: string[]) => main(args, { fetch: (request) => app.handle(request), stdout: (chunk) => { out += chunk }, stderr: (chunk) => { err += chunk }, env: { SKD_CONFIG_DIR: configDir, SKD_URL: 'http://localhost' }, cwd: repo })
+    expect(await run(['bots', 'duplicate', 'shiki', 'Shiki copy'])).toBe(0)
+    const copy = (await createBotStore().list()).find(bot => bot.name === 'Shiki copy')
+    expect(copy).toMatchObject({ kind: 'general', roles: ['admin'], tools: { read: true, edit: true, web: true }, presetId: null })
+    expect(copy!.id).not.toBe('shikidan')
+    for (const name of ['shiki', 'shikidan']) expect(await run(['bots', 'test', name, 'hi'])).toBe(0)
+    expect(err).toBe('')
+    expect(out.match(/Test chat .+ started/g)).toHaveLength(2)
+  })
+
   test('a preset with bots made from it stays a preset', async () => {
     await createBotStore().save(storedBot({ id: 'biz', kind: 'preset', projects: [] }))
     await createBotStore().save(storedBot({ id: 'mine', kind: 'personal', presetId: 'biz', model: null, roles: [] }))

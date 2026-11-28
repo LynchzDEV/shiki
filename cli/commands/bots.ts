@@ -205,6 +205,8 @@ async function savedBot(ctx: Context, id: string): Promise<Json> {
   return Object.fromEntries(Object.entries(bot).filter(([key]) => !SERVER_ONLY_FIELDS.includes(key)))
 }
 
+const asCustomBot = (bot: Json): Json => isRecord(bot.tools) && bot.tools.edit === true && Array.isArray(bot.roles) ? { ...bot, roles: bot.roles.filter(role => role === 'admin') } : bot
+
 async function editBot(ctx: Context): Promise<void> {
   const id = arg(ctx, 'id')
   const shown = await savedBot(ctx, id)
@@ -224,7 +226,7 @@ function copyOf(bot: Json, name: string): Json {
 
 async function duplicateBot(ctx: Context): Promise<void> {
   const id = arg(ctx, 'id')
-  const saved = await ctx.client.post('/api/bots', copyOf(await savedBot(ctx, id), arg(ctx, 'name')))
+  const saved = await ctx.client.post('/api/bots', copyOf(asCustomBot(await savedBot(ctx, id)), arg(ctx, 'name')))
   emit(ctx, saved, () => `Bot ${cell(botOf(saved).id)} added as a copy of ${id}.\n`)
 }
 
@@ -253,7 +255,7 @@ async function chatWithBot(ctx: Context): Promise<number> {
 async function testBot(ctx: Context): Promise<void> {
   const id = arg(ctx, 'id')
   const message = await textArg(ctx, 'message')
-  const draft = { ...await savedBot(ctx, id), id }
+  const draft = { ...asCustomBot(await savedBot(ctx, id)), id }
   const as = stringOpt(ctx, 'as')
   const role = as === undefined ? {} : { role: oneOf(as, ROLES, '--as') }
   const thread = stringOpt(ctx, 'chat')
