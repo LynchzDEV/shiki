@@ -387,7 +387,7 @@ export async function createApp(): Promise<Elysia> {
     .use(botsRoutes(jobManager, realEngineResolver, knownDirectories, botAsks))
     .use(botAsksRoutes(jobManager, botAsks))
     .use(chatRoutes({ knownDirectories, manager: jobManager }))
-    .use(projectsRoutes({ knownDirectories }))
+    .use(projectsRoutes({ knownDirectories, getJob: jobManager.getJob }))
     .use(historyRoutes({ manager: jobManager, registry: terminalRegistry, attention }))
     .use(terminalsRoutes(terminalRegistry))
     .use(outcomesRoutes(outcomeLedger))

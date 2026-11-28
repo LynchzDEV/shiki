@@ -4,13 +4,15 @@ import { Elysia } from 'elysia'
 import { requireLocal } from '../auth'
 import { SHIKIDAN_BOT_ID, createBotStore, type Bot } from '../bots'
 import { chatHome } from '../chat-home'
+import type { JobRecord } from '../jobs'
 import { PROJECT_DESCRIPTION_MAX, PROJECT_NAME_MAX, PROJECT_REPOS_MAX, checkRepo, createProjectStore, missingRepos, newProjectId, safeRepoPath, type Project } from '../projects'
 import { discoverRepos } from '../repo-discovery'
 import { configDir, readConfig } from '../secrets'
 import { readPolicy, setReadProjects, type Policy } from '../tool-policy'
+import { PROJECT_REPOS_LOCKED, turnPrincipal } from '../turn-tokens'
 import { identifier } from '../workflows'
 
-export type ProjectsDeps = { knownDirectories: () => string[]; home?: string }
+export type ProjectsDeps = { knownDirectories: () => string[]; getJob: (id: string) => JobRecord | undefined; home?: string }
 
 const NOT_FOUND = 'project not found'
 const MEMBER_ROLES = ['biz', 'po', 'dev'] as const
@@ -35,10 +37,17 @@ function fieldsProblem(fields: Fields, taken: readonly Project[]): Failure | nul
 
 const text = (value: unknown, fallback: string): string => typeof value === 'string' ? value : fallback
 const strings = (value: unknown, fallback: string[]): string[] => Array.isArray(value) ? value.filter((entry): entry is string => typeof entry === 'string') : fallback
+const sameRepos = (given: string[], stored: readonly string[]) => new Set(given).size === new Set(stored).size && given.every(repo => stored.includes(repo))
+
+function fieldsFrom(body: unknown, stored: Project | null): Fields {
+  const given = (typeof body === 'object' && body !== null ? body : {}) as Record<string, unknown>
+  return { name: text(given.name, stored?.name ?? ''), description: text(given.description, stored?.description ?? ''), repos: strings(given.repos, stored?.repos ?? []) }
+}
 
 export function projectsRoutes(deps: ProjectsDeps): Elysia {
   const home = () => realpath(deps.home ?? homedir()).catch(() => deps.home ?? homedir())
   const store = () => createProjectStore()
+  const byBot = async (request: Request) => (await turnPrincipal(request, deps.getJob)) !== null
 
   async function checkedRepos(repos: string[], kept: readonly string[]): Promise<string[] | Failure> {
     const realHome = await home()
@@ -52,9 +61,7 @@ export function projectsRoutes(deps: ProjectsDeps): Elysia {
     return [...new Set(checked)]
   }
 
-  async function saved(body: unknown, stored: Project | null): Promise<Project | Failure> {
-    const given = (typeof body === 'object' && body !== null ? body : {}) as Record<string, unknown>
-    const fields = { name: text(given.name, stored?.name ?? ''), description: text(given.description, stored?.description ?? ''), repos: strings(given.repos, stored?.repos ?? []) }
+  async function saved(fields: Fields, stored: Project | null): Promise<Project | Failure> {
     const others = (await store().list()).filter(project => project.id !== stored?.id)
     const problem = fieldsProblem(fields, others)
     if (problem) return problem
@@ -85,18 +92,21 @@ export function projectsRoutes(deps: ProjectsDeps): Elysia {
       return { home: chat.path, ...await discoverRepos(chat.path, { home: realHome }) }
     })
     .post('/api/projects', async ({ body, set }) => {
-      const result = await saved(body, null)
+      const result = await saved(fieldsFrom(body, null), null)
       if ('error' in result) { set.status = 400; return result }
       return { project: result }
     })
-    .put('/api/projects/:id', async ({ params, body, set }) => {
+    .put('/api/projects/:id', async ({ params, body, request, set }) => {
       const stored = await store().get(params.id)
       if (stored === null) { set.status = 404; return { error: NOT_FOUND } }
-      const result = await saved(body, stored)
+      const fields = fieldsFrom(body, stored)
+      if (!sameRepos(fields.repos, stored.repos) && await byBot(request)) { set.status = 403; return { error: PROJECT_REPOS_LOCKED } }
+      const result = await saved(fields, stored)
       if ('error' in result) { set.status = 400; return result }
       return { project: result }
     })
-    .delete('/api/projects/:id', async ({ params, set }) => {
+    .delete('/api/projects/:id', async ({ params, request, set }) => {
+      if (await byBot(request)) { set.status = 403; return { error: PROJECT_REPOS_LOCKED } }
       const stored = identifier.safeParse(params.id).success ? await store().get(params.id) : null
       if (stored === null) { set.status = 404; return { error: NOT_FOUND } }
       const bots = createBotStore()

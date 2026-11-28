@@ -103,7 +103,11 @@ from:
   (403 `A bot can change only its own chat.`), and widening any bot's access: changing its kind, Bots
   switch, Can ask list, roles, tools, projects, engine or limits, making a general bot, or `PUT
   /api/policy` (403 `Bots can't change who a bot shares with or what it can do. Ask the owner to
-  change it in bot settings.`). A bot made with a turn token starts with no tools, no roles, no
+  change it in bot settings.`), and changing or removing a project: a `PUT /api/projects/:id` that adds or
+  removes a repo (order and repeats don't count) and every `DELETE /api/projects/:id` (403 `Bots can't
+  change which repos a project covers or remove a project. Ask the owner to change it in Projects.`).
+  Making a project, renaming one and changing its description stay open, since a project grants
+  nothing until the owner gives it to a bot or role. A bot made with a turn token starts with no tools, no roles, no
   projects, an empty Can ask list, Bots off and the default limits (5 min, no daily cap, 3 asks); name, description, instructions, look and model stay editable. **The limit:** a request from 127.0.0.1 with no
   `Authorization` header still counts as the owner, and a Full access bot has a shell that can read
   `secrets.json`. Turn tokens stop the paths the chat rules teach and the path `shiki` takes (it sends
@@ -584,8 +588,8 @@ at all (never returns anything secret).
 | GET | `/api/projects` | — | `{projects}` each with `missing`, `bots`, `roles` | no |
 | GET | `/api/projects/repos` | — | `{home, repos: {name, path}[], truncated}` | no |
 | POST | `/api/projects` | `{name, description?, repos}` | `{project}` or `400` | no |
-| PUT | `/api/projects/:id` | `{name?, description?, repos?}` | `{project}` or `400`/`404` | no |
-| DELETE | `/api/projects/:id` | — | `{ok, removedFrom}` or `404` | no |
+| PUT | `/api/projects/:id` | `{name?, description?, repos?}` | `{project}` or `400`/`403`/`404` | no |
+| DELETE | `/api/projects/:id` | — | `{ok, removedFrom}` or `403`/`404` | no |
 | GET | `/api/history` | — | `{items: HistoryItem[]}` | no |
 | POST | `/api/terminals` | `{engine, cwd, cols?, rows?, model?, resumeSessionId?, title?, workflowId?, revision?}` | `TerminalRecord` or `400` | no |
 | POST | `/api/terminals/drops` | multipart `{file, lastModified?}` | `{path, original}` or `413` | no |

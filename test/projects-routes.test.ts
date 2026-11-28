@@ -1,12 +1,16 @@
-import { afterEach, beforeEach, expect, test } from 'bun:test'
-import { mkdir, mkdtemp, realpath, rm } from 'node:fs/promises'
+import { afterEach, beforeEach, describe, expect, test } from 'bun:test'
+import { mkdir, mkdtemp, realpath, rm, writeFile } from 'node:fs/promises'
 import { homedir, tmpdir } from 'node:os'
 import { basename, join } from 'node:path'
 import { Elysia } from 'elysia'
+import { resolveBotTurn } from '../server/bot-turn'
 import { createBotStore, type Bot } from '../server/bots'
+import { createJobManager, type JobManager, type JobRecord } from '../server/jobs'
 import { projectsRoutes } from '../server/routes/projects'
-import { writeConfig } from '../server/secrets'
+import { readApiToken, writeConfig } from '../server/secrets'
+import { decideTool } from '../server/tool-guard'
 import { readPolicy, setReadProjects } from '../server/tool-policy'
+import { PROJECT_REPOS_LOCKED, turnToken } from '../server/turn-tokens'
 import { seedProject } from './support/projects'
 
 let configDir: string
@@ -29,7 +33,8 @@ async function repo(name: string): Promise<string> {
   return realpath(join(kt, name))
 }
 
-const app = () => new Elysia().use(projectsRoutes({ knownDirectories: () => [] }))
+const noJobs = (): JobRecord | undefined => undefined
+const app = (getJob: (id: string) => JobRecord | undefined = noJobs) => new Elysia().use(projectsRoutes({ knownDirectories: () => [], getJob }))
 const send = (method: string, path: string, body?: unknown) => app().handle(new Request(`http://localhost${path}`, {
   method,
   headers: body === undefined ? {} : { 'content-type': 'application/json' },
@@ -185,4 +190,86 @@ test('DELETE of an unknown project is 404', async () => {
     const response = await send('DELETE', `/api/projects/${id}`)
     expect(response.status).toBe(404)
   }
+})
+
+describe('bot turn tokens', () => {
+  let manager: JobManager
+  let turn: string
+  let api: string
+  let payroll: string
+  beforeEach(async () => {
+    api = await repo('api')
+    payroll = await repo('payroll')
+    await createBotStore().save(bot({}))
+    manager = createJobManager()
+    const created = await manager.createJob({ purpose: 'chat', bot: 'moni', engine: 'claude', cwd: kt, prompt: 'hi', label: 'Chat' }, () => ({ cmd: 'sleep', args: ['30'], env: {} }))
+    if (!created.ok) throw new Error(created.error)
+    turn = created.job.id
+  })
+  afterEach(async () => { await manager.killJob(turn).catch(() => {}) })
+
+  const sendAs = async (method: string, path: string, body?: unknown) => app(manager.getJob).handle(new Request(`http://localhost${path}`, {
+    method,
+    headers: { authorization: `Bearer ${turnToken(turn, await readApiToken())}`, 'content-type': 'application/json' },
+    body: body === undefined ? undefined : JSON.stringify(body),
+  }))
+  const expectLocked = async (response: Response) => {
+    expect(response.status).toBe(403)
+    expect(await response.json()).toEqual({ error: PROJECT_REPOS_LOCKED })
+  }
+
+  test('a bot can make a project, since a new project grants nothing', async () => {
+    const response = await sendAs('POST', '/api/projects', { name: 'Payroll', repos: [payroll] })
+    expect(response.status).toBe(200)
+    expect((await listed()).map(entry => entry.name)).toEqual(['Payroll'])
+  })
+
+  test('a bot can rename and describe a project, even when it sends the repos back unchanged', async () => {
+    const project = await seedProject(configDir, { name: 'API', repos: [api] })
+    const response = await sendAs('PUT', `/api/projects/${project.id}`, { name: 'Core API', description: 'The call center API', repos: [api] })
+    expect(response.status).toBe(200)
+    expect(await listed()).toMatchObject([{ name: 'Core API', description: 'The call center API', repos: [api] }])
+  })
+
+  test("a bot can't add a repo to a project", async () => {
+    const project = await seedProject(configDir, { name: 'API', repos: [api] })
+    await expectLocked(await sendAs('PUT', `/api/projects/${project.id}`, { repos: [api, payroll] }))
+    expect((await listed())[0]!.repos).toEqual([api])
+  })
+
+  test("a bot can't remove a repo from a project", async () => {
+    const project = await seedProject(configDir, { name: 'API', repos: [api, payroll] })
+    await expectLocked(await sendAs('PUT', `/api/projects/${project.id}`, { repos: [api] }))
+    expect((await listed())[0]!.repos).toEqual([api, payroll])
+  })
+
+  test("a bot can't remove a project", async () => {
+    const project = await seedProject(configDir, { name: 'API', repos: [api] })
+    await createBotStore().save(bot({ projects: [project.id] }))
+    await setReadProjects('biz', [project.id])
+    await expectLocked(await sendAs('DELETE', `/api/projects/${project.id}`))
+    expect((await listed()).map(entry => entry.id)).toEqual([project.id])
+    expect((await createBotStore().get('moni'))!.projects).toEqual([project.id])
+    expect((await readPolicy()).biz.readProjects).toEqual([project.id])
+  })
+
+  test("a bot can't merge projects by moving one project's repos into another and removing it", async () => {
+    const kept = await seedProject(configDir, { name: 'API', repos: [api] })
+    const merged = await seedProject(configDir, { name: 'Payroll', repos: [payroll] })
+    await expectLocked(await sendAs('PUT', `/api/projects/${kept.id}`, { name: 'KlangTech', repos: [api, payroll] }))
+    await expectLocked(await sendAs('DELETE', `/api/projects/${merged.id}`))
+    expect(await listed()).toMatchObject([{ name: 'API', repos: [api] }, { name: 'Payroll', repos: [payroll] }])
+  })
+
+  test("Biz still can't read payroll after a bot tries to add it to a project Biz may read", async () => {
+    const project = await seedProject(configDir, { name: 'API', repos: [api] })
+    await createBotStore().save(bot({ id: 'reader', name: 'Reader', projects: [project.id] }))
+    await setReadProjects('biz', [project.id])
+    await writeFile(join(payroll, 'salaries.csv'), 'name,pay\n')
+    await expectLocked(await sendAs('PUT', `/api/projects/${project.id}`, { repos: [api, payroll] }))
+    const bizTurn = await resolveBotTurn(configDir, 'reader', api, undefined, 'biz')
+    expect(bizTurn?.guard).not.toBeNull()
+    expect((await decideTool(bizTurn!.guard!, 'Read', { file_path: join(payroll, 'salaries.csv') })).decision).toBe('deny')
+    expect((await decideTool(bizTurn!.guard!, 'Read', { file_path: join(api, '.git') })).decision).not.toBe('deny')
+  })
 })
