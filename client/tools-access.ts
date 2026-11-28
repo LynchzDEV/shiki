@@ -25,6 +25,7 @@ const STATE: Record<Access | 'always', { label: string; icon: string }> = {
   off: { label: 'Off', icon: 'close-icon' },
   always: { label: 'Always', icon: 'lock-icon' },
 }
+const CONNECTOR_ICON = 'link-icon'
 const GROUPS: Array<[string, Tool[]]> = [
   ['Files and commands', [
     { id: 'read', name: 'Read projects', tone: 'mint', icon: 'eye-icon' },
@@ -33,16 +34,16 @@ const GROUPS: Array<[string, Tool[]]> = [
   ]],
   ['Research', [{ id: 'web', name: 'Web search and pages', tone: 'sky', icon: 'search-icon' }]],
   ['Connectors', [
-    { id: 'slack-read', name: 'Slack · read', tone: 'sakura', mono: 'S', sub: 'Channels you’re in' },
-    { id: 'slack-post', name: 'Slack · post', tone: 'sakura', mono: 'S', sub: 'Send messages' },
-    { id: 'drive', name: 'Google Drive', tone: 'mint', mono: 'D', sub: 'Shared drives' },
-    { id: 'clickup', name: 'ClickUp', tone: 'lilac', mono: 'C', sub: 'Tasks and docs' },
-    { id: 'github', name: 'GitHub', tone: 'paper', mono: 'G', sub: 'Issues and PRs' },
+    { id: 'slack-read', name: 'Slack · read', tone: 'sakura', icon: CONNECTOR_ICON, sub: 'Channels you’re in' },
+    { id: 'slack-post', name: 'Slack · post', tone: 'sakura', icon: CONNECTOR_ICON, sub: 'Send messages' },
+    { id: 'drive', name: 'Google Drive', tone: 'mint', icon: CONNECTOR_ICON, sub: 'Shared drives' },
+    { id: 'clickup', name: 'ClickUp', tone: 'lilac', icon: CONNECTOR_ICON, sub: 'Tasks and docs' },
+    { id: 'github', name: 'GitHub', tone: 'paper', icon: CONNECTOR_ICON, sub: 'Issues and PRs' },
   ]],
   ['MCP servers', [{ id: 'mcp', name: 'MCP servers', tone: 'peach', mono: 'M', sub: 'None added yet' }]],
 ]
 const TOOLS = GROUPS.flatMap(([, tools]) => tools)
-const CONNECTORS: Array<[string, string]> = [['Slack', 'S'], ['Google Drive', 'D'], ['ClickUp', 'C'], ['GitHub', 'G']]
+const CONNECTORS = ['Slack', 'Google Drive', 'ClickUp', 'GitHub']
 const OWNER: Record<string, string> = { preset: 'Preset', general: 'General bot', personal: 'You' }
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string): T => document.getElementById(id) as T
@@ -207,7 +208,7 @@ function phoneChip(role: Role, tool: Tool, desk: HTMLElement): HTMLElement {
   return projects.length === 0 ? chip('span', 'off', 'None') : chip('span', 'allowed', projects.map(basename).join(', '), 'folder-icon')
 }
 
-function connectorCard([name, mono]: [string, string]): HTMLElement {
+function connectorCard(name: string): HTMLElement {
   const more = button('ta-more', () => {}, svg('more-icon'))
   more.disabled = true
   more.title = NOT_YET
@@ -216,7 +217,7 @@ function connectorCard([name, mono]: [string, string]): HTMLElement {
   connect.disabled = true
   connect.title = NOT_YET
   return el('div', 'ta-connector',
-    el('div', 'ta-connector-top', el('span', 'ta-connector-tile', mono), el('span', 'ta-connector-text', el('strong', 'ta-connector-name', name), el('span', 'ta-connector-what', 'Not connected')), more),
+    el('div', 'ta-connector-top', el('span', 'ta-connector-tile', svg(CONNECTOR_ICON)), el('span', 'ta-connector-text', el('strong', 'ta-connector-name', name), el('span', 'ta-connector-what', 'Not connected')), more),
     el('span', 'ta-status', el('i', ''), 'Not connected'),
     el('div', 'ta-allowed', el('span', '', 'Allowed for')),
     el('div', 'ta-connector-foot', el('span', 'ta-used', 'No bots yet'), connect))

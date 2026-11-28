@@ -229,6 +229,13 @@ test('later-tool rows are locked Off', () => {
   expect([...screen().querySelectorAll('.ta-row')].map(row => row.querySelector('.ta-tool-name')?.textContent)).toEqual(['Read projects', 'Edit projects and run commands', 'Terminal', 'Web search and pages', 'Slack · read', 'Slack · post', 'Google Drive', 'ClickUp', 'GitHub', 'MCP servers'])
   expect([...screen().querySelectorAll('.ta-group-label')].map(label => label.textContent)).toEqual(['Files and commands', 'Research', 'Connectors', 'MCP servers'])
   expect(screen().querySelector('.ta-row[data-tool="mcp"] .ta-tool-sub')?.textContent).toBe('None added yet')
+  for (const tool of ['slack-read', 'slack-post', 'drive', 'clickup', 'github']) {
+    const tile = screen().querySelector(`.ta-row[data-tool="${tool}"] .ta-tile`)!
+    expect(tile.querySelector('use')?.getAttribute('href'), tool).toBe('#link-icon')
+    expect(tile.textContent, tool).toBe('')
+  }
+  expect(screen().querySelector('.ta-row[data-tool="mcp"] .ta-tile')?.textContent).toBe('M')
+  expect(screen().querySelector('.ta-row[data-tool="web"] .ta-tile use')?.getAttribute('href')).toBe('#search-icon')
   for (const tool of LATER_ROWS) for (const role of MEMBERS) {
     const locked = cell(role, tool)
     expect(locked.tagName).toBe('SPAN')
@@ -435,6 +442,8 @@ test('the Connectors footer opens the Connectors tab', async () => {
   const cards = [...screen().querySelectorAll<HTMLElement>('.ta-connector')]
   expect(cards.map(card => card.querySelector('.ta-connector-name')?.textContent)).toEqual(['Slack', 'Google Drive', 'ClickUp', 'GitHub'])
   for (const card of cards) {
+    expect(card.querySelector('.ta-connector-tile use')?.getAttribute('href')).toBe('#link-icon')
+    expect(card.querySelector('.ta-connector-tile')?.textContent).toBe('')
     expect(card.querySelector('.ta-connector-what')?.textContent).toBe('Not connected')
     expect(card.querySelector('.ta-status')?.textContent).toBe('Not connected')
     expect(card.querySelector('.ta-used')?.textContent).toBe('No bots yet')
