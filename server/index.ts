@@ -76,6 +76,7 @@ import { listedPluginFlows, refreshAllContributions } from './plugins/contributi
 import { ShellPage } from './views/shell'
 import { jobLine, log, requestLine, shouldLogRequest } from './server-log'
 import { readEnv } from './env'
+import { takeInstanceLock } from './instance-lock'
 
 const ROOT = resolve(import.meta.dir, '..')
 const CLIENT_DIR = join(ROOT, 'client')
@@ -421,6 +422,12 @@ if (import.meta.main) {
     process.exit(1)
   }
   if (readEnv('CONFIG_DIR') === undefined && await migrateConfigDir() === 'migrated') console.error(`config: moved ~/.config/${LEGACY_CONFIG_DIR_NAME} to ~/.config/${CONFIG_DIR_NAME}, old path is a symlink`)
+  const lock = await takeInstanceLock(configDir())
+  if (!lock.ok) {
+    console.error(`shiki: another server (pid ${lock.pid}) already uses ${configDir()}, refusing to start a second one`)
+    process.exit(1)
+  }
+  process.on('exit', lock.release)
   const app = await createApp()
   app.listen({ hostname: target.hostname, port: target.port, reusePort: false })
   console.log(`shiki listening on http://${target.hostname}:${target.port}`)

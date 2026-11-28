@@ -13,13 +13,20 @@
   "include": [
     "server/audit-log.ts",
     "server/auth-plugin.ts",
+    "server/gate.ts",
+    "server/instance-lock.ts",
+    "server/live-connections.ts",
     "server/login-limit.ts",
+    "server/ownership.ts",
     "server/sessions.ts",
     "server/team-mode.ts",
-    "test/support/fake-auth-plugin.ts",
+    "server/team.ts",
     "test/auth-plugin.test.ts",
+    "test/gate.test.ts",
+    "test/instance-lock.test.ts",
     "test/login-limit.test.ts",
     "test/sessions.test.ts",
+    "test/support/fake-auth-plugin.ts",
     "test/team-mode.test.ts"
   ]
 }

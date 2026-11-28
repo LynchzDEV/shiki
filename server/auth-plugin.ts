@@ -81,6 +81,14 @@ export type AuthPlugin = {
   generatePassword(): Promise<string>
 }
 
+export type InstallState = 'ok' | 'not-installed' | 'off'
+
+export async function pluginInstallState(pluginId: string, deps: AuthPluginDeps = defaultAuthPluginDeps): Promise<InstallState> {
+  const installed = await deps.installed(pluginId).catch(() => null)
+  if (installed === null) return 'not-installed'
+  return installed.enabled && installed.runtime === 'isolated' ? 'ok' : 'off'
+}
+
 export function authPlugin(pluginId: string, deps: AuthPluginDeps = defaultAuthPluginDeps): AuthPlugin {
   const down = (reason: string): PluginDown => {
     console.warn(`${pluginId} plugin is down: ${reason}`)
