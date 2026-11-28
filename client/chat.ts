@@ -14,6 +14,7 @@ const $ = (id: string): HTMLElement => document.getElementById(id) as HTMLElemen
 const RUNNING_POLL_MS = 700
 const STEP_FADE_MS = 300
 const IDLE_POLL_MS = 5000
+const LOADER_DELAY_MS = 150
 const TICK_MS = 1000
 const ENGINE_COLORS: Record<string, string> = { claude: '#d4a091', glm: '#91b0dc', codex: '#bfd38b' }
 const composer = $('composer') as HTMLFormElement
@@ -52,6 +53,7 @@ let headSignature = ''
 let detail: { card: HTMLElement; link: HTMLButtonElement } | null = null
 let stick = true
 let autoScroll = 0
+let loaderTimer = 0
 const head = $('chat-head')
 const notice = $('chat-notice')
 const noticeText = notice.querySelector('.chat-notice-text > span')
@@ -1027,12 +1029,23 @@ function paint(turns: Turn[], project: string | null): void {
   if (stick && (reordered || grew)) toBottom(firstPaint ? 'auto' : 'smooth')
 }
 
+function showLoader(): void {
+  clearTimeout(loaderTimer)
+  loaderTimer = window.setTimeout(() => messages.append(Object.assign(document.createElement('p'), { className: 'chat-loading', textContent: 'Loading chat…' })), LOADER_DELAY_MS)
+}
+
+function stopLoader(): void {
+  clearTimeout(loaderTimer)
+  messages.querySelector('.chat-loading')?.remove()
+}
+
 async function refresh(): Promise<void> {
   if (!root) return
   const mine = ++generation
   const storedLeaf = stored(`skd.chat.leaf.${root}`)
   const [thread, jobs, queue] = await Promise.all([getJson(`/api/jobs/${encodeURIComponent(root)}/thread${storedLeaf ? `?leaf=${encodeURIComponent(storedLeaf)}` : ''}`), getJson(`/api/jobs?chat=${encodeURIComponent(root)}`), getJson(`/api/jobs/${encodeURIComponent(root)}/queue`)])
   if (mine !== generation || !root) return
+  stopLoader()
   if (!thread.ok) {
     if (thread.status === 404) { dispatchEvent(new Event('quiet:new-chat')); showInBackground('welcome'); return }
     chatError(`Could not reach the chat: ${errorText(thread)}. Retrying…`); schedule(); return
@@ -1380,6 +1393,7 @@ export function openChat(id: string): void {
   closeLiveText()
   closeDetail(false)
   messages.replaceChildren()
+  showLoader()
   paintHead()
   setUrl(id)
   document.body.dataset.chat = id
@@ -1714,7 +1728,7 @@ message.addEventListener('keydown', event => {
 })
 
 addEventListener('quiet:chat-agents', (event) => outcomes.setSource(`chat=${encodeURIComponent((event as CustomEvent<string>).detail)}`))
-addEventListener('quiet:new-chat', () => { clearEasterEgg(); outcomes.setSource(null); liveShown.clear(); liveRendered = new WeakMap(); root = null; rootBot = undefined; refusedChat = null; refusedDraft = null; closeDetail(false); paintHead(); agents = []; shownTurns = []; threadVersions = {}; branchPoints = []; pendingFrom = null; paintComposerBanner(); closeLiveText(); messages.replaceChildren(); paintQueue([]); setRunning(false); stopPolling(); setUrl(null); delete document.body.dataset.chat; delete document.body.dataset.chatEngine; delete document.body.dataset.chatBot; dispatchEvent(new CustomEvent('quiet:activity-scope', { detail: null })) })
+addEventListener('quiet:new-chat', () => { clearEasterEgg(); stopLoader(); outcomes.setSource(null); liveShown.clear(); liveRendered = new WeakMap(); root = null; rootBot = undefined; refusedChat = null; refusedDraft = null; closeDetail(false); paintHead(); agents = []; shownTurns = []; threadVersions = {}; branchPoints = []; pendingFrom = null; paintComposerBanner(); closeLiveText(); messages.replaceChildren(); paintQueue([]); setRunning(false); stopPolling(); setUrl(null); delete document.body.dataset.chat; delete document.body.dataset.chatEngine; delete document.body.dataset.chatBot; dispatchEvent(new CustomEvent('quiet:activity-scope', { detail: null })) })
 addEventListener('quiet:open-chat', (event) => openChat((event as CustomEvent<string>).detail))
 addEventListener('quiet:bots', (event) => {
   takeFeed((event as CustomEvent<unknown>).detail)

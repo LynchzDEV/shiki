@@ -23,6 +23,11 @@ const chats: Record<string, Chat> = {
 const deferred = (): Deferred => { let resolve: (response: Response) => void = () => {}; const promise = new Promise<Response>(done => { resolve = done }); return { promise, resolve } }
 let answerReply: () => Promise<Response> = async () => Response.json({ ok: true, id: 'turn-2' })
 let answerStart: () => Promise<Response> = async () => Response.json({ id: 'c-new' })
+const threadGates: Record<string, Promise<unknown>> = {}
+const threadFails = new Set<string>()
+const gate = (chat: string): (() => void) => { let open: () => void = () => {}; threadGates[chat] = new Promise<void>(done => { open = done }); return open }
+const sleep = (ms: number): Promise<void> => new Promise(resolve => setTimeout(resolve, ms))
+const loaders = (): number => doc.querySelectorAll('#messages .chat-loading').length
 const sources: Array<{ url: string; onmessage: ((event: { data: string }) => void) | null }> = []
 const flush = async (times = 12): Promise<void> => { for (let index = 0; index < times; index++) await new Promise(resolve => setTimeout(resolve, 0)) }
 const byId = (id: string): HTMLElement => doc.getElementById(id) as HTMLElement
@@ -62,6 +67,7 @@ beforeAll(async () => {
     ResizeObserver: class { observe(): void {} unobserve(): void {} disconnect(): void {} },
   })
   window.HTMLElement.prototype.scrollTo = () => {}
+  Object.assign(window, { setTimeout, clearTimeout })
   Object.defineProperty(stage, 'scrollHeight', { get: scrollHeight })
   Object.defineProperty(stage, 'clientHeight', { get: () => VIEW })
   Object.defineProperty(stage, 'scrollTop', { get: scrollTop, set: (value: number) => { rawTop = value } })
@@ -82,6 +88,8 @@ beforeAll(async () => {
     if (url.startsWith('/api/jobs?chat=') && chat) return Response.json({ jobs: chats[chat]?.jobs ?? [] })
     const thread = /^\/api\/jobs\/([^/]+)\/thread/.exec(url)?.[1]
     if (thread) {
+      await threadGates[thread]
+      if (threadFails.has(thread)) return Response.json({ error: 'the server is restarting' }, { status: 500 })
       const entry = chats[thread]
       if (entry === undefined) return Response.json({ error: 'not found' }, { status: 404 })
       return Response.json({ messages: entry.thread, versions: {}, branchPoints: [], running: entry.running === true, live: entry.live ?? null })
@@ -183,4 +191,54 @@ test('a new chat shows its first message as pending until the chat starts', asyn
   await flush(20)
   expect(pendingRows()).toHaveLength(0)
   expect(promptOf('c-new')).toBe('Hello new chat')
+})
+
+test('a chat that takes more than 150ms to open shows that it is loading, then its turns', async () => {
+  const open = gate('c-idle')
+  dispatchEvent(new window.CustomEvent('quiet:open-chat', { detail: 'c-idle' }))
+  await sleep(60)
+  expect(loaders()).toBe(0)
+  await sleep(150)
+  expect(doc.querySelector('#messages .chat-loading')?.textContent).toBe('Loading chat…')
+  open()
+  await flush(20)
+  expect(loaders()).toBe(0)
+  expect(promptOf('c-idle')).toBe('Plan the release')
+})
+
+test('a chat that opens quickly never flashes the loader', async () => {
+  let seen = 0
+  const watch = new window.MutationObserver(() => { seen += loaders() })
+  watch.observe(messages(), { childList: true })
+  await openChat('c-gone')
+  await sleep(220)
+  watch.disconnect()
+  expect(seen).toBe(0)
+  expect(promptOf('c-gone')).toBe('Hi')
+})
+
+test('a chat that fails to open shows the error line, not the loader', async () => {
+  const open = gate('c-idle')
+  threadFails.add('c-idle')
+  dispatchEvent(new window.CustomEvent('quiet:open-chat', { detail: 'c-idle' }))
+  await sleep(200)
+  expect(loaders()).toBe(1)
+  open()
+  await flush(20)
+  threadFails.delete('c-idle')
+  expect(loaders()).toBe(0)
+  expect(doc.querySelector('#messages .chat-error')?.textContent).toBe('Could not reach the chat: the server is restarting. Retrying…')
+})
+
+test('switching chats mid-load shows neither the old chat nor a stuck loader', async () => {
+  const open = gate('c-idle')
+  dispatchEvent(new window.CustomEvent('quiet:open-chat', { detail: 'c-idle' }))
+  await sleep(200)
+  delete threadGates['c-gone']
+  await openChat('c-gone')
+  open()
+  await sleep(200)
+  expect(loaders()).toBe(0)
+  expect(promptOf('c-gone')).toBe('Hi')
+  expect(promptOf('c-idle')).toBeUndefined()
 })
