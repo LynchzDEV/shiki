@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, test } from 'bun:test'
+import { afterEach, beforeEach, describe, expect, spyOn, test } from 'bun:test'
 import { mkdtemp, rm } from 'node:fs/promises'
 import { homedir, tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -333,6 +333,28 @@ describe('the MCP pool', () => {
     if (!result.ok) throw new Error(result.error)
     expect(result.tools).toHaveLength(200)
     expect(result.tools.some(tool => tool.name === 'huge')).toBe(false)
+  })
+
+  test('a tool with a bad input schema is dropped with one log line, and the others stay', async () => {
+    const warn = spyOn(console, 'warn').mockImplementation(() => undefined)
+    try {
+      const id = await addLowLevel([{ kind: 'env', name: 'LOWLEVEL_SCHEMAS', value: '1' }])
+      expect((await pool.tools(id)).map(tool => tool.name)).toEqual(['good'])
+      const lines = warn.mock.calls.map(call => String(call[0]))
+      expect(lines).toHaveLength(2)
+      expect(lines.find(line => line.includes('"nonsense"'))).toStartWith(`MCP server ${id}: dropped tool "nonsense"`)
+      expect(lines.find(line => line.includes('"flat"'))).toStartWith(`MCP server ${id}: dropped tool "flat"`)
+    } finally {
+      warn.mockRestore()
+    }
+  })
+
+  test('listing tools stops after its total deadline, however many pages', async () => {
+    const quick = createMcpPool({ store, port: 7798, listMs: 500 })
+    const started = Date.now()
+    const result = await within(2000, quick.test({ transport: 'stdio', command: process.execPath, args: [join(import.meta.dir, 'fixtures', 'lowlevel-mcp-server.ts')] }, [{ kind: 'env', name: 'LOWLEVEL_PAGES', value: '1' }]))
+    expect(result).toEqual({ ok: false, error: 'Listing its tools took longer than 0.5 s.' })
+    expect(Date.now() - started).toBeLessThan(1500)
   })
 
   test('stdio servers run from the home folder', async () => {

@@ -5,6 +5,9 @@ import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js'
 import { StreamableHTTPClientTransport, StreamableHTTPError } from '@modelcontextprotocol/sdk/client/streamableHttp.js'
 import type { Transport } from '@modelcontextprotocol/sdk/shared/transport.js'
 import { McpError } from '@modelcontextprotocol/sdk/types.js'
+import { AjvJsonSchemaValidator } from '@modelcontextprotocol/sdk/validation/ajv'
+import type { JsonSchemaType } from '@modelcontextprotocol/sdk/validation/types.js'
+import { z } from 'zod'
 import { externalText } from './connectors/catalog'
 import { clip } from './fence'
 import { checkServerUrl, isSecretValue, serverSpec, type McpSecret, type McpStore, type ServerSpec, type ToolInfo } from './mcp-store'
@@ -16,9 +19,9 @@ const LOG_LINES = 200
 const MAX_TOOL_PAGES = 20
 const MAX_LOG_LINE = 4096
 const MAX_TOOLS = 200
-const MAX_SCHEMA_CHARS = 32_768
+const MAX_SCHEMA_BYTES = 65_536
 
-export type McpPoolOptions = { store: McpStore; idleMs?: number; startMs?: number; callMs?: number; port?: number }
+export type McpPoolOptions = { store: McpStore; idleMs?: number; startMs?: number; callMs?: number; listMs?: number; port?: number }
 type Redact = (text: string) => string
 type Live = { client: Promise<Client>; ready: Client | null; closed: boolean; abort: AbortController; redact: Redact; idle: ReturnType<typeof setTimeout> | null; busy: number }
 
@@ -45,8 +48,25 @@ function redactor(secrets: readonly McpSecret[]): Redact {
   return line => values.reduce((text, value) => text.replaceAll(value, '[secret]'), line)
 }
 
-function toolInfo(tool: { name: string; description?: string; inputSchema: Record<string, unknown>; annotations?: { readOnlyHint?: boolean } }): ToolInfo {
-  return { name: tool.name, description: clip(tool.description ?? '', MAX_DESCRIPTION), inputSchema: tool.inputSchema, readOnly: tool.annotations?.readOnlyHint === true }
+type ListedTool = { name?: unknown; description?: unknown; inputSchema?: unknown; annotations?: { readOnlyHint?: unknown } }
+
+const toolList = z.object({ tools: z.array(z.record(z.string(), z.unknown())), nextCursor: z.string().optional() })
+const schemaValidator = new AjvJsonSchemaValidator()
+
+function toolProblem(tool: ListedTool): string | null {
+  const schema = tool.inputSchema as { type?: unknown } | undefined
+  if (typeof tool.name !== 'string' || tool.name === '') return 'it has no name'
+  if (typeof schema !== 'object' || schema === null || schema.type !== 'object') return 'its input schema isn’t an object schema'
+  let json: string
+  try { json = JSON.stringify(schema) } catch { return 'its input schema can’t be serialised' }
+  if (Buffer.byteLength(json) > MAX_SCHEMA_BYTES) return 'its input schema is over 64 KB'
+  try { schemaValidator.getValidator(schema as JsonSchemaType) } catch (error) { return `its input schema isn’t valid: ${firstLine(error)}` }
+  return null
+}
+
+function toolInfo(tool: ListedTool): ToolInfo {
+  const description = typeof tool.description === 'string' ? tool.description : ''
+  return { name: String(tool.name), description: clip(description, MAX_DESCRIPTION), inputSchema: tool.inputSchema as Record<string, unknown>, readOnly: tool.annotations?.readOnlyHint === true }
 }
 
 const UNREADABLE_RESULT = 'The server sent a result Shikidan can’t read.'
@@ -65,11 +85,11 @@ function failsOnlyTheCall(error: unknown): boolean {
   return error instanceof McpError || isUnreadableResult(error) || (status !== null && status !== SESSION_GONE)
 }
 
-function settleWithin<T>(work: Promise<T>, ms: number, signal?: AbortSignal): Promise<T> {
+function settleWithin<T>(work: Promise<T>, ms: number, late: string, signal?: AbortSignal): Promise<T> {
   return new Promise((resolve, reject) => {
     const stopped = () => reject(new Error('It was stopped before it started.'))
     if (signal?.aborted) return stopped()
-    const timer = setTimeout(() => reject(new Error(`It didn’t start within ${ms / 1000} s.`)), ms)
+    const timer = setTimeout(() => reject(new Error(late)), ms)
     signal?.addEventListener('abort', stopped, { once: true })
     work.then(resolve, reject).finally(() => {
       clearTimeout(timer)
@@ -88,6 +108,7 @@ export function createMcpPool(opts: McpPoolOptions) {
   const idleMs = opts.idleMs ?? 600_000
   const startMs = opts.startMs ?? 20_000
   const callMs = opts.callMs ?? 120_000
+  const listMs = opts.listMs ?? 30_000
   const port = opts.port ?? listenTarget().port
   const live = new Map<string, Live>()
   const logs = new Map<string, string[]>()
@@ -115,7 +136,7 @@ export function createMcpPool(opts: McpPoolOptions) {
     }
     const client = new Client({ name: 'shikidan', version: '1.0.0' })
     try {
-      await settleWithin(client.connect(transport, { timeout: startMs }), startMs, signal)
+      await settleWithin(client.connect(transport, { timeout: startMs }), startMs, `It didn’t start within ${startMs / 1000} s.`, signal)
     } catch (error) {
       await Promise.all([client.close(), transport.close()].map(closing => closing.catch(() => undefined)))
       throw error
@@ -123,16 +144,24 @@ export function createMcpPool(opts: McpPoolOptions) {
     return client
   }
 
-  async function listTools(client: Client): Promise<ToolInfo[]> {
-    const tools: ToolInfo[] = []
-    let cursor: string | undefined
-    for (let page = 0; page < MAX_TOOL_PAGES; page += 1) {
-      const result = await client.listTools(cursor === undefined ? undefined : { cursor }, { timeout: startMs })
-      tools.push(...result.tools.filter(tool => JSON.stringify(tool.inputSchema).length <= MAX_SCHEMA_CHARS).map(toolInfo))
-      cursor = result.nextCursor
-      if (cursor === undefined || tools.length >= MAX_TOOLS) break
+  async function listTools(client: Client, label: string): Promise<ToolInfo[]> {
+    const deadline = Date.now() + listMs
+    const listing = async () => {
+      const tools: ToolInfo[] = []
+      let cursor: string | undefined
+      for (let page = 0; page < MAX_TOOL_PAGES && tools.length < MAX_TOOLS && Date.now() < deadline; page += 1) {
+        const result = await client.request({ method: 'tools/list', params: cursor === undefined ? {} : { cursor } }, toolList, { timeout: startMs })
+        for (const tool of result.tools as ListedTool[]) {
+          const problem = toolProblem(tool)
+          if (problem === null) tools.push(toolInfo(tool))
+          else console.warn(`MCP server ${label}: dropped tool "${String(tool.name)}": ${problem}.`)
+        }
+        cursor = result.nextCursor
+        if (cursor === undefined) break
+      }
+      return tools.slice(0, MAX_TOOLS)
     }
-    return tools.slice(0, MAX_TOOLS)
+    return settleWithin(listing(), listMs, `Listing its tools took longer than ${listMs / 1000} s.`)
   }
 
   function keepLine(id: string, line: string): void {
@@ -218,7 +247,7 @@ export function createMcpPool(opts: McpPoolOptions) {
       let client: Client | null = null
       try {
         client = await connect(spec, secrets)
-        return { ok: true, tools: await listTools(client) }
+        return { ok: true, tools: await listTools(client, spec.transport === 'stdio' ? spec.command : spec.url) }
       } catch (error) {
         return { ok: false, error: redactor(secrets)(firstLine(error)) }
       } finally {
@@ -227,7 +256,7 @@ export function createMcpPool(opts: McpPoolOptions) {
     },
 
     async tools(id: string): Promise<ToolInfo[]> {
-      const tools = await use(id, listTools)
+      const tools = await use(id, client => listTools(client, id))
       await store.recordOk(id, tools)
       return tools
     },

@@ -5,10 +5,22 @@ import { CallToolRequestSchema, ErrorCode, ListToolsRequestSchema, McpError } fr
 const text = (value: string) => ({ content: [{ type: 'text' as const, text: value }] })
 
 const server = new Server({ name: 'lowlevel', version: '1.0.0' }, { capabilities: { tools: {} } })
-server.setRequestHandler(ListToolsRequestSchema, async () => {
+server.setRequestHandler(ListToolsRequestSchema, async request => {
   if (process.env.LOWLEVEL_HANG_LIST === '1') await new Promise(() => {})
+  if (process.env.LOWLEVEL_PAGES === '1') {
+    const page = Number(request.params?.cursor ?? '0')
+    await Bun.sleep(200)
+    return { tools: [{ name: `page_${page}`, inputSchema: { type: 'object' as const } }], nextCursor: String(page + 1) }
+  }
+  if (process.env.LOWLEVEL_SCHEMAS === '1') {
+    return { tools: [
+      { name: 'good', inputSchema: { type: 'object' as const, properties: { q: { type: 'string' } } } },
+      { name: 'nonsense', inputSchema: { type: 'object' as const, properties: { q: { type: 'nonsense' } } } },
+      { name: 'flat', inputSchema: { type: 'string' } as never },
+    ] }
+  }
   if (process.env.LOWLEVEL_MANY === '1') {
-    const huge = { name: 'huge', inputSchema: { type: 'object' as const, description: 'x'.repeat(40_000) } }
+    const huge = { name: 'huge', inputSchema: { type: 'object' as const, description: 'x'.repeat(70_000) } }
     return { tools: [huge, ...Array.from({ length: 250 }, (_, index) => ({ name: `tool_${index}`, inputSchema: { type: 'object' as const } }))] }
   }
   return { tools: ['echo', 'rpcerr', 'hang', 'slow5', 'die', 'cwd', 'leak'].map(name => ({ name, inputSchema: { type: 'object' as const } })) }
