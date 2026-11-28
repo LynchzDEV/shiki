@@ -30,6 +30,13 @@ describe('fences against look-alike tags', () => {
     expect(fenceAttr('＜external＞')).toBe('_external_')
   })
 
+  test('honest text keeps every character', () => {
+    for (const text of ['ทำงาน เสร็จแล้ว', '👨\u200D👩\u200D👧 family', 'wait… ﬁle ² ①', 'a < b and c > d']) {
+      expect(fenceText(text)).toBe(text)
+    }
+    expect(fenceAttr('งานไตรมาส ๓.docx')).toBe('งานไตรมาส ๓.docx')
+  })
+
   test('a cut never leaves half an emoji', () => {
     const attr = fenceAttr(`${'a'.repeat(119)}😀`)
     expect(attr).toBe('a'.repeat(119))
