@@ -63,4 +63,8 @@ export const SYMBOLS = `  <svg class="symbols" xmlns="http://www.w3.org/2000/svg
     <symbol id="bot-icon" viewBox="0 0 20 20"><rect x="3.5" y="6.5" width="13" height="10" rx="3"/><path d="M10 6.5V3.8M8 3.5h4"/><circle cx="7.6" cy="11.5" r=".9" fill="currentColor" stroke="none"/><circle cx="12.4" cy="11.5" r=".9" fill="currentColor" stroke="none"/></symbol>
     <symbol id="link-icon" viewBox="0 0 20 20"><path d="M8.5 11.5a3 3 0 0 0 4.2 0l2.6-2.6a3 3 0 0 0-4.2-4.2l-1 1M11.5 8.5a3 3 0 0 0-4.2 0l-2.6 2.6a3 3 0 0 0 4.2 4.2l1-1"/></symbol>
     <symbol id="q-clock" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><circle cx="10" cy="10" r="6.5"/><path d="M10 6.5V10l2.3 1.4"/></symbol>
+    <symbol id="userplus-icon" viewBox="0 0 20 20"><circle cx="8" cy="7" r="3"/><path d="M2.5 16.5c.6-3 2.8-4.5 5.5-4.5s4.9 1.5 5.5 4.5M15.5 6v5M13 8.5h5"/></symbol>
+    <symbol id="shield-icon" viewBox="0 0 20 20"><path d="M10 3 4.5 5v4.5c0 3.5 2.3 6 5.5 7.5 3.2-1.5 5.5-4 5.5-7.5V5z"/></symbol>
+    <symbol id="signout-icon" viewBox="0 0 20 20"><path d="M8 4H5.5A1.5 1.5 0 0 0 4 5.5v9A1.5 1.5 0 0 0 5.5 16H8M12 6.5l3.5 3.5-3.5 3.5M15.5 10H8"/></symbol>
+    <symbol id="moon-icon" viewBox="0 0 20 20"><path d="M15.5 12.4A6.2 6.2 0 0 1 7.6 4.5a6.2 6.2 0 1 0 7.9 7.9Z"/></symbol>
   </svg>`

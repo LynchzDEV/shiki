@@ -11,6 +11,7 @@ import { createLiveFeed, steadyLiveText, type LiveFeed } from './live-text'
 import { isBadApple, playBadApple } from './badapple'
 import { askCardBot, askGroups, runningAsk, type AskTurnView } from './ask-groups'
 import { askCard, askerRow, type AskCardActions } from './bot-asks'
+import { isAdmin } from './viewer'
 
 const $ = (id: string): HTMLElement => document.getElementById(id) as HTMLElement
 const RUNNING_POLL_MS = 700
@@ -1283,7 +1284,7 @@ async function startChat(prompt: string, images: string[]): Promise<void> {
   const { bot } = askBot()
   if (bot === null) { chatError('Pick a bot to start'); return }
   const start = { bot: bot.id, engine: bot.engine, prompt, images }
-  if (bot.ownProject) { await createChat({ ...start, cwd: '' }); return }
+  if (bot.ownProject || !isAdmin()) { await createChat({ ...start, cwd: '' }); return }
   const home = await getJson('/api/chat/home')
   if (!home.ok) { chatError(errorText(home)); return }
   if (home.data.ok !== true) { messages.append(chatHomeLine()); return }

@@ -6,6 +6,7 @@ import { createLandDialogs } from './queue-land'
 import { readQueueTree, renderTree } from './queue-tree'
 import { armKey, readPaused, readQueueItems, renderQueue, watchRunId, type QueueFlow, type QueueItemView, type QueueLayout, type QueuePaused, type QueuePlugin } from './queue-view'
 import { errorText, getJson, isTouchLayout, postJson, putJson, readArray, readRecord, type ApiResult } from './shared'
+import { isAdmin } from './viewer'
 
 export { parseItemRef } from './queue-dialog'
 export { readQueueItems, renderQueue } from './queue-view'
@@ -385,4 +386,4 @@ function start(section: HTMLElement): void {
 }
 
 const section = document.getElementById('queue')
-if (section !== null) start(section)
+if (section !== null && isAdmin()) start(section)

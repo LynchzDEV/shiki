@@ -4,6 +4,7 @@ import { describeCard, renderRunGraph, type EdgeState, type GraphEdge, type Grap
 import { mountViewport } from './flow-viewport'
 import { rollText } from './morph'
 import { errorText, postJson, providerName, putJson } from './shared'
+import { isAdmin } from './viewer'
 
 type RunAction = 'approve' | 'reject' | 'retry' | 'dismiss' | 'stop' | 'pause' | 'resume'
 type BannerAction = 'approve' | 'reject' | 'retry' | 'stop' | 'keep' | 'approval-on' | 'remind'
@@ -815,7 +816,7 @@ function mountFlowDrawer(): void {
     source = null
     clearInterval(ticker)
     ticker = undefined
-    if (!open || !scopeQuery) return
+    if (!open || !scopeQuery || !isAdmin()) return
     source = new EventSource(`/api/studio/events?${scopeQuery}`)
     source.onmessage = (event: MessageEvent<string>) => { snapshot = JSON.parse(event.data) as ScopeSnapshot; paint() }
     ticker = setInterval(tick, TICK_MS)

@@ -15,6 +15,7 @@ import { TERMINAL_FONT, terminalTheme } from './terminal-theme'
 import { attachTouchScroll } from './terminal-touch'
 import { createLandscape } from './terminal-landscape'
 import { typeFiles } from './terminal-files'
+import { canOpenTerminal, isAdmin } from './viewer'
 
 type Provider = { id: string; name: string; models: string[] }
 
@@ -415,6 +416,7 @@ function publishSessions(): void { dispatchEvent(new CustomEvent('quiet:terminal
 
 let refreshGeneration = 0
 async function refreshSessions(): Promise<void> {
+  if (!canOpenTerminal()) return
   const generation = ++refreshGeneration
   const result = await getJson('/api/terminals')
   if (!result.ok || generation !== refreshGeneration) return
@@ -447,21 +449,23 @@ async function load(restore = false): Promise<void> {
     if (target) { launch.close(); activate(target); return }
   }
   if (!launch.open) return
-  const [providerResult, workflowResult] = await Promise.all([getJson('/api/providers'), getJson('/api/studio/workflows')])
-  const failed = [providerResult, workflowResult].find(item => !item.ok)
+  const [providerResult, workflowResult] = await Promise.all([getJson('/api/providers'), isAdmin() ? getJson('/api/studio/workflows') : Promise.resolve(null)])
+  const failed = [providerResult, workflowResult].find(item => item !== null && !item.ok)
   if (failed) { rollText($('live-error'), `Could not load launch options: ${errorText(failed)}. Close and reopen to retry.`); return }
-  const selected = readRecord(workflowResult.data.selected)
-  if (!selected.id || !selected.revision || !selected.name) { rollText($('live-error'), 'Default workflow unavailable. Close and reopen to retry.'); return }
+  const selected = workflowResult?.ok === true ? readRecord(workflowResult.data.selected) : {}
+  if (workflowResult !== null && (!selected.id || !selected.revision || !selected.name)) { rollText($('live-error'), 'Default workflow unavailable. Close and reopen to retry.'); return }
   const providers = readArray(providerResult.data.providers) as Provider[]
   models = Object.fromEntries(providers.map(provider => [provider.id, provider.models]))
   engineSelect.replaceChildren(...providers.map(provider => new Option(provider.name, provider.id)))
   const choice = launchChoice(providers, stored(engineKey), stored(modelKey))
   engineSelect.value = choice.engine
   modelInput.value = choice.model
-  const workflows = (readArray(workflowResult.data.workflows) as Array<{ id: string; revision: string; name: string }>).filter(item => item.id && item.revision && item.name)
-  const base = { id: String(selected.id), revision: String(selected.revision), name: String(selected.name) }
-  workflowSelect.replaceChildren(...launchWorkflowOptions(workflows, base, workflowResult.data.design === true).map(([label, value]) => new Option(label, value)))
-  workflowSelect.disabled = false
+  if (workflowResult?.ok === true) {
+    const workflows = (readArray(workflowResult.data.workflows) as Array<{ id: string; revision: string; name: string }>).filter(item => item.id && item.revision && item.name)
+    const base = { id: String(selected.id), revision: String(selected.revision), name: String(selected.name) }
+    workflowSelect.replaceChildren(...launchWorkflowOptions(workflows, base, workflowResult.data.design === true).map(([label, value]) => new Option(label, value)))
+  } else workflowSelect.replaceChildren(new Option('Default', ''))
+  workflowSelect.disabled = workflowResult === null
   workflowsReady = true
   updateModelChoices()
   $('live-create').hidden = false

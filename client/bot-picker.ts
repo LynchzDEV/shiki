@@ -1,5 +1,6 @@
 import { reveal } from './morph'
 import { PHONE_QUERY, getJson, providerName, readArray, terminalEngineName, type JsonRecord } from './shared'
+import { roleLabel } from './viewer'
 
 export type Power = 'talk' | 'read' | 'full'
 export type BotLook = { kind: string; palette: string }
@@ -19,7 +20,6 @@ export const POWER: Record<Power, { label: string; icon: string; rule: string; l
 }
 
 const SHIKIDAN_BOT_ID = 'shikidan'
-const ROLE = 'Admin'
 const SEARCH_FROM = 8
 const RECENT_ROWS = 3
 const RECENT_PILLS = 4
@@ -61,7 +61,7 @@ export function pickerGroups(feed: BotsFeed, query: string): BotGroup[] {
   return [
     { label: 'Recent', bots: listed.length < SEARCH_FROM ? [] : feed.recent.slice(0, RECENT_ROWS).flatMap(id => listed.filter(bot => bot.id === id)) },
     { label: 'My bots', bots: listed.filter(bot => bot.kind === 'personal') },
-    { label: `Presets for ${ROLE}`, bots: listed.filter(bot => bot.kind === 'preset') },
+    { label: `Presets for ${roleLabel()}`, bots: listed.filter(bot => bot.kind === 'preset') },
     { label: 'General bots', bots: listed.filter(bot => bot.kind === 'general') },
   ].map(group => ({ ...group, bots: group.bots.filter(matches) })).filter(group => group.bots.length > 0)
 }
@@ -92,7 +92,7 @@ export function spirit(look: BotLook, size: number, extra: Record<string, string
 
 function kindLine(bot: PickerBot, feed: BotsFeed): string {
   if (bot.kind === 'general') return 'General bot'
-  if (bot.kind !== 'personal') return `Preset for ${ROLE}`
+  if (bot.kind !== 'personal') return `Preset for ${roleLabel()}`
   const preset = presetOf(bot, feed)
   return preset ? `My bot · from ${preset.name}` : 'My bot'
 }
@@ -259,7 +259,7 @@ export function initBotPicker(): void {
       const last = pickedBot()
       list.replaceChildren(note('mk-refresh', 'error', 'Couldn’t load your bots', last ? `Your last bot, ${last.name}, is still picked.` : '', { label: 'Try again', run: () => void reload() }))
     } else if (bots.length === 0) {
-      list.replaceChildren(note('lock-icon', 'muted', `No bots for ${ROLE} yet`, `An admin shares presets and general bots with each role. Ask them to share one with ${ROLE}.`))
+      list.replaceChildren(note('lock-icon', 'muted', `No bots for ${roleLabel()} yet`, `An admin shares presets and general bots with each role. Ask them to share one with ${roleLabel()}.`))
     } else {
       const groups = pickerGroups(feed!, query)
       let marked = false

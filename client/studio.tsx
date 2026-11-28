@@ -8,6 +8,7 @@ import type { RunStatus, WorkflowRun } from '../server/workflow-runner'
 import type { DraftJob, WorkflowDraft } from '../server/workflow-builder'
 import { api, openRun } from './studio-api'
 import { DUO_OPEN_QUERY, PHONE_TERMINAL_QUERY, isTouchLayout } from './shared'
+import { isAdmin } from './viewer'
 import { Connections, StepAttachments, type ConnectionList } from './studio-settings'
 import { agentChoice, agentFromChoice, agentHelp, agentIcon, agentLabel, IN_SESSION, roleChoice, insertWorkflowStep, kindIcon, nodeRunStates, roleOptions, roleWord, removeWorkflowStep, runNote, showsModelFields, stepPresets, swapNote, taskPreset, workflowTemplates, type NodeRunState, type Provider, type RoleOption } from './studio-graph'
 
@@ -367,4 +368,4 @@ function Studio() {
 }
 
 const root = document.getElementById('studio-root')
-if (root) createRoot(root).render(<Studio />)
+if (root && isAdmin()) createRoot(root).render(<Studio />)

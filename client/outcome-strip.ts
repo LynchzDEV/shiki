@@ -1,5 +1,6 @@
 import { getJson, readArray, readRecord } from './shared'
 import { MORPH_EASE, MORPH_MS, reveal, rollText } from './morph'
+import { isAdmin } from './viewer'
 
 export type Outcome = {
   seq: number
@@ -146,7 +147,7 @@ export function createOutcomeStrip(): OutcomeStrip {
 
   async function fetchOnce(mine: number): Promise<void> {
     const onScreen = Boolean(element.parentElement?.offsetParent)
-    if (source === null || document.visibilityState !== 'visible' || !onScreen) return
+    if (source === null || !isAdmin() || document.visibilityState !== 'visible' || !onScreen) return
     const response = await getJson(`/api/outcomes?${source}&after=${last}`)
     if (mine !== generation) return
     if (response.status === 404) { element.hidden = true; return }

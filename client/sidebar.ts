@@ -7,6 +7,7 @@ import { renameValue, sessionSlot, type Session } from './terminal-state'
 import { confirmButton } from './confirm-button'
 import { botMiniElement, botOf, botRowElement, droppedPinned, keepRowlessPins, presetBots, presetRowElement, railRows, readBots, rosterRows, sectionHead, shortTime, terminalOrder, terminalPinKey, terminalRowElement, type BotRow, type RosterBot, type TerminalItem } from './roster'
 import type { TerminalDrag } from './terminals'
+import { isAdmin } from './viewer'
 
 type PinField = 'pinned' | 'terminals'
 type PinRow = { key: string; pin: string; name: string; pinned: boolean; liveId?: string; unknown?: true }
@@ -643,7 +644,9 @@ if (typeof document !== 'undefined') {
   })
   guardDragClicks()
   void poll()
-  void loadPlugins()
-  openQueueStream(() => paint(historyItems))
-  addEventListener('quiet:plugins-changed', () => void loadPlugins())
+  if (isAdmin()) {
+    void loadPlugins()
+    openQueueStream(() => paint(historyItems))
+    addEventListener('quiet:plugins-changed', () => void loadPlugins())
+  }
 }

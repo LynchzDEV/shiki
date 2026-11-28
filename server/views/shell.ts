@@ -3,7 +3,14 @@ import { remoteAccessEnabled } from '../local-access'
 import { SCREEN_LINK } from './screen-link'
 import { SYMBOLS } from './symbols'
 
-export type ShellProps = { workspaceDir: string }
+export type ViewerRole = 'admin' | 'biz' | 'po' | 'dev'
+export type Viewer = { teamMode: boolean; role: ViewerRole; user: { id: string; name: string; email: string } | null; terminal: boolean; listen: string }
+export type ShellProps = { workspaceDir: string; viewer?: Viewer }
+
+const OPEN_VIEWER: Viewer = { teamMode: false, role: 'admin', user: null, terminal: true, listen: '127.0.0.1:7777' }
+const ROLE_LABELS: Record<ViewerRole, string> = { admin: 'Admin', biz: 'Biz', po: 'PO', dev: 'Dev' }
+const escapeHtml = (value: string): string => value.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;').replaceAll('"', '&quot;')
+const initialsOf = (name: string): string => { const words = name.trim().split(/\s+/).filter(Boolean); return words.length === 0 ? 'Y' : `${words[0]![0]}${words.length > 1 ? words.at(-1)![0] : ''}`.toUpperCase() }
 
 const LOCAL_ONLY_NOTE = 'This app answers only on this machine.'
 const ROSTER_CLOSED_FOR_LINKS = `<script>if(matchMedia('(max-width: 899px), (orientation: landscape) and (max-height: 500px) and (pointer: coarse)').matches&&new RegExp(${JSON.stringify(SCREEN_LINK)}).test(location.search+location.hash))document.getElementById('sb-shell').classList.add('collapsed')</script>`
@@ -80,18 +87,23 @@ const BOT_DIALOGS = `
     <div class="cfg-confirm-actions"><button type="button" id="project-confirm-cancel">Cancel</button><button type="button" id="project-confirm-go" class="cfg-confirm-primary"></button></div>
   </dialog>`
 
-const BODY = `
+const body = (viewer: Viewer): string => {
+  const admin = viewer.role === 'admin' ? 'data-admin' : 'data-admin hidden'
+  const terminal = viewer.terminal ? '' : ' hidden'
+  const name = viewer.user === null ? 'You' : escapeHtml(viewer.user.name)
+  const initials = viewer.user === null ? 'Y' : escapeHtml(initialsOf(viewer.user.name))
+  return `
 ${SYMBOLS}
   <canvas id="backdrop" class="backdrop" aria-hidden="true"></canvas>
   <div class="sb-shell" id="sb-shell">${ROSTER_CLOSED_FOR_LINKS}
   <aside id="sidebar" class="sb" aria-label="Bots and terminals">
     <div class="sb-open">
       <div class="sb-top"><button type="button" class="sb-icon" data-sidebar-toggle aria-expanded="true" aria-controls="sidebar" aria-label="Hide sidebar" title="Hide sidebar"><svg><use href="#sidebar-icon"/></svg></button><span class="sp"></span><img class="sb-logo" src="/logo-stacked.png" alt="Shikidan"><span class="sp"></span><button type="button" id="search" class="sb-icon" aria-pressed="false" aria-label="Search chats" title="Search chats"><svg><use href="#search-icon"/></svg></button></div>
-      <nav class="sb-destinations" aria-label="Go to"><button type="button" class="sb-link" data-proxy="open-attention"><svg><use href="#roster-bell"/></svg>Waiting on you<span class="count" data-waiting-count hidden></span></button><button type="button" class="sb-link" data-show="queue"><svg><use href="#roster-queue"/></svg>Queue</button><button type="button" class="sb-link" data-proxy="toggle-flow"><svg><use href="#roster-flow"/></svg>Flow</button><button type="button" class="sb-link" data-proxy="open-agents"><svg><use href="#roster-agents"/></svg>Agents</button><button type="button" class="sb-link" data-proxy="open-studio"><svg><use href="#roster-studio"/></svg>Studio</button></nav>
+      <nav class="sb-destinations" aria-label="Go to" ${admin}><button type="button" class="sb-link" data-proxy="open-attention"><svg><use href="#roster-bell"/></svg>Waiting on you<span class="count" data-waiting-count hidden></span></button><button type="button" class="sb-link" data-show="queue"><svg><use href="#roster-queue"/></svg>Queue</button><button type="button" class="sb-link" data-proxy="toggle-flow"><svg><use href="#roster-flow"/></svg>Flow</button><button type="button" class="sb-link" data-proxy="open-agents"><svg><use href="#roster-agents"/></svg>Agents</button><button type="button" class="sb-link" data-proxy="open-studio"><svg><use href="#roster-studio"/></svg>Studio</button></nav>
       <button type="button" id="new-chat" class="sb-new"><svg><use href="#plus-icon"/></svg>New chat<span class="sb-new-hint">bot or group</span></button>
-      <button type="button" class="sb-new" data-live><svg><use href="#terminal-icon"/></svg>New terminal</button>
+      <button type="button" class="sb-new" data-live${terminal}><svg><use href="#terminal-icon"/></svg>New terminal</button>
       <nav id="sidebar-list" class="sb-list" aria-label="Bots and terminals"></nav>
-      <div class="sb-foot"><button type="button" id="open-bots" class="sb-link" data-show="bots"><svg><use href="#bot-icon"/></svg>Bots</button><button type="button" id="open-connectors" class="sb-link"><svg><use href="#link-icon"/></svg>Connectors</button><button type="button" id="open-marketplace" class="sb-link"><svg><use href="#store-icon"/></svg>Marketplace</button><button type="button" id="open-account" class="sb-acct" aria-haspopup="menu" aria-expanded="false" aria-label="Account" title="Account"><span class="sb-ini" aria-hidden="true">Y</span><span class="sb-who"><strong>You</strong><small>Admin</small></span><span class="sb-more"><svg aria-hidden="true"><use href="#more-icon"/></svg></span></button></div>
+      <div class="sb-foot"><button type="button" id="open-bots" class="sb-link" data-show="bots"><svg><use href="#bot-icon"/></svg>Bots</button><button type="button" id="open-connectors" class="sb-link" ${admin}><svg><use href="#link-icon"/></svg>Connectors</button><button type="button" id="open-marketplace" class="sb-link" ${admin}><svg><use href="#store-icon"/></svg>Marketplace</button><button type="button" id="open-account" class="sb-acct" aria-haspopup="menu" aria-expanded="false" aria-label="Account" title="Account"><span class="sb-ini" data-role="${viewer.role}" aria-hidden="true">${initials}</span><span class="sb-who"><strong>${name}</strong><small>${ROLE_LABELS[viewer.role]}</small></span><span class="sb-more"><svg aria-hidden="true"><use href="#more-icon"/></svg></span></button></div>
     </div>
     <div class="sb-strip">
       <img class="sb-strip-logo" src="/logo-stacked.png" alt="Shikidan">
@@ -102,15 +114,15 @@ ${SYMBOLS}
       <nav id="sidebar-mini" class="sb-mini-list" aria-label="Bots"></nav>
       <span class="sp"></span>
       <button type="button" class="sb-icon" data-click="open-bots" aria-label="Bots" title="Bots"><svg><use href="#bot-icon"/></svg></button>
-      <button type="button" class="sb-icon" data-click="open-connectors" aria-label="Connectors" title="Connectors"><svg><use href="#link-icon"/></svg></button>
-      <button type="button" class="sb-icon" data-click="open-marketplace" aria-label="Marketplace" title="Marketplace"><svg><use href="#store-icon"/></svg></button>
-      <button type="button" class="sb-icon sb-ini" data-account aria-haspopup="menu" aria-expanded="false" aria-label="Account" title="Account">Y</button>
+      <button type="button" class="sb-icon" data-click="open-connectors" aria-label="Connectors" title="Connectors" ${admin}><svg><use href="#link-icon"/></svg></button>
+      <button type="button" class="sb-icon" data-click="open-marketplace" aria-label="Marketplace" title="Marketplace" ${admin}><svg><use href="#store-icon"/></svg></button>
+      <button type="button" class="sb-icon sb-ini" data-account data-role="${viewer.role}" aria-haspopup="menu" aria-expanded="false" aria-label="Account" title="Account">${initials}</button>
     </div>
   </aside>
   <main class="canvas">
     <header class="toolbar">
       <button type="button" id="phone-sessions" class="round phone-nav" data-sidebar-toggle aria-label="Sessions" aria-controls="sidebar" aria-expanded="false" title="Sessions"><svg><use href="#sidebar-icon"/></svg><span class="count" data-waiting-count hidden></span></button><img class="phone-logo" src="/logo-stacked.png" alt="Shikidan">
-      <nav aria-label="Session activity">
+      <nav aria-label="Session activity" ${admin}>
         <section class="usage-card" aria-label="Provider usage">
           <div class="usage-track" id="usage-track"></div>
         </section>
@@ -119,7 +131,7 @@ ${SYMBOLS}
         <button id="open-agents" class="round quiet-control" aria-expanded="false" aria-controls="agents" aria-label="Agents" title="Agents"><svg><use href="#agents-icon"/></svg><span id="agents-count" class="count" hidden></span></button>
         <button id="open-attention" class="round quiet-control nt-bell" type="button" aria-expanded="false" aria-controls="attention" aria-label="Waiting on you" title="Waiting on you"><svg><use href="#bell-icon"/></svg><span id="attention-count" class="count" hidden></span></button>
       </nav>
-      <button type="button" id="screen-actions" class="round phone-nav" aria-label="More" aria-haspopup="menu" aria-expanded="false" title="More"><svg><use href="#more-icon"/></svg></button>
+      <button type="button" id="screen-actions" class="round phone-nav" ${admin} aria-label="More" aria-haspopup="menu" aria-expanded="false" title="More"><svg><use href="#more-icon"/></svg></button>
     </header>
 
     <div class="workspace">
@@ -143,7 +155,7 @@ ${SYMBOLS}
     <div class="toast" id="toast" role="status" hidden></div>
     <section id="live" class="live-workspace" aria-label="Live terminals" hidden>
       <div class="live-main" id="live-main">
-        <template id="term-bar"><div class="term-bar"><button type="button" class="sb-icon term-bar-mobile" data-sidebar-sheet aria-label="Sessions" title="Sessions"><svg><use href="#sidebar-icon"/></svg></button><span class="term-bar-logo"><img alt=""></span><span class="term-bar-name"></span><button class="term-bar-status" type="button" data-kind="muted" disabled><i></i><span>Connecting…</span></button><span class="term-bar-sep"></span><button class="term-bar-find" type="button" aria-label="Find in this terminal"><svg aria-hidden="true"><use href="#search-icon"/></svg></button><button type="button" class="sb-icon term-bar-mobile" data-click="toggle-flow" aria-label="Flow" title="Flow"><svg><use href="#flow-icon"/></svg></button><button type="button" class="sb-icon term-bar-mobile" data-click="open-attention" aria-label="Waiting on you" title="Waiting on you"><svg><use href="#bell-icon"/></svg></button><button type="button" class="sb-icon term-bar-mobile" data-keyboard aria-label="Keyboard" aria-pressed="false" title="Keyboard"><svg><use href="#keyboard-icon"/></svg></button><button type="button" class="sb-icon term-bar-mobile" data-attach aria-label="Attach files" title="Attach files"><svg><use href="#clip-icon"/></svg></button><button type="button" class="sb-icon term-bar-mobile" data-term-menu aria-label="Terminal actions" aria-haspopup="menu" aria-expanded="false" title="Terminal actions"><svg><use href="#more-icon"/></svg></button><div class="find" id="find" hidden><input id="find-input" type="text" placeholder="Find" aria-label="Find in this terminal" autocomplete="off"><span id="find-count" role="status"></span><button class="round" id="find-prev" type="button" aria-label="Previous match"><svg><use href="#up-icon"/></svg></button><button class="round" id="find-next" type="button" aria-label="Next match"><svg><use href="#down-icon"/></svg></button><button class="round" id="find-close" type="button" aria-label="Close find"><svg><use href="#close-icon"/></svg></button></div></div></template>
+        <template id="term-bar"><div class="term-bar"><button type="button" class="sb-icon term-bar-mobile" data-sidebar-sheet aria-label="Sessions" title="Sessions"><svg><use href="#sidebar-icon"/></svg></button><span class="term-bar-logo"><img alt=""></span><span class="term-bar-name"></span><button class="term-bar-status" type="button" data-kind="muted" disabled><i></i><span>Connecting…</span></button><span class="term-bar-sep"></span><button class="term-bar-find" type="button" aria-label="Find in this terminal"><svg aria-hidden="true"><use href="#search-icon"/></svg></button><button type="button" class="sb-icon term-bar-mobile" data-click="toggle-flow" aria-label="Flow" title="Flow" ${admin}><svg><use href="#flow-icon"/></svg></button><button type="button" class="sb-icon term-bar-mobile" data-click="open-attention" aria-label="Waiting on you" title="Waiting on you" ${admin}><svg><use href="#bell-icon"/></svg></button><button type="button" class="sb-icon term-bar-mobile" data-keyboard aria-label="Keyboard" aria-pressed="false" title="Keyboard"><svg><use href="#keyboard-icon"/></svg></button><button type="button" class="sb-icon term-bar-mobile" data-attach aria-label="Attach files" title="Attach files"><svg><use href="#clip-icon"/></svg></button><button type="button" class="sb-icon term-bar-mobile" data-term-menu aria-label="Terminal actions" aria-haspopup="menu" aria-expanded="false" title="Terminal actions"><svg><use href="#more-icon"/></svg></button><div class="find" id="find" hidden><input id="find-input" type="text" placeholder="Find" aria-label="Find in this terminal" autocomplete="off"><span id="find-count" role="status"></span><button class="round" id="find-prev" type="button" aria-label="Previous match"><svg><use href="#up-icon"/></svg></button><button class="round" id="find-next" type="button" aria-label="Next match"><svg><use href="#down-icon"/></svg></button><button class="round" id="find-close" type="button" aria-label="Close find"><svg><use href="#close-icon"/></svg></button></div></div></template>
         <div class="drop-stage" id="drop-stage" data-dragging="false"><div id="live-stage" class="live-stage"></div><div class="drop-zone right" id="drop-right" data-hot="false">Drop to open beside</div><div class="drop-zone bottom" id="drop-bottom" data-hot="false">Drop to open below</div><div class="drop-over" id="drop-over" hidden><svg class="drop-over-icon"><use href="#file-icon"/></svg><strong id="drop-over-title">Drop to add files</strong><small>Their paths are typed at the prompt · up to 100 MB each</small></div><button type="button" id="live-jump" class="live-jump" hidden></button></div>
         <div id="key-row" class="key-row" role="toolbar" aria-label="Terminal keys"><button type="button" data-key="esc">Esc</button><button type="button" data-key="tab">Tab</button><button type="button" data-key="ctrl" aria-pressed="false">Ctrl</button><button type="button" data-key="ctrl-c" aria-label="Control C">^C</button><button type="button" data-key="scroll-up" class="key-scroll" aria-label="Scroll up"><svg aria-hidden="true"><use href="#up-icon"/></svg><small>scroll</small></button><button type="button" data-key="scroll-down" class="key-scroll" aria-label="Scroll down"><svg aria-hidden="true"><use href="#down-icon"/></svg><small>scroll</small></button><button type="button" data-key="left" aria-label="Left">&larr;</button><button type="button" data-key="right" aria-label="Right">&rarr;</button><button type="button" data-key="enter" aria-label="Enter">&#9166;</button><button type="button" data-key="paste">Paste</button></div>
         <div id="term-park" hidden></div>
@@ -219,7 +231,7 @@ ${SYMBOLS}
         <div class="bot-list" id="bot-list" aria-label="Bots"></div>
         <div class="divider"></div>
         <button type="button" class="bot-foot" id="bot-manage"><svg aria-hidden="true"><use href="#bot-icon"/></svg><span>Manage bots</span><small id="bot-all"></small></button>
-        <button type="button" class="bot-foot" id="bot-terminal"><svg aria-hidden="true"><use href="#terminal-icon"/></svg><span>New terminal instead</span><small id="bot-terminal-ais"></small></button>
+        <button type="button" class="bot-foot" id="bot-terminal"${terminal}><svg aria-hidden="true"><use href="#terminal-icon"/></svg><span>New terminal instead</span><small id="bot-terminal-ais"></small></button>
       </div>
       <div class="bot-card" id="bot-card" hidden></div>
       <form id="composer" class="composer nui-neuromorphic-inset">
@@ -254,7 +266,7 @@ ${SYMBOLS}
   </main>
   </div>
 
-  <dialog id="settings" class="access-dialog" aria-labelledby="settings-title"><header class="dialog-heading"><h2 id="settings-title">Settings</h2><form method="dialog"><button class="round" aria-label="Close settings" autofocus><svg><use href="#close-icon"/></svg></button></form></header><div class="field-stack"><label class="switch-label"><input id="theme-dark" type="checkbox" role="switch">Dark theme</label><label class="switch-label"><input id="motion" type="checkbox" role="switch">Background motion</label></div><p class="muted">${LOCAL_ONLY_NOTE}</p><div class="field-stack"><label>Address<input id="access-host" value="" readonly></label>
+  <dialog id="settings" class="access-dialog" aria-labelledby="settings-title"><header class="dialog-heading"><h2 id="settings-title">Settings</h2><form method="dialog"><button class="round" aria-label="Close settings" autofocus><svg><use href="#close-icon"/></svg></button></form></header><p class="set-team" id="settings-team">Team mode · ${viewer.teamMode ? 'On' : 'Off'} · <button type="button" class="text-button" id="settings-users">Manage in Users</button></p><div class="field-stack"><label class="switch-label"><input id="theme-dark" type="checkbox" role="switch">Dark theme</label><label class="switch-label"><input id="motion" type="checkbox" role="switch">Background motion</label></div><p class="muted">${LOCAL_ONLY_NOTE}</p><div class="field-stack"><label>Address<input id="access-host" value="" readonly></label>
     <label>API token<span class="token-row"><input id="access-token" value="" readonly aria-describedby="access-token-note"><button type="button" class="text-button" id="access-reveal">Reveal</button><button type="button" class="confirm-morph" id="access-rotate" aria-label="Rotate API token" title="Scripts and the dispatch skill using the current token stop working until they read the new one."><span>Rotate</span><span>Make new token</span></button></span></label><p class="muted" id="access-token-note" role="status">For scripts and the dispatch skill. It grants nothing extra on this machine.</p></div>
     <form id="access-home-form" class="field-stack"><label>Chat home<span class="token-row"><input id="access-home" autocomplete="off" spellcheck="false" placeholder="/Users/you/projects" aria-describedby="access-home-note"><button type="submit" class="text-button">Save</button></span></label><p class="muted" id="access-home-note" role="status"></p></form>
     <div class="field-stack"><label class="switch-label"><input id="access-flow-approval" type="checkbox" role="switch">Ask me before a flow runs</label><p id="access-flow-note" class="muted">When off, flows start as soon as an AI picks them, and big changes apply on their own.</p></div></dialog>
@@ -290,8 +302,11 @@ ${SYMBOLS}
   </template>
 ${BOT_DIALOGS}
 `
+}
 
 export function ShellPage(props: ShellProps): string {
+  const viewer = props.viewer ?? OPEN_VIEWER
+  const markup = body(viewer)
   return `<!doctype html>
 <html lang="en">
 <head>
@@ -308,6 +323,7 @@ export function ShellPage(props: ShellProps): string {
   <link rel="stylesheet" href="/plugins.css">
   <link rel="stylesheet" href="/js/studio.css">
   <script>window.SKD_WORKSPACE_DIR=${JSON.stringify(props.workspaceDir)}</script>
+  <script type="application/json" id="skd-viewer">${JSON.stringify(viewer).replaceAll('<', '\\u003c')}</script>
   <script src="/js/shell.js" type="module" defer></script>
   <script src="/js/shell-composer.js" type="module" defer></script>
   <script src="/js/chat.js" type="module" defer></script>
@@ -324,6 +340,6 @@ export function ShellPage(props: ShellProps): string {
   <script src="/js/plugins.js" type="module" defer></script>
   <script src="/js/queue.js" type="module" defer></script>
 </head>
-<body>${remoteAccessEnabled() ? BODY.replace(LOCAL_ONLY_NOTE, TAILSCALE_NOTE) : BODY}</body>
+<body data-role="${viewer.role}" data-team="${viewer.teamMode ? 'on' : 'off'}">${remoteAccessEnabled() ? markup.replace(LOCAL_ONLY_NOTE, TAILSCALE_NOTE) : markup}</body>
 </html>`
 }

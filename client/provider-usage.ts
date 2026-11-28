@@ -1,4 +1,5 @@
 import { getJson, readRecord } from './shared'
+import { isAdmin } from './viewer'
 export type QuotaWindow = { percent: number | null; reset: string | null; estimate: boolean }
 export type ProviderUsage = { provider: string; fiveHour: QuotaWindow; weekly: QuotaWindow; reason: string; observedAt: string | null }
 export const FRESH_MS = 3 * 60_000
@@ -54,4 +55,4 @@ async function refresh(): Promise<void> {
   const result = await getJson('/api/quota')
   renderUsage(host, ['claude','glm','codex'].map(provider => normalizeUsage(provider, result.ok ? result.data[provider] : null)))
 }
-if (typeof document !== 'undefined' && document.querySelector('#provider-summary')) { void refresh(); setInterval(() => void refresh(), 15000) }
+if (typeof document !== 'undefined' && isAdmin() && document.querySelector('#provider-summary')) { void refresh(); setInterval(() => void refresh(), 15000) }

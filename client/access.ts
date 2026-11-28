@@ -1,6 +1,7 @@
 import { confirmButton } from './confirm-button'
 import { morph, rollText } from './morph'
 import { errorText, getJson, postJson } from './shared'
+import { isDarkTheme, setDarkTheme } from './theme'
 
 const $ = (id: string): HTMLElement => document.getElementById(id) as HTMLElement
 const MASK = '••••••••••••'
@@ -16,7 +17,6 @@ const tokenNote = $('access-token-note')
 const flowApproval = $('access-flow-approval') as HTMLInputElement
 const flowNote = $('access-flow-note')
 const themeDark = $('theme-dark') as HTMLInputElement
-const THEME_KEY = 'skd.theme'
 let copiedTimer = 0
 
 function label(text: string, copied = false): void {
@@ -92,14 +92,8 @@ flowApproval.onchange = async () => {
   rollText(flowNote, checked ? 'Flows wait for you.' : 'Flows start on their own.')
 }
 
-themeDark.checked = document.documentElement.dataset.theme === 'dark'
-themeDark.onchange = () => {
-  const theme = themeDark.checked ? 'dark' : 'light'
-  if (theme === 'dark') document.documentElement.dataset.theme = 'dark'
-  else delete document.documentElement.dataset.theme
-  try { localStorage.setItem(THEME_KEY, theme) } catch {}
-  document.dispatchEvent(new CustomEvent('mc:theme'))
-}
+themeDark.checked = isDarkTheme()
+themeDark.onchange = () => setDarkTheme(themeDark.checked)
 
 dialog.addEventListener('close', () => { hideToken(); tokenNote.textContent = '' })
 new MutationObserver(() => { if (dialog.open) { void loadHome(); void loadFlowApproval() } }).observe(dialog, { attributes: true, attributeFilter: ['open'] })

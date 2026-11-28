@@ -205,7 +205,7 @@ describe('Shikidan logo', () => {
     expect(strip.indexOf('<img class="sb-strip-logo"')).toBeGreaterThan(-1)
     const phoneLogo = markup.indexOf('<img class="phone-logo" src="/logo-stacked.png" alt="Shikidan">')
     expect(phoneLogo).toBeGreaterThan(markup.indexOf('id="phone-sessions"'))
-    expect(phoneLogo).toBeLessThan(markup.indexOf('<nav aria-label="Session activity">'))
+    expect(phoneLogo).toBeLessThan(markup.indexOf('<nav aria-label="Session activity" data-admin>'))
   })
 
   test('replies carry the S mark where the sparkle was; the sparkle stays as the AI icon elsewhere', async () => {
@@ -242,14 +242,14 @@ describe('phone sessions drawer', () => {
     expect(toolbar.indexOf('id="phone-sessions"')).toBeLessThan(toolbar.indexOf('id="open-studio"'))
     expect(toolbar).toContain('id="phone-sessions" class="round phone-nav" data-sidebar-toggle aria-label="Sessions" aria-controls="sidebar" aria-expanded="false"')
     expect(toolbar).toContain('<span class="count" data-waiting-count hidden></span>')
-    expect(toolbar).toContain('<button type="button" id="screen-actions" class="round phone-nav" aria-label="More" aria-haspopup="menu" aria-expanded="false"')
+    expect(toolbar).toContain('<button type="button" id="screen-actions" class="round phone-nav" data-admin aria-label="More" aria-haspopup="menu" aria-expanded="false"')
     expect(toolbar.indexOf('id="screen-actions"')).toBeGreaterThan(toolbar.indexOf('</nav>'))
   })
 
   test('the drawer opens with Waiting, Queue, Flow, Agents and Studio rows', async () => {
     const markup = await (await app.handle(new Request('http://localhost/'))).text()
     const nav = markup.slice(markup.indexOf('<nav class="sb-destinations"'), markup.indexOf('</nav>', markup.indexOf('<nav class="sb-destinations"')))
-    expect(markup.indexOf('<nav class="sb-destinations" aria-label="Go to">')).toBeGreaterThan(markup.indexOf('<div class="sb-open">'))
+    expect(markup.indexOf('<nav class="sb-destinations" aria-label="Go to" data-admin>')).toBeGreaterThan(markup.indexOf('<div class="sb-open">'))
     expect([...nav.matchAll(/data-proxy="([^"]+)"/g)].map(match => match[1])).toEqual(['open-attention', 'toggle-flow', 'open-agents', 'open-studio'])
     expect(nav.match(/data-show="queue"/g)).toHaveLength(1)
     expect(nav.indexOf('data-show="queue"')).toBeLessThan(nav.indexOf('data-proxy="toggle-flow"'))

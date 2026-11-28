@@ -73,11 +73,12 @@ import { claudeSkillsDir, describeSkillInstall, installSkills } from './skill-in
 import { syncEngineAssets } from './engine-assets'
 import { listedPluginFlows, refreshAllContributions } from './plugins/contributions'
 import { ShellPage } from './views/shell'
+import { mayOpenTerminal, readPolicy } from './tool-policy'
 import { jobLine, log, requestLine, shouldLogRequest } from './server-log'
 import { readEnv } from './env'
 import { takeInstanceLock } from './instance-lock'
 import type { AuthPluginDeps } from './auth-plugin'
-import { pageViewer, useTeam } from './gate'
+import { currentTeam, pageViewer, useTeam, type Principal } from './gate'
 import { authRoutes } from './routes/auth'
 import { SignInPage, type SignInBanner } from './views/sign-in'
 import { createTeam } from './team'
@@ -149,8 +150,16 @@ function signInPage(banner: SignInBanner): Response {
   return page(SignInPage({ banner, listen: `${target.hostname}:${target.port}` }))
 }
 
-function appShellPage(): Response {
-  return page(ShellPage({ workspaceDir: homedir() }))
+async function appShellPage(principal: Principal): Promise<Response> {
+  const target = listenTarget()
+  const viewer = {
+    teamMode: currentTeam()?.mode().on === true,
+    role: principal.role,
+    user: principal.user === null ? null : { id: principal.user.id, name: principal.user.name, email: principal.user.email },
+    terminal: mayOpenTerminal(principal.role, await readPolicy()),
+    listen: `${target.hostname}:${target.port}`,
+  }
+  return page(ShellPage({ workspaceDir: homedir(), viewer }))
 }
 
 const RETIRED_PAGES: Record<string, string> = {
@@ -392,7 +401,7 @@ export async function createApp(options: AppOptions = {}): Promise<Elysia> {
     .get('/', async ({ request, server, set }) => {
       const viewer = await pageViewer(request, server)
       if (viewer.kind === 'refused') { set.status = 403; return 'local access only' }
-      return viewer.kind === 'sign-in' ? signInPage(viewer.banner) : appShellPage()
+      return viewer.kind === 'sign-in' ? signInPage(viewer.banner) : appShellPage(viewer.principal)
     })
     .get('/js/:file', async ({ params, set }) => {
       if (params.file.endsWith('.css')) {

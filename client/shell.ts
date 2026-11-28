@@ -1,3 +1,4 @@
+import './session-watch'
 import { fold, morph, reveal } from './morph'
 import { PHONE_QUERY, PHONE_TERMINAL_QUERY, enterIntent, isBackground } from './shared'
 import { initScreenActions } from './screen-actions'
@@ -10,6 +11,7 @@ import { initBotsScreen } from './bots-screen'
 import { initBotConfig, leaveGuard } from './bot-config'
 import { initToolsAccess } from './tools-access'
 import { initAccountMenu } from './account-menu'
+import { ADMIN_SCREENS, FOR_ADMINS, adminLink, canOpenTerminal, isAdmin } from './viewer'
 
 initBotPicker()
 initBotsScreen()
@@ -23,6 +25,23 @@ const flow = $('flow')
 const message = $('message') as HTMLTextAreaElement
 const composer = $('composer') as HTMLFormElement
 
+const forAdmins = (): void => { dispatchEvent(new CustomEvent('quiet:toast', { detail: FOR_ADMINS })) }
+function refuseFor(intent: string, refused: (detail: unknown) => boolean): void {
+  addEventListener(intent, (event) => {
+    if (!refused((event as CustomEvent).detail)) return
+    event.stopImmediatePropagation()
+    forAdmins()
+  }, true)
+}
+refuseFor('quiet:show', detail => !isAdmin() && ADMIN_SCREENS.has(String(detail)))
+refuseFor('quiet:show-plugin', () => !isAdmin())
+refuseFor('quiet:open-terminal', () => !canOpenTerminal())
+if (!isAdmin() && adminLink(new URL(location.href), canOpenTerminal())) {
+  history.replaceState(null, '', '/')
+  if (document.readyState === 'complete') setTimeout(forAdmins, 0)
+  else addEventListener('load', forAdmins, { once: true })
+}
+
 const STUDIO_LAYOUT = new Set<string>(['plugin', 'marketplace', 'queue', 'queue-review', 'bots', 'bot-config', 'tools-access'])
 const layoutOf = (name: (typeof screens)[number]): string => STUDIO_LAYOUT.has(name) ? 'studio' : name
 
@@ -33,6 +52,7 @@ for (const intent of ['quiet:open-chat', 'quiet:open-terminal', 'quiet:show-plug
 }, true)
 
 function showScreen(name: (typeof screens)[number]): void {
+  if (document.getElementById(name) === null) return
   if (name !== 'bot-config' && leavingBotConfig(() => showScreen(name))) return
   const changed = $(name).hidden
   if (name !== 'history') { beforeHistory = null; $('search').setAttribute('aria-pressed', 'false') }

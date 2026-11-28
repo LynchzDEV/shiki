@@ -2672,3 +2672,28 @@ dialog, .access-dialog, .confirm-dialog { max-width: calc(100vw - 32px); max-hei
   .si-field input { min-height: 48px; font-size: 16px; }
   .si-submit { min-height: 48px; }
 }
+.sb-ini[data-role="biz"] { background: var(--role-biz); }
+.sb-ini[data-role="po"] { background: var(--role-po); }
+.sb-ini[data-role="dev"] { background: var(--role-dev); }
+.acct-head { padding: 8px 10px 6px; font-size: 11px; color: var(--muted); overflow-wrap: anywhere; }
+.acct-head b { font-weight: 600; color: var(--text); }
+.acct-toggle { position: relative; flex: none; width: 30px; height: 18px; border-radius: 9px; background: var(--q-line); transition: background 160ms; }
+.acct-toggle::after { content: ''; position: absolute; top: 2px; left: 2px; width: 14px; height: 14px; border-radius: 50%; background: var(--paper); box-shadow: 0 1px 2px #0003; transition: left 160ms; }
+.acct-switch[aria-checked="true"] .acct-toggle { background: var(--accent); }
+.acct-switch[aria-checked="true"] .acct-toggle::after { left: 14px; }
+.set-team { margin: -10px 0 18px; font-size: 13px; color: var(--muted); }
+.set-team .text-button { padding: 0; color: var(--accent); }
+.pw-form { display: grid; gap: 14px; }
+.pw-field { display: grid; gap: 5px; }
+.pw-label { font-size: 12px; color: var(--muted); }
+.pw-field input { min-height: 38px; padding: 0 12px; border: 0; border-radius: var(--r-button); corner-shape: var(--corner); background: var(--paper); box-shadow: var(--inset); font-size: 13.5px; color: var(--text-strong); }
+.pw-field input[aria-invalid] { outline: 1px solid var(--danger); }
+.pw-help { font-size: 11.5px; color: var(--muted); }
+.pw-help[data-kind="error"], .pw-error { color: var(--danger); }
+.pw-error { margin: 0; font-size: 12px; }
+.pw-dialog .cfg-confirm-primary:disabled { opacity: 1; background: var(--field); box-shadow: none; color: var(--muted); }
+body:not([data-role="admin"]) .toolbar { min-height: 82px; }
+@media (max-width: 899px) {
+  .pw-field input { min-height: 44px; font-size: 16px; }
+  body:not([data-role="admin"]) .toolbar { min-height: 0; }
+}
