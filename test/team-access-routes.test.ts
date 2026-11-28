@@ -31,7 +31,7 @@ describe('team mode on: every entry point is gated', () => {
   test('every route answers 401 without credentials', async () => {
     const team = await teamApp()
     const keys = new Set(httpRoutes(team).map(routeKey))
-    expect(PUBLIC_ROUTES.filter(key => !keys.has(key))).toEqual(['POST /api/auth/login'])
+    expect(PUBLIC_ROUTES.filter(key => !keys.has(key))).toEqual([])
     const leaks: string[] = []
     for (const route of httpRoutes(team)) {
       if (PUBLIC_ROUTES.includes(routeKey(route))) continue

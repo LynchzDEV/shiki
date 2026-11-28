@@ -78,7 +78,9 @@ import { jobLine, log, requestLine, shouldLogRequest } from './server-log'
 import { readEnv } from './env'
 import { takeInstanceLock } from './instance-lock'
 import type { AuthPluginDeps } from './auth-plugin'
-import { useTeam } from './gate'
+import { pageViewer, useTeam } from './gate'
+import { authRoutes } from './routes/auth'
+import { SignInPage, type SignInBanner } from './views/sign-in'
 import { createTeam } from './team'
 
 const ROOT = resolve(import.meta.dir, '..')
@@ -134,8 +136,15 @@ export async function transpileClientStyles(requested: string): Promise<string |
   return transpileCache.get(name)?.css || null
 }
 
+const PAGE_HEADERS = { ...HTML_HEADERS, 'content-security-policy': "frame-ancestors 'self'" }
+
 function page(markup: string): Response {
-  return new Response(markup, { headers: HTML_HEADERS })
+  return new Response(markup, { headers: PAGE_HEADERS })
+}
+
+function signInPage(banner: SignInBanner): Response {
+  const target = listenTarget()
+  return page(SignInPage({ banner, listen: `${target.hostname}:${target.port}` }))
 }
 
 function appShellPage(): Response {
@@ -366,8 +375,9 @@ export async function createApp(options: AppOptions = {}): Promise<Elysia> {
       log(requestLine(request.method, request.url, status, performance.now() - (requestStarts.get(request) ?? performance.now())))
     })
     .get('/', async ({ request, server, set }) => {
-      if (!localRequestAllowed(request, peerAddress(server, request))) { set.status = 403; return 'local access only' }
-      return appShellPage()
+      const viewer = await pageViewer(request, server)
+      if (viewer.kind === 'refused') { set.status = 403; return 'local access only' }
+      return viewer.kind === 'sign-in' ? signInPage(viewer.banner) : appShellPage()
     })
     .get('/js/:file', async ({ params, set }) => {
       if (params.file.endsWith('.css')) {
@@ -389,6 +399,7 @@ export async function createApp(options: AppOptions = {}): Promise<Elysia> {
     })
     .use(retiredPageRedirects())
     .use(healthApi())
+    .use(authRoutes(team))
     .use(quotaRoutes({ externalSessions: () => externalSessionsCache.get() }))
     .use(metaRoutes(jobManager))
     .use(jobsRoutes(jobManager, realEngineResolver, { queue: chatQueue, terminals: terminalRegistry, attention, knownDirectories, asks: botAsks }))

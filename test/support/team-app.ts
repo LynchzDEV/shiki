@@ -1,4 +1,4 @@
-import { mkdir, mkdtemp, realpath, rm } from 'node:fs/promises'
+import { mkdir, mkdtemp, realpath, rm, writeFile } from 'node:fs/promises'
 import { homedir, tmpdir } from 'node:os'
 import { join } from 'node:path'
 
@@ -9,7 +9,7 @@ import { closeAllUsers } from '../../server/live-connections'
 import { createApp } from '../../server/index'
 import { readApiToken, writeConfig } from '../../server/secrets'
 import type { Team } from '../../server/team'
-import { writeTeamMode } from '../../server/team-mode'
+import { AUTH_FILE, writeTeamMode } from '../../server/team-mode'
 import { fakeAuthPlugin, type FakeAuth, type FakeSeed } from './fake-auth-plugin'
 
 export const TEAM_SEED: FakeSeed[] = [
@@ -36,7 +36,9 @@ export type TeamApp = {
 
 const cleanups: Array<() => Promise<void>> = []
 
-export async function teamApp(options: { seed?: FakeSeed[]; on?: boolean } = {}): Promise<TeamApp> {
+export const cookieOf = (response: Response): string => (response.headers.get('set-cookie') ?? '').split(';')[0]!
+
+export async function teamApp(options: { seed?: FakeSeed[]; on?: boolean; authJson?: string } = {}): Promise<TeamApp> {
   const previous = process.env.SKD_CONFIG_DIR
   const dir = await mkdtemp(join(tmpdir(), 'skd-team-app-'))
   const scratch = await realpath(await mkdtemp(join(homedir(), 'skd-team-app-')))
@@ -55,7 +57,8 @@ export async function teamApp(options: { seed?: FakeSeed[]; on?: boolean } = {})
   await writeConfig({ chatHome: home })
   const clock = { now: Date.now() }
   const fake = fakeAuthPlugin(options.seed ?? TEAM_SEED, () => clock.now)
-  if (options.on !== false) await writeTeamMode({ on: true, plugin: 'auth', firstAdmin: 'u-1' }, 'cli', dir)
+  if (options.authJson !== undefined) await writeFile(join(dir, AUTH_FILE), options.authJson)
+  else if (options.on !== false) await writeTeamMode({ on: true, plugin: 'auth', firstAdmin: 'u-1' }, 'cli', dir)
   const app = await createApp({ team: { plugin: fake.deps, clock: () => clock.now } })
   const team = currentTeam()!
   const bearer = await readApiToken()
@@ -70,10 +73,9 @@ export async function teamApp(options: { seed?: FakeSeed[]; on?: boolean } = {})
     body: init.body === undefined ? undefined : JSON.stringify(init.body),
   }))
   const signIn = async (email: string, password: string): Promise<string> => {
-    const user = [...fake.users.values()].find(entry => entry.email === email && entry.password === password)
-    if (user === undefined) throw new Error(`no such user ${email}`)
-    const { token } = await team.sessions.create(user.id, user.epoch, null)
-    return `skd_session=${token}`
+    const response = await call('POST', '/api/auth/login', { body: { email, password } })
+    if (response.status !== 200) throw new Error(`sign-in for ${email} answered ${response.status}`)
+    return cookieOf(response)
   }
   return { app, fake, team, dir, home, clock, bearer, signIn, call }
 }
