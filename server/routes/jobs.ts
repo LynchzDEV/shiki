@@ -792,12 +792,12 @@ export function jobsRoutes(manager: JobManager, resolver: EngineResolver, option
         set.status = 409
         return { error: 'Use Studio to retry this workflow step with its pinned instructions' }
       }
-      if (!(parent.resumeSupported ?? engineSupportsResume(parent.engine))) {
+      const rootId = threadRootOf(parent)
+      if (manager.getJob(rootId)?.group === undefined && !(parent.resumeSupported ?? engineSupportsResume(parent.engine))) {
         set.status = 400
         return { error: 'engine does not support conversation resume' }
       }
 
-      const rootId = threadRootOf(parent)
       const chain = threadChain(manager.listJobs(), rootId)
 
       const threadHead = manager.getJob(rootId)

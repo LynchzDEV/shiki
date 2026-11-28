@@ -30,7 +30,7 @@ function fieldsOf(body: unknown): Fields | string {
   return payload as Fields
 }
 
-export function groupsRoutes(deps: GroupsDeps): Elysia {
+export function groupsRoutes(deps: GroupsDeps) {
   const teamOn = () => deps.team()?.mode().on === true
   const users = async (): Promise<PublicUser[]> => teamOn() ? await deps.team()!.plugin().list().catch(() => []) : []
 

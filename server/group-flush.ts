@@ -4,7 +4,7 @@ import type { ChatQueue } from './chat-queue'
 import { groupPrompt, speakersFor, type GroupBot, type PacketItem } from './group-route'
 import type { Group, GroupStore } from './groups'
 import type { CreateJobResult, GroupAsk, GroupSaid, JobManager, JobRecord } from './jobs'
-import type { EngineResolver } from './jobs-engine-iface'
+import { engineSupportsResume, type EngineResolver } from './jobs-engine-iface'
 import { threadChain, threadIsRunning } from './threads'
 import { buildTurnTree } from './thread-tree'
 import { botStartFolder } from './tool-policy'
@@ -85,7 +85,7 @@ async function startSpeaker(turn: Turn, deps: GroupFlushDeps): Promise<CreateJob
     return deps.manager.createJob({ ...fields, label, group: turn.group.id, bot: turn.speaker, groupAsk: turn.ask, queueBots: turn.queueBots ?? [], ...(turn.ask.by === null ? {} : { owner: turn.ask.by }), ...(start.project === undefined ? {} : { project: start.project }) }, deps.resolver)
   }
   const last = buildTurnTree(turn.root.id, jobs).turns.at(-1)
-  const session = speakerSession(chain, turn.speaker)
+  const session = engineSupportsResume(bot.engine) ? speakerSession(chain, turn.speaker) : null
   return deps.manager.createJob({
     ...fields,
     label: turn.root.label,

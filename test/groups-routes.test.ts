@@ -138,6 +138,13 @@ describe('group routes', () => {
     }
   })
 
+  test("a reply is queued even when the chat's first turn can't resume", async () => {
+    const t = await setup()
+    const chat = await openChat(t, await makeGroup(t), 'mai', '@Biz grill bot fixture:no-resume')
+    expect(t.team.getJob(chat)?.resumeSupported).toBe(false)
+    expect((await t.call('POST', `/api/jobs/${chat}/reply`, { cookie: await t.as('mai'), body: { message: 'still there?' } })).status).toBe(202)
+  })
+
   test('a reply by an admin outside the group is 403', async () => {
     const t = await setup()
     const chat = await openChat(t, await makeGroup(t))

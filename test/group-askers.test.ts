@@ -120,6 +120,27 @@ describe('group turn tokens', () => {
   })
 })
 
+describe('job write routes', () => {
+  test('POST /api/jobs and PATCH ignore group fields in the body', async () => {
+    const t = await setup()
+    const injected = { group: t.group, speaker: 'm', said: { by: 'u-4', text: 'x' }, groupAsk: { by: 'u-4', text: 'x', at: 1 }, queueBots: ['b'], skipped: ['s'] }
+    for (const init of [{ bearer: t.bearer }, { cookie: await t.as('ravi') }]) {
+      const made = await t.call('POST', '/api/jobs', { ...init, body: { purpose: 'chat', engine: 'claude', cwd: t.home, prompt: 'hi', ...injected } })
+      expect(made.status).toBe(200)
+      const record = t.team.getJob(((await made.json()) as JobRecord).id)!
+      for (const key of Object.keys(injected)) expect(record).not.toHaveProperty(key)
+      expect(record.chatRole).toBe('bearer' in init ? 'admin' : 'dev')
+    }
+    expect((await t.call('PUT', `/api/groups/${t.group}`, { cookie: await t.as('mai'), body: { people: ['u-4', 'u-5', 'u-1'] } })).status).toBe(200)
+    const chat = await startGroupChat(t, 'mai', '@Market research @Biz grill bot fixture:hold')
+    const before = t.team.getJob(chat)!
+    const forged = { groupAsk: { by: 'u-5', text: 'y', at: 2 }, queueBots: ['s'] }
+    expect((await t.call('PATCH', `/api/jobs/${chat}`, { cookie: await t.as('mai'), body: { pinned: true, ...forged } })).status).toBe(403)
+    expect((await t.call('PATCH', `/api/jobs/${chat}`, { cookie: await t.as('aiko'), body: { pinned: true, ...forged } })).status).toBe(200)
+    expect(t.team.getJob(chat)).toMatchObject({ pinned: true, groupAsk: before.groupAsk, queueBots: ['b'] })
+  })
+})
+
 describe('stop', () => {
   test('stop is open to group people and admins', async () => {
     const t = await setup()
@@ -167,6 +188,21 @@ describe('askers', () => {
     expect((await t.call('POST', `/api/jobs/${card.jobId}/permission`, { cookie: await t.as('aiko'), body })).status).toBe(403)
     expect((await t.call('POST', `/api/jobs/${card.jobId}/permission`, { cookie: await t.as('ken'), body })).status).toBe(200)
   })
+
+  test("removing the chat's owner leaves the turns others asked", async () => {
+    const t = await setup()
+    const chat = await startGroupChat(t, 'mai', '@Market research hi')
+    await until(async () => (await allJobs(t)).some(job => job.threadRoot === chat && job.status === 'running') ? undefined : true, 'the first turn')
+    expect((await t.call('POST', `/api/jobs/${chat}/reply`, { cookie: await t.as('ken'), body: { message: '@Market research fixture:hold' } })).status).toBe(202)
+    const kens = await until(async () => (await allJobs(t)).find(job => job.threadRoot === chat && job.said?.by === 'u-4' && job.status === 'running'), "Ken's turn")
+    await spawned(t, kens.id)
+    await t.call('POST', `/api/jobs/${chat}/reply`, { cookie: await t.as('lena'), body: { message: 'lena asks' } })
+    expect((await t.call('DELETE', '/api/users/u-2', { bearer: t.bearer })).status).toBe(200)
+    expect(t.team.getJob(kens.id)).toMatchObject({ status: 'running' })
+    expect(t.team.getJob(kens.id)).not.toHaveProperty('stoppedAt')
+    expect((await t.call('POST', `/api/jobs/${kens.id}/kill`, { cookie: await t.as('ken') })).status).toBe(200)
+    await until(async () => (await allJobs(t)).some(job => job.threadRoot === chat && job.said?.text === 'lena asks') ? true : undefined, "Lena's message")
+  }, 20_000)
 
   test('removing a person stops only what they asked', async () => {
     const t = await setup()
