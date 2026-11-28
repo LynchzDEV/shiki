@@ -52,12 +52,13 @@ function redactor(secrets: readonly McpSecret[]): Redact {
 
 type ListedTool = { name?: unknown; description?: unknown; inputSchema?: unknown; annotations?: { readOnlyHint?: unknown } }
 
-const toolList = z.object({ tools: z.array(z.record(z.string(), z.unknown())), nextCursor: z.string().optional() })
+const toolList = z.object({ tools: z.array(z.unknown()), nextCursor: z.string().nullish() })
 const nextTurn = () => new Promise<void>(resolve => setImmediate(resolve))
 
 class SlowListing extends Error {}
 
 function toolProblem(tool: ListedTool): string | null {
+  if (typeof tool !== 'object' || tool === null || Array.isArray(tool)) return 'it isn’t a tool'
   const schema = tool.inputSchema as { type?: unknown } | undefined
   if (typeof tool.name !== 'string' || tool.name === '') return 'it has no name'
   if (typeof schema !== 'object' || schema === null || schema.type !== 'object') return 'its input schema isn’t an object schema'
@@ -170,9 +171,9 @@ export function createMcpPool(opts: McpPoolOptions) {
           inTime()
           const problem = toolProblem(tool)
           if (problem === null) tools.push(toolInfo(tool))
-          else console.warn(`MCP server ${label}: dropped tool "${String(tool.name)}": ${problem}.`)
+          else console.warn(`MCP server ${label}: dropped tool ${JSON.stringify(clip(String((tool as ListedTool | null)?.name), 120))}: ${problem}.`)
         }
-        cursor = result.nextCursor
+        cursor = result.nextCursor ?? undefined
         if (cursor === undefined) break
         inTime()
       }
@@ -266,7 +267,7 @@ export function createMcpPool(opts: McpPoolOptions) {
         client = await connect(spec, secrets)
         return { ok: true, tools: await listTools(client, spec.transport === 'stdio' ? spec.command : spec.url) }
       } catch (error) {
-        return { ok: false, error: redactor(secrets)(firstLine(error)) }
+        return { ok: false, error: redactor(secrets)(isUnreadableResult(error) ? UNREADABLE_RESULT : firstLine(error)) }
       } finally {
         await client?.close().catch(() => undefined)
       }

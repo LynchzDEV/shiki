@@ -362,6 +362,26 @@ describe('the MCP pool', () => {
     expect(statusLabel((await store.get(id))!)).toBe('Running')
   })
 
+  test('a tools page with a stray entry or a null cursor keeps the real tools', async () => {
+    const tool = '{"name":"ok","inputSchema":{"type":"object"}}'
+    const warnings: unknown[][] = []
+    const original = console.warn
+    console.warn = (...args: unknown[]) => { warnings.push(args) }
+    try {
+      const stray = await pool.test({ transport: 'http', url: httpMcp(async () => toolText('x'), `[1, "\\u001b[2Jfake", ${tool}]`).url }, [])
+      expect(stray.ok && stray.tools.map(entry => entry.name)).toEqual(['ok'])
+      const nullCursor = await pool.test({ transport: 'http', url: httpMcp(async () => toolText('x'), `[${tool}],"nextCursor":null`).url }, [])
+      expect(nullCursor.ok && nullCursor.tools.map(entry => entry.name)).toEqual(['ok'])
+    } finally {
+      console.warn = original
+    }
+    expect(warnings.flat().join('\n')).not.toContain('\u001b')
+  })
+
+  test('a tools list Shikidan cannot read says so in words when testing', async () => {
+    expect(await pool.test({ transport: 'http', url: httpMcp(async () => toolText('x'), '"nope"').url }, [])).toEqual({ ok: false, error: 'The server sent a result Shikidan can’t read.' })
+  })
+
   test('a malformed result fails only that call, in words', async () => {
     const { url } = httpMcp(async tool => tool === 'malformed' ? Response.json({ content: 'not an array' }) : (await Bun.sleep(500), toolText('slow done')))
     const id = (await store.add({ name: 'Sloppy', line: url, tools: [], by: 'u-1', secrets: [] })).id
