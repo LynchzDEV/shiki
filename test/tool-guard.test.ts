@@ -223,6 +223,15 @@ describe('path confinement', () => {
     expect(await decideTool(guard(), 'Glob', { pattern: '{a,b}'.repeat(12), path: project })).toEqual(denied(outside))
   })
 
+  test('a Glob pattern over 1,000 characters or with more than 64 braces is denied before its braces expand', async () => {
+    const nested = '{'.repeat(2500) + '}'.repeat(2500)
+    const started = performance.now()
+    expect(await decideTool(guard(), 'Glob', { pattern: nested, path: project })).toEqual(denied(outside))
+    expect(performance.now() - started).toBeLessThan(50)
+    expect(await decideTool(guard(), 'Glob', { pattern: '{a}'.repeat(65), path: project })).toEqual(denied(outside))
+    expect(await decideTool(guard(), 'Glob', { pattern: '{a}'.repeat(64), path: project })).toEqual({ decision: 'allow' })
+  })
+
   test('a Grep glob with .. is denied', async () => {
     expect(await decideTool(guard(), 'Grep', { pattern: 'x', glob: '../secret/*' })).toEqual(denied(outside))
     expect(await decideTool(guard(), 'Grep', { pattern: 'x', glob: '*.md' })).toEqual({ decision: 'allow' })

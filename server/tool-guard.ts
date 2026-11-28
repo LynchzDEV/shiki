@@ -58,11 +58,14 @@ function toolsSentence(tools: EffectiveTools): string {
 
 const hasDotDot = (value: string) => value.split(/[\\/]/).includes('..')
 const MAX_GLOB_EXPANSIONS = 256
+const MAX_GLOB_LENGTH = 1000
+const MAX_GLOB_BRACES = 64
 const leavesProjects = (pattern: string) => isAbsolute(pattern) || pattern.startsWith('~') || pattern.includes('..')
 
 function globLeavesProjects(pattern: string): boolean {
+  if (pattern.length > MAX_GLOB_LENGTH || pattern.split('{').length - 1 > MAX_GLOB_BRACES || leavesProjects(pattern)) return true
   const expanded = expandBraces(pattern, MAX_GLOB_EXPANSIONS)
-  return expanded === null || [pattern, ...expanded].some(leavesProjects)
+  return expanded === null || expanded.some(leavesProjects)
 }
 
 function expandBraces(pattern: string, limit: number): string[] | null {
