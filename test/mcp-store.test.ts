@@ -158,11 +158,11 @@ describe('the store', () => {
 
   test('values are secrets or settings, by name unless set', async () => {
     const store = createMcpStore(dir)
-    const names = ['API_KEY', 'MY_TOKEN', 'CLIENT_SECRET', 'DB_PASSWORD', 'AUTH_MODE', 'DB_CRED', 'SESSION', 'COOKIE_JAR', 'DATABASE_URL', 'GH_PAT', 'SENTRY_DSN', 'JWT', 'DEBUG', 'LEVEL', 'PORT', 'NODE_ENV', 'MAX_TOKENS']
+    const names = ['API_KEY', 'MY_TOKEN', 'CLIENT_SECRET', 'DB_PASSWORD', 'AUTH_MODE', 'DB_CRED', 'SESSION', 'COOKIE_JAR', 'DATABASE_URL', 'GH_PAT', 'SENTRY_DSN', 'JWT', 'PGPASSWORD', 'APIKEY', 'GITHUBTOKEN', 'MYSECRET', 'DEBUG', 'LEVEL', 'PORT', 'NODE_ENV', 'MAX_TOKENS']
     const server = await add(store, 'Army', [...names.map(name => ({ kind: 'env' as const, name, value: `${name.toLowerCase()}-value` })), { kind: 'header', name: 'X-Trace', value: 'trace-value' }, { kind: 'header', name: 'X-Api-Version', value: 'v2-2026-11-01', treatAs: 'setting' }, { kind: 'env', name: 'SESSION_ID', value: 'sess-value', treatAs: 'setting' }])
     expect(Object.fromEntries((await store.secrets(server.id)).map(secret => [secret.name, secret.treatAs]))).toEqual({
       API_KEY: 'secret', MY_TOKEN: 'secret', CLIENT_SECRET: 'secret', DB_PASSWORD: 'secret', AUTH_MODE: 'secret', DB_CRED: 'secret', SESSION: 'secret', COOKIE_JAR: 'secret',
-      DATABASE_URL: 'secret', GH_PAT: 'secret', SENTRY_DSN: 'secret', JWT: 'secret',
+      DATABASE_URL: 'secret', GH_PAT: 'secret', SENTRY_DSN: 'secret', JWT: 'secret', PGPASSWORD: 'secret', APIKEY: 'secret', GITHUBTOKEN: 'secret', MYSECRET: 'secret',
       DEBUG: 'setting', LEVEL: 'setting', PORT: 'setting', NODE_ENV: 'setting', MAX_TOKENS: 'setting', 'X-Trace': 'secret', 'X-Api-Version': 'setting', SESSION_ID: 'setting',
     })
     expect(await store.secretValues()).not.toContain('v2-2026-11-01')
