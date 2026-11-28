@@ -1,5 +1,5 @@
 import type { Bot } from './bots'
-import type { Principal } from './gate'
+import { currentTeam, principalOf, type Principal } from './gate'
 
 export const LEGACY_BOT_OWNER = 'owner'
 export const LEGACY_RECENTS_KEY = 'admin'
@@ -22,4 +22,12 @@ export function canWrite(principal: Principal, owner: string | null): boolean {
 
 export function recentsKey(userId: string | null, firstAdmin: string | null): string {
   return userId === null || userId === firstAdmin ? LEGACY_RECENTS_KEY : userId
+}
+
+export function firstAdminNow(): string | null {
+  return currentTeam()?.mode().firstAdmin ?? null
+}
+
+export function recentsKeyOf(request: Request): string {
+  return recentsKey(principalOf(request).userId, firstAdminNow())
 }

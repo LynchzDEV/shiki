@@ -1,5 +1,5 @@
 import { createConnectionStore } from './agent-connections'
-import { BOT_TOOLS, PHASE1_ROLE, SHIKIDAN_BOT_ID, botSchema, botUsableBy, createBotStore, engineTools, personalModel, resolveDraftBot, toolsWithout, type Bot, type BotTool, type ResolvedBot, type Role } from './bots'
+import { BOT_TOOLS, SHIKIDAN_BOT_ID, botSchema, botUsableBy, createBotStore, engineTools, personalModel, resolveDraftBot, toolsWithout, type Bot, type BotTool, type ResolvedBot, type Role } from './bots'
 import { engineSignedIn } from './engine-availability'
 import type { EngineName } from './engines'
 import { BRIDGE_ENGINES } from './jobs-engine-iface'
@@ -8,7 +8,7 @@ import { BUILTIN_NAMES } from './providers'
 import { readSecrets } from './secrets'
 
 export type Failure = { status: number; error: string; field?: 'name' }
-export type BotIdentity = Pick<Bot, 'id' | 'ownerId'> & Partial<Pick<Bot, 'kind'>>
+export type BotIdentity = Pick<Bot, 'id' | 'ownerId'> & Partial<Pick<Bot, 'kind'>> & { role: Role }
 
 export type EngineStatus = (engine: string) => { name: string; signedIn: boolean }
 
@@ -26,7 +26,8 @@ const NAME_MAX = 40
 
 export async function validateBotInput(input: unknown, identity: BotIdentity, store: ReturnType<typeof createBotStore>): Promise<Bot | Failure> {
   const body = typeof input === 'object' && input !== null ? input : {}
-  const parsed = botSchema.safeParse({ ...body, ...identity })
+  const { role, ...ids } = identity
+  const parsed = botSchema.safeParse({ ...body, ...ids })
   if (!parsed.success) return bad(parsed.error.issues[0]?.message ?? 'Invalid bot.')
   let bot = parsed.data
   if (bot.id === SHIKIDAN_BOT_ID) return bad('Shiki is built in.')
@@ -35,7 +36,7 @@ export async function validateBotInput(input: unknown, identity: BotIdentity, st
   if (bot.kind === 'personal') {
     const preset = bot.presetId && bot.presetId !== SHIKIDAN_BOT_ID ? await store.get(bot.presetId) : null
     if (!preset || preset.kind !== 'preset') return bad('Pick a preset to make this bot from.')
-    if (!botUsableBy({ ...preset, preset: null, projectDetails: [] }, PHASE1_ROLE)) return bad("This preset isn't shared with your role.")
+    if (!botUsableBy({ ...preset, preset: null, projectDetails: [] }, role)) return bad("This preset isn't shared with your role.")
     const presetTools = engineTools(preset).tools
     const toolsOff = BOT_TOOLS.filter(tool => presetTools[tool] ? !bot.tools[tool] : bot.toolsOff?.includes(tool))
     bot = { ...bot, model: personalModel(bot.model, preset), tools: toolsWithout(presetTools, toolsOff), toolsOff, projects: preset.projects.filter(id => known.has(id)), engine: preset.engine, roles: [] }
@@ -69,15 +70,15 @@ export const testRoleOf = (role: unknown, draft: Bot): Role | null =>
 
 export const NOT_SHARED_ROLE = 'Pick a role this bot is shared with.'
 
-export const usableNow = (resolved: ResolvedBot | { unavailable: string }, status: EngineStatus): resolved is ResolvedBot =>
-  !('unavailable' in resolved) && botUsableBy(resolved, PHASE1_ROLE) && status(resolved.engine).signedIn
+export const usableNow = (resolved: ResolvedBot | { unavailable: string }, status: EngineStatus, role: Role): resolved is ResolvedBot =>
+  !('unavailable' in resolved) && botUsableBy(resolved, role) && status(resolved.engine).signedIn
 
-export async function duplicateName(bot: Bot, store: ReturnType<typeof createBotStore>): Promise<(Failure & { field: 'name' }) | null> {
+export async function duplicateName(bot: Bot, store: ReturnType<typeof createBotStore>, role: Role): Promise<(Failure & { field: 'name' }) | null> {
   const name = bot.name.toLowerCase()
   const rivals = (other: Bot): boolean => bot.kind === 'personal' ? other.kind === 'personal' && other.ownerId === bot.ownerId : other.kind !== 'personal'
   const status = await engineStatus()
   const named = (await store.list()).filter(other => other.id !== bot.id && rivals(other) && other.name.trim().toLowerCase() === name)
-  const visible = await Promise.all(named.map(async other => usableNow(await resolveDraftBot(store, other), status)))
+  const visible = await Promise.all(named.map(async other => usableNow(await resolveDraftBot(store, other), status, role)))
   const clash = named.find((_, index) => visible[index])
   if (clash === undefined) return null
   const error = bot.kind === 'personal' ? `You already have a bot called ${bot.name}.` : `A ${clash.kind === 'general' ? 'general bot' : 'preset'} called ${bot.name} already exists.`

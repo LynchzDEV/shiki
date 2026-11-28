@@ -19,7 +19,7 @@ import { plainFolderError, validateWorkspaceCwd } from './workspace'
 import { git, prepareWorktree, worktreeBranch } from './job-worktrees'
 import type { EngineResolver, EngineResolverParams, EngineSpawn } from './jobs-engine-iface'
 import { envNames, exportEnv } from './env'
-import { PHASE1_ROLE, SHIKIDAN_BOT_ID, recordRecentBot, type Role } from './bots'
+import { SHIKIDAN_BOT_ID, recordRecentBot, type Role } from './bots'
 import { BOT_UNAVAILABLE, askRules, botRules, resolveBotTurn, type BotTurn } from './bot-turn'
 import { isLogEvent, mentionsLogEvent } from './log-events'
 import { turnToken } from './turn-tokens'
@@ -345,6 +345,7 @@ export type JobManagerOptions = {
   onPermissionRequest?: (record: JobRecord, request: { requestId: string; title: string; body: string }) => void
   processInfo?: ProcessInfoReader
   ownerRole?: OwnerRole
+  recentsKey?: (owner: string | undefined) => string
 }
 
 export type OwnerRole = (owner: string | undefined) => Promise<Role | { refused: string }>
@@ -368,7 +369,8 @@ export function createJobManager(options: JobManagerOptions = {}): JobManager {
   const activityIntervalMs = options.activityIntervalMs ?? ACTIVITY_THROTTLE_MS
   const clock = options.now ?? Date.now
   const processInfo = options.processInfo ?? readProcessInfo
-  const ownerRole: OwnerRole = options.ownerRole ?? (async () => PHASE1_ROLE)
+  const ownerRole: OwnerRole = options.ownerRole ?? (async () => 'admin')
+  const recentsKeyOf = options.recentsKey ?? (() => 'admin')
   let persistence = Promise.resolve()
   const processes = new Map<string, Bun.Subprocess>()
   const controls = new Map<string, Bun.FileSink>()
@@ -750,7 +752,7 @@ export function createJobManager(options: JobManagerOptions = {}): JobManager {
     return bots.length === 0 ? undefined : { url: `http://127.0.0.1:${listenTarget().port}`, token: turnToken(id, await readApiToken()), bots }
   }
 
-  function chatSpawnContext(params: CreateJobParams, id: string, chatHomePath: string, turn: BotTurn | null, ask: BridgeAsk | undefined): Partial<EngineResolverParams> {
+  function chatSpawnContext(params: CreateJobParams, id: string, chatHomePath: string, turn: BotTurn | null, ask: BridgeAsk | undefined, role: Role | null): Partial<EngineResolverParams> {
     if (params.purpose !== 'chat') return {}
     const root = params.threadRoot === undefined ? undefined : jobs.get(params.threadRoot)
     const edit = params.edit ?? root?.edit ?? false
@@ -764,6 +766,7 @@ export function createJobManager(options: JobManagerOptions = {}): JobManager {
       ...(turn === null ? {} : { botName: turn.bot.name }),
       ...(ask === undefined ? {} : { ask }),
       ...(askChatOf(params) === undefined ? {} : { neverAlways: true }),
+      ...(role === null || role === 'admin' ? {} : { settingSources: [] }),
       ...(params.permissionMode === undefined ? {} : { permissionMode: params.permissionMode }),
       ...(params.forkSession === undefined ? {} : { forkSession: params.forkSession }),
       ...(params.resumeSessionAt === undefined ? {} : { resumeSessionAt: params.resumeSessionAt }),
@@ -814,9 +817,9 @@ export function createJobManager(options: JobManagerOptions = {}): JobManager {
       const ephemeralTurn = input.ephemeral === true || root?.ephemeral === true
       if (input.draftBot !== undefined && !ephemeralTurn) return { ok: false, status: 400, error: 'draft bots only run in test chats' }
       const chatOwner = root?.owner ?? input.owner
-      const ownerAnswer = ephemeralTurn ? input.testRole ?? PHASE1_ROLE : await ownerRole(chatOwner)
+      const ownerAnswer = await ownerRole(chatOwner)
       if (typeof ownerAnswer === 'object') return { ok: false, status: 409, error: ownerAnswer.refused }
-      role = ownerAnswer
+      role = ephemeralTurn && ownerAnswer === 'admin' ? input.testRole ?? 'admin' : ownerAnswer
       turn = await resolveBotTurn(dir, root === undefined ? input.bot ?? SHIKIDAN_BOT_ID : root.bot ?? SHIKIDAN_BOT_ID, cwdCheck.path, input.draftBot, role)
       if (turn === null) return { ok: false, status: 409, error: BOT_UNAVAILABLE }
       const guarded = turn.guard !== null && !turn.guard.webOnly
@@ -835,7 +838,7 @@ export function createJobManager(options: JobManagerOptions = {}): JobManager {
 
     ensureDirsSync(dir, logsDir)
     const id = crypto.randomUUID()
-    const chatContext = chatSpawnContext(params, id, cwdCheck.path, turn, await chatAsk(params, id, turn, role))
+    const chatContext = chatSpawnContext(params, id, cwdCheck.path, turn, await chatAsk(params, id, turn, role), role)
     let spawnSpec: EngineSpawn
     try {
       spawnSpec = await resolver({
@@ -943,7 +946,7 @@ export function createJobManager(options: JobManagerOptions = {}): JobManager {
     void finalizeJob(id, proc, record).catch(() => settleFailed(id, record).catch(() => {}))
 
     if (turn !== null && params.threadRoot === undefined && !params.ephemeral && params.askChat === undefined) {
-      await recordRecentBot(role ?? PHASE1_ROLE, turn.id, dir).catch((error: unknown) => console.error(`recent bots not saved: ${error instanceof Error ? error.message : String(error)}`))
+      await recordRecentBot(recentsKeyOf(params.owner), turn.id, dir).catch((error: unknown) => console.error(`recent bots not saved: ${error instanceof Error ? error.message : String(error)}`))
     }
     return { ok: true, job: record }
   }

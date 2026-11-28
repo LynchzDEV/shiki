@@ -1,6 +1,6 @@
 import { readFile } from 'node:fs/promises'
 import { join } from 'node:path'
-import { PHASE1_ROLE, SHIKIDAN_BOT_ID, botUsableBy, createBotStore, resolveBot, resolveDraftBot, type Bot, type ResolvedBot, type Role } from './bots'
+import { SHIKIDAN_BOT_ID, botUsableBy, createBotStore, resolveBot, resolveDraftBot, type Bot, type ResolvedBot, type Role } from './bots'
 import type { AskTarget } from './bot-asks'
 import { CHAT_STYLE_RULES } from './chat-profile'
 import { projectsBlock, projectsSection, turnProjects, type TurnProject } from './project-prompt'
@@ -17,7 +17,7 @@ const SHIKI_GUIDE = join(repoSkillsDir(), 'shikidan', 'SKILL.md')
 export type BotOverrides = { engine: string; model?: string; edit: boolean; worktree: false }
 export type BotTurn = { id: string; bot: ResolvedBot; builtIn: boolean; guard: ToolGuard | null; overrides: BotOverrides; web: boolean; tools: EffectiveTools; projects: TurnProject[] }
 
-export async function resolveBotTurn(dir: string, botId: string, cwd: string, draft?: Bot, role: Role = PHASE1_ROLE): Promise<BotTurn | null> {
+export async function resolveBotTurn(dir: string, botId: string, cwd: string, draft: Bot | undefined, role: Role): Promise<BotTurn | null> {
   const store = createBotStore(dir)
   const bot = draft ? await resolveDraftBot(store, draft) : await resolveBot(store, botId)
   if ('unavailable' in bot || !botUsableBy(bot, role)) return null

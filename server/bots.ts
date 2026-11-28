@@ -145,10 +145,10 @@ function parsedObject(raw: string): Record<string, unknown> | null {
 export type Roster = { pinned: string[]; terminals: string[] }
 const rosterList = z.array(z.string())
 const rosterFile = (base: string) => join(base, 'roster.json')
+const LEGACY_KEY = 'admin'
 let rosterWrites: Promise<unknown> = Promise.resolve()
 
-export async function readRoster(base = configDir()): Promise<Roster> {
-  const stored = await readJson(rosterFile(base))
+function rosterOf(stored: unknown): Roster {
   const value = (name: keyof Roster): unknown => typeof stored === 'object' && stored !== null ? (stored as Record<string, unknown>)[name] : undefined
   const pinned = rosterList.safeParse(value('pinned'))
   const terminals = value('terminals')
@@ -156,11 +156,25 @@ export async function readRoster(base = configDir()): Promise<Roster> {
   return { pinned: pinned.success ? pinned.data : [], terminals: [...new Set(keys)].slice(0, MAX_TERMINAL_PINS) }
 }
 
-export function updateRoster(change: Partial<Roster>, base = configDir()): Promise<Roster> {
+function byUserOf(stored: unknown): Record<string, unknown> {
+  const byUser = typeof stored === 'object' && stored !== null ? (stored as Record<string, unknown>).byUser : undefined
+  return typeof byUser === 'object' && byUser !== null && !Array.isArray(byUser) ? byUser as Record<string, unknown> : {}
+}
+
+export async function readRoster(base = configDir(), key = LEGACY_KEY): Promise<Roster> {
+  const stored = await readJson(rosterFile(base))
+  return rosterOf(key === LEGACY_KEY ? stored : byUserOf(stored)[key])
+}
+
+export function updateRoster(change: Partial<Roster>, base = configDir(), key = LEGACY_KEY): Promise<Roster> {
   const write = rosterWrites.then(async () => {
-    const next = { ...await readRoster(base), ...change }
+    const stored = await readJson(rosterFile(base))
+    const next = { ...rosterOf(key === LEGACY_KEY ? stored : byUserOf(stored)[key]), ...change }
+    const others = byUserOf(stored)
+    const kept = Object.keys(others).length === 0 ? {} : { byUser: others }
+    const file = key === LEGACY_KEY ? { ...next, ...kept } : { ...rosterOf(stored), byUser: { ...others, [key]: next } }
     await mkdir(base, { recursive: true, mode: 0o700 })
-    await atomicJson(rosterFile(base), next)
+    await atomicJson(rosterFile(base), file)
     return next
   })
   rosterWrites = write.catch(() => undefined)
@@ -186,8 +200,6 @@ export async function resolveBot(store: ReturnType<typeof createBotStore>, id: s
   const bot = await store.get(id)
   return bot ? resolveDraftBot(store, bot) : { unavailable: MISSING_BOT }
 }
-
-export const PHASE1_ROLE: Role = 'admin'
 
 export function takesBotQuestions(bot: Pick<Bot, 'kind' | 'botsCanAsk'>): boolean {
   if (bot.kind === 'general') return bot.botsCanAsk !== false
@@ -221,13 +233,13 @@ async function readRecentsFile(base: string): Promise<Record<string, Recents>> {
   }
 }
 
-export async function readBotRecents(role: Role, base = configDir()): Promise<Recents> {
-  return (await readRecentsFile(base))[role] ?? { lastBotId: null, recent: [] }
+export async function readBotRecents(key: string, base = configDir()): Promise<Recents> {
+  return (await readRecentsFile(base))[key] ?? { lastBotId: null, recent: [] }
 }
 
-export async function recordRecentBot(role: Role, botId: string, base = configDir()): Promise<void> {
+export async function recordRecentBot(key: string, botId: string, base = configDir()): Promise<void> {
   const all = await readRecentsFile(base)
-  const recent = [botId, ...(all[role]?.recent ?? []).filter(id => id !== botId)].slice(0, RECENT_BOTS_STORED)
+  const recent = [botId, ...(all[key]?.recent ?? []).filter(id => id !== botId)].slice(0, RECENT_BOTS_STORED)
   await mkdir(base, { recursive: true, mode: 0o700 })
-  await atomicJson(recentsFile(base), { ...all, [role]: { lastBotId: botId, recent } })
+  await atomicJson(recentsFile(base), { ...all, [key]: { lastBotId: botId, recent } })
 }

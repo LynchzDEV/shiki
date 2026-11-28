@@ -15,7 +15,6 @@ import { CONFIG_DIR_NAME, configDir, LEGACY_CONFIG_DIR_NAME, listenTarget, migra
 import { createJobManager, type OwnerRole } from './jobs'
 import { createBotAsks, type BotAsks } from './bot-asks'
 import { botAsksRoutes } from './routes/bot-asks'
-import { PHASE1_ROLE } from './bots'
 import { attentionEvents } from './attention-events'
 import { createChatFlusher } from './chat-reports'
 import { chatQueuePath, createChatQueue } from './chat-queue'
@@ -23,7 +22,7 @@ import { threadRootOf } from './threads'
 import { readRedactedLog, redactedTailReader } from './log-redaction'
 import { createTerminalRegistry } from './terminals'
 import { createTerminalLog } from './terminal-log'
-import { realEngineResolver } from './jobs-engine-iface'
+import { realEngineResolver, type EngineResolver } from './jobs-engine-iface'
 import { createWorkflowStore } from './workflows'
 import { createWorkflowBuilder } from './workflow-builder'
 import { createWorkflowRunner } from './workflow-runner'
@@ -82,6 +81,7 @@ import { pageViewer, useTeam } from './gate'
 import { authRoutes } from './routes/auth'
 import { SignInPage, type SignInBanner } from './views/sign-in'
 import { createTeam } from './team'
+import { recentsKey } from './ownership'
 
 const ROOT = resolve(import.meta.dir, '..')
 const CLIENT_DIR = join(ROOT, 'client')
@@ -186,7 +186,7 @@ function healthApi() {
   return new Elysia().get('/api/health', () => ({ ok: true }))
 }
 
-export type AppOptions = { team?: { plugin?: AuthPluginDeps; clock?: () => number } }
+export type AppOptions = { team?: { plugin?: AuthPluginDeps; clock?: () => number }; resolver?: EngineResolver }
 
 export async function createApp(options: AppOptions = {}): Promise<Elysia> {
   const migrated = await migrateFolderProjects().catch((error: unknown) => { throw new Error(`projects: migration failed: ${error instanceof Error ? error.message : String(error)}`) })
@@ -210,10 +210,12 @@ export async function createApp(options: AppOptions = {}): Promise<Elysia> {
   const notifyOn = createNotifyEvents({ notifier, items: () => queueItems(), run: id => workflowRunner.get(id) })
   const team = await createTeam({ ...options.team, getJob: id => jobManager.getJob(id) })
   useTeam(team)
-  const ownerRole: OwnerRole = async () => PHASE1_ROLE
+  const ownerRole: OwnerRole = team.ownerRole
+  const resolver = options.resolver ?? realEngineResolver
   let asks: BotAsks | undefined
   const jobManager = createJobManager({
     ownerRole,
+    recentsKey: owner => recentsKey(owner ?? null, team.mode().firstAdmin),
     onJobSlow: (record) => { notifyOn.slow(record); void attentionOn.slow(record).catch(error => console.error('Attention raise failed', error)) },
     onPermissionRequest: (record, request) => { notifyOn.permission(record, request); void attentionOn.permission(record, request).catch(error => console.error('Attention raise failed', error)) },
     onJobStarted: (record) => { log(jobLine('started', record)); runEvents.changed(); void attentionOn.started(record).catch(() => {}) },
@@ -236,7 +238,7 @@ export async function createApp(options: AppOptions = {}): Promise<Elysia> {
         return
       }
       if (record.purpose === 'chat') void chatFlusher.kick(threadRootOf(record)).catch(error => console.error('Chat queue failed', error))
-      void maybeAutoReview(record, jobManager, { resolver: realEngineResolver }).catch(() => {})
+      void maybeAutoReview(record, jobManager, { resolver }).catch(() => {})
     },
   })
   const terminalRegistry = createTerminalRegistry({ log: createTerminalLog() })
@@ -246,7 +248,7 @@ export async function createApp(options: AppOptions = {}): Promise<Elysia> {
   const syncStatus = () => { void statusSync?.reconcile().catch(error => console.error('Status sync failed', error)) }
   const workflowRunner = createWorkflowRunner({
     manager: jobManager,
-    resolver: realEngineResolver,
+    resolver,
     store: workflowStore,
     terminals: terminalRegistry,
     onRunSettled: run => {
@@ -260,7 +262,7 @@ export async function createApp(options: AppOptions = {}): Promise<Elysia> {
     availability: createAvailabilityCheck({ secrets: readSecrets, quota: () => quotaCache.get() }),
   })
   const chatQueue = createChatQueue(chatQueuePath())
-  const chatFlusher = createChatFlusher(jobManager, realEngineResolver, {
+  const chatFlusher = createChatFlusher(jobManager, resolver, {
     queue: chatQueue,
     runs: workflowRunner,
     needsYou: attentionOn.needsYou,
@@ -269,7 +271,7 @@ export async function createApp(options: AppOptions = {}): Promise<Elysia> {
       return id => read(jobManager.logPath(id))
     },
   })
-  const workflowBuilder = createWorkflowBuilder({ manager: jobManager, resolver: realEngineResolver, store: workflowStore })
+  const workflowBuilder = createWorkflowBuilder({ manager: jobManager, resolver, store: workflowStore })
   await workflowRunner.recover()
   const queueStore = createQueueStore(queuePath())
   queueItems = () => queueStore.list()
@@ -358,7 +360,7 @@ export async function createApp(options: AppOptions = {}): Promise<Elysia> {
   await attention.prune(jobId => jobManager.getJob(jobId)?.status === 'running')
   void chatFlusher.recoverAll().catch(error => console.error('Chat catch-up failed', error))
   const knownDirectories = () => [...jobManager.listJobs().map(job => job.baseRepo ?? job.cwd), ...terminalRegistry.list().map(session => session.cwd)]
-  const botAsks = createBotAsks({ dir: configDir(), manager: jobManager, resolver: realEngineResolver, knownDirectories, ownerRole, readLog: (id) => readRedactedLog(jobManager.logPath(id)) })
+  const botAsks = createBotAsks({ dir: configDir(), manager: jobManager, resolver, knownDirectories, ownerRole, readLog: (id) => readRedactedLog(jobManager.logPath(id)) })
   asks = botAsks
   botAsks.rearm()
   const externalSessionsCache = createExternalSessionsCache(() => ownedPids(jobManager.listJobs(), terminalRegistry.list()))
@@ -402,8 +404,8 @@ export async function createApp(options: AppOptions = {}): Promise<Elysia> {
     .use(authRoutes(team))
     .use(quotaRoutes({ externalSessions: () => externalSessionsCache.get() }))
     .use(metaRoutes(jobManager))
-    .use(jobsRoutes(jobManager, realEngineResolver, { queue: chatQueue, terminals: terminalRegistry, attention, knownDirectories, asks: botAsks }))
-    .use(botsRoutes(jobManager, realEngineResolver, knownDirectories, botAsks))
+    .use(jobsRoutes(jobManager, resolver, { queue: chatQueue, terminals: terminalRegistry, attention, knownDirectories, asks: botAsks }))
+    .use(botsRoutes(jobManager, resolver, knownDirectories, botAsks))
     .use(botAsksRoutes(jobManager, botAsks))
     .use(chatRoutes({ knownDirectories, manager: jobManager }))
     .use(projectsRoutes({ knownDirectories, getJob: jobManager.getJob }))

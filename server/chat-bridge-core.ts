@@ -45,7 +45,10 @@ export type BridgeLaunch = {
   botName: string | null
   ask: BridgeAsk | null
   neverAlways?: boolean
+  settingSources?: SettingSource[]
 }
+
+export type SettingSource = 'user' | 'project' | 'local'
 
 export type BridgeControl = { type: 'permission'; requestId: string; decision: 'allow_once' | 'allow_always' | 'deny' }
 
@@ -287,6 +290,7 @@ function launchOptions(launch: BridgeLaunch, abortController: AbortController, c
     forkSession: launch.forkSession,
     ...(launch.resumeSessionAt === null ? {} : { resumeSessionAt: launch.resumeSessionAt }),
     ...(launch.model === null ? {} : { model: launch.model }),
+    ...(launch.settingSources === undefined ? {} : { settingSources: launch.settingSources }),
     ...chatModeOptions(launch.permissionMode),
     systemPrompt: { type: 'preset', preset: 'claude_code' as const, append: launch.appendSystemPrompt },
     disallowedTools: [...launch.disallowedTools, 'AskUserQuestion'],

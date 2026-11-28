@@ -7,6 +7,7 @@ import type { Elysia } from 'elysia'
 import { currentTeam, useTeam } from '../../server/gate'
 import { closeAllUsers } from '../../server/live-connections'
 import { createApp } from '../../server/index'
+import { realEngineResolver, type EngineResolver, type EngineResolverParams } from '../../server/jobs-engine-iface'
 import { readApiToken, writeConfig } from '../../server/secrets'
 import type { Team } from '../../server/team'
 import { AUTH_FILE, writeTeamMode } from '../../server/team-mode'
@@ -30,11 +31,16 @@ export type TeamApp = {
   home: string
   clock: { now: number }
   bearer: string
+  resolved: Array<{ params: EngineResolverParams; launch: Record<string, unknown> | null }>
   signIn(email: string, password: string): Promise<string>
   call(method: string, path: string, init?: { cookie?: string; bearer?: string; body?: unknown; headers?: Record<string, string> }): Promise<Response>
 }
 
 const cleanups: Array<() => Promise<void>> = []
+
+function launchOf(stdin: string | undefined): Record<string, unknown> | null {
+  try { return stdin === undefined ? null : JSON.parse(stdin) as Record<string, unknown> } catch { return null }
+}
 
 export const cookieOf = (response: Response): string => (response.headers.get('set-cookie') ?? '').split(';')[0]!
 
@@ -59,7 +65,13 @@ export async function teamApp(options: { seed?: FakeSeed[]; on?: boolean; authJs
   const fake = fakeAuthPlugin(options.seed ?? TEAM_SEED, () => clock.now)
   if (options.authJson !== undefined) await writeFile(join(dir, AUTH_FILE), options.authJson)
   else if (options.on !== false) await writeTeamMode({ on: true, plugin: 'auth', firstAdmin: 'u-1' }, 'cli', dir)
-  const app = await createApp({ team: { plugin: fake.deps, clock: () => clock.now } })
+  const resolved: TeamApp['resolved'] = []
+  const resolver: EngineResolver = async (params) => {
+    const spawn = await realEngineResolver(params)
+    resolved.push({ params, launch: launchOf(spawn.stdin) })
+    return spawn
+  }
+  const app = await createApp({ team: { plugin: fake.deps, clock: () => clock.now }, resolver })
   const team = currentTeam()!
   const bearer = await readApiToken()
   const call: TeamApp['call'] = (method, path, init = {}) => app.handle(new Request(`http://127.0.0.1:7777${path}`, {
@@ -77,7 +89,7 @@ export async function teamApp(options: { seed?: FakeSeed[]; on?: boolean; authJs
     if (response.status !== 200) throw new Error(`sign-in for ${email} answered ${response.status}`)
     return cookieOf(response)
   }
-  return { app, fake, team, dir, home, clock, bearer, signIn, call }
+  return { app, fake, team, dir, home, clock, bearer, resolved, signIn, call }
 }
 
 export async function closeTeamApps(): Promise<void> {

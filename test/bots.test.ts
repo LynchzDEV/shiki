@@ -284,7 +284,7 @@ describe('bot recents file', () => {
 describe('resolveBotTurn with a draft', () => {
   test('a draft turn under the built-in id still gets a guard', async () => {
     const draft = bot({ id: SHIKIDAN_BOT_ID, kind: 'general', roles: ['admin'] })
-    const turn = await resolveBotTurn(configDir, SHIKIDAN_BOT_ID, configDir, draft)
+    const turn = await resolveBotTurn(configDir, SHIKIDAN_BOT_ID, configDir, draft, 'admin')
     expect(turn?.builtIn).toBe(false)
     expect(turn?.guard).not.toBeNull()
   })
@@ -293,11 +293,11 @@ describe('resolveBotTurn with a draft', () => {
     await writeFile(join(configDir, 'tool-policy.json'), '{ broken')
     const member = await resolveBotTurn(configDir, 'legal', configDir, bot({ kind: 'general', roles: ['admin', 'dev'] }), 'dev')
     expect(member?.guard?.tools).toEqual({ read: 'off', edit: 'off', web: 'off' })
-    expect(await resolveBotTurn(configDir, SHIKIDAN_BOT_ID, configDir)).toMatchObject({ builtIn: true, guard: null })
+    expect(await resolveBotTurn(configDir, SHIKIDAN_BOT_ID, configDir, undefined, 'admin')).toMatchObject({ builtIn: true, guard: null })
   })
 
   test('the built-in bot without a draft has no guard for Admin, and the guard their role allows for a member', async () => {
-    const turn = await resolveBotTurn(configDir, SHIKIDAN_BOT_ID, configDir)
+    const turn = await resolveBotTurn(configDir, SHIKIDAN_BOT_ID, configDir, undefined, 'admin')
     expect(turn).toMatchObject({ builtIn: true, guard: null })
     const biz = await resolveBotTurn(configDir, SHIKIDAN_BOT_ID, configDir, undefined, 'biz')
     expect(biz).toMatchObject({ builtIn: true, guard: { botName: 'Shiki', tools: { read: 'allowed', edit: 'off', web: 'allowed' } } })
@@ -305,7 +305,7 @@ describe('resolveBotTurn with a draft', () => {
 
   test('a Shiki turn reads its instructions from the app guide at turn time', async () => {
     const guide = await readFile(join(import.meta.dir, '..', 'skills', 'shikidan', 'SKILL.md'), 'utf8')
-    const instructions = (await resolveBotTurn(configDir, SHIKIDAN_BOT_ID, configDir))!.bot.instructions
+    const instructions = (await resolveBotTurn(configDir, SHIKIDAN_BOT_ID, configDir, undefined, 'admin'))!.bot.instructions
     expect(instructions).toStartWith('Help people use the app')
     expect(instructions).toContain('# Shikidan: setup and everyday use')
     expect(instructions).toContain(guide.slice(guide.indexOf('## 1. Is it up?'), guide.indexOf('## 2.')))

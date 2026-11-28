@@ -5,7 +5,7 @@ import { basename, join, resolve } from 'node:path'
 
 import { Elysia } from 'elysia'
 
-import { gate } from '../gate'
+import { gate, principalOf } from '../gate'
 import { liveSignal } from '../live-connections'
 import { oneLine, parseActivity, parseThread } from '../activity'
 import type { ChatJobPatch, CreateJobParams, JobManager, JobRecord } from '../jobs'
@@ -25,7 +25,7 @@ import { MAX_MODEL_LENGTH } from '../engines'
 import { lintSpec } from '../spec-lint'
 import { findEditCall, serializeTurnUndo, UNDO_ALREADY, UNDO_CHANGED, UNDO_UNSUPPORTED, undoEditContent } from '../chat-undo'
 import { readRoles } from './roles'
-import { PHASE1_ROLE, SHIKIDAN_BOT_ID, SHIKI_ALIAS, botUsableBy, createBotStore, resolveBot, type ResolvedBot, type Role } from '../bots'
+import { SHIKIDAN_BOT_ID, SHIKI_ALIAS, botUsableBy, createBotStore, resolveBot, type ResolvedBot, type Role } from '../bots'
 import { BOT_UNAVAILABLE } from '../bot-turn'
 import { NOT_SHARED_ROLE, isFailure as botInputFailed, testRoleOf, validateBotInput } from '../bot-validation'
 import { NO_CHAT_HOME, botStartFolder } from '../tool-policy'
@@ -234,11 +234,11 @@ function chatSpawnFields(payload: Record<string, unknown>, manager: JobManager):
   }
 }
 
-async function botChatFields(payload: Record<string, unknown>, knownDirectories: () => string[]): Promise<Pick<CreateJobParams, 'engine' | 'cwd'> & { project?: string } | Failure> {
+async function botChatFields(payload: Record<string, unknown>, knownDirectories: () => string[], role: Role): Promise<Pick<CreateJobParams, 'engine' | 'cwd'> & { project?: string } | Failure> {
   if (typeof payload.bot !== 'string') return { status: 400, error: 'bot must be a bot id' }
   const resolved = await resolveBot(createBotStore(), payload.bot)
-  if ('unavailable' in resolved || !botUsableBy(resolved, PHASE1_ROLE)) return { status: 409, error: BOT_UNAVAILABLE }
-  const start = await botChatStart(resolved, PHASE1_ROLE, payload.cwd, knownDirectories)
+  if ('unavailable' in resolved || !botUsableBy(resolved, role)) return { status: 409, error: BOT_UNAVAILABLE }
+  const start = await botChatStart(resolved, role, payload.cwd, knownDirectories)
   return 'error' in start ? start : { engine: resolved.engine, ...start }
 }
 
@@ -468,7 +468,7 @@ export function jobsRoutes(manager: JobManager, resolver: EngineResolver, option
         }
         payload.cwd = start.cwd
       } else if (isChat && payload.bot !== undefined) {
-        const botFields = await botChatFields(payload, knownDirectories)
+        const botFields = await botChatFields(payload, knownDirectories, principalOf(request).role)
         if (isFailure(botFields)) {
           set.status = botFields.status
           return { error: botFields.error }
@@ -536,6 +536,7 @@ export function jobsRoutes(manager: JobManager, resolver: EngineResolver, option
           ...chatRoot,
           ...chatSpawn,
           ...(isChat && typeof payload.bot === 'string' ? { bot: payload.bot } : {}),
+          ...(isChat && principalOf(request).userId !== null ? { owner: principalOf(request).userId! } : {}),
           ...(chatRoot.purpose === 'chat' ? await chatMemory(manager, chatRoot.project, '', payload.bot ?? SHIKIDAN_BOT_ID) : {}),
         },
         resolver,
@@ -740,7 +741,7 @@ export function jobsRoutes(manager: JobManager, resolver: EngineResolver, option
       const permissionMode = isChat ? ((payloadMode as ChatPermissionMode | undefined) ?? newest?.permissionMode ?? 'settings') : (payloadMode as ChatPermissionMode | undefined)
       const memory = isChat ? await chatMemory(manager, chatRoot?.project, rootId, chatRoot?.bot ?? SHIKIDAN_BOT_ID) : {}
       const draftInput = (body as { draft?: unknown } | null)?.draft
-      const draftBot = isChat && draftInput !== undefined ? await validateBotInput(draftInput, { id: 'draft', ownerId: 'owner' }, createBotStore()) : undefined
+      const draftBot = isChat && draftInput !== undefined ? await validateBotInput(draftInput, { id: 'draft', ownerId: 'owner', role: principalOf(request).role }, createBotStore()) : undefined
       if (draftBot !== undefined && botInputFailed(draftBot)) {
         set.status = draftBot.status
         return { error: draftBot.error }

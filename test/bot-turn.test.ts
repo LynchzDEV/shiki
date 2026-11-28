@@ -117,10 +117,10 @@ describe('resolveBotTurn projects', () => {
       const project = await seedProject(dir, { name: 'KlangTech', repos: [repo] })
       await createBotStore(dir).save(stored({ projects: [project.id] }))
       await createBotStore(dir).save(stored({ id: 'reader', name: 'Reader', tools: { read: true, edit: false, web: false }, projects: [project.id] }))
-      const talker = await resolveBotTurn(dir, 'talker', repo)
+      const talker = await resolveBotTurn(dir, 'talker', repo, undefined, 'admin')
       expect(talker!.projects).toEqual([])
       expect(botRules(RULES, talker)).not.toContain('## Projects')
-      const reader = await resolveBotTurn(dir, 'reader', repo)
+      const reader = await resolveBotTurn(dir, 'reader', repo, undefined, 'admin')
       expect(reader!.projects.map(entry => entry.name)).toEqual(['KlangTech'])
       expect(botRules(RULES, reader)).toContain('## Projects')
     } finally {
@@ -132,7 +132,7 @@ describe('resolveBotTurn projects', () => {
   test('Shiki gets no projects block', async () => {
     const dir = await mkdtemp(join(tmpdir(), 'skd-bot-turn-'))
     try {
-      const shiki = await resolveBotTurn(dir, 'shikidan', dir)
+      const shiki = await resolveBotTurn(dir, 'shikidan', dir, undefined, 'admin')
       expect(shiki!.projects).toEqual([])
       expect(botRules(RULES, shiki)).not.toContain('## Projects')
     } finally {
