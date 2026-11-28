@@ -42,6 +42,7 @@ const HISTORY = [
   chat('c-x', 'Escaped title', NOW - HOUR, 'u-3', { bot: 'xss' }),
   ...RAVI_BOTS.map((entry, index) => chat(`c-r${index + 1}`, `Ravi chat ${index + 1}`, NOW - 2 * HOUR - index * MIN, 'u-3', { bot: entry.id })),
   chat('c-l1', 'RFP answers draft', NOW - 6 * HOUR, 'u-5', { bot: 'gone-bot' }),
+  chat('c-t1', 'Acceptance criteria', NOW - 8 * HOUR, 'u-4'),
   terminal('t-mine', 'kchat', 'u-1'),
   terminal('t-ravi', 'army', 'u-3'),
 ]
@@ -49,6 +50,7 @@ const ROOTS: Record<string, Json> = { 'c-m1': { id: 'c-m1', threadRoot: 'c-m1', 
 const THREADS: Record<string, unknown[]> = { 'c-m1': [{ role: 'user', kind: 'prompt', jobId: 'c-m1', ts: NOW - 2 * MIN, text: 'Would a CFO believe we cut onboarding from 3 days to 1?' }, { role: 'assistant', kind: 'text', jobId: 'c-m1', text: 'Maybe. Show the import time.' }] }
 
 let history: Json[] = HISTORY
+let phone = false
 const opened: unknown[] = []
 const flush = async (times = 14): Promise<void> => { for (let index = 0; index < times; index++) await new Promise(resolve => setTimeout(resolve, 0)) }
 const byId = (id: string): HTMLElement => doc.getElementById(id) as HTMLElement
@@ -59,6 +61,8 @@ const groups = (): HTMLElement[] => [...list().querySelectorAll<HTMLElement>('.s
 const group = (name: string): HTMLElement => groups().find(entry => entry.querySelector('.sb-person-name')?.textContent === name)!
 const groupHead = (name: string): HTMLButtonElement => group(name).querySelector<HTMLButtonElement>('.sb-person-head')!
 const groupRows = (name: string): HTMLElement[] => [...group(name).querySelectorAll<HTMLElement>('.sb-person-row')]
+const groupNames = (): string[] => groups().map(entry => entry.querySelector('.sb-person-name')!.textContent!)
+const openNames = (): string[] => groups().filter(entry => entry.querySelector('.sb-person-head')!.getAttribute('aria-expanded') === 'true').map(entry => entry.querySelector('.sb-person-name')!.textContent!)
 const rowNames = (name: string): string[] => groupRows(name).map(entry => entry.querySelector('.sb-person-row-name')!.textContent!)
 const mineBotKeys = (): string[] => [...list().querySelectorAll<HTMLElement>('.sb-row[data-kind="bot"]')].map(element => element.dataset.key!)
 const mineTerminalKeys = (): string[] => [...list().querySelectorAll<HTMLElement>('.sb-row[data-kind="terminal"]')].map(element => element.dataset.key!)
@@ -72,7 +76,7 @@ beforeAll(async () => {
   Object.assign(globalThis, {
     window, document: doc, customElements: window.customElements, Element: window.Element, HTMLElement: window.HTMLElement, HTMLDialogElement: window.HTMLDialogElement, Node: window.Node, Event: window.Event, CustomEvent: window.CustomEvent, KeyboardEvent: window.KeyboardEvent,
     localStorage: window.localStorage, location: window.location, history: window.history, getComputedStyle: window.getComputedStyle,
-    matchMedia: (query: string) => ({ matches: query === '(prefers-reduced-motion: reduce)', media: query, addEventListener() {}, removeEventListener() {} }),
+    matchMedia: (query: string) => ({ matches: query === '(prefers-reduced-motion: reduce)' || (phone && query === '(max-width: 899px)'), media: query, addEventListener() {}, removeEventListener() {} }),
     requestAnimationFrame: (run: () => void) => setTimeout(run, 0),
     cancelAnimationFrame: (id: number) => clearTimeout(id),
     addEventListener: window.addEventListener.bind(window),
@@ -126,15 +130,31 @@ if (VIEWER !== 'admin') {
     test('Everyone groups people by recent activity with You first when you were last active', async () => {
       await showEveryone()
       expect(scopeButton('everyone').getAttribute('aria-pressed')).toBe('true')
-      expect(scopeButton('everyone').querySelector('span')!.textContent).toBe('4')
-      expect(groups().map(entry => entry.querySelector('.sb-person-name')!.textContent)).toEqual(['You', 'Mai Tanaka', 'Ravi Patel', 'Lena Weber'])
-      expect(groups().map(entry => entry.querySelector('.sb-person-role')!.textContent)).toEqual(['Admin', 'Biz', 'Dev', 'Removed'])
-      expect(groups().map(entry => entry.querySelector('.sb-person-ini')!.textContent)).toEqual(['AS', 'MT', 'RP', 'LW'])
+      expect(scopeButton('everyone').querySelector('span')!.textContent).toBe('5')
+      expect(groupNames()).toEqual(['You', 'Mai Tanaka', 'Ravi Patel', 'Lena Weber', 'Tom Reyes'])
+      expect(groups().map(entry => entry.querySelector('.sb-person-role')!.textContent)).toEqual(['Admin', 'Biz', 'Dev', 'Removed', 'PO'])
+      expect(groups().map(entry => entry.querySelector('.sb-person-ini')!.textContent)).toEqual(['AS', 'MT', 'RP', 'LW', 'TR'])
       expect(mineBotKeys()).toEqual([])
       expect(localStorage.getItem('skd.roster.scope.u-1')).toBe('everyone')
       expect(rowNames('Mai Tanaka')).toEqual(['Biz grill bot', 'Pricing explainer', 'Shiki'])
       expect(groupRows('Mai Tanaka')[0]!.querySelector('.sb-person-row-preview')!.textContent).toBe('Grill the Q3 pitch · 1m')
       expect(group('Mai Tanaka').querySelector('.sb-person-count')!.textContent).toBe('3')
+    })
+
+    test('groups start as drawn: You closed, the next three people open, the rest closed', () => {
+      expect(openNames()).toEqual(['Mai Tanaka', 'Ravi Patel', 'Lena Weber'])
+      expect(groupRows('You')).toHaveLength(0)
+      expect(groupRows('Tom Reyes')).toHaveLength(0)
+      expect(localStorage.getItem('skd.roster.open.u-1.u-4')).toBeNull()
+    })
+
+    test('the open groups stay put when activity reorders the list', async () => {
+      history = HISTORY.map(item => item.id === 'c-t1' ? { ...item, updatedAt: NOW } : item)
+      await repoll()
+      expect(groupNames()).toEqual(['Tom Reyes', 'You', 'Mai Tanaka', 'Ravi Patel', 'Lena Weber'])
+      expect(openNames()).toEqual(['Mai Tanaka', 'Ravi Patel', 'Lena Weber'])
+      history = HISTORY
+      await repoll()
     })
 
     test('a group shows 3 rows and Show N more', async () => {
@@ -163,13 +183,13 @@ if (VIEWER !== 'admin') {
       await flush()
       expect(groupHead('Mai Tanaka').getAttribute('aria-expanded')).toBe('false')
       expect(groupRows('Mai Tanaka')).toHaveLength(0)
-      expect(localStorage.getItem('skd.roster.open.u-2')).toBe('0')
+      expect(localStorage.getItem('skd.roster.open.u-1.u-2')).toBe('0')
       await repoll()
       expect(groupRows('Mai Tanaka')).toHaveLength(0)
       groupHead('Mai Tanaka').click()
       await flush()
       expect(groupRows('Mai Tanaka')).toHaveLength(3)
-      expect(localStorage.getItem('skd.roster.open.u-2')).toBe('1')
+      expect(localStorage.getItem('skd.roster.open.u-1.u-2')).toBe('1')
     })
 
     test('a bot named like markup renders as text in Everyone', () => {
@@ -191,6 +211,16 @@ if (VIEWER !== 'admin') {
       expect(doc.querySelector<HTMLElement>('.composer')!.hidden).toBe(true)
       expect(doc.querySelector('.msg.assistant time')!.textContent).toMatch(/^Mai Tanaka · /)
       expect(doc.body.dataset.chatOwner).toBe('u-2')
+    })
+
+    test('on a phone only the group holding the open chat starts open', async () => {
+      localStorage.removeItem('skd.roster.open.u-1.u-2')
+      phone = true
+      await repoll()
+      expect(openNames()).toEqual(['Mai Tanaka'])
+      phone = false
+      await repoll()
+      expect(openNames()).toEqual(['Mai Tanaka', 'Ravi Patel', 'Lena Weber'])
     })
 
     test('reading someone else’s chat with a bot you also use leaves Mine unselected', async () => {
@@ -231,7 +261,7 @@ if (VIEWER !== 'admin') {
     test('Everyone with nobody else', async () => {
       history = HISTORY.filter(item => item.owner === 'u-1')
       await repoll()
-      expect(groups().map(entry => entry.querySelector('.sb-person-name')!.textContent)).toEqual(['You'])
+      expect(groupNames()).toEqual(['You'])
       expect(list().querySelector('.sb-person-empty')!.textContent).toBe('No one else has chats yet.')
       history = HISTORY
       await repoll()

@@ -1,5 +1,5 @@
 import Sortable from 'sortablejs'
-import { getJson, readArray } from './shared'
+import { getJson, PHONE_QUERY, readArray } from './shared'
 import { currentQueueItems, openQueueStream, QUEUE_KEY, queueGroup, queueRail } from './sidebar-queue'
 import { blendColor, fold, glide, settleIn, still } from './morph'
 import { historyDay, historyOpen, type HistoryItem } from './chat-view'
@@ -9,7 +9,7 @@ import { botMiniElement, botOf, botRowElement, droppedPinned, keepRowlessPins, p
 import type { TerminalDrag } from './terminals'
 import { isAdmin } from './viewer'
 import { me, people, seesEveryone, type Me, type Person } from './people'
-import { everyoneElements, everyoneGroups, groupOpen, groupSignature, isMine, ownerOfItem, readScope, saveGroupOpen, saveScope, type Scope } from './roster-everyone'
+import { everyoneElements, everyoneGroups, groupSignature, isMine, openGroups, ownerOfItem, readScope, saveGroupOpen, saveScope, type Scope } from './roster-everyone'
 
 type PinField = 'pinned' | 'terminals'
 type PinRow = { key: string; pin: string; name: string; pinned: boolean; liveId?: string; unknown?: true }
@@ -84,6 +84,7 @@ let viewer: Me = { teamMode: false, role: 'admin', userId: null }
 let names: ReadonlyMap<string, Person> = new Map()
 let scope: Scope = 'mine'
 const expanded = new Set<string>()
+const rankedOpen = new Map<string, boolean>()
 
 type PluginLink = { id: string; name: string; icon?: string; queueSource?: true }
 let pluginRows: PluginLink[] = []
@@ -569,7 +570,7 @@ function paintScope(count: number): void {
 }
 
 const groupActions = {
-  toggle: (id: string) => { saveGroupOpen(id, !groupOpen(id)); repaint() },
+  toggle: (id: string, open: boolean) => { saveGroupOpen(viewer, id, open); repaint() },
   expand: (id: string) => { expanded.add(id); repaint() },
   open,
 }
@@ -586,6 +587,8 @@ function paint(items: HistoryItem[]): void {
   const everyTerminal = withLiveTerminals(items, liveTerminals, now).filter((item): item is TerminalItem => item.kind !== 'chat')
   const allTerminals = everyoneOn ? everyTerminal.filter(item => isMine(item, viewer)) : everyTerminal
   const groups = everyoneOn && knownBots !== null ? everyoneGroups(items, recentTerminals(everyTerminal, now), knownBots, names, viewer, now) : []
+  const openChat = items.find(item => item.kind === 'chat' && item.id === openChatId)
+  const openIds = openGroups(groups, rankedOpen, viewer, openChat === undefined ? null : ownerOfItem(openChat) ?? null, matchMedia(PHONE_QUERY).matches)
   const order = terminalOrder(allTerminals, recentTerminals(visibleItems(allTerminals, hidden), now), pins.terminals)
   const terminals = [...order.pinned, ...order.rest]
   const clearable = clearableItems(order.rest)
@@ -596,7 +599,7 @@ function paint(items: HistoryItem[]): void {
   numbered = slots.map(([, run]) => run)
   shownPins.pinned = bots.map(row => ({ key: row.key, pin: row.id, name: row.name, pinned: row.pinned, ...(row.known ? {} : { unknown: true as const }) }))
   shownPins.terminals = terminals.map(item => ({ key: keyOf(item), pin: terminalPinKey(item), name: item.title, pinned: order.pinned.includes(item), ...(isLiveTerminal(item) ? { liveId: item.id } : {}) }))
-  const next = JSON.stringify([pluginRows.map(plugin => [plugin.id, plugin.name, plugin.icon ?? null, plugin.queueSource === true]), currentQueueItems().map(item => [item.source, item.id, item.title, item.state]), bots.map(row => [row.key, row.name, row.look, row.general, row.unavailable, row.needs, row.state, row.latest?.id ?? null, row.latest?.title ?? row.description, row.pinned]), terminals.map(item => [item.kind, item.id, item.title, isLiveTerminal(item), order.pinned.includes(item)]), clearable.length, keys, presets.map(bot => [bot.id, bot.name, bot.look, bot.description]), reconnecting, everyoneOn, scope, groupSignature(groups, expanded)])
+  const next = JSON.stringify([pluginRows.map(plugin => [plugin.id, plugin.name, plugin.icon ?? null, plugin.queueSource === true]), currentQueueItems().map(item => [item.source, item.id, item.title, item.state]), bots.map(row => [row.key, row.name, row.look, row.general, row.unavailable, row.needs, row.state, row.latest?.id ?? null, row.latest?.title ?? row.description, row.pinned]), terminals.map(item => [item.kind, item.id, item.title, isLiveTerminal(item), order.pinned.includes(item)]), clearable.length, keys, presets.map(bot => [bot.id, bot.name, bot.look, bot.description]), reconnecting, everyoneOn, scope, groupSignature(groups, expanded, openIds)])
   const list = document.getElementById('sidebar-list')!
   if (next === signature) { patchTimes(list, new Map([...bots.flatMap(row => row.latest ? [[row.key, shortTime(row.latest.updatedAt, now)] as const] : []), ...terminals.map(item => [`${item.kind}:${item.id}`, shortTime(item.updatedAt, now)] as const)])); return }
   signature = next
@@ -606,7 +609,7 @@ function paint(items: HistoryItem[]): void {
   box.replaceChildren(...bots.map(row => botItem(row, now)))
   const terminalBox = sortableBox('terminals')
   terminalBox.replaceChildren(...terminals.map(item => terminalRow(item, now, order.pinned.includes(item))))
-  if (showingEveryone()) list.replaceChildren(...(reconnecting ? [Object.assign(document.createElement('p'), { className: 'sb-reconnecting', textContent: 'Reconnecting…' })] : []), ...everyoneElements(groups, expanded, groupActions))
+  if (showingEveryone()) list.replaceChildren(...(reconnecting ? [Object.assign(document.createElement('p'), { className: 'sb-reconnecting', textContent: 'Reconnecting…' })] : []), ...everyoneElements(groups, expanded, openIds, groupActions))
   else list.replaceChildren(
     ...(pluginRows.length > 0 ? [Object.assign(document.createElement('p'), { className: 'sb-day', textContent: 'Plugins' })] : []),
     ...pluginRows.flatMap(plugin => [pluginRow(plugin, 'sb-row'), ...queueGroup(currentQueueItems().filter(item => item.source === plugin.id), plugin.queueSource === true, plugin.id)]),

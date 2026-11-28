@@ -5,9 +5,10 @@ import { rosterRows, shortTime, type BotLook, type RosterBot, type TerminalItem 
 export type Scope = 'mine' | 'everyone'
 export type GroupEntry = { key: string; name: string; preview: string; live: boolean; at: number; look: BotLook | null; opens: HistoryItem }
 export type PersonGroup = { id: string; person: Person; you: boolean; live: boolean; at: number; entries: GroupEntry[] }
-export type GroupActions = { toggle: (id: string) => void; expand: (id: string) => void; open: (item: HistoryItem) => void }
+export type GroupActions = { toggle: (id: string, open: boolean) => void; expand: (id: string) => void; open: (item: HistoryItem) => void }
 
 const SHOWN_ROWS = 3
+const OPEN_PEOPLE_WIDE = 3
 const SCOPE_KEY = 'skd.roster.scope.'
 const OPEN_KEY = 'skd.roster.open.'
 const NOBODY_ELSE = 'No one else has chats yet.'
@@ -20,8 +21,17 @@ export const ownerOfItem = (item: HistoryItem): string | undefined => item.kind 
 export const isMine = (item: HistoryItem, viewer: Me): boolean => { const owner = ownerOfItem(item); return owner === undefined || owner === viewer.userId }
 export const readScope = (viewer: Me): Scope => stored(`${SCOPE_KEY}${viewer.userId}`) === 'everyone' ? 'everyone' : 'mine'
 export const saveScope = (viewer: Me, scope: Scope): void => store(`${SCOPE_KEY}${viewer.userId}`, scope)
-export const groupOpen = (id: string): boolean => stored(`${OPEN_KEY}${id}`) !== '0'
-export const saveGroupOpen = (id: string, open: boolean): void => store(`${OPEN_KEY}${id}`, open ? '1' : '0')
+const openKey = (viewer: Me, id: string): string => `${OPEN_KEY}${viewer.userId}.${id}`
+export const saveGroupOpen = (viewer: Me, id: string, open: boolean): void => store(openKey(viewer, id), open ? '1' : '0')
+
+export function openGroups(groups: readonly PersonGroup[], ranked: Map<string, boolean>, viewer: Me, openOwner: string | null, phone: boolean): Set<string> {
+  const others = groups.filter(group => !group.you)
+  for (const group of others) if (!ranked.has(group.id)) ranked.set(group.id, others.indexOf(group) < OPEN_PEOPLE_WIDE)
+  return new Set(groups.filter(group => {
+    const saved = stored(openKey(viewer, group.id))
+    return saved === null ? group.id === openOwner || (!phone && ranked.get(group.id) === true) : saved === '1'
+  }).map(group => group.id))
+}
 
 export function everyoneGroups(items: readonly HistoryItem[], terminals: readonly TerminalItem[], bots: readonly RosterBot[], names: ReadonlyMap<string, Person>, viewer: Me, now: number): PersonGroup[] {
   const owned = new Map<string, HistoryItem[]>()
@@ -37,7 +47,7 @@ export function everyoneGroups(items: readonly HistoryItem[], terminals: readonl
   }).sort((a, b) => b.at - a.at)
 }
 
-export const groupSignature = (groups: readonly PersonGroup[], expanded: ReadonlySet<string>): unknown[] => groups.map(group => [group.id, group.person.name, group.person.role, group.person.removed, group.you, group.live, groupOpen(group.id), expanded.has(group.id), group.entries.map(entry => [entry.key, entry.name, entry.preview, entry.look, entry.live])])
+export const groupSignature = (groups: readonly PersonGroup[], expanded: ReadonlySet<string>, open: ReadonlySet<string>): unknown[] => groups.map(group => [group.id, group.person.name, group.person.role, group.person.removed, group.you, group.live, open.has(group.id), expanded.has(group.id), group.entries.map(entry => [entry.key, entry.name, entry.preview, entry.look, entry.live])])
 
 function entryElement(entry: GroupEntry, actions: GroupActions): HTMLAnchorElement {
   const row = tag('a', 'sb-row sb-person-row')
@@ -61,8 +71,7 @@ function entryElement(entry: GroupEntry, actions: GroupActions): HTMLAnchorEleme
   return row
 }
 
-function groupElement(group: PersonGroup, expanded: boolean, actions: GroupActions): HTMLElement {
-  const open = groupOpen(group.id)
+function groupElement(group: PersonGroup, expanded: boolean, open: boolean, actions: GroupActions): HTMLElement {
   const role = group.person.removed ? 'removed' : group.person.role
   const element = tag('section', 'sb-person')
   element.dataset.person = group.id
@@ -80,7 +89,7 @@ function groupElement(group: PersonGroup, expanded: boolean, actions: GroupActio
   if (group.live) head.append(Object.assign(tag('i', 'sb-person-live'), { title: 'A bot is answering' }))
   head.append(tag('span', 'sb-person-count', String(group.entries.length)))
   head.insertAdjacentHTML('beforeend', '<svg class="sb-person-chev" aria-hidden="true"><use href="#chevron-icon"/></svg>')
-  head.onclick = () => actions.toggle(group.id)
+  head.onclick = () => actions.toggle(group.id, !open)
   element.append(head)
   if (!open) return element
   const rows = tag('div', 'sb-person-rows')
@@ -97,6 +106,6 @@ function groupElement(group: PersonGroup, expanded: boolean, actions: GroupActio
   return element
 }
 
-export function everyoneElements(groups: readonly PersonGroup[], expanded: ReadonlySet<string>, actions: GroupActions): HTMLElement[] {
-  return [...groups.map(group => groupElement(group, expanded.has(group.id), actions)), ...(groups.every(group => group.you) ? [tag('p', 'sb-person-empty', NOBODY_ELSE)] : [])]
+export function everyoneElements(groups: readonly PersonGroup[], expanded: ReadonlySet<string>, open: ReadonlySet<string>, actions: GroupActions): HTMLElement[] {
+  return [...groups.map(group => groupElement(group, expanded.has(group.id), open.has(group.id), actions)), ...(groups.every(group => group.you) ? [tag('p', 'sb-person-empty', NOBODY_ELSE)] : [])]
 }
