@@ -212,6 +212,49 @@ describe('bots cannot switch on their own apps', () => {
     }
   })
 
+  test("team off: a turn token can't switch a personal bot's app back on", async () => {
+    const store = createBotStore()
+    await store.save(stored({ apps: ['slack', 'drive'] }))
+    await store.save(stored({ id: 'moni', name: 'Moni', kind: 'general', apps: [] }))
+    await store.save({ ...stored({ id: 'mine', name: 'Mine', kind: 'personal', presetId: 'preset-a', roles: [] }), appsOff: ['drive'] } as Bot)
+    const manager = createJobManager()
+    const created = await manager.createJob({ purpose: 'chat', bot: 'moni', engine: 'claude', cwd, prompt: 'hi', label: 'Chat' }, sleeper)
+    if (!created.ok) throw new Error(created.error)
+    const app = new Elysia().use(botsRoutes(manager, sleeper))
+    const put = async (body: unknown) => app.handle(new Request('http://localhost/api/bots/mine', {
+      method: 'PUT', headers: { authorization: `Bearer ${turnToken(created.job.id, await readApiToken())}`, 'content-type': 'application/json' }, body: JSON.stringify(body),
+    }))
+    try {
+      for (const body of [{ appsOff: [] }, { appsOff: ['slack'] }, { apps: ['slack', 'drive'] }]) {
+        const response = await put(body)
+        expect(response.status).toBe(403)
+        expect(await response.json()).toEqual({ error: BOT_ACCESS_LOCKED })
+      }
+      expect((await put({ appsOff: ['drive'], description: 'notes' })).status).toBe(200)
+      expect((await store.get('mine'))?.appsOff).toEqual(['drive'])
+    } finally {
+      await manager.killJob(created.job.id)
+    }
+  })
+
+  test("team on: a turn token can't switch a personal bot's app back on", async () => {
+    const team = await teamApp()
+    const store = createBotStore()
+    await store.save(stored({ apps: ['slack', 'drive'], roles: ['admin'] }))
+    await store.save({ ...stored({ id: 'mine', ownerId: 'u-1', name: 'Mine', kind: 'personal', presetId: 'preset-a', roles: [] }), appsOff: ['drive'] } as Bot)
+    const aiko = await team.signIn('aiko@kumo.co', 'long-password-1')
+    const chat = await (await team.call('POST', '/api/jobs', { cookie: aiko, body: { purpose: 'chat', bot: 'mine', engine: 'claude', cwd: team.home, prompt: 'fixture:slow' } })).json() as { id: string }
+    try {
+      const response = await team.call('PUT', '/api/bots/mine', { bearer: turnToken(chat.id, team.bearer), body: { appsOff: [] } })
+      expect(response.status).toBe(403)
+      expect(await response.json()).toEqual({ error: BOT_ACCESS_LOCKED })
+      expect((await team.call('PUT', '/api/bots/mine', { cookie: aiko, body: { appsOff: [] } })).status).toBe(200)
+      expect((await store.get('mine'))?.appsOff ?? []).toEqual([])
+    } finally {
+      await team.call('POST', `/api/jobs/${chat.id}/kill`, { bearer: team.bearer })
+    }
+  })
+
   test("team on: a turn in an admin's chat can't switch apps on", async () => {
     const team = await teamApp()
     const aiko = await team.signIn('aiko@kumo.co', 'long-password-1')
