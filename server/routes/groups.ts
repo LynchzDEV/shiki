@@ -7,6 +7,7 @@ import { startGroupChat, type GroupFlushDeps } from '../group-flush'
 import { groupBotViews, groupChatCount, type BotView } from '../group-view'
 import { checkGroup, GroupError, mergeGroup, type Group, type GroupPatch, type GroupStore } from '../groups'
 import { canEditGroup, canSeeGroup, canUseGroup, GROUP_PEOPLE_ONLY, groupOwnerGone, groupPeople, onlyOwnerChangesGroup } from '../ownership'
+import { closeGroup, closeGroupPerson } from '../live-connections'
 import type { Team } from '../team'
 import { turnPrincipal } from '../turn-tokens'
 
@@ -134,7 +135,9 @@ export function groupsRoutes(deps: GroupsDeps) {
         const merged = mergeGroup(group, patch)
         const error = await check({ ...merged, people: people === undefined ? [] : group.owner === null ? people : merged.people })
         if (error !== null) return refused(set, 400, error)
-        return view(principal, await deps.groups.update(group.id, patch))
+        const updated = await deps.groups.update(group.id, patch)
+        for (const person of groupPeople(group)) if (!groupPeople(updated).includes(person)) closeGroupPerson(group.id, person)
+        return view(principal, updated)
       } catch (caught) {
         return failure(set, caught)
       }
@@ -143,6 +146,7 @@ export function groupsRoutes(deps: GroupsDeps) {
       const group = await editable(params.id, principalOf(request), set)
       if ('error' in group) return group
       await deps.groups.remove(group.id)
+      closeGroup(group.id)
       return { ok: true }
     })
     .post('/api/groups/:id/chats', async ({ params, body, request, set }) => {

@@ -732,6 +732,7 @@ export function jobsRoutes(manager: JobManager, resolver: EngineResolver, option
         return { error: 'job not found' }
       }
       const path = manager.logPath(params.id)
+      const signal = liveSignal(request, groupRootOf(job, manager.getJob)?.group)
       if (query.offset !== undefined) {
         const offset = Number(query.offset)
         const info = await stat(path).catch(() => null)
@@ -739,9 +740,9 @@ export function jobsRoutes(manager: JobManager, resolver: EngineResolver, option
           set.status = 400
           return { error: 'offset must be an integer within the log' }
         }
-        return createLogStreamResponse(path, liveSignal(request), await logSecrets(), offset)
+        return createLogStreamResponse(path, signal, await logSecrets(), offset)
       }
-      return createLogStreamResponse(path, liveSignal(request), await logSecrets())
+      return createLogStreamResponse(path, signal, await logSecrets())
     })
     .get('/api/jobs/:id/thread', async ({ params, query, set }) => {
       const job = manager.getJob(params.id)

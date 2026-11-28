@@ -180,6 +180,45 @@ describe('role isolation', () => {
   }, 30_000)
 })
 
+async function drain(response: Response, ms: number): Promise<{ text: string; ended: boolean }> {
+  const reader = response.body!.getReader()
+  const decoder = new TextDecoder()
+  let text = ''
+  const stop = Date.now() + ms
+  while (Date.now() < stop) {
+    const next = await Promise.race([reader.read(), Bun.sleep(Math.max(1, stop - Date.now())).then(() => null)])
+    if (next === null) break
+    if (next.done) return { text, ended: true }
+    text += decoder.decode(next.value)
+  }
+  await reader.cancel()
+  return { text, ended: false }
+}
+
+describe('open streams', () => {
+  const streamAfter = async (change: (t: Setup) => Promise<void>) => {
+    const t = await setup()
+    const chat = await startGroupChat(t, 'mai', '@Market research fixture:late')
+    const stream = await t.call('GET', `/api/jobs/${chat}/stream`, { cookie: await t.as('lena') })
+    expect(stream.status).toBe(200)
+    await change(t)
+    const read = await drain(stream, 4500)
+    return { ended: read.ended, sawLate: read.text.includes('LATE BIZ OUTPUT') }
+  }
+
+  test('a person taken out of the group loses their open stream at once', async () => {
+    expect(await streamAfter(async t => { expect((await t.call('PUT', `/api/groups/${t.group}`, { cookie: await t.as('mai'), body: { people: ['ken@kumo.co'] } })).status).toBe(200) })).toEqual({ ended: true, sawLate: false })
+  }, 20_000)
+
+  test("deleting the group ends its people's open streams", async () => {
+    expect(await streamAfter(async t => { expect((await t.call('DELETE', `/api/groups/${t.group}`, { cookie: await t.as('mai') })).status).toBe(200) })).toEqual({ ended: true, sawLate: false })
+  }, 20_000)
+
+  test("a group edit that keeps a person leaves their stream open", async () => {
+    expect(await streamAfter(async t => { expect((await t.call('PUT', `/api/groups/${t.group}`, { cookie: await t.as('mai'), body: { name: 'Renamed' } })).status).toBe(200) })).toMatchObject({ sawLate: true })
+  }, 20_000)
+})
+
 describe('member job lists', () => {
   test('ask threads inside a group chat follow the group rule, not the ask root owner', async () => {
     const t = await setup()

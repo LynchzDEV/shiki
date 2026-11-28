@@ -4,6 +4,7 @@ const controllers = new Map<string, AbortController>()
 const closers = new Map<string, Set<() => void>>()
 const userKey = (userId: string) => `user:${userId}`
 const sessionKey = (sessionId: string) => `session:${sessionId}`
+const groupKey = (groupId: string, userId: string) => `group:${groupId}:${userId}`
 
 function controllerOf(key: string): AbortController {
   let controller = controllers.get(key)
@@ -14,11 +15,12 @@ function controllerOf(key: string): AbortController {
   return controller
 }
 
-export function liveSignal(request: Request): AbortSignal {
+export function liveSignal(request: Request, groupId?: string): AbortSignal {
   const principal = principalOf(request)
   if (principal.via !== 'session' || principal.userId === null) return request.signal
   const session = principal.sessionId === null ? [] : [controllerOf(sessionKey(principal.sessionId)).signal]
-  return AbortSignal.any([request.signal, controllerOf(userKey(principal.userId)).signal, ...session])
+  const group = groupId === undefined ? [] : [controllerOf(groupKey(groupId, principal.userId)).signal]
+  return AbortSignal.any([request.signal, controllerOf(userKey(principal.userId)).signal, ...session, ...group])
 }
 
 function onClosed(key: string, close: () => void): () => void {
@@ -42,6 +44,11 @@ export const onUserClosed = (userId: string, close: () => void): (() => void) =>
 export const onSessionClosed = (sessionId: string, close: () => void): (() => void) => onClosed(sessionKey(sessionId), close)
 export const closeUser = (userId: string): void => closeKey(userKey(userId))
 export const closeSession = (sessionId: string): void => closeKey(sessionKey(sessionId))
+export const closeGroupPerson = (groupId: string, userId: string): void => closeKey(groupKey(groupId, userId))
+
+export function closeGroup(groupId: string): void {
+  for (const key of [...controllers.keys()]) if (key.startsWith(groupKey(groupId, ''))) closeKey(key)
+}
 
 export function closeAllUsers(): void {
   for (const key of new Set([...controllers.keys(), ...closers.keys()])) closeKey(key)
