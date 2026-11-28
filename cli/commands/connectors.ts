@@ -54,8 +54,8 @@ function rolesOpt(ctx: Context): string[] {
   return raw.split(',').map((role) => role.trim()).filter((role) => role !== '').map((role) => oneOf(role, MEMBER_ROLES, 'a role'))
 }
 
-async function stdinLine(ctx: Context, missing: string): Promise<string> {
-  const line = (await ctx.stdin()).split(/\r?\n/)[0]?.trim() ?? ''
+async function secretLine(ctx: Context, prompt: string, missing: string): Promise<string> {
+  const line = (await ctx.secretLines([prompt]))[0]?.trim() ?? ''
   if (line === '') throw new Error(missing)
   return line
 }
@@ -64,7 +64,7 @@ const connectorOf = (value: unknown): Json => (isRecord(value) && isRecord(value
 
 async function connectWithToken(ctx: Context, id: string): Promise<void> {
   const roles = rolesOpt(ctx)
-  const token = await stdinLine(ctx, 'Paste the token on stdin.')
+  const token = await secretLine(ctx, `${nameOf(id)} token: `, 'Paste the token on stdin.')
   const saved = await ctx.client.post(`/api/connectors/${id}`, { token, roles })
   emit(ctx, saved, () => `${nameOf(id)} is connected as ${cell(connectorOf(saved).as)}.\n`)
 }
@@ -75,7 +75,7 @@ async function connectDrive(ctx: Context): Promise<void> {
   const roles = rolesOpt(ctx)
   const before = await driveCard(ctx)
   if (before.status === 'connected') throw new Error(`Google Drive is already connected as ${cell(before.as)}. Disconnect it first: shiki connectors disconnect drive --yes`)
-  const clientSecret = await stdinLine(ctx, 'Paste the client secret on stdin.')
+  const clientSecret = await secretLine(ctx, 'Google client secret: ', 'Paste the client secret on stdin.')
   const started = await ctx.client.post('/api/connectors/drive/start', { clientId, clientSecret, roles })
   ctx.out(`Open this on this computer: ${String(isRecord(started) ? started.url : '')}\n`)
   const deadline = Date.now() + SIGN_IN_MS

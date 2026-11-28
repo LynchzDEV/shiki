@@ -24,6 +24,7 @@ export type Context = {
   out(text: string): void
   err(text: string): void
   stdin(): Promise<string>
+  secretLines(prompts: string[]): Promise<string[]>
 }
 
 export type Command = {

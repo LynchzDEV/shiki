@@ -8,6 +8,7 @@ import { readEnv } from '../server/env'
 import { BANNER } from './banner'
 import { ApiError, createClient, UnreachableError, type FetchLike } from './client'
 import { UsageError, type Command, type Context, type OptionSpec, type OptionValues } from './command'
+import { secretReader } from './hidden-input'
 import { badAppleCommands } from './commands/badapple'
 import { clickupCommands } from './commands/clickup'
 import { connectorCommands } from './commands/connectors'
@@ -214,6 +215,7 @@ async function dispatch(argv: string[], deps: MainDeps): Promise<number> {
     out: deps.stdout,
     err: deps.stderr,
     stdin: deps.stdin ?? (() => Bun.stdin.text()),
+    secretLines: secretReader(deps.stdin, deps.stderr),
   }
   try {
     return (await command.run(ctx)) ?? 0

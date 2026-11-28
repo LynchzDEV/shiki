@@ -28,7 +28,7 @@ async function secretsOpt(ctx: Context): Promise<McpSecret[]> {
   if (env.length > 0 && header.length > 0) throw new UsageError('give --env names (for a command) or --header names (for a URL), not both')
   const names = env.length > 0 ? env : header
   if (names.length === 0) return []
-  const values = (await ctx.stdin()).split(/\r?\n/).filter((value) => value !== '')
+  const values = await ctx.secretLines(names.map((name) => `${name}: `))
   if (values.length < names.length) throw new Error(`Expected ${names.length} values on stdin, one line per name; got ${values.length}.`)
   const kind = env.length > 0 ? 'env' : 'header'
   const treatAs = flag(ctx, 'setting') ? { treatAs: 'setting' as const } : {}
@@ -120,7 +120,7 @@ async function serverLog(ctx: Context): Promise<void> {
 
 async function setSecret(ctx: Context): Promise<void> {
   const [id, name] = [arg(ctx, 'id'), arg(ctx, 'name')]
-  const value = (await ctx.stdin()).split(/\r?\n/)[0] ?? ''
+  const value = (await ctx.secretLines([`${name}: `]))[0] ?? ''
   if (value === '') throw new Error('Put the value on stdin.')
   const body = { kind: flag(ctx, 'header') ? 'header' as const : 'env' as const, value, ...(flag(ctx, 'setting') ? { treatAs: 'setting' as const } : {}) }
   warnShort(ctx, [{ ...body, name }])

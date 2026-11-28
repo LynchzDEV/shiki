@@ -822,7 +822,7 @@ reads the message from stdin.
 .BI "shiki groups say " "chat message"
 Queue a message in a group chat. With no mention, the bot that spoke last answers.
 .SS Connectors and MCP servers
-An admin connects Slack, Google Drive, ClickUp and GitHub, and adds MCP servers. Tokens and secret values are read from stdin, never from the command line, and no command prints them back.
+An admin connects Slack, Google Drive, ClickUp and GitHub, and adds MCP servers. Tokens and secret values are read from stdin, never from the command line, and no command prints them back. On a terminal each value gets its own prompt and what you type isn\(aqt shown.
 .TP
 .BR "shiki connectors" ", " "shiki connectors show \fIid\fR"
 Lists connectors with their status, account and roles; show adds how many bots use it and why it stopped working, if it did.
