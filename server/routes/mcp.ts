@@ -102,9 +102,9 @@ export function mcpRoutes(deps: McpDeps) {
     })
     .delete('/api/mcp/:id', async ({ params, request }) => {
       const server = await existing(params.id)
+      await store.remove(server.id)
       await pool.stop(server.id)
       await removeAppEverywhere(`mcp:${server.id}`)
-      await store.remove(server.id)
       await audit(request, 'mcp-remove', { server: server.id })
       return { ok: true }
     })

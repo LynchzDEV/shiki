@@ -119,6 +119,16 @@ describe('testing and adding servers', () => {
 })
 
 describe('changing servers', () => {
+  test('a policy write that lands while a server is removed leaves no row behind', async () => {
+    await addArmyDb()
+    const racing: McpStore = { ...store, remove: async id => { await setAccess('dev', 'mcp:army-db', 'allowed').catch(() => undefined); return store.remove(id) } }
+    const routes = new Elysia().use(mcpRoutes({ store: racing, pool, port: () => PORT, getJob: () => undefined }))
+    const removed = await routes.handle(new Request(`http://127.0.0.1:${PORT}/api/mcp/army-db`, { method: 'DELETE', headers: { host: `127.0.0.1:${PORT}` } }))
+    expect(removed.status).toBe(200)
+    expect((await readPolicy()).dev.apps).toEqual({})
+    await expect(setAccess('dev', 'mcp:army-db', 'allowed')).rejects.toThrow('Unknown role or tool.')
+  })
+
   test('removing a server stops it and strips rows and switches', async () => {
     await addArmyDb()
     await setAccess('dev', 'mcp:army-db', 'allowed')
