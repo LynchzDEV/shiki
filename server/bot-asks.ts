@@ -28,6 +28,7 @@ export type StartAskResult = { ok: true; thread: string; turn: string } | { ok: 
 
 const MAX_QUESTION = 4000
 const PERMISSION_RECHECK_MS = 60_000
+const MIN_RECHECK_MS = 1_000
 const ROLE_NAMES: Record<Role, string> = { admin: 'Admin', biz: 'Biz', po: 'PO', dev: 'Dev' }
 const fail = (status: number, error: string): StartAskResult => ({ ok: false, status, error })
 
@@ -134,7 +135,7 @@ export function createBotAsks(deps: AskDeps) {
     if (job === undefined || job.status !== 'running' || job.askDeadline === undefined) return
     const later = (ms: number) => schedule(() => void expire(turnId).catch(reportExpiry), ms)
     const due = job.askDeadline + pausedMs(await deps.readLog(turnId), now())
-    if (now() < due) return later(due - now())
+    if (now() < due) return later(Math.max(due - now(), MIN_RECHECK_MS))
     const cap = job.askDeadline + ASK_PAUSE_CAP_MS
     if (now() < cap && (await pending(job)).length > 0) return later(Math.min(PERMISSION_RECHECK_MS, cap - now()))
     await manager.updateJob(turnId, { askEnded: 'limit' })

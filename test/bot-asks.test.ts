@@ -463,6 +463,26 @@ describe('status and stopping', () => {
       if (!result.ok) throw new Error(result.error)
       expect((await settled(built.manager, result.turn)).askEnded).toBe('limit')
     })
+
+    test('a card opened just before the deadline is checked at most once a second', async () => {
+      const deadline = T0 + 5 * 60_000
+      const run = runAtDeadline('permission_request')
+      const schedule = (task: () => void, ms: number) => {
+        run.schedule(task, ms)
+        if (run.scheduled.length === 1 || run.clock.at >= deadline + 5_000) return
+        run.clock.at += ms
+        setTimeout(task, 0)
+      }
+      const built = setup(scripted([SESSION_LINE, permissionLine('request', deadline - 5)], 'sleep 1'), { now: () => run.clock.at, schedule })
+      run.holder.manager = built.manager
+      const root = await chatRoot(built.manager)
+      const result = await built.asks.startAsk({ chatId: root.id, askTurn: root.id, targetId: 'super-dev', question: 'q' })
+      if (!result.ok) throw new Error(result.error)
+      await settled(built.manager, result.turn)
+      const rearms = run.scheduled.slice(1)
+      expect(rearms.length).toBeGreaterThan(1)
+      expect(Math.min(...rearms)).toBeGreaterThanOrEqual(1000)
+    })
   })
 
   test('the answer time survives a restart', async () => {
