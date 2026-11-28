@@ -15,7 +15,8 @@ export type ThreadMessagePermission = {
 }
 
 export type ThreadMessage =
-  | { role: 'user'; kind: 'prompt'; jobId: string; ts: number; text: string; images?: string[]; web: boolean }
+  | { role: 'user'; kind: 'prompt'; jobId: string; ts: number; text: string; images?: string[]; web: boolean; by?: string | null }
+  | { role: 'system'; kind: 'skipped'; jobId: string; bots: string[] }
   | { role: 'assistant'; kind: 'thinking'; jobId: string; text: string; partial?: true }
   | { role: 'assistant'; kind: 'text'; jobId: string; text: string; partial?: true }
   | {
@@ -106,10 +107,14 @@ export function eventToMessage(event: ActivityEvent, jobId: string): ThreadMessa
   return null
 }
 
+function opening(job: JobRecord): ThreadMessage[] {
+  const skipped: ThreadMessage[] = job.skipped !== undefined && job.skipped.length > 0 ? [{ role: 'system', kind: 'skipped', jobId: job.id, bots: job.skipped }] : []
+  if (job.speaker !== undefined) return job.said === undefined ? skipped : [...skipped, { role: 'user', kind: 'prompt', jobId: job.id, ts: job.startedAt, text: job.said.text, by: job.said.by, web: job.web === true }]
+  return [{ role: 'user', kind: 'prompt', jobId: job.id, ts: job.startedAt, text: job.prompt, ...(job.images && job.images.length > 0 ? { images: job.images.map((image) => shownDropName(image.path)) } : {}), web: job.web === true }]
+}
+
 export function jobMessages(job: JobRecord, log: string): ThreadMessage[] {
-  const turn: ThreadMessage[] = [
-    { role: 'user', kind: 'prompt', jobId: job.id, ts: job.startedAt, text: job.prompt, ...(job.images && job.images.length > 0 ? { images: job.images.map((image) => shownDropName(image.path)) } : {}), web: job.web === true },
-  ]
+  const turn = opening(job)
   for (const event of parseThread(log)) {
     const message = eventToMessage(event, job.id)
     if (message !== null) turn.push(message)

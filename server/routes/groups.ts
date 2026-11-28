@@ -1,9 +1,10 @@
 import { Elysia } from 'elysia'
 
 import type { PublicUser } from '../auth-plugin'
-import { botUsableBy, readRemovedBots, resolveBot, type Bot, type createBotStore } from '../bots'
+import { botUsableBy, readRemovedBots, resolveBot, type createBotStore } from '../bots'
 import { gate, principalOf, type Principal } from '../gate'
-import { groupCast, startGroupChat, type GroupFlushDeps } from '../group-flush'
+import { startGroupChat, type GroupFlushDeps } from '../group-flush'
+import { groupBotViews, groupChatCount, type BotView } from '../group-view'
 import { checkGroup, GroupError, mergeGroup, type Group, type GroupPatch, type GroupStore } from '../groups'
 import { canEditGroup, canSeeGroup, canUseGroup, GROUP_PEOPLE_ONLY, groupOwnerGone, groupPeople, onlyOwnerChangesGroup } from '../ownership'
 import type { Team } from '../team'
@@ -14,11 +15,10 @@ const NOT_FOUND = 'group not found'
 const UNKNOWN_PERSON = 'That person isn’t on this Shikidan.'
 
 export type GroupsDeps = { groups: GroupStore; bots: ReturnType<typeof createBotStore>; flush: GroupFlushDeps; team: () => Team | null }
-export type GroupView = Group & { botViews: { id: string; name: string; look: Bot['look']; awake: boolean }[]; peopleNames: Record<string, string>; chats: number; canEdit: boolean; addable: string[] }
+export type GroupView = Group & { botViews: BotView[]; peopleNames: Record<string, string>; chats: number; canEdit: boolean; addable: string[] }
 
 type Set = { status?: number | string }
 type Fields = { name?: string; bots?: string[]; lead?: string; people?: string[] }
-const DEFAULT_LOOK: Bot['look'] = { kind: 'mochi', palette: 'paper' }
 const isTextList = (value: unknown): value is string[] => Array.isArray(value) && value.every(entry => typeof entry === 'string')
 
 function fieldsOf(body: unknown): Fields | string {
@@ -58,16 +58,14 @@ export function groupsRoutes(deps: GroupsDeps): Elysia {
   }
 
   async function view(principal: Principal, group: Group): Promise<GroupView> {
-    const cast = await groupCast(group, deps.bots)
-    const removed = await readRemovedBots(deps.bots.base)
     const team = deps.team()
     const peopleNames = Object.fromEntries(await Promise.all(groupPeople(group).map(async id => [id, await team?.userName(id) ?? id] as const)))
     const canEdit = canEditGroup(principal, group, await groupOwnerGone(group))
     return {
       ...group,
-      botViews: cast.map(entry => ({ id: entry.id, name: entry.name, look: entry.bot?.look ?? removed[entry.id]?.look ?? DEFAULT_LOOK, awake: entry.awake })),
+      botViews: await groupBotViews(group, deps.bots),
       peopleNames,
-      chats: deps.flush.manager.listJobs().filter(job => job.group === group.id && job.threadRoot === job.id && job.deletedAt === undefined).length,
+      chats: groupChatCount(deps.flush.manager.listJobs(), group.id),
       canEdit,
       addable: canEdit ? await addable(group) : [],
     }

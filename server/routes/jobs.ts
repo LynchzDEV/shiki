@@ -6,10 +6,11 @@ import { join, resolve } from 'node:path'
 import { Elysia } from 'elysia'
 
 import { ADMINS_ONLY, gate, principalOf, type Principal } from '../gate'
-import { CHAT_OWNER_ONLY, GROUP_NO_AGENTS, GROUP_PEOPLE_ONLY, botOwnerOf, canDeleteGroupChat, canRead, canReadChat, canStopGroupChat, canUseGroup, canWrite, canWriteChat, firstAdminNow, firstNameOf, groupOwnerGone, isMember, jobOwnership, onlyOwnerCanReply, onlyOwnerChangesGroup, ownerOf, recentsKey, type JobOwnership } from '../ownership'
+import { CHAT_OWNER_ONLY, GROUP_NO_AGENTS, GROUP_PEOPLE_ONLY, botOwnerOf, canDeleteGroupChat, canRead, canReadChat, canStopGroupChat, canUseGroup, canWrite, canWriteChat, firstAdminNow, firstNameOf, groupOwnerGone, groupPeople, isMember, jobOwnership, onlyOwnerCanReply, onlyOwnerChangesGroup, ownerOf, recentsKey, type JobOwnership } from '../ownership'
 import { createGroupStore, type Group, type GroupStore } from '../groups'
 import { groupCast, lastSpeaker, NO_BOT_AWAKE } from '../group-flush'
 import { speakersFor } from '../group-route'
+import { threadGroup } from '../group-view'
 import { personalBotRefusal } from './bots'
 import { liveSignal } from '../live-connections'
 import { oneLine, parseActivity, parseThread } from '../activity'
@@ -31,7 +32,7 @@ import { MAX_MODEL_LENGTH } from '../engines'
 import { lintSpec } from '../spec-lint'
 import { findEditCall, serializeTurnUndo, UNDO_ALREADY, UNDO_CHANGED, UNDO_UNSUPPORTED, undoEditContent } from '../chat-undo'
 import { readRoles } from './roles'
-import { SHIKIDAN_BOT_ID, SHIKI_ALIAS, botUsableBy, createBotStore, resolveBot, type ResolvedBot, type Role } from '../bots'
+import { SHIKIDAN_BOT_ID, SHIKI_ALIAS, botUsableBy, createBotStore, readRemovedBots, resolveBot, type ResolvedBot, type Role } from '../bots'
 import { BOT_UNAVAILABLE } from '../bot-turn'
 import { NOT_SHARED_ROLE, isFailure as botInputFailed, testRoleOf, validateBotInput } from '../bot-validation'
 import { NO_CHAT_HOME, botStartFolder } from '../tool-policy'
@@ -434,7 +435,7 @@ export const GROUP_NO_EDITS = 'Group chats can’t edit or regenerate messages.'
 export const GROUP_NO_IMAGES = 'Group chats can’t take images yet.'
 
 async function botName(id: string): Promise<string> {
-  return (await createBotStore().get(id))?.name ?? id
+  return (await createBotStore().get(id))?.name ?? (await readRemovedBots())[id]?.name ?? id
 }
 
 async function askThreadFields(manager: JobManager, root: JobRecord | undefined): Promise<{ askedBy: { id: string; name: string }; askedIn: { id: string; title: string } } | Record<string, never>> {
@@ -753,7 +754,10 @@ export function jobsRoutes(manager: JobManager, resolver: EngineResolver, option
       const chain = tree !== null && leaf !== null ? tree.pathToLeaf(leaf) : threadChain(manager.listJobs(), rootId)
       const logSize = (await stat(manager.logPath(job.id)).catch(() => null))?.size ?? 0
       const snapshot = isChat && chatUsesBridge(job.engine, 'chat') ? await liveSnapshot(chain, manager, readLogBytes) : null
-      const messages = await assembleThread(chain, (jobId) => (snapshot !== null && jobId === snapshot.live.jobId ? Promise.resolve(snapshot.log) : readRedactedLog(manager.logPath(jobId))))
+      const assembled = await assembleThread(chain, (jobId) => (snapshot !== null && jobId === snapshot.live.jobId ? Promise.resolve(snapshot.log) : readRedactedLog(manager.logPath(jobId))))
+      const strictPreview = threadHead?.group !== undefined
+      const messages = isChat ? assembled.map(message => message.role === 'assistant' ? { ...message, strictPreview } : message) : assembled
+      const group = isChat ? await threadGroup(threadHead, chain, { groups, bots, jobs: manager.listJobs(), people: groupPeople, name: async id => await firstNameOf(id) ?? id }) : null
       const pathSession = tree !== null && leaf !== null ? nearestSessionId(tree, leaf) : replySessionId(chain)
       return {
         rootId,
@@ -768,6 +772,7 @@ export function jobsRoutes(manager: JobManager, resolver: EngineResolver, option
         ...(isChat ? { usage: await chatUsage(chain, manager, threadHead?.engine ?? job.engine) } : {}),
         ...(isChat && options.asks !== undefined && threadHead !== undefined && !hiddenThread(threadHead) ? { asks: await options.asks.asksOfChat(rootId) } : {}),
         ...(isChat ? await askThreadFields(manager, threadHead) : {}),
+        ...(isChat ? { group } : {}),
       }
     })
     .post('/api/jobs/:id/reply', async ({ params, body, set, request }) => {
@@ -992,7 +997,8 @@ export function jobsRoutes(manager: JobManager, resolver: EngineResolver, option
       const parts: string[] = [`# ${root.label}`, '']
       const asker = root.askedBy === undefined ? 'You' : await botName(root.askedBy)
       for (const turn of leaf === null ? [] : tree.pathToLeaf(leaf)) {
-        parts.push(`## ${asker}`, '', turn.prompt, '')
+        if (turn.speaker === undefined) parts.push(`## ${asker}`, '', turn.prompt, '')
+        else if (turn.said !== undefined) parts.push(`## ${turn.said.by === null ? 'Owner' : await firstNameOf(turn.said.by) ?? 'Someone'}`, '', turn.said.text, '')
         const log = await readRedactedLog(manager.logPath(turn.id))
         const events = parseThread(log)
         const assistant: string[] = []
@@ -1000,7 +1006,7 @@ export function jobsRoutes(manager: JobManager, resolver: EngineResolver, option
           if (event.kind === 'text' && event.detail.trim() !== '') assistant.push(event.detail.trim())
           else if (event.kind === 'tool') assistant.push(`- ${event.title} ${oneLine(event.detail, 160)}`)
         }
-        if (assistant.length > 0) parts.push('## Assistant', '', assistant.join('\n\n'), '')
+        if (assistant.length > 0) parts.push(`## ${turn.speaker === undefined ? 'Assistant' : await botName(turn.speaker)}`, '', assistant.join('\n\n'), '')
       }
       const slug = root.label.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 60)
       return new Response(`${parts.join('\n').trimEnd()}\n`, {
