@@ -5,7 +5,7 @@ import { join } from 'node:path'
 
 import { Elysia } from 'elysia'
 
-import { allowMember } from '../server/gate'
+import { allowMember, allowMemberTurn } from '../server/gate'
 import { closeUser } from '../server/live-connections'
 import { createQueueStore } from '../server/queue-store'
 import { queueRoutes } from '../server/routes/queue'
@@ -53,6 +53,60 @@ describe('team mode on: every entry point is gated', () => {
       if (response.status !== 403 || response.headers.get('x-skd-auth') !== 'role' || (body as { error?: string } | null)?.error !== 'Admins only.') leaks.push(`${routeKey(route)} → ${response.status}`)
     }
     expect(leaks).toEqual([])
+  })
+
+  test('the member allowlist is exactly this list, so widening it needs a deliberate change here', async () => {
+    const team = await teamApp()
+    const allowed = new Map<string, string[]>()
+    for (const route of [...team.app.routes].sort((a, b) => routeKey(a).localeCompare(routeKey(b)))) {
+      const who = [...(['biz', 'dev', 'po'] as const).filter(role => allowMember(route.path, route.method, role)), ...(allowMemberTurn(route.path, route.method) ? ['turn'] : [])]
+      if (who.length > 0) allowed.set(routeKey(route), who)
+    }
+    expect([...allowed].map(([key, who]) => `${key} ${who.join(',')}`).sort()).toEqual([
+    'DELETE /api/bots/:id biz,dev,po',
+    'DELETE /api/jobs/:id/queue/:itemId biz,dev,po',
+    'DELETE /api/terminals/:id dev',
+    'GET /api/auth/me biz,dev,po',
+    'GET /api/bots/:id biz,dev,po',
+    'GET /api/bots/asks/:turn biz,dev,po,turn',
+    'GET /api/bots/asks biz,dev,po,turn',
+    'GET /api/bots biz,dev,po',
+    'GET /api/chat/files biz,dev,po',
+    'GET /api/history biz,dev,po',
+    'GET /api/jobs/:id/activity biz,dev,po',
+    'GET /api/jobs/:id/commands biz,dev,po',
+    'GET /api/jobs/:id/export.md biz,dev,po',
+    'GET /api/jobs/:id/images/:n biz,dev,po',
+    'GET /api/jobs/:id/log biz,dev,po',
+    'GET /api/jobs/:id/queue biz,dev,po',
+    'GET /api/jobs/:id/stream biz,dev,po',
+    'GET /api/jobs/:id/thread biz,dev,po',
+    'GET /api/jobs biz,dev,po',
+    'GET /api/models biz,dev,po',
+    'GET /api/policy biz,dev,po',
+    'GET /api/projects biz,dev,po',
+    'GET /api/providers biz,dev,po',
+    'GET /api/roster biz,dev,po',
+    'GET /api/terminals/:id/thread dev',
+    'GET /api/terminals dev',
+    'PATCH /api/jobs/:id biz,dev,po',
+    'PATCH /api/terminals/:id dev',
+    'POST /api/auth/logout biz,dev,po',
+    'POST /api/auth/password biz,dev,po',
+    'POST /api/bots/ask turn',
+    'POST /api/bots/test biz,dev,po',
+    'POST /api/bots biz,dev,po',
+    'POST /api/chat/drops biz,dev,po',
+    'POST /api/jobs/:id/kill biz,dev,po',
+    'POST /api/jobs/:id/permission biz,dev,po',
+    'POST /api/jobs/:id/reply biz,dev,po',
+    'POST /api/jobs biz,dev,po',
+    'POST /api/terminals/drops dev',
+    'POST /api/terminals dev',
+    'PUT /api/bots/:id biz,dev,po',
+    'PUT /api/roster biz,dev,po',
+    'WS /ws/terminal/:id dev',
+    ].sort())
   })
 
   test('a biz user cannot call /api/plugins', async () => {

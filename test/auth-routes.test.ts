@@ -168,6 +168,20 @@ describe('sign in and sign out', () => {
   })
 })
 
+describe('sign-in reads the person again before it starts a session', () => {
+  test('a reset between the password check and the session issues no session', async () => {
+    const team = await teamApp()
+    team.fake.after('auth.verify', () => {
+      const mai = team.fake.users.get('u-2')!
+      team.fake.users.set('u-2', { ...mai, epoch: mai.epoch + 1 })
+    })
+    const response = await team.call('POST', '/api/auth/login', { body: { email: 'mai@kumo.co', password: 'long-password-2' } })
+    expect(response.status).toBe(401)
+    expect(response.headers.get('set-cookie')).toBeNull()
+    expect(team.team.sessions.count()).toBe(0)
+  })
+})
+
 describe('the team mode switch', () => {
   test('turning on with no admins creates the first admin and signs the browser in', async () => {
     const team = await teamApp({ seed: [], on: false })
