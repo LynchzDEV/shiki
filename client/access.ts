@@ -43,7 +43,7 @@ async function loadHome(): Promise<void> {
   if (!result.ok) { rollText(homeNote, errorText(result)); return }
   if (result.data.ok === true) { home.value = String(result.data.path); rollText(homeNote, result.data.source === 'config' ? 'Set by you.' : 'Worked out from your projects.'); return }
   home.value = ''
-  rollText(homeNote, result.data.reason === 'home' ? 'Your projects share only your home folder. Pick the folder that holds them.' : 'Not set yet. The first chat asks for it.')
+  rollText(homeNote, 'Not set yet. Type the folder that holds your projects.')
 }
 
 async function revealToken(): Promise<void> {

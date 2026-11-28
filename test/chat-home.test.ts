@@ -21,11 +21,22 @@ describe('chatHome', () => {
   test('derives the shared folder of known projects', () => {
     expect(chatHome({ chatHome: null }, ['/Users/me/work/a', '/Users/me/work/b'], home)).toEqual({ ok: true, path: '/Users/me/work', source: 'derived' })
   })
-  test('never answers ~: asks with the known folders as candidates', () => {
-    expect(chatHome({ chatHome: null }, ['/Users/me/work', '/Users/me/other'], home)).toEqual({ ok: false, reason: 'home', candidates: ['/Users/me/work', '/Users/me/other'] })
-    expect(chatHome({ chatHome: null }, [], home)).toEqual({ ok: false, reason: 'none', candidates: [] })
+  test('never answers ~: folders split across top folders use the shared root of the biggest group', () => {
+    const known = ['/Users/me/Work/a/army', '/Users/me/Work/a/kchat', '/Users/me/Work/b', '/Users/me/SideProject/x', '/Users/me/SideProject/y']
+    expect(chatHome({ chatHome: null }, known, home)).toEqual({ ok: true, path: '/Users/me/Work', source: 'derived' })
+    expect(chatHome({ chatHome: null }, ['/Users/me/Work/a/army', '/Users/me/Work/a/kchat', '/Users/me/SideProject/x'], home)).toEqual({ ok: true, path: '/Users/me/Work/a', source: 'derived' })
+  })
+  test('a tie between top folders goes to the first by name', () => {
+    expect(chatHome({ chatHome: null }, ['/Users/me/zeta/a', '/Users/me/alpha/b'], home)).toEqual({ ok: true, path: '/Users/me/alpha/b', source: 'derived' })
+  })
+  test('a configured home wins over a split guess', () => {
+    expect(chatHome({ chatHome: '/Users/me/code' }, ['/Users/me/Work/a', '/Users/me/SideProject/x'], home)).toEqual({ ok: true, path: '/Users/me/code', source: 'config' })
+  })
+  test('no known projects is none', () => {
+    expect(chatHome({ chatHome: null }, [], home)).toEqual({ ok: false, reason: 'none' })
+    expect(chatHome({ chatHome: null }, ['/Users/me', '/tmp/x'], home)).toEqual({ ok: false, reason: 'none' })
   })
   test('a configured home outside $HOME is ignored', () => {
-    expect(chatHome({ chatHome: '/tmp/elsewhere' }, [], home)).toEqual({ ok: false, reason: 'none', candidates: [] })
+    expect(chatHome({ chatHome: '/tmp/elsewhere' }, [], home)).toEqual({ ok: false, reason: 'none' })
   })
 })
