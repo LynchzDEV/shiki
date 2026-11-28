@@ -26,13 +26,12 @@ ${SYMBOLS}
   <main id="sign-in" class="si" data-banner="${props.banner}" data-listen="${escapeAttribute(props.listen)}">
     <div class="si-logo" role="img" aria-label="Shikidan"></div>
     <form class="si-card" novalidate>
-      <span class="si-spirit"><shiki-spirit kind="mochi" palette="sakura" size="76" track="1" shy="1" listen="down" label="Shikidan spirit"></shiki-spirit></span>
+      <span class="si-spirit" aria-hidden="true"><shiki-spirit kind="mochi" palette="sakura" size="76" track="1" shy="1" listen="down" label="Shikidan spirit"></shiki-spirit></span>
       <div class="si-head"><h1 class="si-title">Sign in to <span class="si-accent">your team.</span></h1><p class="si-lede">Ask your admin if you don’t have an account yet.</p></div>
-      <p class="si-banner" role="status" hidden></p>
+      <div class="si-banner" role="status" hidden><svg aria-hidden="true"><use href="#alert-icon"></use></svg><span></span></div>
       <label class="si-field"><span class="si-label">Email</span><input name="email" type="email" autocomplete="email" placeholder="you@kumo.co" required></label>
-      <label class="si-field"><span class="si-label">Password</span><span class="si-password"><input name="password" type="password" autocomplete="current-password" placeholder="••••••••" required><button type="button" class="si-eye" title="Show password" aria-label="Show password"><svg aria-hidden="true"><use href="#eye-icon"></use></svg></button></span></label>
-      <p class="si-error" role="alert" hidden></p>
-      <button type="submit" class="si-submit">Sign in</button>
+      <div class="si-field"><label class="si-label" for="si-password">Password</label><span class="si-password"><input id="si-password" name="password" type="password" autocomplete="current-password" placeholder="••••••••" aria-describedby="si-error" required><button type="button" class="si-eye" title="Show password" aria-label="Show password" aria-pressed="false"><svg aria-hidden="true"><use href="#eye-icon"></use></svg></button></span><p class="si-error" id="si-error" role="alert" hidden></p></div>
+      <button type="submit" class="si-submit" disabled>Sign in</button>
       <p class="si-note">You’ll stay signed in on this device for 7 days.</p>
     </form>
     <p class="si-forgot">Forgot your password? Your admin can reset it.</p>
