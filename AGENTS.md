@@ -48,7 +48,7 @@ Team mode makes people sign in with an email and password and gives each person 
 
 Owner steps to turn it on. Each one needs the owner, so ask before running it:
 
-1. Install the plugin: `shiki plugin add file:///home/lynchz/Work/kingpinggroup/skd-plugin-auth --ref v0.1.0` shows what it is (isolated, no permissions); run it again with `--yes` to install. `shiki plugin list` then shows `auth` turned on.
+1. Install the plugin: `shiki plugin add file:///home/lynchz/Work/kingpinggroup/skd-plugin-auth --ref v0.1.0` shows what it is (isolated, no permissions), then `shiki plugin add file:///home/lynchz/Work/kingpinggroup/skd-plugin-auth --ref v0.1.0 --yes` installs it. `shiki plugin list` then shows `auth` turned on.
 2. Before anyone else gets an account, make sure the server's Claude connection uses a Console API key, because everyone's chats run on it.
 3. Turn team mode on: `shiki auth on --email <owner email> --password-stdin`, then type the password (at least 10 characters), press Enter and Ctrl-D. Never put a password on the command line. This makes the owner's account.
 4. Add people: `shiki users add <email> --name "<name>" --role biz|po|dev|admin`. It prints a temporary password once; Shikidan sends no email, so the owner shares it. People change it from the account menu (Change password).
