@@ -179,7 +179,7 @@ test('search filters every group and Enter picks the first match', () => {
   expect(current[0]!.previousElementSibling?.textContent).toBe('Recent')
   expect(rowOf('Dev builder').querySelector('.bot-line')?.textContent).toBe('Codex gpt-5.6-sol · army, kchat')
   expect(rowOf('Biz grill bot').querySelector('.bot-line')?.textContent).toBe('Claude sonnet · from Biz preset')
-  expect(rowOf('Shikidan').querySelector('.bot-line')?.textContent).toBe('Claude')
+  expect(rowOf('Shikidan').querySelector('.bot-line')?.textContent).toBe('Shikidan helps')
   expect(rowOf('Market research').querySelector('.bot-line')?.textContent).toBe('GLM glm-5.3[1m] · web')
   type('dev')
   expect(groups()).toEqual({ Recent: ['Dev builder', 'Super Dev'], 'Presets for Admin': ['Dev builder', 'Dev preset'], 'General bots': ['Super Dev'] })
