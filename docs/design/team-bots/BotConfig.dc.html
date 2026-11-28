@@ -226,7 +226,7 @@ class Component extends DCLogic {
       limits: line([
         { name: 'Longest answer time', desc: 'Stops a run that takes longer. 1 to 30 minutes.', v: '5 min' },
         { name: 'Answers per person per day', desc: 'Counts every reply. Set to 0 for no limit.', v: '200' },
-        { name: 'Questions to general bots', desc: 'Per answer, across all general bots.', v: '3' },
+        { name: 'Questions to other bots', desc: 'Per answer, across all bots it asks.', v: '3' },
       ]),
       rmTitle: member ? 'Remove bot' : 'Remove preset',
       rmText: member ? 'Its 6 chats stay in your history, read-only.' : '3 bots made from it stop working. Their 14 chats stay readable.',
