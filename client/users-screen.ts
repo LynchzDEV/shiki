@@ -253,7 +253,8 @@ function impactNote(note: HTMLElement, user: User, to: Role, data: JsonRecord): 
     })
     const presets = new Set(stops.map(stop => stop.preset))
     const preset = presets.size === 1 ? [...presets][0] : null
-    note.append(preset ? ` ${stops.length === 1 ? 'uses' : 'use'} the ${preset} and will stop working.` : ' will stop working.')
+    const presetName = preset === null || /\bpreset$/i.test(preset) ? preset : `${preset} preset`
+    note.append(presetName ? ` ${stops.length === 1 ? 'uses' : 'use'} the ${presetName} and will stop working.` : ' will stop working.')
   }
   if (chats > 0) note.append(chats === 1 ? ' Their 1 chat stays.' : ` Their ${chats} chats stay.`)
   note.hidden = false
