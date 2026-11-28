@@ -60,6 +60,16 @@ describe('logSecrets', () => {
     await rm(dir, { recursive: true, force: true })
   })
 
+  test('a line with a turn token and MCP secrets redacts all of them and stays valid JSON', async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'mc-logsecrets-'))
+    process.env.SKD_CONFIG_DIR = dir
+    await createMcpStore(dir).add({ name: 'Army', line: 'army-mcp', tools: [], by: 'u-1', secrets: [{ kind: 'header', name: 'Authorization', value: 'Bearer mcp-hdr-secret' }, { kind: 'env', name: 'PIN_TOKEN', value: '48213579' }] })
+    const turn = `skt_123e4567-e89b-12d3-a456-426614174000_${'a'.repeat(64)}`
+    const line = JSON.stringify({ type: 'tool', env: `SKD_TOKEN=${turn}`, auth: 'Bearer mcp-hdr-secret', pin: 48213579 })
+    expect(JSON.parse(redactAll(line, await logSecrets()))).toEqual({ type: 'tool', env: 'SKD_TOKEN=[REDACTED]', auth: '[REDACTED]', pin: 10000000 })
+    await rm(dir, { recursive: true, force: true })
+  })
+
   test('a value shorter than 8 characters gets a warning', () => {
     expect(shortSecretWarning('4f2a9')).toBe('Values shorter than 8 characters aren’t hidden in logs.')
     expect(shortSecretWarning('48213579')).toBeNull()
