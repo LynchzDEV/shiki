@@ -79,6 +79,15 @@ describe('users routes', () => {
     expect(team.fake.calls.some(call => call.method === 'users.add')).toBe(false)
   })
 
+  test('a name over 80 characters is refused on the name field, not passed on', async () => {
+    const team = await teamApp()
+    const refused = await team.call('POST', '/api/users', { bearer: team.bearer, body: { name: 'N'.repeat(81), email: 'nia@kumo.co', role: 'biz', password: 'plum-river-48' } })
+    expect(refused.status).toBe(400)
+    expect(await refused.json()).toEqual({ error: 'Enter a name.', field: 'name' })
+    expect(team.fake.calls.some(call => call.method === 'users.add')).toBe(false)
+    expect((await team.call('POST', '/api/users', { bearer: team.bearer, body: { name: ` ${'N'.repeat(80)} `, email: 'nia@kumo.co', role: 'biz', password: 'plum-river-48' } })).status).toBe(200)
+  })
+
   test('refused changes to people are audited', async () => {
     const team = await teamApp()
     await team.call('POST', '/api/users', { bearer: team.bearer, body: { name: 'Mai Again', email: 'mai@kumo.co', role: 'biz', password: 'plum-river-48' } })

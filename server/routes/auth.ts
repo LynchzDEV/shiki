@@ -2,7 +2,7 @@ import { Elysia } from 'elysia'
 
 import { auditAuth, type AuthEvent } from '../audit-log'
 import { verifyBearerToken } from '../auth'
-import { ChangeUnconfirmed, ENTER_A_NAME, PluginDown, Refused, SIGN_IN_UNAVAILABLE, fitsOnOneLine, type PublicUser } from '../auth-plugin'
+import { ChangeUnconfirmed, ENTER_A_NAME, PluginDown, Refused, SIGN_IN_UNAVAILABLE, isPersonName, type PublicUser } from '../auth-plugin'
 import { gate, LOCAL_ONLY, principalOf, type Principal } from '../gate'
 import { closeAllUsers, closeSession, closeUser } from '../live-connections'
 import { localRequestAllowed, peerAddress } from '../local-access'
@@ -137,7 +137,7 @@ async function turnOn(team: Team, set: Set, request: Request, payload: Body): Pr
     if (email === null || password === null) return answer(set, 400, ENTER_BOTH)
     if (counts.admins === 0) {
       const name = text(payload.name)?.trim() || nameFromEmail(email)
-      if (!fitsOnOneLine(name)) return answer(set, 400, ENTER_A_NAME, { field: 'name' })
+      if (!isPersonName(name)) return answer(set, 400, ENTER_A_NAME, { field: 'name' })
       try {
         const added = await team.plugin().add({ name, email, role: 'admin', password })
         await audit({ actor: fromCli ? 'cli' : 'local', action: 'user.add', target: added.email, result: 'ok', detail: { role: 'admin' } })

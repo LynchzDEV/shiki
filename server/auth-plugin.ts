@@ -39,7 +39,8 @@ const passwordResult = z.object({ password: z.string().max(200).regex(/^[a-z]+-[
 
 export const SIGN_IN_UNAVAILABLE = 'Sign-in is unavailable.'
 export const ENTER_A_NAME = 'Enter a name.'
-export const fitsOnOneLine = (name: string): boolean => !/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/u.test(name)
+const MAX_NAME = 80
+export const isPersonName = (name: string): boolean => name.trim().length <= MAX_NAME && !/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/u.test(name)
 
 export const CHANGE_UNCONFIRMED = 'The change may still have gone through. Check the list.'
 
