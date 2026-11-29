@@ -106,6 +106,16 @@ export function usersRoutes(team: Team, deps: UsersDeps) {
     throw error
   }
 
+  async function confirmIfRemoved(userId: string, actor: string, error: unknown): Promise<never> {
+    const entry = error instanceof Refused && error.code === 'not-found' ? (await readRemovedUsers(team.dir))[userId] : undefined
+    if (entry?.unconfirmed === true) {
+      await confirmRemovedUser(userId, team.dir)
+      const removedBots = await endEverythingOf(userId, actor)
+      await audit({ actor, action: 'user.remove', target: entry.email || userId, result: 'ok', detail: { removedBots } })
+    }
+    throw error
+  }
+
   const unconfirmed = (set: Set) => {
     set.status = 503
     return { error: CHANGE_UNCONFIRMED }
@@ -184,19 +194,20 @@ export function usersRoutes(team: Team, deps: UsersDeps) {
       const role = typeof body === 'object' && body !== null ? (body as Record<string, unknown>).role : undefined
       if (!isRole(role)) { set.status = 400; return { error: PICK_A_ROLE, field: 'role' } }
       if (params.id === firstAdmin() && role !== 'admin') { set.status = 409; return { error: OWNER_STAYS } }
+      const actor = actorOf(principalOf(request))
       await afterRoleChange(params.id, role)
       const before = await team.plugin().get(params.id).catch(unsent)
       if (before === UNSENT) return unconfirmed(set)
       const user = await confirmed(() => team.plugin().setRole(params.id, role), async () => {
         const after = await team.plugin().get(params.id)
         return after !== null && after.role === role && before?.role !== role ? after : null
-      }).catch(unsent)
+      }).catch(unsent).catch(error => confirmIfRemoved(params.id, actor, error))
       if (user === null || user === UNSENT) {
         await afterRoleChange(params.id, role)
         return unconfirmed(set)
       }
       await afterRoleChange(params.id, user.role)
-      await audit({ actor: actorOf(principalOf(request)), action: 'user.role', target: user.email, result: 'ok', detail: { from: before?.role ?? null, to: user.role } })
+      await audit({ actor, action: 'user.role', target: user.email, result: 'ok', detail: { from: before?.role ?? null, to: user.role } })
       return { user }
     }, { request, action: 'user.role', target: params.id }))
     .post('/api/users/:id/reset', ({ params, body, set, request }) => guarded(set, async () => {
@@ -211,7 +222,7 @@ export function usersRoutes(team: Team, deps: UsersDeps) {
           return after !== null && before !== null && after.epoch > before.epoch ? after : null
         })
         return user === null ? null : { user, password }
-      })().catch(unsent)
+      })().catch(unsent).catch(error => confirmIfRemoved(params.id, actor, error))
       if (answer !== UNSENT) await signOutEverywhere(params.id, 'reset', actor)
       if (answer === null || answer === UNSENT) {
         resetsUnconfirmed.add(params.id)

@@ -62,8 +62,11 @@ export function lastSeen(at: number | null, now: number): string {
   return `${plural(Math.floor(hours / 24), 'day')} ago`
 }
 
+const REMOVAL_PENDING = 'Removal not confirmed. Remove again.'
+const removeLabel = (user: User): string => user.pending === REMOVAL_PENDING ? 'Remove again' : 'Remove'
+
 function pendingOf(entry: JsonRecord): string | null {
-  if (entry.removalUnconfirmed === true) return 'Removal not confirmed. Remove again.'
+  if (entry.removalUnconfirmed === true) return REMOVAL_PENDING
   return entry.resetUnconfirmed === true ? 'Reset not confirmed. Reset again.' : null
 }
 
@@ -88,10 +91,11 @@ const adminCount = (): number => users().filter(user => user.role === 'admin').l
 function locksOf(user: User): Locks {
   const lastAdmin = user.role === 'admin' && adminCount() === 1
   const owner = user.id === status.firstAdmin
+  const leaving = user.pending === REMOVAL_PENDING
   return {
-    role: lastAdmin ? MAKE_ADMIN : owner ? OWNER_STAYS : null,
+    role: leaving ? REMOVAL_PENDING : lastAdmin ? MAKE_ADMIN : owner ? OWNER_STAYS : null,
     remove: user.id === viewer.userId ? NOT_YOURSELF : owner ? OWNER_STAYS : lastAdmin ? MAKE_ADMIN : null,
-    reset: user.id === viewer.userId ? RESET_YOURSELF : null,
+    reset: leaving ? REMOVAL_PENDING : user.id === viewer.userId ? RESET_YOURSELF : null,
   }
 }
 
@@ -143,7 +147,7 @@ function rowElement(user: User, now: number): HTMLElement {
   more.setAttribute('aria-expanded', 'false')
   actions.append(
     actionButton('users-act users-reset', 'key-icon', 'Reset password', locks.reset, () => void resetPassword(user)),
-    actionButton('users-act users-remove', 'trash-icon', 'Remove', locks.remove, () => void confirmRemove(user)),
+    actionButton('users-act users-remove', 'trash-icon', removeLabel(user), locks.remove, () => void confirmRemove(user)),
     more,
   )
   row.append(person, tag('span', 'users-email', user.email), chip, tag('span', 'users-chats', String(user.chats)), tag('span', 'users-seen', lastSeen(user.lastActive, now)), actions)
@@ -335,7 +339,7 @@ function openRowMenu(user: User, opener: HTMLButtonElement): void {
   element.append(
     entry('Change role', 'users-icon', locks.role, () => openRoleMenu(user, opener)),
     entry('Reset password', 'key-icon', locks.reset, () => void resetPassword(user)),
-    entry('Remove', 'trash-icon', locks.remove, () => void confirmRemove(user), true),
+    entry(removeLabel(user), 'trash-icon', locks.remove, () => void confirmRemove(user), true),
   )
   menuKeys(element, '[role="menuitem"]')
   const row = opener.closest<HTMLElement>('.users-row')!

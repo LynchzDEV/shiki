@@ -687,7 +687,9 @@ the plugin may have applied without answering, or couldn't be sent because the p
 hung, gets 503 `The change may still have gone through. Check the list.`. An unconfirmed removal keeps
 them in `users` with `removalUnconfirmed: true` (built from their `users-removed.json` entry if the
 plugin no longer lists them) until a repeated `DELETE` is confirmed, which then removes their personal
-bots. An unconfirmed reset sets `resetUnconfirmed: true` (in memory) until a reset is confirmed.
+bots; a plugin `not-found` on a role change or reset of that person confirms it the same way, and the
+route still answers 404. The Users screen offers only Remove again on that row. An unconfirmed reset
+sets `resetUnconfirmed: true` (in memory) until a reset is confirmed.
 
 ### Jobs (`server/routes/jobs.ts`) — all **local**; GET and POST anywhere under `/api/jobs*` also accept the Bearer token (PATCH and DELETE do not — those two routes below are browser-origin only)
 

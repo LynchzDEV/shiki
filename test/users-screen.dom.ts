@@ -411,6 +411,19 @@ describe('dialogs', () => {
     expect(sent).toEqual([{ method: 'DELETE', url: '/api/users/u-5', body: {} }])
   })
 
+  test('a row whose removal was not confirmed offers only Remove again', async () => {
+    users = [...TEAM.slice(0, 4), person('u-5', 'Lena Weber', 'lena@kumo.co', 'biz', 6, NOW - 60 * MIN, { removalUnconfirmed: true }), TEAM[5]!]
+    await show()
+    const lena = row('Lena Weber')
+    expect(lena.querySelector<HTMLButtonElement>('.users-role')!.disabled).toBe(true)
+    expect(lena.querySelector<HTMLButtonElement>('.users-reset')!.disabled).toBe(true)
+    expect(lena.querySelector<HTMLButtonElement>('.users-remove')!.disabled).toBe(false)
+    expect(lena.querySelector<HTMLButtonElement>('.users-remove')!.getAttribute('aria-label')).toBe('Remove again')
+    lena.querySelector<HTMLButtonElement>('.users-more')!.click()
+    const offered = [...screen().querySelectorAll<HTMLButtonElement>('.users-row-menu [role="menuitem"]')].filter(entry => !entry.disabled)
+    expect(offered.map(entry => entry.textContent)).toEqual(['Remove again'])
+  })
+
   test('turning team mode on asks for your sign-in the first time', async () => {
     status = { on: false, plugin: 'auth', pluginState: 'ok', users: 0, admins: 0, sessions: 0, firstAdmin: null }
     users = []

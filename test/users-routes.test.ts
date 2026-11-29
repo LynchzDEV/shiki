@@ -539,6 +539,30 @@ describe('removal and role changes end live access', () => {
     expect(JSON.parse(await readFile(join(team.dir, 'users-removed.json'), 'utf8'))['u-5']).toMatchObject({ name: 'Lena Park', unconfirmed: true })
   })
 
+  for (const [action, method, path, body] of [['role change', 'PUT', '/api/users/u-5/role', { role: 'biz' }], ['reset', 'POST', '/api/users/u-5/reset', {}]] as const) {
+    test(`a ${action} on someone the plugin no longer has confirms their unconfirmed removal`, async () => {
+      const team = await teamApp()
+      const preset = await makeBot(team, { bearer: team.bearer }, 'PO helper', { kind: 'preset', roles: ['po'] })
+      const bot = await makeBot(team, { cookie: await signInAs(team, 'lena') }, 'One', { kind: 'personal', presetId: preset })
+      loseAnswerAndRecheck(team, 'users.remove')
+      expect((await team.call('DELETE', '/api/users/u-5', { bearer: team.bearer })).status).toBe(503)
+      pluginBack(team, 'users.remove')
+      const refused = await team.call(method, path, { bearer: team.bearer, body })
+      expect(refused.status).toBe(404)
+      expect(await refused.json()).toEqual({ error: 'That person isn’t in the list.' })
+      const after = await usersOf(team)
+      expect(after.users.map(user => user.id)).not.toContain('u-5')
+      expect(after.removed).toEqual([expect.objectContaining({ id: 'u-5', name: 'Lena Park' })])
+      expect(await botIds(team)).not.toContain(bot)
+    })
+  }
+
+  test('a not-found answer for someone with no removal mark changes nothing', async () => {
+    const team = await teamApp()
+    expect((await team.call('PUT', '/api/users/u-9/role', { bearer: team.bearer, body: { role: 'biz' } })).status).toBe(404)
+    expect(await readFile(join(team.dir, 'users-removed.json'), 'utf8').catch(() => '{}')).not.toContain('u-9')
+  })
+
   test('a remove the plugin never applied signs the person out and lists them as not confirmed, not removed', async () => {
     const team = await teamApp()
     const lena = await signInAs(team, 'lena')
