@@ -153,9 +153,9 @@ describe('group rows (pure)', () => {
     expect(q3.preview).toBe('Lena: grill that')
   })
 
-  test('the admin’s Everyone view lists every group and reads Group and a time', () => {
+  test('the admin’s Everyone view lists every group and reads Group and a time, even while a bot answers', () => {
     const outside = roster.readGroups({ groups: [view('g-a', 'A', [M, B], ['u-3'], NOW), view('g-b', 'B', [S, M], ['u-5'], NOW)] })
-    const chats = [chat('c-a', NOW - HOUR, { group: summary('g-a', 'A', {}) }), chat('c-b', NOW - 2 * HOUR, { group: summary('g-b', 'B', {}) })] as never
+    const chats = [chat('c-a', NOW - HOUR, { running: true, group: summary('g-a', 'A', { answering: 'm' }) }), chat('c-b', NOW - 2 * HOUR, { group: summary('g-b', 'B', {}) })] as never
     const rows = roster.groupRows(chats, outside, 'u-1', names, true, NOW)
     expect(rows.map(row => row.id)).toEqual(['g-a', 'g-b'])
     expect(rows.map(row => row.preview)).toEqual(['Group · 1h', 'Group · 2h'])

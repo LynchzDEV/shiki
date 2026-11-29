@@ -48,10 +48,10 @@ export function readGroups(payload: Record<string, unknown>): RosterGroup[] {
 const groupChats = (items: readonly HistoryItem[]): ChatItem[] => items.filter((item): item is ChatItem => item.kind === 'chat' && item.group !== undefined).sort((a, b) => b.updatedAt - a.updatedAt)
 
 function groupPreview(group: RosterGroup, latest: ChatItem | null, viewer: string | null, names: Readonly<Record<string, string>>, everyone: boolean, now: number): string {
-  const answering = latest?.running === true ? latest.group?.answering ?? null : null
-  if (answering !== null) return `${group.bots.find(bot => bot.id === answering)?.name ?? answering} is answering…`
   if (latest === null) return ''
   if (everyone) return `Group · ${shortTime(latest.updatedAt, now)}`
+  const answering = latest.running ? latest.group?.answering ?? null : null
+  if (answering !== null) return `${group.bots.find(bot => bot.id === answering)?.name ?? answering} is answering…`
   const last = latest.group?.last ?? null
   if (last === null) return latest.title
   const from = last.from === viewer ? 'You' : firstName(names[last.from ?? ''] ?? group.names[last.from ?? ''] ?? 'Someone')
