@@ -4,7 +4,7 @@ import { tag } from './bot-picker'
 export type ApprovalState = 'pending' | 'posted' | 'skipped' | 'failed' | 'unknown' | 'expired' | 'test'
 export type ApprovalView = {
   approvalId: string; jobId: string; app: string; title: string; target: string; text: string; editable: boolean; editFields: string[]
-  fields: Record<string, string>; hasHidden: Record<string, true>; approver: string | null; approverName?: string; test: boolean; state: ApprovalState; error?: string
+  fields: Record<string, string>; hasHidden: Record<string, true>; approver: string | null; approverName?: string; tool: string; test: boolean; state: ApprovalState; error?: string
 }
 export type ApprovalDeps = { viewerId: string | null; readOnlyBy: string | null; onAnswered: () => void }
 type Local = { state: ApprovalState | 'sending'; error?: string; note?: string }

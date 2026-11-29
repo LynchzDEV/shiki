@@ -48,9 +48,9 @@ threads['c-wait'] = [prompt('c-wait', 'Search the web for rival pricing.'), { ro
 roots['c-app-perm'] = { ...root('c-app-perm', 'grill'), status: 'running', endedAt: null }
 threads['c-app-perm'] = [prompt('c-app-perm', 'Find the Q3 deck.'), { role: 'assistant', kind: 'permission', jobId: 'c-app-perm', requestId: 'r2', toolName: 'mcp__shiki_apps__drive_search', title: 'Biz grill bot wants to search Drive', description: '', command: null, target: null, plan: null, suppressAlways: false, state: 'pending' }]
 roots['c-approve'] = { ...root('c-approve', 'grill'), status: 'running', endedAt: null }
-threads['c-approve'] = [prompt('c-approve', 'Post the summary to #sales.'), { role: 'assistant', kind: 'approval', jobId: 'c-approve', approvalId: 'ap-1', app: 'slack', title: 'Post to #sales in Slack', target: '#sales', text: 'Acme is at 38 seats (+6)…', editable: true, editFields: ['text'], fields: { channel: 'sales', text: 'Acme is at 38 seats (+6)…' }, hasHidden: {}, approver: null, test: false, state: 'pending', strictPreview: true }]
+threads['c-approve'] = [prompt('c-approve', 'Post the summary to #sales.'), { role: 'assistant', kind: 'tool', jobId: 'c-approve', title: 'mcp__shiki_apps__slack_post_message', detail: 'sales', input: '', result: '', resultIsError: false }, { role: 'assistant', kind: 'approval', jobId: 'c-approve', approvalId: 'ap-1', app: 'slack', title: 'Post to #sales in Slack', target: '#sales', text: 'Acme is at 38 seats (+6)…', editable: true, editFields: ['text'], fields: { channel: 'sales', text: 'Acme is at 38 seats (+6)…' }, hasHidden: {}, approver: null, tool: 'mcp__shiki_apps__slack_post_message', test: false, state: 'pending', strictPreview: true }]
 roots['c-approve-other'] = { ...root('c-approve-other', 'grill'), status: 'running', endedAt: null }
-threads['c-approve-other'] = [prompt('c-approve-other', 'Post it.'), { ...(threads['c-approve']![1] as Record<string, unknown>), jobId: 'c-approve-other', approvalId: 'ap-2', approver: 'u-9', approverName: 'Ken' }]
+threads['c-approve-other'] = [prompt('c-approve-other', 'Post it.'), { ...(threads['c-approve']![2] as Record<string, unknown>), jobId: 'c-approve-other', approvalId: 'ap-2', approver: 'u-9', approverName: 'Ken' }]
 threads['c-three'] = [prompt('c-three', 'Read three notes.'), ...[1, 2, 3].map(index => ranTool('c-three', index)), blockedTool('c-three'), { role: 'assistant', kind: 'text', jobId: 'c-three', text: 'Done.' }]
 const chatItem = (id: string, title: string, botId: string, updatedAt: number) => ({ kind: 'chat', id, title, updatedAt, project: null, bot: botId, running: false, agents: [] })
 const historyItems = [chatItem('c-grill', 'Pricing page objections', 'grill', Date.now() - 60_000), chatItem('c-grill-2', 'Grill the Q3 pitch', 'grill', Date.now() - 3_600_000), chatItem('c-old', 'Old chat', 'shikidan', Date.now() - 7_200_000), chatItem('c-churn', 'Churn reasons', 'churn', Date.now() - 9_000_000)]
@@ -406,6 +406,7 @@ test('a pending approval shows the pink card and makes the header wait for your 
   await openChat('c-approve')
   expect(byId('chat-head-status').textContent).toBe('Waiting for your OK')
   expect(doc.querySelector('#messages [data-part="reply"] .activity-line')?.textContent).toBe('Waiting for your OK')
+  expect(byId('messages').textContent).not.toContain('mcp__shiki_apps__slack_post_message')
   const card = doc.querySelector<HTMLElement>('#messages .approve')!
   expect(card.querySelector('.approve-title')?.textContent).toBe('Post to #sales in Slack')
   requests.length = 0

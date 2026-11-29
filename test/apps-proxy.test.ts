@@ -79,7 +79,7 @@ describe('appsCall', () => {
     const fake = fakeDeps([json(APPROVAL, 202), json({ state: 'pending', text: 'hi' }), json({ state: 'pending', text: 'hi' }), json({ state: 'posted', text: 'hi there', fields: { channel: 'sales', text: 'hi there' }, result: 'Posted to #sales in Slack: https://x' })])
     expect(await post(fake.deps)).toEqual({ text: 'Posted to #sales in Slack: https://x', isError: false })
     expect(fake.lines).toEqual([
-      { type: 'skd_app_approval', skd: true, approvalId: 'ap-1', app: 'slack', title: 'Post to #sales in Slack', target: '#sales', text: 'hi', editable: true, editFields: ['text'], fields: FIELDS, hasHidden: {}, approver: 'u-2', test: false },
+      { type: 'skd_app_approval', skd: true, approvalId: 'ap-1', app: 'slack', title: 'Post to #sales in Slack', target: '#sales', text: 'hi', editable: true, editFields: ['text'], fields: FIELDS, hasHidden: {}, approver: 'u-2', tool: 'mcp__shiki_apps__slack_post_message', test: false },
       { type: 'skd_app_approval_done', skd: true, approvalId: 'ap-1', state: 'posted', text: 'hi there', fields: { channel: 'sales', text: 'hi there' } },
     ])
     expect(fake.waits).toEqual([1500, 1500, 1500])

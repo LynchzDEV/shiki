@@ -100,6 +100,21 @@ describe('turn steps and running label', () => {
     expect(stepText('Grep', 'scrollTop')).toBe('Searching scrollTop')
     expect(stepText('WebFetch', 'x.com')).toBe('WebFetch x.com')
   })
+  test('a connector call with an approve card shows only the card; a read without one keeps its tool row', () => {
+    const tool = (title: string) => ({ role: 'assistant', kind: 'tool', jobId: 't2', title, detail: 'sales', input: '', result: '', resultIsError: false })
+    const carded = [
+      { role: 'user', kind: 'prompt', jobId: 't2', ts: 5000, text: 'Post it' },
+      tool('mcp__shiki_apps__slack_read_channel'),
+      tool('mcp__shiki_apps__slack_post_message'),
+      { role: 'assistant', kind: 'approval', jobId: 't2', approvalId: 'ap-1', app: 'slack', title: 'Post to #sales in Slack', target: '#sales', text: 'hi', editable: true, editFields: ['text'], fields: { channel: 'sales', text: 'hi' }, hasHidden: {}, approver: null, tool: 'mcp__shiki_apps__slack_post_message', test: false, state: 'pending' },
+    ]
+    const [turn] = turnsFrom(carded as never, jobs as never)
+    expect(turn?.cards.map(card => card.verb)).toEqual(['mcp__shiki_apps__slack_read_channel'])
+    expect(turn?.steps).toEqual(['mcp__shiki_apps__slack_read_channel sales'])
+    expect(turn?.tools).toBe(1)
+    expect(turn?.approvals.map(approval => approval.approvalId)).toEqual(['ap-1'])
+  })
+
   test('turnsFrom lists one step per tool message in order', () => {
     const steps = [
       { role: 'user', kind: 'prompt', jobId: 't1', ts: 1000, text: 'Fix' },

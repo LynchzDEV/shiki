@@ -90,6 +90,7 @@ function openTurn(jobId: string, jobs: readonly TurnJob[], speakers: Readonly<Re
 export function turnsFrom(thread: readonly ThreadMessage[], jobs: readonly TurnJob[], speakers: Readonly<Record<string, string>> = {}): Turn[] {
   const turns: Turn[] = []
   const lastResults: string[] = []
+  const carded = new Set(thread.flatMap(message => message.kind === 'approval' ? [`${message.jobId} ${message.tool}`] : []))
   const speakerTurn = (jobId: string): Turn => {
     const last = turns[turns.length - 1]
     if (last?.id === jobId) return last
@@ -116,7 +117,7 @@ export function turnsFrom(thread: readonly ThreadMessage[], jobs: readonly TurnJ
     if (message.kind === 'permission') turn.permissions.push({ requestId: message.requestId, toolName: message.toolName, title: message.title, description: message.description, command: message.command, target: message.target, plan: message.plan, suppressAlways: message.suppressAlways, state: message.state })
     else if (message.kind === 'approval') turn.approvals.push(message)
     else if (message.kind === 'text') turn.text = turn.text ? `${turn.text}\n\n${message.text}` : message.text
-    else if (message.kind === 'tool') { turn.tools += 1; turn.steps.push(stepText(message.title, message.detail)); turn.cards.push(toolCard({ title: message.title, detail: message.detail, input: message.input, result: message.result, resultIsError: message.resultIsError, ...(message.toolUseId === undefined ? {} : { toolUseId: message.toolUseId }), undone: message.undone === true }, turn.running, turn.cards.length)); if (EDIT_TOOLS.includes(message.title) && message.detail) turn.edits.push(message.detail) }
+    else if (message.kind === 'tool' && !carded.has(`${message.jobId} ${message.title}`)) { turn.tools += 1; turn.steps.push(stepText(message.title, message.detail)); turn.cards.push(toolCard({ title: message.title, detail: message.detail, input: message.input, result: message.result, resultIsError: message.resultIsError, ...(message.toolUseId === undefined ? {} : { toolUseId: message.toolUseId }), undone: message.undone === true }, turn.running, turn.cards.length)); if (EDIT_TOOLS.includes(message.title) && message.detail) turn.edits.push(message.detail) }
     else if (message.kind === 'result') {
       lastResults[turns.length - 1] = message.text
       if (message.isError) { turn.failed = true; turn.errorDetail = message.text; turn.error = firstLine(message.text) }
