@@ -46,7 +46,7 @@ function wrapCodeCard(pre: HTMLElement, lang: string | undefined): HTMLElement {
 }
 
 export const STRICT_PREVIEW_CSP = "default-src 'none'; style-src 'unsafe-inline'; img-src data: blob:"
-const STRICT_PREVIEW_META = `<meta http-equiv="Content-Security-Policy" content="${STRICT_PREVIEW_CSP}">`
+export const STRICT_PREVIEW_META = `<meta http-equiv="Content-Security-Policy" content="${STRICT_PREVIEW_CSP}">`
 
 type HtmlPreview = 'auto' | 'click'
 

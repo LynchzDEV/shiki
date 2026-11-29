@@ -115,6 +115,18 @@ describe('the full-screen viewer', () => {
     expect(revoked).toEqual(['blob:page'])
   })
 
+  test('a strict page downloads with the strict CSP it ran under, while Copy stays raw', async () => {
+    const created: Blob[] = []
+    Object.assign(URL, { createObjectURL: (blob: Blob) => { created.push(blob); return 'blob:strict' }, revokeObjectURL: () => {} })
+    shell.window.HTMLAnchorElement.prototype.click = function (this: HTMLAnchorElement): void {}
+    open({ strict: true, startOn: 'code' })
+    q<HTMLButtonElement>('.page-download').click()
+    expect(await created[0]!.text()).toBe(`<!doctype html>${markdown.STRICT_PREVIEW_META}${html}`)
+    q<HTMLButtonElement>('.copy-button').click()
+    await shell.flush()
+    expect(shell.clipboard).toEqual([html])
+  })
+
   test('cancel and Close both close it, empty the body and focus the opener', () => {
     for (const close of [() => dialog().dispatchEvent(new shell.window.Event('cancel', { cancelable: true })), () => q<HTMLButtonElement>('.page-viewer-close').click()]) {
       open()

@@ -88,7 +88,7 @@ function menuFor(row: Row, anchor: HTMLElement): void {
     }).then(ok => toast(ok ? 'Copied' : 'Copy failed'))),
     actionRow('Download', 'export-icon', () => void load().then(loaded => {
       if ('error' in loaded) toast(loaded.error ?? 'Download failed.')
-      else downloadHtml(loaded.html, loaded.version.title ?? row.title)
+      else downloadHtml(loaded.html, loaded.version.title ?? row.title, loaded.version.strict)
     })),
   ])
 }

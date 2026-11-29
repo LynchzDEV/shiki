@@ -24,6 +24,7 @@ const flush = (times = 8) => shell.flush(times)
 const sleep = (ms: number): Promise<void> => new Promise(resolve => setTimeout(resolve, ms))
 
 let shell: PagesShell
+const blobs: Blob[] = []
 let anchors: string[] = []
 let clicked: string[] = []
 
@@ -44,7 +45,7 @@ beforeAll(async () => {
     if (/^\/api\/pages\/[^?]+\?v=/.test(url)) return pageReply(url)
     return list(url)
   })
-  Object.assign(URL, { createObjectURL: () => 'blob:x', revokeObjectURL: () => {} })
+  Object.assign(URL, { createObjectURL: (blob: Blob) => { blobs.push(blob); return 'blob:x' }, revokeObjectURL: () => {} })
   shell.window.HTMLAnchorElement.prototype.click = function (this: HTMLAnchorElement): void { anchors.push(this.download) }
   addEventListener('quiet:open-turn', (event) => clicked.push(JSON.stringify((event as CustomEvent).detail)))
 })
@@ -213,6 +214,22 @@ describe.skipIf(AS_BIZ)('the more menu', () => {
     ;[...menus()[0]!.querySelectorAll<HTMLElement>('.row')][2]!.click()
     await flush()
     expect(anchors).toEqual(['sales-board.html'])
+  })
+
+  test('a strict version downloads with the strict CSP, and Copy stays raw', async () => {
+    await show()
+    const real = pageReply
+    pageReply = () => Response.json({ page: SALES, version: version('c1.1', 3, 't3', 'Sales board', 'click', true), html: '<p>s</p>\n' })
+    blobs.length = 0
+    rows()[0]!.querySelector<HTMLButtonElement>('.pages-menu')!.click()
+    ;[...menus()[0]!.querySelectorAll<HTMLElement>('.row')][2]!.click()
+    await flush()
+    expect(await blobs[0]!.text()).toBe(`<!doctype html><meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; img-src data: blob:"><p>s</p>\n`)
+    rows()[0]!.querySelector<HTMLButtonElement>('.pages-menu')!.click()
+    ;[...menus()[0]!.querySelectorAll<HTMLElement>('.row')][1]!.click()
+    await flush()
+    pageReply = real
+    expect(shell.clipboard.at(-1)).toBe('<p>s</p>\n')
   })
 
   test('a Download that cannot fetch toasts the reason and saves nothing', async () => {

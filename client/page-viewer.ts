@@ -1,5 +1,5 @@
 import { UNTITLED_PAGE, pageFileName, pageTitle } from '../server/html-pages'
-import { PAGE_FULL_EVENT, applyHighlight, previewFrame, type PageFull } from './markdown'
+import { PAGE_FULL_EVENT, STRICT_PREVIEW_META, applyHighlight, previewFrame, type PageFull } from './markdown'
 import { copyButton } from './shared'
 
 export type PageView = { title: string; html: string; strict: boolean; needsRun: boolean; startOn: 'preview' | 'code' }
@@ -62,8 +62,9 @@ function build(): Parts {
   return { dialog, title, run, toggle, copy, download, body }
 }
 
-export function downloadHtml(html: string, title: string): void {
-  const url = URL.createObjectURL(new Blob([html], { type: 'application/octet-stream' }))
+export function downloadHtml(html: string, title: string, strict = false): void {
+  const file = strict ? `<!doctype html>${STRICT_PREVIEW_META}${html}` : html
+  const url = URL.createObjectURL(new Blob([file], { type: 'application/octet-stream' }))
   const link = document.createElement('a')
   link.href = url
   link.download = pageFileName(title)
@@ -87,7 +88,7 @@ export function openPageViewer(view: PageView, from: HTMLElement, back?: () => H
   refocus = back
   viewer.title.textContent = view.title
   viewer.copy.replaceChildren(copyButton(view.html))
-  viewer.download.onclick = () => downloadHtml(view.html, view.title)
+  viewer.download.onclick = () => downloadHtml(view.html, view.title, view.strict)
   const pre = document.createElement('pre')
   pre.className = 'md-code'
   const code = document.createElement('code')
