@@ -235,6 +235,7 @@ function detached(node: WorkflowNode): WorkflowNode {
 }
 
 const ENTER_DELAY_MS = 150
+const SAVE_RETRY_MS = 100
 const SAME_FAMILY_REVIEWS = 2
 const MAX_CRASHES = 3
 const REPLACEMENT_ORDER = ['claude', 'codex', 'glm'] as const
@@ -346,8 +347,18 @@ export function createWorkflowRunner(deps: { manager: JobManager; resolver: Engi
     if (status !== 'done') { await killWork(run); interrupt(run) }
     else for (const section of run.sections.splice(0)) await closeSection(run, section, () => false)
     for (const version of run.versions.filter(version => version.state === 'pending')) Object.assign(version, { state: 'rejected', at: Date.now() })
-    await persist(run)
-    if (wasLive) deps.onRunSettled?.(structuredClone(run))
+    try { await persistOrRetry(run) } catch (failure) {
+      releaseIfIdle(run)
+      throw failure
+    } finally {
+      if (wasLive) deps.onRunSettled?.(structuredClone(run))
+    }
+  }
+  async function persistOrRetry(run: WorkflowRun): Promise<void> {
+    try { await persist(run) } catch {
+      await Bun.sleep(SAVE_RETRY_MS)
+      await persist(run)
+    }
   }
   async function block(run: WorkflowRun, error: string): Promise<void> {
     await finish(run, 'blocked', error)

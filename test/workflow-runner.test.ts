@@ -1051,6 +1051,54 @@ test('a held job settled on resume whose blocked run cannot be saved logs one li
   }
 })
 
+function brokenSaves(fails: (run: WorkflowRun) => boolean) {
+  const save = workflows.atomicJson
+  return spyOn(workflows, 'atomicJson').mockImplementation(async (path, value) => {
+    if (fails(value as WorkflowRun)) throw new Error('disk full')
+    return save(path, value)
+  })
+}
+async function failingStep() {
+  const failing: EngineResolver = () => ({ cmd: '/bin/echo', args: [report('fail')], env: {} })
+  const store = await build(failing)
+  const failures: unknown[] = []
+  manager = createJobManager({ onJobSettled: job => { void runner.onJobSettled(job).catch(error => { failures.push(error) }) } })
+  runner = createWorkflowRunner({ manager, resolver: failing, store, base: dir, requireApproval: async () => false, onRunSettled: run => { settledRuns.push(run) } })
+  const graph = await singleStep(store)
+  return { store, failures, start: () => runner.start({ workflowId: graph.id, cwd: repo, request: 'Run the suite', label: 'unsaved' }) }
+}
+async function unsavedFailedRun() {
+  const step = await failingStep()
+  const saves = brokenSaves(run => run.status === 'failed' || run.status === 'blocked')
+  try {
+    const run = await step.start()
+    for (let i = 0; i < 200 && !step.failures.length; i++) await Bun.sleep(20)
+    return { ...step, run }
+  } finally { saves.mockRestore() }
+}
+
+test('a run whose final save fails once is saved on the retry and settles once', async () => {
+  const step = await failingStep()
+  let failedSaves = 0
+  const saves = brokenSaves(run => run.status === 'failed' && failedSaves++ === 0)
+  try {
+    const run = await step.start()
+    expect((await finished(run.id)).status).toBe('failed')
+    expect((await saved(run.id)).status).toBe('failed')
+    expect(settledRuns.map(settled => settled.status)).toEqual(['failed'])
+    expect(manager.claimWorkspace(repo, 'next-run')).toBe(true)
+    expect(step.failures).toEqual([])
+  } finally { saves.mockRestore() }
+})
+
+test('a run whose final save fails twice still frees its workspace and settles once', async () => {
+  const { run, failures } = await unsavedFailedRun()
+  expect(failures.map(String)).toEqual(['Error: disk full'])
+  expect(settledRuns.map(settled => settled.status)).toEqual(['failed'])
+  expect(manager.claimWorkspace(repo, 'next-run')).toBe(true)
+  expect((await saved(run.id)).status).toBe('running')
+})
+
 test('a paused run caught mid acceptance check is blocked on restart, not left paused', async () => {
   const store = await build(resolver, false)
   const started = await runner.start({ cwd: repo, request: 'Implement', label: 'fixture' })
