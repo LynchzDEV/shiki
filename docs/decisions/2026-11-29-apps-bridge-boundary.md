@@ -5,6 +5,7 @@ Date: 2026-11-29. Phase 4b, after the grant and approvals security review.
 ## The bridge is the only caller of `/api/apps/call`
 
 - Each bot turn that holds apps gets a per-turn apps key, `HMAC-SHA256(api token, "shikidan-apps:<job id>")`. The server puts it only in the bridge launch, which goes to the bridge process on stdin. It never goes into the agent's environment, the job log or the job record.
+- The key is derived, not stored: every turn's env has `SKD_JOB_ID`, so any process that can read `secrets.json` can compute it. It adds no boundary against a free shell. It closes the plain `SKD_TOKEN` path, such as a person-approved `curl` or a model mistake. Today only admin-role turns of Full access bots have a free shell; every other role has `edit` off.
 - `POST /api/apps/call` needs the turn token and the apps key (header `x-skd-apps`, compared in constant time). A turn token alone, which an unguarded turn's shell holds as `SKD_TOKEN`, gets 403 `App tools run only through the chat bridge.`
 - The bridge asks the person itself before it calls an `ask` tool, through the same permission card as any other tool, with no Always button. The tool guard and `allowedTools` therefore let every granted app tool through, so the person sees one card, not two. Connector writes (`approve`) open a server-owned approval instead.
 
