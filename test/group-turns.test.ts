@@ -125,7 +125,7 @@ describe('group turns', () => {
     const root = await started(jobs, groupRoot(), recording())
     await groups.remove(groupId)
     expect(await jobs.createJob({ purpose: 'chat', threadRoot: root.id, speaker: 'b', prompt: 'p', engine: 'claude', cwd: chatHomePath, label: 'hi' }, recording()))
-      .toEqual({ ok: false, status: 409, error: 'This group was removed. You can read this chat but not continue it.' })
+      .toEqual({ ok: false, status: 409, error: 'This group was deleted.' })
   })
 
   test('group turns get no API token', async () => {

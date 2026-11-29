@@ -334,7 +334,7 @@ describe('group routes', () => {
     const id = await makeGroup(t, 'open', { bots: ['m', 'b'] })
     const chat = await openChat(t, id, 'open', 'hello')
     expect((await t.call('DELETE', `/api/groups/${id}`)).status).toBe(200)
-    const removed = { status: 409, body: { error: 'This group was removed. You can read this chat but not continue it.' } }
+    const removed = { status: 409, body: { error: 'This group was deleted.' } }
     expect(await json(await t.call('PATCH', `/api/jobs/${chat}`, { body: { label: 'renamed' } }))).toEqual(removed)
     expect(await json(await t.call('POST', `/api/jobs/${chat}/reply`, { body: { message: 'still there?' } }))).toEqual(removed)
     expect((await t.call('GET', `/api/jobs/${chat}/thread`)).status).toBe(200)
@@ -354,7 +354,7 @@ describe('group routes', () => {
     const chat = await openChat(t, id)
     expect((await t.call('DELETE', `/api/groups/${id}`, { cookie: await t.as('mai') })).status).toBe(200)
     expect(await json(await t.call('POST', `/api/jobs/${chat}/reply`, { cookie: await t.as('mai'), body: { message: 'still there?' } })))
-      .toEqual({ status: 409, body: { error: 'This group was removed. You can read this chat but not continue it.' } })
+      .toEqual({ status: 409, body: { error: 'This group was deleted.' } })
     expect((await t.call('GET', `/api/jobs/${chat}/thread`, { cookie: await t.as('mai') })).status).toBe(200)
   })
 
@@ -363,7 +363,7 @@ describe('group routes', () => {
     const id = await makeGroup(t, 'mai', { bots: ['m', 'b', 's'], people: ['lena@kumo.co', 'ken@kumo.co'], name: 'Q3 launch review' })
     const chat = await openChat(t, id, 'lena')
     expect((await t.call('DELETE', `/api/groups/${id}`, { cookie: await t.as('mai') })).status).toBe(200)
-    const removed = 'This group was removed. You can read this chat but not continue it.'
+    const removed = 'This group was deleted.'
     for (const who of ['ken', 'mai', 'lena', 'aiko']) expect([who, (await t.call('GET', `/api/jobs/${chat}/thread`, { cookie: await t.as(who) })).status]).toEqual([who, 200])
     expect((await t.call('GET', `/api/jobs/${chat}/thread`, { cookie: await t.as('ravi') })).status).toBe(404)
     expect(((await json(await t.call('GET', '/api/history', { cookie: await t.as('ken') }))).body.items as Array<{ id: string }>).map(item => item.id)).toContain(chat)

@@ -113,7 +113,7 @@ export type JobRecord = {
 export type GroupSaid = { by: string | null; text: string }
 export type GroupAsk = GroupSaid & { at: number }
 
-export const GROUP_REMOVED = 'This group was removed. You can read this chat but not continue it.'
+export const GROUP_REMOVED = 'This group was deleted.'
 export const NOT_IN_GROUP = 'That bot isn’t in this group.'
 
 export type JobPurpose = 'workflow-design' | 'chat'
