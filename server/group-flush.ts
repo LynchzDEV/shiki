@@ -5,7 +5,7 @@ import { groupPrompt, speakersFor, type GroupBot, type PacketItem } from './grou
 import type { Group, GroupStore } from './groups'
 import { GROUP_REMOVED, type CreateJobResult, type GroupAsk, type GroupSaid, type JobManager, type JobRecord } from './jobs'
 import { engineSupportsResume, type EngineResolver } from './jobs-engine-iface'
-import { groupRootOf, threadChain, threadIsRunning, threadRootOf } from './threads'
+import { groupAsker, groupRootOf, threadChain, threadIsRunning, threadRootOf } from './threads'
 import { buildTurnTree } from './thread-tree'
 import { botStartFolder } from './tool-policy'
 
@@ -53,6 +53,16 @@ export async function dropQueuedOf(userId: string, roots: readonly JobRecord[], 
     if (root.groupAsk?.by === userId && (root.queueBots?.length ?? 0) > 0) await deps.manager.updateJob(root.id, { queueBots: [] })
     for (const item of deps.queue?.list(root.id) ?? []) if (item.by === userId) await deps.queue?.remove(root.id, item.id)
   }
+}
+
+export async function endAskedBy(userId: string, roots: readonly JobRecord[], deps: QueueParts & { manager: Pick<JobManager, 'updateJob' | 'listJobs' | 'getJob' | 'killJob'> }): Promise<void> {
+  await dropQueuedOf(userId, roots, deps)
+  const ids = new Set(roots.map(root => root.id))
+  const asked = deps.manager.listJobs().filter(job => {
+    const head = job.status === 'running' ? groupRootOf(job, deps.manager.getJob) : undefined
+    return head !== undefined && ids.has(head.id) && groupAsker(job, head, deps.manager.getJob) === userId
+  })
+  await Promise.all(asked.map(job => deps.manager.killJob(job.id)))
 }
 type Failure = { ok: false; status: number; error: string }
 

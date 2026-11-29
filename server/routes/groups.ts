@@ -3,7 +3,7 @@ import { Elysia } from 'elysia'
 import type { PublicUser } from '../auth-plugin'
 import { botUsableBy, readRemovedBots, resolveBot, type createBotStore } from '../bots'
 import { gate, principalOf, type Principal } from '../gate'
-import { dropQueuedOf, endGroupChats, groupRootsOf, startGroupChat, type GroupFlushDeps } from '../group-flush'
+import { endAskedBy, endGroupChats, groupRootsOf, startGroupChat, type GroupFlushDeps } from '../group-flush'
 import { GROUP_MESSAGE_TOO_LONG, ITEM_MAX } from '../group-route'
 import { groupBotViews, groupChatCount, type BotView } from '../group-view'
 import { checkGroup, GroupError, mergeGroup, type Group, type GroupPatch, type GroupStore } from '../groups'
@@ -139,7 +139,7 @@ export function groupsRoutes(deps: GroupsDeps) {
         const updated = await deps.groups.update(group.id, patch)
         for (const person of groupPeople(group).filter(id => !groupPeople(updated).includes(id))) {
           closeGroupPerson(group.id, person)
-          await dropQueuedOf(person, groupRootsOf(deps.flush.manager.listJobs(), group.id), deps.flush)
+          await endAskedBy(person, groupRootsOf(deps.flush.manager.listJobs(), group.id), deps.flush)
         }
         return view(principal, updated)
       } catch (caught) {

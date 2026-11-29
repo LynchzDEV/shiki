@@ -464,6 +464,38 @@ describe('askers', () => {
     expect((await allJobs(t)).filter(job => job.threadRoot === chat).map(job => job.speaker)).toEqual(['b'])
   }, 20_000)
 
+  const kenWaitsOnACard = async (t: Setup): Promise<{ chat: string; turn: string }> => {
+    await setAccess('biz', 'web', 'ask')
+    const chat = await startGroupChat(t, 'mai', '@Market research hi')
+    await settled(t, chat)
+    expect((await t.call('POST', `/api/jobs/${chat}/reply`, { cookie: await t.as('ken'), body: { message: '@Biz grill bot @Super Dev fixture:web-permission' } })).status).toBe(202)
+    const card = await until(async () => {
+      const thread = (await (await t.call('GET', `/api/jobs/${chat}/thread`, { cookie: await t.as('mai') })).json()) as { messages: Array<{ kind: string; jobId: string }> }
+      return thread.messages.find(message => message.kind === 'permission')
+    }, 'the permission card')
+    return { chat, turn: card.jobId }
+  }
+
+  test('a person taken out of the group loses the turns they asked there', async () => {
+    const t = await setup()
+    const { chat, turn } = await kenWaitsOnACard(t)
+    expect((await t.call('PUT', `/api/groups/${t.group}`, { cookie: await t.as('mai'), body: { people: ['ken@kumo.co'] } })).status).toBe(200)
+    expect(t.team.getJob(turn)?.stoppedAt).toBeUndefined()
+    expect((await t.call('PUT', `/api/groups/${t.group}`, { cookie: await t.as('mai'), body: { people: [] } })).status).toBe(200)
+    expect(typeof t.team.getJob(turn)?.stoppedAt).toBe('number')
+    expect(t.team.getJob(chat)?.queueBots).toEqual([])
+  }, 20_000)
+
+  test('a person moved out of the group role loses the turns they asked there', async () => {
+    const t = await setup()
+    const { chat, turn } = await kenWaitsOnACard(t)
+    expect((await t.call('PUT', '/api/users/u-5/role', { bearer: t.bearer, body: { role: 'dev' } })).status).toBe(200)
+    expect(t.team.getJob(turn)?.stoppedAt).toBeUndefined()
+    expect((await t.call('PUT', '/api/users/u-4/role', { bearer: t.bearer, body: { role: 'dev' } })).status).toBe(200)
+    expect(typeof t.team.getJob(turn)?.stoppedAt).toBe('number')
+    expect(t.team.getJob(chat)?.queueBots).toEqual([])
+  }, 20_000)
+
   test('removing a person stops only what they asked', async () => {
     const t = await setup()
     const chat = await startGroupChat(t, 'mai', '@Market research hi')
