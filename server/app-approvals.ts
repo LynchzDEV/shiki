@@ -93,10 +93,10 @@ export function createApprovals(options: ApprovalOptions): Approvals {
     const locked = Object.keys(edits).find(key => !approval.editFields.includes(key))
     if (locked !== undefined) return refuse(approval, `${locked} can’t be edited.`)
     const input = { ...approval.input, ...edits }
-    const parsed = actionOf(approval.action)?.input.safeParse(input)
+    const parsed = actionOf(approval.app, approval.action)?.input.safeParse(input)
     if (parsed !== undefined && !parsed.success) return refuse(approval, parsed.error.issues[0]?.message ?? 'That edit doesn’t fit this request.')
     const sent = parsed === undefined ? input : parsed.data as Record<string, unknown>
-    Object.assign(approval, { ...shown(sent), text: main === undefined ? '' : String(sent[main] ?? ''), title: actionTitle(approval.action, sent, approval.extra) })
+    Object.assign(approval, { ...shown(sent), text: main === undefined ? '' : String(sent[main] ?? ''), title: actionTitle(approval.app, approval.action, sent, approval.extra) })
     if (approval.test) return leave(approval, 'test')
     const send = async (): Promise<Settled> => (await options.connected(approval.app))
       ? { state: 'posted', result: await options.run(approval.app, approval.action, sent) }
@@ -113,7 +113,7 @@ export function createApprovals(options: ApprovalOptions): Approvals {
     open(input) {
       sweep()
       if (pendingOf(input.jobId).length >= MAX_PENDING_PER_JOB) return null
-      const editFields = actionOf(input.action)?.editFields ?? []
+      const editFields = actionOf(input.app, input.action)?.editFields ?? []
       const text = editFields[0] === undefined ? '' : String(input.input[editFields[0]] ?? '')
       const approval: Approval = { ...input, ...shown(input.input), editFields, text, id: `ap-${randomBytes(8).toString('hex')}`, state: 'pending', createdAt: clock() }
       all.set(approval.id, approval)

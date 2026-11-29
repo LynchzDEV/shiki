@@ -3,7 +3,7 @@ import { mkdtemp, rm, stat, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { z } from 'zod'
-import { ACTIONS, CATALOG, NoAnswerError, actionTitle, deadlineFetch, externalText, taskIdOf } from '../server/connectors/catalog'
+import { ACTIONS, CATALOG, NoAnswerError, actionOf, actionTitle, deadlineFetch, externalText, taskIdOf } from '../server/connectors/catalog'
 import { CLICKUP_PLUGIN, clickupCaller } from '../server/connectors/clickup'
 import { clearConnector, clearFailure, connectorViews, markFailure, readConnectorTokens, secretValues, updateConnector, writeConnector, type ClickUpStatus } from '../server/connectors/token-store'
 import { logSecrets } from '../server/log-redaction'
@@ -80,13 +80,22 @@ describe('the catalog', () => {
     ])
   })
 
+  test('catalog lookups need the app as well as the action name', () => {
+    for (const [name, action] of Object.entries(ACTIONS)) {
+      expect(actionOf(action.app, name)).toBe(action)
+      expect(actionOf('mcp:army', name)).toBeUndefined()
+      expect(actionTitle('mcp:army', name, { channel: 'sales', repo: 'kumo-co/app' })).toBe(name)
+    }
+    expect(actionOf('github', 'slack_post_message')).toBeUndefined()
+  })
+
   test('actionTitle names the destination', () => {
-    expect(actionTitle('slack_post_message', { channel: 'sales' })).toBe('Post to #sales in Slack')
-    expect(actionTitle('slack_post_message', { channel: '#sales', thread_ts: '1.2' })).toBe('Reply in a thread in #sales in Slack')
-    expect(actionTitle('github_comment', { repo: 'kumo-co/app', number: 12 })).toBe('Comment on kumo-co/app#12 in GitHub')
-    expect(actionTitle('github_create_issue', { repo: 'kumo-co/app', title: 'x', body: '' })).toBe('Open an issue in kumo-co/app on GitHub')
-    expect(actionTitle('clickup_comment', { task: 'https://app.clickup.com/t/86d3j4f8q', text: 'x' })).toBe('Comment on 86d3j4f8q in ClickUp')
-    expect(actionTitle('clickup_create_task', { list: '901234', name: 'Renewal call', description: '' }, { listName: 'Renewals' })).toBe('Create “Renewal call” in ClickUp list Renewals')
+    expect(actionTitle('slack', 'slack_post_message', { channel: 'sales' })).toBe('Post to #sales in Slack')
+    expect(actionTitle('slack', 'slack_post_message', { channel: '#sales', thread_ts: '1.2' })).toBe('Reply in a thread in #sales in Slack')
+    expect(actionTitle('github', 'github_comment', { repo: 'kumo-co/app', number: 12 })).toBe('Comment on kumo-co/app#12 in GitHub')
+    expect(actionTitle('github', 'github_create_issue', { repo: 'kumo-co/app', title: 'x', body: '' })).toBe('Open an issue in kumo-co/app on GitHub')
+    expect(actionTitle('clickup', 'clickup_comment', { task: 'https://app.clickup.com/t/86d3j4f8q', text: 'x' })).toBe('Comment on 86d3j4f8q in ClickUp')
+    expect(actionTitle('clickup', 'clickup_create_task', { list: '901234', name: 'Renewal call', description: '' }, { listName: 'Renewals' })).toBe('Create “Renewal call” in ClickUp list Renewals')
   })
 
   test('actions carry JSON schemas', () => {

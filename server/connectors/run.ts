@@ -27,7 +27,7 @@ export const fakeGitHubRecord = (token: string): Omit<GitHubRecord, 'by'> => ({ 
 
 function fakeResult(app: ConnectorId, action: string, input: Record<string, unknown>): string {
   const where = typeof input.channel === 'string' ? `#${channelName(input.channel)}` : action
-  return externalText(app, where, actionOf(action)!.kind === 'read' ? FAKE_LINE : `${actionTitle(action, input)}: done with fake connectors, nothing was sent.`)
+  return externalText(app, where, actionOf(app, action)!.kind === 'read' ? FAKE_LINE : `${actionTitle(app, action, input)}: done with fake connectors, nothing was sent.`)
 }
 
 async function send(app: ConnectorId, action: string, input: Record<string, unknown>, deps: RunDeps, dir: string): Promise<string> {
@@ -49,8 +49,8 @@ export function createRunAction(deps: RunDeps): RunAction {
       if (result.isError) throw new FencedError(result.text)
       return result.text
     }
-    const known = actionOf(action)
-    if (known === undefined || known.app !== app) throw new Error(`${app} has no action ${action}.`)
+    const known = actionOf(app, action)
+    if (known === undefined) throw new Error(`${app} has no action ${action}.`)
     const parsed = known.input.parse(input) as Record<string, unknown>
     if (fakeConnectors()) return fakeResult(known.app, action, parsed)
     const dir = deps.dir ?? configDir()

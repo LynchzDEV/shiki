@@ -78,9 +78,11 @@ export const ACTIONS: Record<string, Action> = {
   github_create_issue: { app: 'github', kind: 'write', input: INPUTS.github_create_issue, editFields: ['body', 'title'], description: `Open a GitHub issue. ${ASKS_FIRST}` },
 }
 
-export const actionOf = (name: string): Action | undefined => Object.hasOwn(ACTIONS, name) ? ACTIONS[name] : undefined
+export const actionOf = (app: string, action: string): Action | undefined => Object.hasOwn(ACTIONS, action) && ACTIONS[action]!.app === app ? ACTIONS[action] : undefined
 
-export function actionTitle(action: string, input: Record<string, unknown>, extra: { listName?: string } = {}): string {
+export function actionTitle(app: string, action: string, input: Record<string, unknown>, extra: { listName?: string } = {}): string {
+  const known = actionOf(app, action)
+  if (known === undefined) return action
   const text = (key: string) => String(input[key] ?? '')
   switch (action) {
     case 'slack_post_message': return input.thread_ts === undefined ? `Post to #${channelName(text('channel'))} in Slack` : `Reply in a thread in #${channelName(text('channel'))} in Slack`
@@ -88,7 +90,7 @@ export function actionTitle(action: string, input: Record<string, unknown>, extr
     case 'clickup_create_task': return `Create “${text('name')}” in ClickUp list ${extra.listName ?? text('list')}`
     case 'github_comment': return `Comment on ${text('repo')}#${text('number')} in GitHub`
     case 'github_create_issue': return `Open an issue in ${text('repo')} on GitHub`
-    default: return actionOf(action)?.description ?? action
+    default: return known.description
   }
 }
 

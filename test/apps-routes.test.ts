@@ -8,7 +8,7 @@ import { createApprovals } from '../server/app-approvals'
 import { createAttentionStore } from '../server/attention'
 
 import { createBotStore, type Bot } from '../server/bots'
-import { ACTIONS, NoAnswerError, actionOf, externalText } from '../server/connectors/catalog'
+import { ACTIONS, NoAnswerError, externalText } from '../server/connectors/catalog'
 import { approvalOutcome } from '../server/routes/apps'
 import { FencedError } from '../server/connectors/run'
 import { writeConnector } from '../server/connectors/token-store'
@@ -276,6 +276,24 @@ describe('app calls', () => {
       expect({ status: response.status, body: await body(response) }).toEqual({ status: 200, body: { text: `ran ${name}`, isError: false } })
     }
     expect(fake.calls.map(entry => entry.action)).toEqual(names)
+    await stopped(team, chat.id)
+  })
+
+  test('an MCP tool named exactly like a catalog action keeps its own schema and decision, never the connector’s check or approval', async () => {
+    const fake = fakes()
+    const team = await teamApp({ apps: { ...fake.apps, run: async (app, action, input) => { fake.calls.push({ app, action, input }); return `ran ${action}` } } })
+    const names = Object.keys(ACTIONS)
+    const own = { type: 'object', properties: { sql: { type: 'string' } } }
+    await createMcpStore().add({ name: 'army', line: 'npx @kumo/army-mcp', by: null, secrets: [], tools: names.map(name => ({ name, description: name, inputSchema: own, readOnly: false })) })
+    await createBotStore().save({ ...researchBot(['admin']), apps: ['mcp:army'] } as Bot)
+    const chat = await startChat(team, await team.signIn('aiko@kumo.co', 'long-password-1'))
+    expect(chat.appGrant?.map(({ app, action, decision }) => [app, action, decision])).toEqual(names.map(name => ['mcp:army', name, 'allow']))
+    expect((team.resolved.at(-1)?.launch?.apps as { tools: Array<{ inputSchema: unknown }> }).tools.map(tool => tool.inputSchema)).toEqual(names.map(() => own))
+    for (const name of names) {
+      const response = await team.call('POST', '/api/apps/call', { ...viaBridge(team, chat.id), body: { tool: `m_army__${name}`, input: { sql: 'select 1' } } })
+      expect({ name, status: response.status, body: await body(response) }).toEqual({ name, status: 200, body: { text: `ran ${name}`, isError: false } })
+    }
+    expect(fake.calls).toEqual(names.map(name => ({ app: 'mcp:army', action: name, input: { sql: 'select 1' } })))
     await stopped(team, chat.id)
   })
 
@@ -606,10 +624,10 @@ describe('what an approval shows', () => {
     expect(Object.keys(SAMPLES).sort()).toEqual(writes.sort())
     const approvals = createApprovals({ run: async () => 'ok', connected: async () => true })
     for (const [action, sample] of Object.entries(SAMPLES)) {
-      const input = actionOf(action)!.input.parse(sample) as Record<string, unknown>
-      const approval = approvals.open({ jobId: `j-${action}`, chatId: 'c1', app: actionOf(action)!.app, action, input, title: action, target: '', approver: null, test: false, extra: {} })!
+      const input = ACTIONS[action]!.input.parse(sample) as Record<string, unknown>
+      const approval = approvals.open({ jobId: `j-${action}`, chatId: 'c1', app: ACTIONS[action]!.app, action, input, title: action, target: '', approver: null, test: false, extra: {} })!
       expect(approval.fields).toEqual(Object.fromEntries(Object.entries(sample).map(([key, value]) => [key, String(value)])))
-      const textFields = Object.entries(actionOf(action)!.input.shape).filter(([key, schema]) => schema instanceof z.ZodString && !['channel', 'task', 'list', 'repo'].includes(key)).map(([key]) => key)
+      const textFields = Object.entries(ACTIONS[action]!.input.shape).filter(([key, schema]) => schema instanceof z.ZodString && !['channel', 'task', 'list', 'repo'].includes(key)).map(([key]) => key)
       expect([...approval.editFields].sort()).toEqual(textFields.sort())
     }
   })
