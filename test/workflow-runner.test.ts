@@ -1091,6 +1091,36 @@ async function unsavedFailedRun() {
   } finally { saves.mockRestore() }
 }
 
+test('a job already finished when it launched, whose blocked run cannot be saved, logs one line instead of an unhandled rejection', async () => {
+  const failing: EngineResolver = () => ({ cmd: '/bin/echo', args: [report('fail')], env: {} })
+  const store = await build(failing)
+  manager = createJobManager()
+  const create = manager.createJob.bind(manager)
+  spyOn(manager, 'createJob').mockImplementation(async (params, agent) => {
+    const created = await create(params, agent)
+    if (created.ok) for (let i = 0; i < 200 && manager.getJob(created.job.id)?.status === 'running'; i++) await Bun.sleep(20)
+    return created
+  })
+  runner = createWorkflowRunner({ manager, resolver: failing, store, base: dir, requireApproval: async () => false })
+  const graph = await singleStep(store)
+  const saves = brokenSaves(run => run.status === 'failed' || run.status === 'blocked')
+  const logged = spyOn(console, 'error').mockImplementation(() => undefined)
+  const unhandled: unknown[] = []
+  const onUnhandled = (reason: unknown) => { unhandled.push(reason) }
+  process.on('unhandledRejection', onUnhandled)
+  try {
+    const run = await runner.start({ workflowId: graph.id, cwd: repo, request: 'Run the suite', label: 'finished-at-launch' })
+    const lines = () => logged.mock.calls.filter(call => String(call[0]).includes(run.id))
+    for (let i = 0; i < 200 && !lines().length; i++) await Bun.sleep(20)
+    expect(lines()).toEqual([[`Run ${run.id} could not be blocked: disk full`]])
+    expect(unhandled).toEqual([])
+  } finally {
+    process.off('unhandledRejection', onUnhandled)
+    saves.mockRestore()
+    logged.mockRestore()
+  }
+})
+
 test('a run whose final save fails once is saved on the retry and settles once', async () => {
   const step = await failingStep()
   let failedSaves = 0
