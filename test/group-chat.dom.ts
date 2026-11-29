@@ -54,6 +54,7 @@ const THREADS: Record<string, () => Json> = {
   'c-2': () => ({ rootId: 'c-2', running: true, canReply: true, messages: [{ role: 'user', kind: 'prompt', jobId: 'c-2', ts: NOW, text: 'hi', by: 'u-2', web: false }], group: group({ speakers: { 'c-2': 'm' } }) }),
 }
 const requests: Array<{ method: string; url: string; body: unknown }> = []
+let queueItems: Json[] = []
 const toasts: string[] = []
 let newChatReply: () => Response = () => Response.json({ chat: 'c-2' }, { status: 201 })
 const flush = async (times = 16): Promise<void> => { for (let index = 0; index < times; index++) await new Promise(resolve => setTimeout(resolve, 0)) }
@@ -98,6 +99,7 @@ beforeAll(async () => {
     const thread = /^\/api\/jobs\/([^/?]+)\/thread/.exec(url)?.[1]
     if (thread !== undefined) return THREADS[thread] === undefined ? Response.json({ error: 'job not found' }, { status: 404 }) : Response.json(THREADS[thread]!())
     if (url.startsWith('/api/jobs?chat=')) return Response.json({ jobs: url.endsWith('c-2') ? [{ ...JOBS[0], id: 'c-2', threadRoot: 'c-2', status: 'running', endedAt: null }] : JOBS.map(job => url.endsWith('c-del') ? { ...job, threadRoot: 'c-del', id: job.id === 'c1' ? 'c-del' : job.id } : job) })
+    if (url === '/api/jobs/c1/queue') return Response.json({ items: queueItems })
     if (url.startsWith('/api/jobs/')) return Response.json({ items: [] })
     return Response.json({})
   }) as typeof fetch
@@ -181,6 +183,15 @@ describe(`a group chat as ${AS}`, () => {
     const rows = [...doc.querySelectorAll<HTMLElement>('.row-menu .row')].map(row => row.textContent!.trim())
     expect(rows).toEqual(lena ? ['Export as Markdown'] : ['Export as Markdown', 'Delete chat'])
     doc.body.click()
+  })
+
+  test('the X on a queued message shows only on your own', async () => {
+    queueItems = [{ id: 'q-mai', text: 'from mai', queuedAt: NOW, by: 'u-2' }, { id: 'q-lena', text: 'from lena', queuedAt: NOW, by: 'u-5' }]
+    await openChat('c1')
+    const rows = [...byId('queued').querySelectorAll<HTMLElement>('.queued-row')]
+    expect(rows.map(row => [row.querySelector('.user-message')!.textContent, row.querySelector('.queued-x') !== null])).toEqual([['from mai', ME === 'u-2'], ['from lena', ME === 'u-5']])
+    queueItems = []
+    await openChat('c1')
   })
 
   test('a failed group turn shows its error with no Retry', async () => {

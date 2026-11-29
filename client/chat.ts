@@ -361,13 +361,14 @@ const askActions: AskCardActions = {
   spirit: (host, look, size, state) => { setSpirit(host, look, size, state) },
 }
 
-type QueuedItem = { id: string; text: string; queuedAt: number }
+type QueuedItem = { id: string; text: string; queuedAt: number; by?: string | null }
 const queued = $('queued')
 function paintQueue(items: QueuedItem[]): void {
   const waiting = unanswered(items)
   for (const row of messages.querySelectorAll<HTMLElement>(':scope > .pending')) if (!waiting.includes(row)) row.remove()
   const others = othersChat() !== null
-  const signature = [others, ...items.map(item => item.id)].join()
+  const group = shownGroup()
+  const signature = JSON.stringify([others, group?.id ?? null, items.map(item => [item.id, item.by])])
   if (queued.dataset.sig === signature) return
   queued.dataset.sig = signature
   queued.replaceChildren(...items.map(item => {
@@ -377,7 +378,7 @@ function paintQueue(items: QueuedItem[]): void {
     const cancel = document.createElement('button'); cancel.type = 'button'; cancel.className = 'round queued-x'; cancel.setAttribute('aria-label', 'Remove this queued message'); cancel.insertAdjacentHTML('afterbegin', '<svg><use href="#close-icon"/></svg>')
     cancel.onclick = async () => { if (!root) return; await fetch(`/api/jobs/${encodeURIComponent(root)}/queue/${encodeURIComponent(item.id)}`, { method: 'DELETE' }); void refresh() }
     const column = document.createElement('div'); column.className = 'queued-column'; column.append(bubble, meta)
-    row.append(column, ...(others ? [] : [cancel]))
+    row.append(column, ...(others || (group !== null && item.by !== viewer.userId) ? [] : [cancel]))
     return row
   }))
 }
