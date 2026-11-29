@@ -726,7 +726,8 @@ exactly one match; members never get a path outside their folder. Limits:
 
 A chat turn's guard lets the chat owner's read tools into `drops/<owner>/` and nowhere else in `drops/`.
 A turn image whose file was deleted answers `404` on `/api/jobs/:id/images/:n`, and the chat shows the
-attachment's name with "No longer stored".
+attachment's name with "No longer stored". A new chat's title, and so its sidebar preview, shows an
+attached file by its name, never by its drops path.
 
 ### Chat, history, terminals, secrets, roles, models, providers, quota, meta — **local** unless noted
 

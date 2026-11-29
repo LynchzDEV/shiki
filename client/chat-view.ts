@@ -241,8 +241,11 @@ export function parseAgentReport(prompt: string): AgentReport | null {
   return { label, engine, outcome, body: rest.join('\n').trim() }
 }
 
+const DROP_PATH = /'((?:[^']|'\\'')*\/drops\/[^/']+\/(?:[^/']|'\\'')+)'|(\/\S*\/drops\/[^/\s]+\/[^/\s]+)/g
+const dropName = (_: string, quoted: string | undefined, bare: string | undefined): string => (quoted ?? bare ?? '').replaceAll("'\\''", "'").split('/').pop() ?? ''
+
 export function titleFrom(prompt: string): string {
-  const line = prompt.split('\n').map(part => part.trim()).find(Boolean) ?? ''
+  const line = prompt.replace(DROP_PATH, dropName).split('\n').map(part => part.trim()).find(Boolean) ?? ''
   return line === '' ? 'New chat' : line.slice(0, TITLE_MAX)
 }
 

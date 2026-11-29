@@ -374,6 +374,14 @@ describe('titleFrom', () => {
     expect(titleFrom('x'.repeat(80))).toHaveLength(60)
     expect(titleFrom('   ')).toBe('New chat')
   })
+
+  test("uses an attachment's file name, never its drops path", () => {
+    expect(titleFrom("'/var/tmp/cfg/drops/u-2/Q3 report.pdf' summarise it")).toBe('Q3 report.pdf summarise it')
+    expect(titleFrom('/home/a/.config/shikidan/drops/admin/notes.pdf what is this')).toBe('notes.pdf what is this')
+    expect(titleFrom("'/x/drops/u-2/it'\\''s ok.pdf' read")).toBe("it's ok.pdf read")
+    expect(titleFrom(`'/x/drops/u-2/${'long name '.repeat(8)}.pdf'`)).toBe(`${'long name '.repeat(8)}.pdf`.slice(0, 60))
+    expect(titleFrom('look at /home/a/project/src/app.ts')).toBe('look at /home/a/project/src/app.ts')
+  })
 })
 
 describe('historyDay', () => {
