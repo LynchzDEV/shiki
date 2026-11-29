@@ -50,7 +50,7 @@ const STUDIO_LAYOUT = new Set<string>(['plugin', 'marketplace', 'queue', 'queue-
 const layoutOf = (name: (typeof screens)[number]): string => STUDIO_LAYOUT.has(name) ? 'studio' : name
 
 const leavingBotConfig = (retry: () => void): boolean => !$('bot-config').hidden && leaveGuard(retry)
-for (const intent of ['quiet:open-chat', 'quiet:open-group', 'quiet:open-terminal', 'quiet:show-plugin', 'quiet:pick-bot']) addEventListener(intent, (event) => {
+for (const intent of ['quiet:open-chat', 'quiet:open-turn', 'quiet:open-group', 'quiet:open-terminal', 'quiet:show-plugin', 'quiet:pick-bot']) addEventListener(intent, (event) => {
   const { detail } = event as CustomEvent
   if (leavingBotConfig(() => dispatchEvent(new CustomEvent(intent, { detail })))) event.stopImmediatePropagation()
 }, true)
@@ -204,7 +204,7 @@ document.querySelector('.canvas')?.toggleAttribute('inert', drawerCovers())
 addEventListener('quiet:sidebar-open', (event) => setSidebarOpen((event as CustomEvent<boolean>).detail))
 const closeDrawerOnPhone = (): void => { if (drawerLayout.matches && sidebarOpen()) setSidebarOpen(false) }
 addEventListener('quiet:show', (event) => { if (!isBackground(event)) closeDrawerOnPhone() })
-for (const opened of ['quiet:open-chat', 'quiet:open-group', 'quiet:agent-open']) addEventListener(opened, closeDrawerOnPhone)
+for (const opened of ['quiet:open-chat', 'quiet:open-turn', 'quiet:open-group', 'quiet:agent-open']) addEventListener(opened, closeDrawerOnPhone)
 initScreenActions()
 initBotChats()
 document.querySelectorAll<HTMLElement>('[data-click]').forEach(button => {

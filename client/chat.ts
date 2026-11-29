@@ -72,6 +72,8 @@ let refusedDraft: { text: string; images: string[] } | null = null
 let headSignature = ''
 let detail: { card: HTMLElement; link: HTMLButtonElement } | null = null
 let stick = true
+let revealTurn: string | null = null
+let chatTitle = ''
 let lastTop = 0
 let readerUntil = 0
 let readerHolds = false
@@ -1181,7 +1183,7 @@ function assistantRow(turn: Turn, rows: TeamRow[], project: string | null): HTML
   const card = document.createElement('div'); card.className = 'tool-card'
   body.append(card)
   paintTools(body, turn)
-  const md = document.createElement('div'); md.className = 'md'; md.append(renderMarkdown(turn.text, turn.running ? {} : { htmlPreview: turn.web ? 'auto' : 'click', strict: turn.strict === true })); body.append(md)
+  const md = document.createElement('div'); md.className = 'md'; md.append(renderMarkdown(turn.text, turn.running ? {} : { htmlPreview: turn.web ? 'auto' : 'click', strict: turn.strict === true, chatTitle: () => chatTitle })); body.append(md)
   for (const group of turnAsks(turn)) body.append(askCard(group, askCardBot(feed, group.bot), askActions))
   for (const permission of turn.permissions) {
     if (permission.state === 'pending') body.append(permissionCard(turn.id, permission, rootCwd, senderOf(turn.by, shownGroup(), viewer.userId)))
@@ -1288,6 +1290,14 @@ function stopLoader(): void {
   messages.querySelector('.chat-loading')?.remove()
 }
 
+function revealOpenedTurn(): void {
+  if (revealTurn === null) return
+  const node = messages.querySelector<HTMLElement>(`[data-turn="${CSS.escape(revealTurn)}"][data-part="reply"]`)
+  revealTurn = null
+  if (node === null) { stick = true; return }
+  requestAnimationFrame(() => node.scrollIntoView({ block: 'start' }))
+}
+
 async function refresh(): Promise<void> {
   if (!root) return
   const mine = ++generation
@@ -1296,11 +1306,11 @@ async function refresh(): Promise<void> {
   if (mine !== generation || !root) return
   stopLoader()
   if (!thread.ok) {
-    if (thread.status === 404) { dispatchEvent(new Event('quiet:new-chat')); showInBackground('welcome'); return }
+    if (thread.status === 404) { if (revealTurn !== null) dispatchEvent(new CustomEvent('quiet:toast', { detail: 'This chat was deleted.' })); revealTurn = null; dispatchEvent(new Event('quiet:new-chat')); showInBackground('welcome'); return }
     chatError(`Could not reach the chat: ${errorText(thread)}. Retrying…`); schedule(); return
   }
   clearChatError()
-  const all = readArray(jobs.ok ? jobs.data.jobs : []) as unknown as Array<AgentJob & TurnJob & { threadRoot?: string; purpose?: string; project?: string | null; cwd?: string | null; bot?: string; owner?: string }>
+  const all = readArray(jobs.ok ? jobs.data.jobs : []) as unknown as Array<AgentJob & TurnJob & { threadRoot?: string; purpose?: string; label?: string; project?: string | null; cwd?: string | null; bot?: string; owner?: string }>
   const turnsJobs = all.filter(job => job.threadRoot === root)
   agents = all.filter(job => job.purpose !== 'chat')
   const rootJob = all.find(job => job.id === root)
@@ -1308,6 +1318,7 @@ async function refresh(): Promise<void> {
   if (rootJob !== undefined) showChatBot(typeof rootJob.bot === 'string' ? rootJob.bot : null)
   if (rootJob !== undefined) rootOwner = typeof rootJob.owner === 'string' ? rootJob.owner : null
   rootCwd = rootJob?.cwd ?? null
+  chatTitle = typeof rootJob?.label === 'string' ? rootJob.label : ''
   const project = rootJob?.project ?? null
   threadVersions = (thread.data.versions ?? {}) as Record<string, VersionEntry>
   branchPoints = readArray(thread.data.branchPoints) as unknown as BranchPoint[]
@@ -1317,6 +1328,7 @@ async function refresh(): Promise<void> {
   threadGroup = readGroupHead(thread.data.group)
   paint(turnsFrom(readArray(thread.data.messages) as unknown as ThreadMessage[], turnsJobs, threadGroup?.speakers ?? {}), project)
   paintHead()
+  revealOpenedTurn()
   const nowRunning = thread.data.running === true
   setRunning(nowRunning)
   if (wasRunning && !nowRunning) void loadCommands()
@@ -1655,7 +1667,7 @@ async function pollJobs(): Promise<void> {
   jobsTimer = window.setTimeout(() => void pollJobs(), IDLE_POLL_MS)
 }
 
-export function openChat(id: string): void {
+export function openChat(id: string, turn: string | null = null): void {
   clearEasterEgg()
   root = id
   openGroup = null
@@ -1665,7 +1677,9 @@ export function openChat(id: string): void {
   historyBot = botChats.find(chat => chat.id === id)?.bot
   refusedChat = null
   refusedDraft = null
-  stick = true
+  stick = turn === null
+  revealTurn = turn
+  if (turn !== null) storeLeaf(turn)
   if (historyBot === undefined) delete document.body.dataset.chatBot
   else document.body.dataset.chatBot = historyBot
   agents = []
@@ -2056,6 +2070,7 @@ message.addEventListener('keydown', event => {
 addEventListener('quiet:chat-agents', (event) => outcomes.setSource(`chat=${encodeURIComponent((event as CustomEvent<string>).detail)}`))
 addEventListener('quiet:new-chat', () => { clearEasterEgg(); stopLoader(); outcomes.setSource(null); liveShown.clear(); liveRendered = new WeakMap(); root = null; openGroup = null; threadGroup = null; rootBot = undefined; rootOwner = undefined; refusedChat = null; refusedDraft = null; closeDetail(false); paintHead(); agents = []; shownTurns = []; asks = []; askedBy = null; askedIn = null; threadVersions = {}; branchPoints = []; pendingFrom = null; paintComposerBanner(); closeLiveText(); messages.replaceChildren(); paintQueue([]); setRunning(false); stopPolling(); setUrl(null); delete document.body.dataset.chat; delete document.body.dataset.chatEngine; delete document.body.dataset.chatBot; dispatchEvent(new CustomEvent('quiet:activity-scope', { detail: null })) })
 addEventListener('quiet:open-chat', (event) => openChat((event as CustomEvent<string>).detail))
+addEventListener('quiet:open-turn', (event) => { const { chat, turn } = (event as CustomEvent<{ chat: string; turn: string }>).detail; openChat(chat, turn) })
 addEventListener('quiet:open-group', (event) => openGroupChat((event as CustomEvent<string>).detail))
 addEventListener('quiet:groups-changed', () => { if (root !== null && shownGroup() !== null) void refresh() })
 addEventListener('quiet:groups', (event) => {

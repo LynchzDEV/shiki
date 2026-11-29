@@ -24,6 +24,7 @@ const chats: Record<string, Chat> = {
   'c-chart-no-web': { thread: [prompt('c-chart-no-web', 'Chart sales', false), chart('c-chart-no-web')], jobs: [job('c-chart-no-web', 'c-chart-no-web', 'done')] },
   'c-chart-old': { thread: [prompt('c-chart-old', 'Chart sales'), chart('c-chart-old')], jobs: [job('c-chart-old', 'c-chart-old', 'done')] },
   'c-chart-live': { thread: [prompt('c-chart-live', 'Chart sales')], jobs: [job('c-chart-live', 'c-chart-live', 'running')], running: true, live: { jobId: 'c-chart-live', offset: 0, partial: false } },
+  'c-two': { thread: [prompt('t1', 'First'), { role: 'assistant', kind: 'text', jobId: 't1', text: 'One.' }, prompt('t2', 'Second'), { role: 'assistant', kind: 'text', jobId: 't2', text: 'Two.' }], jobs: [job('c-two', 'c-two', 'done'), job('t1', 'c-two', 'done'), job('t2', 'c-two', 'done')] },
   'c-shots': { thread: [{ ...prompt('c-shots', 'Look'), images: ['/var/cfg/drops/u-2/0a1b2c3d-gone.png', 'busy.png'] }], jobs: [job('c-shots', 'c-shots', 'done')] },
 }
 const deferred = (): Deferred => { let resolve: (response: Response) => void = () => {}; const promise = new Promise<Response>(done => { resolve = done }); return { promise, resolve } }
@@ -31,6 +32,9 @@ let answerReply: () => Promise<Response> = async () => Response.json({ ok: true,
 let answerStart: () => Promise<Response> = async () => Response.json({ id: 'c-new' })
 const threadGates: Record<string, Promise<unknown>> = {}
 const threadFails = new Set<string>()
+const threadUrls: string[] = []
+const toasts: string[] = []
+const scrolled: HTMLElement[] = []
 const gate = (chat: string): (() => void) => { let open: () => void = () => {}; threadGates[chat] = new Promise<void>(done => { open = done }); return open }
 const sleep = (ms: number): Promise<void> => new Promise(resolve => setTimeout(resolve, ms))
 const loaders = (): number => doc.querySelectorAll('#messages .chat-loading').length
@@ -73,6 +77,8 @@ beforeAll(async () => {
     ResizeObserver: class { observe(): void {} unobserve(): void {} disconnect(): void {} },
   })
   window.HTMLElement.prototype.scrollTo = () => {}
+  window.HTMLElement.prototype.scrollIntoView = function (this: HTMLElement): void { scrolled.push(this) }
+  addEventListener('quiet:toast', (event) => toasts.push(String((event as CustomEvent).detail)))
   Object.assign(window, { setTimeout, clearTimeout })
   Object.defineProperty(stage, 'scrollHeight', { get: scrollHeight })
   Object.defineProperty(stage, 'clientHeight', { get: () => VIEW })
@@ -94,6 +100,7 @@ beforeAll(async () => {
     if (url.startsWith('/api/jobs?chat=') && chat) return Response.json({ jobs: chats[chat]?.jobs ?? [] })
     const thread = /^\/api\/jobs\/([^/]+)\/thread/.exec(url)?.[1]
     if (thread) {
+      threadUrls.push(url)
       await threadGates[thread]
       if (threadFails.has(thread)) return Response.json({ error: 'the server is restarting' }, { status: 500 })
       const entry = chats[thread]
@@ -448,4 +455,48 @@ test('an image in a message still being sent is never probed and shows only its 
     slow.resolve(Response.json({ error: 'stopped' }, { status: 500 }))
     await flush(20)
   }
+})
+
+test('Go to chat lands on the turn, on its branch, and scrolls to its reply', async () => {
+  threadUrls.length = 0
+  scrolled.length = 0
+  dispatchEvent(new window.CustomEvent('quiet:open-turn', { detail: { chat: 'c-two', turn: 't1' } }))
+  await flush(16)
+  expect(threadUrls[0]).toBe('/api/jobs/c-two/thread?leaf=t1')
+  expect(window.localStorage.getItem('skd.chat.leaf.c-two')).toBe('t1')
+  expect(scrolled).toHaveLength(1)
+  expect([scrolled[0]!.dataset.turn, scrolled[0]!.dataset.part]).toEqual(['t1', 'reply'])
+})
+
+test('a turn that is not in the chat scrolls nowhere and raises nothing', async () => {
+  scrolled.length = 0
+  dispatchEvent(new window.CustomEvent('quiet:open-turn', { detail: { chat: 'c-idle', turn: 'nope' } }))
+  await flush(16)
+  expect(scrolled).toHaveLength(0)
+  expect(promptOf('c-idle')).toBe('Plan the release')
+})
+
+test('a chat opened on a turn that was deleted says so and shows Welcome', async () => {
+  toasts.length = 0
+  dispatchEvent(new window.CustomEvent('quiet:open-turn', { detail: { chat: 'c-deleted', turn: 't9' } }))
+  await flush(16)
+  expect(toasts).toEqual(['This chat was deleted.'])
+  expect(byId('welcome').hidden).toBe(false)
+})
+
+test('a plain open still asks for no leaf and does not scroll to a reply', async () => {
+  window.localStorage.removeItem('skd.chat.leaf.c-idle')
+  threadUrls.length = 0
+  scrolled.length = 0
+  await openChat('c-idle')
+  expect(threadUrls[0]).toBe('/api/jobs/c-idle/thread')
+  expect(scrolled).toHaveLength(0)
+})
+
+test('Full screen in a chat card carries the chat title', async () => {
+  await openChat('c-chart')
+  let detail: { chatTitle?: string } = {}
+  addEventListener('quiet:page-full', (event) => { detail = (event as CustomEvent).detail }, { once: true })
+  liveReply().querySelector<HTMLButtonElement>('.preview-full')!.click()
+  expect(detail.chatTitle).toBe('c-chart')
 })
