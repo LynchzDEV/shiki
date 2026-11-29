@@ -511,6 +511,19 @@ describe('removal and role changes end live access', () => {
     expect((await usersOf(team)).users.find(user => user.id === 'u-2')?.resetUnconfirmed).toBe(true)
   }, 10_000)
 
+  test('a generated-password reset signs the person out before the plugin is asked for a password', async () => {
+    const team = await teamApp()
+    await signInAs(team, 'mai')
+    team.fake.fail(true)
+    const answer = await team.call('POST', '/api/users/u-2/reset', { bearer: team.bearer, body: {} })
+    expect(answer.status).toBe(503)
+    expect(await answer.json()).toEqual({ error: 'The change may still have gone through. Check the list.' })
+    expect(team.team.sessions.count()).toBe(0)
+    expect(sent(team, 'users.reset')).toBe(false)
+    team.fake.fail(false)
+    expect((await usersOf(team)).users.find(user => user.id === 'u-2')?.resetUnconfirmed).toBe(true)
+  })
+
   test('a role change while the plugin hangs ends Dev terminals before asking it', async () => {
     const team = await teamApp()
     const { listening, terminal, socket } = await raviWithTerminal(team)
