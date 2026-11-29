@@ -180,6 +180,19 @@ test('a running workflow reserves its workspace against other workflows and ordi
   await runner.stop(run.id)
 })
 
+test('a job that settles after its run stopped frees the workspace without saving the run again', async () => {
+  await build(() => ({ cmd: '/bin/sleep', args: ['2'], env: {} }))
+  const run = await runner.start({ cwd: repo, request: 'Inspect', label: 'owner' })
+  await runner.stop(run.id)
+  await allJobsStopped()
+  const stopped = await finished(run.id)
+  await rm(join(dir, 'workflow-runs'), { recursive: true, force: true })
+  for (const job of manager.listJobs()) await runner.onJobSettled(job)
+  expect(await exists(join(dir, 'workflow-runs'))).toBe(false)
+  expect(runner.get(run.id)).toMatchObject({ status: 'stopped', updatedAt: stopped.updatedAt })
+  expect(manager.claimWorkspace(repo, 'next-run')).toBe(true)
+})
+
 test('failure routing is bounded and does not turn an endless loop into success', async () => {
   const store = await build(() => ({ cmd: '/bin/echo', args: [report('fail')], env: {} }))
   const graph = await store.save({ ...classicWorkflow(), id: 'loop', entry: 'test', nodes: [{ id: 'test', title: 'Test', instructions: 'Check', maxVisits: 2 }], edges: [{ source: 'test', target: 'test', outcome: 'fail' }] })

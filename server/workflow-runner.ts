@@ -313,9 +313,11 @@ export function createWorkflowRunner(deps: { manager: JobManager; resolver: Engi
     await atomicJson(join(root, `${run.id}.json`), run)
     runs.set(run.id, run)
     deps.onChange?.(structuredClone(run))
-    if (!LIVE_STATUSES.has(run.status) && !run.attempts.some(attempt => processAlive(attempt.checkPid)) && !deps.manager.listJobs().some(job => job.workflowRunId === run.id && job.status === 'running')) {
-      for (const workspace of [run.cwd, ...pathWorkspaces(run)]) deps.manager.releaseWorkspace(workspace, run.id)
-    }
+    releaseIfIdle(run)
+  }
+  function releaseIfIdle(run: WorkflowRun): void {
+    if (LIVE_STATUSES.has(run.status) || run.attempts.some(attempt => processAlive(attempt.checkPid)) || deps.manager.listJobs().some(job => job.workflowRunId === run.id && job.status === 'running')) return
+    for (const workspace of [run.cwd, ...pathWorkspaces(run)]) deps.manager.releaseWorkspace(workspace, run.id)
   }
   function pathWorkspaces(run: WorkflowRun): string[] {
     return run.sections.flatMap(section => section.paths.map(path => path.workspace))
@@ -1067,7 +1069,7 @@ export function createWorkflowRunner(deps: { manager: JobManager; resolver: Engi
   async function settleJob(run: WorkflowRun, record: JobRecord): Promise<void> {
     await check(run, await exclusive(run.id, () => guarded(run, async () => {
       if (run.status === 'running' || run.status === 'paused') return settle(run, record)
-      await persist(run)
+      releaseIfIdle(run)
       return null
     })))
   }
