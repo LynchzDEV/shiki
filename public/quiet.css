@@ -1823,6 +1823,8 @@ dialog, .access-dialog, .confirm-dialog { max-width: calc(100vw - 32px); max-hei
 @media (max-width: 899px) and (min-height: 600px) {
   .sb-shell:not(.collapsed) .sb { overflow-y: hidden; }
   .sb-shell:not(.collapsed) .sb-list { flex: 1; overflow: auto; }
+  .sb-shell:not(.collapsed) .sb:has(.sb-scope:not([hidden]) [data-scope="everyone"][aria-pressed="true"]) { overflow-y: auto; }
+  .sb-shell:not(.collapsed) .sb:has(.sb-scope:not([hidden]) [data-scope="everyone"][aria-pressed="true"]) .sb-list { flex: none; overflow: visible; }
 }
 @media (min-width: 900px) and (max-width: 1100px) and (pointer: coarse) and (orientation: landscape) {
   .sb-shell, .sb-shell.collapsed { grid-template-columns: 264px minmax(0, 1fr); transition: none; }

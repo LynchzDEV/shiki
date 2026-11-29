@@ -86,6 +86,29 @@ describe.skipIf(chromiumPath === undefined)('member phone chat header in Chromiu
     }
   })
 
+  test('on a phone, Everyone lets the groups fill the sidebar and puts Bots, Connectors and Marketplace after them; Mine keeps them in view', async () => {
+    const page = await browser.newPage({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true })
+    await page.setContent(staticShell(AIKO))
+    const layout = async (scope: 'mine' | 'everyone') => page.evaluate((pressed) => {
+      document.getElementById('sb-shell')!.classList.remove('collapsed')
+      const control = document.getElementById('sb-scope')!
+      control.hidden = false
+      for (const button of control.querySelectorAll<HTMLElement>('[data-scope]')) button.setAttribute('aria-pressed', String(button.dataset.scope === pressed))
+      const list = document.getElementById('sidebar-list')!
+      list.innerHTML = Array.from({ length: 9 }, (_, index) => `<div class="sb-person"><button type="button" class="sb-person-head"><span class="sb-person-ini">P${index}</span><span class="sb-person-who"><span class="sb-person-name">Person ${index}</span></span></button></div>`).join('')
+      const box = (element: Element) => element.getBoundingClientRect()
+      const sidebar = document.getElementById('sidebar')!
+      return { listBottom: Math.round(box(list).bottom), footTop: Math.round(box(document.querySelector('.sb-foot')!).top), footBottom: Math.round(box(document.querySelector('.sb-foot')!).bottom), scrolls: sidebar.scrollHeight > sidebar.clientHeight }
+    }, scope)
+    const everyone = await layout('everyone')
+    expect(everyone.listBottom).toBeGreaterThanOrEqual(844)
+    expect(everyone.footTop).toBeGreaterThanOrEqual(everyone.listBottom)
+    expect(everyone.scrolls).toBe(true)
+    const mine = await layout('mine')
+    expect(mine.footBottom).toBeLessThanOrEqual(844)
+    await page.close()
+  })
+
   test('a toast shows above the open phone sidebar, so a member bounced from an admin link reads why', async () => {
     const page = await browser.newPage({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true })
     await page.setContent(staticShell(MAI))
