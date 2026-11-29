@@ -3,6 +3,7 @@ import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
+import * as htmlPages from '../server/html-pages'
 import { createPageIndex, PAGES_INDEX_FILE, type PageIndex } from '../server/page-index'
 import type { JobRecord } from '../server/jobs'
 
@@ -165,6 +166,23 @@ describe('backfill', () => {
     reads = []
     await index().backfill()
     expect(reads).toEqual(['t2'])
+  })
+
+  test('a turn whose pages cannot be read is stored with none, logged once and never read again', async () => {
+    const lexing = spyOn(htmlPages, 'htmlBlocks').mockImplementation(() => { throw new RangeError('Maximum call stack size exceeded') })
+    try {
+      const pages = index()
+      await pages.add(manager.getJob('t2')!)
+      expect(await pages.backfill()).toBe(2)
+      const entries = await pages.entries()
+      for (const id of ['c1', 't2', 't3']) expect(entries.get(id)).toEqual([])
+      expect(errorLines().filter((line) => line.startsWith('pages: could not read the pages of t2'))).toEqual(['pages: could not read the pages of t2: Maximum call stack size exceeded'])
+    } finally {
+      lexing.mockRestore()
+    }
+    reads = []
+    expect(await index().backfill()).toBe(0)
+    expect(reads).toEqual([])
   })
 
   test('a turn whose log reads empty is not stored and is read again next start', async () => {

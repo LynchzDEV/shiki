@@ -57,7 +57,12 @@ export function createPageIndex(deps: PageIndexDeps): PageIndex {
   async function pagesOf(job: JobRecord): Promise<IndexedPage[] | null> {
     const log = await readLog(job.id)
     if (log === '') return null
-    return htmlBlocks(turnText(job, log), endedNormally(job)).map(({ n, html }) => ({ n, title: pageTitle(html) }))
+    try {
+      return htmlBlocks(turnText(job, log), endedNormally(job)).map(({ n, html }) => ({ n, title: pageTitle(html) }))
+    } catch (error) {
+      console.error(`pages: could not read the pages of ${job.id}: ${messageOf(error)}`)
+      return []
+    }
   }
 
   async function write(turns: Map<string, IndexedPage[]>): Promise<void> {

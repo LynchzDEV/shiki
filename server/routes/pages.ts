@@ -2,7 +2,7 @@ import { Elysia } from 'elysia'
 
 import { gate, principalOf } from '../gate'
 import type { GroupStore } from '../groups'
-import { htmlBlocks } from '../html-pages'
+import { htmlBlocks, type HtmlBlock } from '../html-pages'
 import type { JobManager, JobRecord } from '../jobs'
 import { firstAdminNow, isMember, memberReadsJob } from '../ownership'
 import type { PageIndex } from '../page-index'
@@ -18,6 +18,14 @@ const BAD_OFFSET = 'offset must be a whole number'
 const BAD_VERSION = 'v must be a version number'
 const WHOLE_NUMBER = /^\d+$/
 const VERSION_NUMBER = /^[1-9]\d*$/
+
+function blocksOf(turn: JobRecord, log: string): HtmlBlock[] {
+  try {
+    return htmlBlocks(turnText(turn, log), endedNormally(turn))
+  } catch {
+    return []
+  }
+}
 
 const wholeNumber = (value: string | undefined, fallback: number): number => value === undefined ? fallback : WHOLE_NUMBER.test(value) ? Number(value) : Number.NaN
 
@@ -60,7 +68,8 @@ export function pagesRoutes(deps: PagesDeps) {
       }
       const turn = getJob(found.version.turn)!
       const n = parsePageId(found.version.id)!.n
-      const html = htmlBlocks(turnText(turn, await deps.readLog(turn.id)), endedNormally(turn)).find(block => block.n === n)?.html
+      const log = await deps.readLog(turn.id)
+      const html = blocksOf(turn, log).find(block => block.n === n)?.html
       if (html === undefined) {
         set.status = 404
         return { error: PAGE_GONE }

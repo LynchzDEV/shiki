@@ -11,6 +11,13 @@ const FILE_NAME_MAX_LENGTH = 60
 const FENCE_OPEN = /^ {0,3}(`{3,}|~{3,})/
 const FENCE_CLOSE = /^ {0,3}(`{3,}|~{3,}) *$/
 const FENCE_LANGUAGE = /^[\w+-]+/
+const HTML_FENCE_HINT = /[`~]{3}[^\S\n]*html/
+const LEX_MAX_LENGTH = 256 * 1024
+const LEX_MAX_LINES = 4096
+const LEX_MAX_LINE_DEPTH = 64
+const LEX_MAX_MARKERS = 4096
+const NESTING_MARKER = /[ \t]*(?:>|[-*+](?=[ \t]|$)|\d{1,9}[.)](?=[ \t]|$))/y
+const LEADING_SPACE = /^[ \t]*/
 const TITLE_TAGS = [
   { open: /<title\b[^>]{0,500}>/i, close: /<\/title\s*>/gi },
   { open: /<h1\b[^>]{0,500}>/i, close: /<\/h1\s*>/gi },
@@ -26,8 +33,32 @@ function closedFence(raw: string): boolean {
   return open !== undefined && close !== undefined && close[0] === open[0] && close.length >= open.length
 }
 
+function markerCount(line: string): number {
+  let markers = 0
+  NESTING_MARKER.lastIndex = 0
+  while (NESTING_MARKER.exec(line) !== null) markers += 1
+  return markers
+}
+
+function lexable(text: string): boolean {
+  if (text.length > LEX_MAX_LENGTH || !HTML_FENCE_HINT.test(text)) return false
+  const lines = text.split('\n')
+  if (lines.length > LEX_MAX_LINES) return false
+  let total = 0
+  for (const line of lines) {
+    const markers = markerCount(line)
+    if (markers === 0) continue
+    total += markers
+    const indent = LEADING_SPACE.exec(line)![0].replace(/\t/g, '    ').length
+    if (markers + Math.floor(indent / 2) > LEX_MAX_LINE_DEPTH || total > LEX_MAX_MARKERS) return false
+  }
+  return true
+}
+
 export function htmlBlocks(text: string, complete: boolean): HtmlBlock[] {
-  const tokens = new Lexer({ gfm: true }).blockTokens(text.replace(/\r\n|\r/g, '\n'), [])
+  const normalized = text.replace(/\r\n|\r/g, '\n')
+  if (!lexable(normalized)) return []
+  const tokens = new Lexer({ gfm: true }).blockTokens(normalized, [])
   const blocks: HtmlBlock[] = []
   marked.walkTokens(tokens, (token) => {
     if (token.type !== 'code') return

@@ -1,9 +1,10 @@
-import { afterEach, beforeEach, describe, expect, test } from 'bun:test'
+import { afterEach, beforeEach, describe, expect, spyOn, test } from 'bun:test'
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { Elysia } from 'elysia'
 
+import * as htmlPages from '../server/html-pages'
 import { createJobManager, JOBS_FILE, LOGS_DIR, type JobManager, type JobRecord } from '../server/jobs'
 import { readRedactedLog } from '../server/log-redaction'
 import { createPageIndex, PAGES_INDEX_FILE, type PageIndex } from '../server/page-index'
@@ -147,6 +148,17 @@ describe('GET /api/pages/:id', () => {
       expect(await response.json()).toEqual({ error: 'page not found' })
     }
     expect(reads).toEqual([])
+  })
+
+  test('a page whose turn cannot be read answers gone, not an error', async () => {
+    const lexing = spyOn(htmlPages, 'htmlBlocks').mockImplementation(() => { throw new RangeError('Maximum call stack size exceeded') })
+    try {
+      const response = await get('/api/pages/c1.1')
+      expect(response.status).toBe(404)
+      expect(await response.json()).toEqual({ error: 'This page is no longer in its chat.' })
+    } finally {
+      lexing.mockRestore()
+    }
   })
 
   test('a page no longer in its log is gone', async () => {

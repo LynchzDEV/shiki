@@ -7,6 +7,18 @@ const { renderMarkdown } = await import('../client/markdown')
 const { htmlBlocks, pageFileName, pageTitle, titleKey } = await import('../server/html-pages')
 afterAll(() => { window.close(); Reflect.deleteProperty(globalThis, 'window'); Reflect.deleteProperty(globalThis, 'document') })
 
+const PAGE = '```html\n<title>A</title>\n```\n\n'
+const UNICODE_SPACED = ['``` html\n<p>s</p>\n```', '```\thtml\n<p>t</p>\n```', '```\u00a0html\n<p>n</p>\n```', '```\u2003html\n<p>e</p>\n```']
+const indentedLines = (line: string) => Array.from({ length: 700 }, () => line).join('\n')
+const BIG_BUT_BOUNDED = [
+  PAGE + '- - - x\n'.repeat(300),
+  '```html\n' + '<div>row</div>\n'.repeat(3000) + '```',
+  '- '.repeat(31) + 'x\n\n' + PAGE,
+  `\`\`\`html\n<title>Docs</title>\n<script>\n${indentedLines('          * a JSDoc line')}\n</script>\n\`\`\``,
+  `\`\`\`html\n<title>Tags</title>\n${indentedLines('          <div\n            class="x"\n          >')}\n\`\`\``,
+  `\`\`\`html\n<title>Text</title>\n<script>\nconst s = "a"\n${indentedLines('          + "more"')}\n</script>\n\`\`\``,
+  Array.from({ length: 900 }, (_, i) => `${'    '.repeat(1 + (i % 3))}- point ${i}`).join('\n') + '\n\n' + PAGE,
+]
 const ORDERED = 'Intro\n\n```html\n<title>A</title>\n```\n\n```js\nx\n```\n\n- item\n\n  ```html\n  <p>b</p>\n  ```\n\n> ```html\n> <p>q</p>\n> ```\n'
 
 function within(budgetMs: number, run: () => unknown): unknown {
@@ -61,7 +73,7 @@ describe('htmlBlocks', () => {
       '```html\n<p>a</p>\n```\n', '```html\n<p>a</p>\n`````\n', '```html\n<p>a</p>\n   ```', '~~~html\n<p>t</p>\n~~~',
       '```html\n<p>a</p>\n```\t\n', '```html\n<p>a</p>```', '```html\n<p>cut', '> ```html\n> <p>q</p>\n\nafter',
       '```html\n<p>1</p>\n```\n\n```html\n<p>2', '```html title=x\n<p>x</p>\n```', '```HTML\n<p>x</p>\n```', '```html5\n<p>x</p>\n```',
-      '<iframe srcdoc="x"></iframe> hi', '```html\r\n<p>r</p>\r\n```',
+      '<iframe srcdoc="x"></iframe> hi', '```html\r\n<p>r</p>\r\n```', ...UNICODE_SPACED, ...BIG_BUT_BOUNDED,
     ]
     for (const sample of samples) {
       const host = document.createElement('div')
@@ -76,6 +88,32 @@ describe('htmlBlocks', () => {
   test('stays fast on adversarial text', () => {
     expect(within(200, () => htmlBlocks('*a'.repeat(50000), true))).toEqual([])
     expect(within(200, () => htmlBlocks('```html\n' + '<'.repeat(200000) + '\n```', false))).toHaveLength(1)
+  })
+
+  test('finds a fence whatever whitespace sits before html', () => {
+    for (const sample of UNICODE_SPACED) expect(htmlBlocks(sample, true)).toHaveLength(1)
+  })
+
+  test('indented lines that start like list or quote markers keep a page', () => {
+    for (const sample of BIG_BUT_BOUNDED) expect(htmlBlocks(sample, true)).not.toEqual([])
+  })
+
+  test('deep nesting with no html fence is never lexed', () => {
+    expect(within(200, () => htmlBlocks('- '.repeat(20000) + 'x', true))).toEqual([])
+    expect(within(200, () => htmlBlocks('> '.repeat(20000) + 'x', true))).toEqual([])
+  })
+
+  test('text past the size, line or nesting bounds is not lexed, even with an html fence', () => {
+    const indented = Array.from({ length: 500 }, (_, depth) => `${'  '.repeat(depth)}- x`).join('\n')
+    for (const text of [
+      PAGE + '- '.repeat(20000) + 'x',
+      PAGE + '> '.repeat(20000) + 'x',
+      PAGE + indented,
+      PAGE + '- - - - x\n'.repeat(4000),
+      PAGE + '---\n\n'.repeat(26000),
+      PAGE + '- - - - - - - - x\n'.repeat(7000),
+      PAGE + 'x'.repeat(300 * 1024),
+    ]) expect(within(200, () => htmlBlocks(text, true))).toEqual([])
   })
 })
 
