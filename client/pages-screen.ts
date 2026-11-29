@@ -171,13 +171,16 @@ function schedulePoll(): void {
 
 async function fetchListing(wanted: number, mine: number): Promise<{ failed: ApiResult } | { listing: Listing }> {
   const collected: Row[] = []
+  const seen = new Set<string>()
+  let fetched = 0
   let listing: Listing = { rows: [], total: 0, indexing: false }
-  while (collected.length < Math.max(wanted, 1)) {
-    const limit = Math.min(MAX_LIMIT, Math.max(wanted, 1) - collected.length)
-    const result = await getJson(`/api/pages?limit=${limit}${collected.length > 0 ? `&offset=${collected.length}` : ''}${queryParam()}`)
+  while (fetched < Math.max(wanted, 1)) {
+    const limit = Math.min(MAX_LIMIT, Math.max(wanted, 1) - fetched)
+    const result = await getJson(`/api/pages?limit=${limit}${fetched > 0 ? `&offset=${fetched}` : ''}${queryParam()}`)
     if (mine !== generation || !result.ok) return { failed: result }
     listing = readListing(result.data)
-    collected.push(...listing.rows)
+    fetched += listing.rows.length
+    for (const row of listing.rows) if (!seen.has(row.id)) { seen.add(row.id); collected.push(row) }
     if (listing.rows.length < limit) break
   }
   return { listing: { ...listing, rows: collected } }

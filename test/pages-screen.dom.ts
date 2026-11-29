@@ -312,6 +312,30 @@ describe.skipIf(AS_BIZ)('indexing', () => {
     dispatchEvent(new shell.window.CustomEvent('quiet:screen', { detail: 'bots' }))
   }, 15000)
 
+  test('a row that shifts between poll chunks shows once, in order', async () => {
+    const all = Array.from({ length: 260 }, (_, index) => row(`s${index}`))
+    let shifted = false
+    list = (url) => {
+      const params = new URL(url, 'http://x').searchParams
+      const offset = Number(params.get('offset') ?? 0)
+      const from = shifted && offset >= 200 ? offset - 1 : offset
+      return Response.json({ pages: all.slice(from, from + Number(params.get('limit'))), total: 260, indexing: true })
+    }
+    await show()
+    while (rows().length < 260) {
+      shell.doc.querySelector<HTMLButtonElement>('#pages .pages-more')!.click()
+      await flush()
+    }
+    shifted = true
+    await sleep(2100)
+    await flush(16)
+    const shown = titles()
+    expect(new Set(shown).size).toBe(shown.length)
+    expect(shown.slice(0, 3)).toEqual(['s0', 's1', 's2'])
+    expect(shown.indexOf('s199')).toBe(199)
+    dispatchEvent(new shell.window.CustomEvent('quiet:screen', { detail: 'bots' }))
+  }, 15000)
+
   test('with nothing yet, only the note shows; the poll widens the limit; the note leaves when done', async () => {
     list = () => Response.json({ pages: [], total: 0, indexing: true })
     await show()
