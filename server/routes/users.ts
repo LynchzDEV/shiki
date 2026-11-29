@@ -20,6 +20,9 @@ export const OWNER_STAYS = 'The owner stays admin.'
 export const NOT_YOURSELF = 'You can’t remove yourself.'
 export const NO_PLUGIN_CALLS = 'Manage people with shiki users.'
 const PICK_A_ROLE = 'Pick a role.'
+const WEAK_PASSWORD = 'At least 10 characters.'
+const MIN_PASSWORD = 10
+const MAX_PASSWORD = 200
 export { readRemovedUsers, recordRemovedUser, USERS_REMOVED_FILE, type RemovedUser } from '../removed-users'
 
 export type UsersDeps = {
@@ -220,6 +223,7 @@ export function usersRoutes(team: Team, deps: UsersDeps) {
     }, { request, action: 'user.role', target: params.id }))
     .post('/api/users/:id/reset', ({ params, body, set, request }) => guarded(set, async () => {
       const chosen = typeof body === 'object' && body !== null ? (body as Record<string, unknown>).password : undefined
+      if (typeof chosen === 'string' && (chosen.length < MIN_PASSWORD || chosen.length > MAX_PASSWORD)) { set.status = 400; return { error: WEAK_PASSWORD, field: 'password' } }
       const actor = actorOf(principalOf(request))
       await signOutEverywhere(params.id, 'reset', actor)
       const answer = await (async () => {

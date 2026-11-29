@@ -176,6 +176,18 @@ describe('users routes', () => {
     expect((await team.call('GET', '/api/auth/me', { cookie: mai })).status).toBe(401)
   })
 
+  test('a reset with a password too short or too long is refused before anyone is signed out', async () => {
+    const team = await teamApp()
+    await signInAs(team, 'mai')
+    for (const password of ['short', 'x'.repeat(201)]) {
+      const refused = await team.call('POST', '/api/users/u-2/reset', { bearer: team.bearer, body: { password } })
+      expect(refused.status).toBe(400)
+      expect(await refused.json()).toEqual({ error: 'At least 10 characters.', field: 'password' })
+    }
+    expect(team.team.sessions.count()).toBe(1)
+    expect(team.fake.calls.some(call => call.method === 'users.reset')).toBe(false)
+  })
+
   test('a reset with a chosen password does not echo it', async () => {
     const team = await teamApp()
     const reset = await team.call('POST', '/api/users/u-2/reset', { bearer: team.bearer, body: { password: 'a-much-longer-password' } })

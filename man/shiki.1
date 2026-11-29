@@ -803,7 +803,7 @@ Change a person's role. The owner stays admin, so any role change for them is re
 Show what changing a person's role would do before you change it: which of their own bots stop working because their preset isn't shared with the new role, and how many chats they keep. Changes nothing.
 .TP
 .BI "shiki users reset " user " \fR[\fB\-\-password\-stdin\fR]"
-Give a person a new password, generated and printed once or read from standard input, and sign them out everywhere. They are signed out before the plugin is asked; if it doesn't confirm the reset, they stay listed as \(lqreset not confirmed\(rq until a reset goes through.
+Give a person a new password, generated and printed once or read from standard input, and sign them out everywhere. A password read from standard input must be 10 to 200 characters; any other length is refused before anyone is signed out. They are signed out before the plugin is asked; if it doesn't confirm the reset, they stay listed as \(lqreset not confirmed\(rq until a reset goes through.
 People change their own password in the browser, from Change password in the account menu; it keeps them signed in on that device and signs them out everywhere else.
 .TP
 .BI "shiki users remove " user " \fB\-\-yes\fR"
