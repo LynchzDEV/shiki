@@ -405,10 +405,11 @@ test.if(isBiz)('a 403 for a role keeps a member on the page, and a 401 with x-sk
   expect(replaced).toEqual(['/'])
 })
 
-test.if(AS === 'biz' && START === '/?screen=studio')('opening ?screen=studio as biz lands on New chat with the toast', async () => {
+test.if(AS === 'biz' && START !== '/')(`opening ${START} as biz lands on New chat with the toast`, async () => {
   await flush()
   expect(window.location.pathname + window.location.search + window.location.hash).toBe('/')
   expect(byId('studio').hidden).toBe(true)
+  expect(byId('users').hidden).toBe(true)
   expect(byId('welcome').hidden).toBe(false)
   expect(forAdmins()).toBe(1)
 })

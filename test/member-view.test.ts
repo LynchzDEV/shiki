@@ -14,6 +14,7 @@ const runAs = (as: string, url: string): void => {
 
 test('member view as biz (own process)', () => runAs('biz', '/'), 120000)
 test('member view as biz opening an admin link (own process)', () => runAs('biz', '/?screen=studio'), 120000)
+test('member view as biz opening the Users address (own process)', () => runAs('biz', '/?screen=users'), 120000)
 test('member view as dev with terminals (own process)', () => runAs('dev', '/?terminal=t1'), 120000)
 test('account menu as admin in team mode (own process)', () => runAs('admin', '/'), 120000)
 

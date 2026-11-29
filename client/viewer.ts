@@ -31,6 +31,6 @@ export const roleLabel = (): string => ROLE_LABELS[viewer().role]
 
 export function adminLink(url: URL, terminal: boolean): boolean {
   const params = url.searchParams
-  if (params.get('screen') === 'studio' || url.hash === '#queue' || params.has('job')) return true
+  if (ADMIN_SCREENS.has(params.get('screen') ?? '') || ADMIN_SCREENS.has(url.hash.slice(1)) || params.has('plugin') || params.has('job')) return true
   return !terminal && (params.has('terminal') || url.hash === '#terminal')
 }
