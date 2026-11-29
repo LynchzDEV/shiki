@@ -164,25 +164,38 @@ function render(): void {
 }
 
 function schedulePoll(): void {
-  clearTimeout(pollTimer)
+  window.clearTimeout(pollTimer)
   if (!indexing || !shown) return
   pollTimer = window.setTimeout(() => void load('poll'), INDEXING_POLL_MS)
 }
 
+async function fetchListing(wanted: number, mine: number): Promise<{ failed: ApiResult } | { listing: Listing }> {
+  const collected: Row[] = []
+  let listing: Listing = { rows: [], total: 0, indexing: false }
+  while (collected.length < Math.max(wanted, 1)) {
+    const limit = Math.min(MAX_LIMIT, Math.max(wanted, 1) - collected.length)
+    const result = await getJson(`/api/pages?limit=${limit}${collected.length > 0 ? `&offset=${collected.length}` : ''}${queryParam()}`)
+    if (mine !== generation || !result.ok) return { failed: result }
+    listing = readListing(result.data)
+    collected.push(...listing.rows)
+    if (listing.rows.length < limit) break
+  }
+  return { listing: { ...listing, rows: collected } }
+}
+
 async function load(kind: 'fresh' | 'poll'): Promise<void> {
   const mine = ++generation
-  clearTimeout(pollTimer)
+  window.clearTimeout(pollTimer)
   if (kind === 'fresh') { loading = true; failure = null; render() }
-  const limit = kind === 'poll' ? Math.min(MAX_LIMIT, Math.max(PAGES_LIMIT, rows.length)) : PAGES_LIMIT
-  const result = await getJson(`/api/pages?limit=${limit}${queryParam()}`)
+  const fetched = await fetchListing(kind === 'poll' ? Math.max(PAGES_LIMIT, rows.length) : PAGES_LIMIT, mine)
   if (mine !== generation) return
   loading = false
-  if (!result.ok) {
-    if (kind === 'fresh') { failure = errorText(result); render() }
+  if ('failed' in fetched) {
+    if (kind === 'fresh') { failure = errorText(fetched.failed); render() }
     schedulePoll()
     return
   }
-  const listing = readListing(result.data)
+  const { listing } = fetched
   const changed = kind === 'fresh' || signatureOf(listing.rows) !== signature || listing.indexing === note.hidden
   rows = listing.rows
   total = listing.total
@@ -235,7 +248,7 @@ function build(): void {
   more.type = 'button'
   more.hidden = true
   more.onclick = () => void loadMore()
-  search.addEventListener('input', () => { clearTimeout(searchTimer); searchTimer = window.setTimeout(() => void load('fresh'), SEARCH_DEBOUNCE_MS) })
+  search.addEventListener('input', () => { window.clearTimeout(searchTimer); searchTimer = window.setTimeout(() => void load('fresh'), SEARCH_DEBOUNCE_MS) })
   section.append(head, note, card, more)
   stage?.append(section)
 
@@ -282,6 +295,6 @@ export function initPagesScreen(): void {
     else link?.removeAttribute('aria-current')
     shown = name === 'pages'
     if (shown) void load('fresh')
-    else { clearTimeout(pollTimer); generation++ }
+    else { window.clearTimeout(pollTimer); generation++ }
   })
 }

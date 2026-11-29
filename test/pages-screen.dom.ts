@@ -274,6 +274,27 @@ describe.skipIf(AS_BIZ)('search, more and empty states', () => {
 })
 
 describe.skipIf(AS_BIZ)('indexing', () => {
+  test('the poll keeps every row already shown, even past 200', async () => {
+    const all = Array.from({ length: 260 }, (_, index) => row(`r${index}`))
+    list = (url) => {
+      const params = new URL(url, 'http://x').searchParams
+      const offset = Number(params.get('offset') ?? 0)
+      return Response.json({ pages: all.slice(offset, offset + Number(params.get('limit'))), total: 260, indexing: true })
+    }
+    await show()
+    while (rows().length < 260) {
+      shell.doc.querySelector<HTMLButtonElement>('#pages .pages-more')!.click()
+      await flush()
+    }
+    requests.length = 0
+    await sleep(2100)
+    await flush(16)
+    expect(requests.length).toBeGreaterThan(0)
+    expect(rows()).toHaveLength(260)
+    expect(titles().at(-1)).toBe('r259')
+    dispatchEvent(new shell.window.CustomEvent('quiet:screen', { detail: 'bots' }))
+  }, 15000)
+
   test('with nothing yet, only the note shows; the poll widens the limit; the note leaves when done', async () => {
     list = () => Response.json({ pages: [], total: 0, indexing: true })
     await show()
