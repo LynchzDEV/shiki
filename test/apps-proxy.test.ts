@@ -4,11 +4,12 @@ import { join } from 'node:path'
 import { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js'
 import type { Options, SDKMessage } from '@anthropic-ai/claude-agent-sdk'
+import { z } from 'zod'
 
 import { appsCall, appsServer, type AppsDeps, type BridgeApps } from '../server/apps-proxy'
 import { createBotStore, type Bot } from '../server/bots'
 import { runBridge, type BridgeLaunch, type BridgeQuery } from '../server/chat-bridge-core'
-import { externalText } from '../server/connectors/catalog'
+import { ACTIONS, externalText } from '../server/connectors/catalog'
 import { writeConnector } from '../server/connectors/token-store'
 import type { JobRecord } from '../server/jobs'
 import type { ToolGuard } from '../server/tool-guard'
@@ -127,6 +128,19 @@ describe('appsServer', () => {
     expect(tools[0]!.inputSchema.required).toContain('channel')
     expect(tools.every(entry => entry._meta?.['anthropic/alwaysLoad'] === true)).toBe(true)
     expect(tools.map(entry => entry.annotations?.readOnlyHint)).toEqual([true, false, true])
+    await client.close()
+  })
+
+  test('the catalog’s own zod schemas list cleanly', async () => {
+    const tools = Object.entries(ACTIONS).map(([short, action]) => ({ short, title: action.app, description: action.description, inputSchema: z.toJSONSchema(action.input, { io: 'input' }) as Record<string, unknown>, write: action.kind === 'write', decision: 'allow' as const }))
+    const config = appsServer({ ...APPS, tools }, fakeDeps([json({ text: 'x', isError: false })]).deps)
+    const [clientSide, serverSide] = InMemoryTransport.createLinkedPair()
+    await config.instance.connect(serverSide)
+    const client = new Client({ name: 'test', version: '1.0.0' })
+    await client.connect(clientSide)
+    const listed = await client.listTools()
+    expect(listed.tools.map(entry => entry.name)).toEqual(Object.keys(ACTIONS))
+    expect(listed.tools.find(entry => entry.name === 'slack_post_message')!.inputSchema.required).toEqual(['channel', 'text'])
     await client.close()
   })
 
