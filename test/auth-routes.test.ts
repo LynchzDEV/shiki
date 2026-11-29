@@ -183,6 +183,23 @@ describe('sign-in while a removal is not confirmed', () => {
     await forgetRemovedUser('u-2', team.dir)
     expect((await login(team, 'mai@kumo.co', 'long-password-2')).status).toBe(200)
   })
+
+  test('an email added again as a new account signs in, while the old account keeps its mark', async () => {
+    const team = await teamApp()
+    await recordRemovedUser('u-2', { name: 'Mai Tanaka', email: 'mai@kumo.co', role: 'biz', removedAt: '2026-11-29T00:00:00.000Z', unconfirmed: true }, team.dir)
+    const mai = team.fake.users.get('u-2')!
+    team.fake.users.delete('u-2')
+    team.fake.users.set('u-9', { ...mai, id: 'u-9' })
+    expect((await login(team, 'mai@kumo.co', 'long-password-2')).status).toBe(200)
+  })
+
+  test('a mark saved without an email refuses with one password check and nothing more', async () => {
+    const team = await teamApp()
+    await recordRemovedUser('u-2', { name: '', email: '', role: 'biz', removedAt: '2026-11-29T00:00:00.000Z', unconfirmed: true }, team.dir)
+    const from = team.fake.calls.length
+    expect((await login(team, 'mai@kumo.co', 'long-password-2')).status).toBe(401)
+    expect(team.fake.calls.slice(from).map(call => call.method)).toEqual(['auth.verify'])
+  })
 })
 
 describe('sign-in for an account with a pending removal', () => {

@@ -74,17 +74,11 @@ async function verifiedSignIn(team: Team, set: Set, email: string, password: str
   }
   try {
     const removed = await readRemovedUsers(team.dir)
-    const pendingEmail = Object.values(removed).some(entry => entry.unconfirmed === true && entry.email === email)
     let leaving = false
     const checked = await checkPassword(team, attempt, async () => {
-      if (pendingEmail) {
-        await team.plugin().verify(email, password)
-        leaving = true
-        return null
-      }
-      const user = await team.users.verifyFresh(email, password)
-      leaving = user !== null && removed[user.id]?.unconfirmed === true
-      return leaving ? null : user
+      const verified = await team.plugin().verify(email, password)
+      leaving = verified !== null && removed[verified.id]?.unconfirmed === true
+      return leaving ? null : team.users.fresh(verified)
     })
     if ('failure' in checked && checked.failure === 'busy') return tooManyTries(set, BUSY_RETRY_SECONDS)
     if ('failure' in checked) {

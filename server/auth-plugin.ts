@@ -159,6 +159,7 @@ export type UserCache = {
   get(id: string): Promise<PublicUser | null>
   peek(id: string): PublicUser | null
   verifyFresh(email: string, password: string): Promise<PublicUser | null>
+  fresh(verified: PublicUser | null): Promise<PublicUser | null>
   drop(id: string): void
   clear(): void
 }
@@ -190,8 +191,7 @@ export function createUserCache(plugin: () => AuthPlugin, clock: () => number = 
     pending.delete(id)
   }
 
-  async function verifyFresh(email: string, password: string): Promise<PublicUser | null> {
-    const verified = await plugin().verify(email, password)
+  async function fresh(verified: PublicUser | null): Promise<PublicUser | null> {
     if (verified === null) return null
     drop(verified.id)
     const current = await get(verified.id)
@@ -201,7 +201,8 @@ export function createUserCache(plugin: () => AuthPlugin, clock: () => number = 
   return {
     get,
     peek: id => entries.get(id)?.user ?? null,
-    verifyFresh,
+    verifyFresh: async (email, password) => fresh(await plugin().verify(email, password)),
+    fresh,
     drop,
     clear: () => {
       entries.clear()
