@@ -33,6 +33,7 @@ Optional, only when asked:
 - Roles are Admin, Biz, PO and Dev. Admin uses a bot's own tools. The others get at most what **Tools and access** allows: `shiki access`, `shiki access set <role> <tool> allowed|ask|off`, `shiki access projects <role> <project>...`. A bot with limited tools reads only inside its projects.
 - Projects are set in a bot's settings, never in the message box. A project is a name with a description and the repos it covers, made in bot settings or with `shiki projects`; Shikidan finds the repos under Chat home. A bot's chat starts at the shared parent folder of its projects' repos, or in its one repo. Shiki and bots without projects start in Chat home (`shiki chat-home`, `shiki chat-home set <folder>`).
 - Commands: `shiki bots` lists them; `shiki bots show <id>` (`shiki bots show shiki` for Shiki), `add`, `edit`, `duplicate`, `remove --yes`, `test <id> "<message>" [--as <role>]` and `chat <id> "<prompt>"`. `man shiki` has every option.
+- **Groups**: a chat with two to eight bots and, in team mode, people of one role. `@name` picks who answers; one bot answers at a time. `shiki groups`, `add`, `edit`, `remove --yes`, `chat <id> "<message>"` and `say <chat> "<message>"`.
 - Chats compact themselves at 400k tokens, or sooner when the model's window is smaller. The chat's visible history stays.
 
 ## Team mode

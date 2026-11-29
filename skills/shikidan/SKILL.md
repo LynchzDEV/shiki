@@ -159,6 +159,16 @@ Every chat runs with a bot. The built-in bot is **Shiki** (id `shikidan`): every
 - **Bot access.** You can't change a bot's kind, roles, tools, projects, Bots switch or Can ask list, or what a role may use; tell the owner which switch to flip in that bot's settings. From a bot's turn you can't open, list or change terminals either; tell the owner to do it in the app. You can't remove bots, your own included; tell the owner to remove it in bot settings.
 - Chats compact themselves at 400k tokens, or sooner when the model's window is smaller; the visible history stays.
 
+### Group chats
+
+A group puts two to eight bots in one chat. In team mode it also holds people of one role, the role of whoever made it (admins can join any group), and every turn runs as that role. Personal bots can't join.
+
+- **Who answers.** `@name` picks the bot, or several one after another; `@everyone` picks them all. With no mention the bot that spoke last goes on, and a new chat's first message goes to the lead. One bot answers at a time; a bot that isn't available is skipped with a line in the chat.
+- **Starting one.** In the app: New chat, check two or more bots (and people), then Start group. From the CLI: `shiki groups add --bots <a>,<b>[,...] [--people <emails>] [--name "<name>"]`, then `shiki groups chat <id> "<message>"`. A group made with the CLI token is an Admin group.
+- **Commands.** `shiki groups` lists the groups you are in (admins see every group), `shiki groups show <id>`, `shiki groups edit <id> ...`, `shiki groups remove <id> --yes`, and `shiki groups say <chat> "<message>"` writes in a group chat. A message is at most 4000 characters.
+- **Deleted groups.** Their chats stay readable and nobody can write in them. `shiki groups --deleted` lists them.
+- Group chats can't start agents, and their messages can't be edited or regenerated. They take no files yet.
+
 ## 10. Team mode and people
 
 Team mode makes people sign in with an email and password and gives each person a role. It is off until the owner turns it on; while off, anyone who can reach the server gets full access. The sign-in plugin (`skd-plugin-auth`) keeps the user list and passwords; Shikidan keeps sessions, roles and every access check.
