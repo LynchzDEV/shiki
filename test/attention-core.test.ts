@@ -41,6 +41,13 @@ test('a queue alert has no buttons and reads its reason', () => {
   expect(alertFor(queued).options.body).toBe('Built and ready for review')
 })
 
+test('an approval alert has no buttons, shows the text to send and opens the chat', () => {
+  const approval = item({ key: 'approval:j1:ap-1', kind: 'approval', title: 'Biz research wants to: Post to #sales in Slack', detail: 'Acme is at 38 seats', command: 'shiki apps approve ap-1', chatId: 'c1', jobId: 'j1', requestId: 'ap-1' })
+  expect(alertFor(approval).options.actions).toEqual([])
+  expect(alertFor(approval).options.body).toBe('Acme is at 38 seats')
+  expect(linkFor(approval)).toBe('/?chat=c1')
+})
+
 test('links open the chat when there is one, else the job; a queue alert links to the Queue screen', () => {
   expect(linkFor(perm)).toBe('/?chat=c1')
   expect(linkFor(loop)).toBe('/?job=j2')

@@ -14,6 +14,7 @@ const ACTIONS: Record<AttentionItem['kind'], AlertOptions['actions']> = {
   loop: [{ action: 'stop', title: 'Stop job' }],
   needs: [],
   queue: [],
+  approval: [],
 }
 
 export const tabTitle = (count: number): string => (count > 0 ? `(${count}) Shikidan` : 'Shikidan')
