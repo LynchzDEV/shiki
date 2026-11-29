@@ -31,7 +31,7 @@ export function mcpToolName(serverId: string, tool: string): string {
 
 export function mcpToolNames(serverId: string, tools: readonly string[]): Record<string, string> {
   const taken = new Set<string>()
-  const names: Record<string, string> = {}
+  const names: Record<string, string> = Object.create(null)
   for (const tool of new Set(tools)) {
     let name = mcpToolName(serverId, tool)
     for (let salt = 1; taken.has(name); salt += 1) name = hashedName(serverId, tool, salt)

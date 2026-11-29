@@ -29,7 +29,7 @@ export async function decideTool(guard: ToolGuard, toolName: string, input: unkn
   const capability = capabilityFor(toolName)
   if (guard.webOnly) return capability === 'web' ? deny(`${offReason(guard.botName, 'web')} ${toolsSentence(guard.tools)}`) : { decision: 'pass' }
   if (FREE_TOOLS.has(toolName)) return { decision: 'allow' }
-  const granted = guard.apps?.[toolName]
+  const granted = guard.apps !== undefined && Object.hasOwn(guard.apps, toolName) ? guard.apps[toolName] : undefined
   if (granted !== undefined) return { decision: granted }
   if (!capability) return deny(`Blocked: ${guard.botName} can’t use ${toolName}.`)
   const access = guard.tools[capability]

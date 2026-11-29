@@ -1,6 +1,6 @@
 import { randomBytes } from 'node:crypto'
 
-import { ACTIONS, CATALOG } from './connectors/catalog'
+import { CATALOG, actionOf } from './connectors/catalog'
 import { toolErrorText, type RunAction } from './connectors/run'
 
 export type ApprovalState = 'pending' | 'running' | 'posted' | 'skipped' | 'failed' | 'expired' | 'test'
@@ -66,7 +66,7 @@ export function createApprovals(options: ApprovalOptions): Approvals {
 
   async function post(approval: Approval, text: string | undefined): Promise<Approval | Refused> {
     const input = approval.editField === null || text === undefined ? approval.input : { ...approval.input, [approval.editField]: text }
-    const parsed = ACTIONS[approval.action]?.input.safeParse(input)
+    const parsed = actionOf(approval.action)?.input.safeParse(input)
     if (parsed !== undefined && !parsed.success) {
       approval.state = 'pending'
       return { refused: 400, error: parsed.error.issues[0]?.message ?? 'That edit doesn’t fit this request.' }

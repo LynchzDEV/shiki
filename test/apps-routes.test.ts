@@ -181,6 +181,22 @@ describe('app calls', () => {
     expect(await body(sixth)).toEqual({ text: 'Too many posts are waiting for an OK.', isError: true })
   })
 
+  test('MCP tools named __proto__, constructor and toString list and run like any other', async () => {
+    const fake = fakes()
+    const team = await teamApp({ apps: { ...fake.apps, run: async (app, action, input) => { fake.calls.push({ app, action, input }); return `ran ${action}` } } })
+    const names = ['__proto__', 'constructor', 'toString']
+    await createMcpStore().add({ name: 'army', line: 'npx @kumo/army-mcp', by: null, secrets: [], tools: names.map(name => ({ name, description: name, inputSchema: { type: 'object', properties: {} }, readOnly: true })) })
+    await createBotStore().save({ ...researchBot(['admin']), apps: ['mcp:army'] } as Bot)
+    const chat = await startChat(team, await team.signIn('aiko@kumo.co', 'long-password-1'))
+    expect(chat.appGrant?.map(entry => entry.name)).toEqual(names.map(name => `mcp__shiki_apps__m_army__${name}`))
+    for (const name of names) {
+      const response = await team.call('POST', '/api/apps/call', { bearer: turnToken(chat.id, team.bearer), body: { tool: `m_army__${name}`, input: {} } })
+      expect({ status: response.status, body: await body(response) }).toEqual({ status: 200, body: { text: `ran ${name}`, isError: false } })
+    }
+    expect(fake.calls.map(entry => entry.action)).toEqual(names)
+    await stopped(team, chat.id)
+  })
+
   test('a failing read comes back as the tool error', async () => {
     const fake = fakes()
     const team = await teamApp({ apps: { ...fake.apps, run: async () => { throw new Error('Slack is signed out') } } })

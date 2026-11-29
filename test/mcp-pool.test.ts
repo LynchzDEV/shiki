@@ -572,6 +572,21 @@ describe('the MCP pool', () => {
     }
   })
 
+  test('a tool name outside letters, digits, _, . and - is dropped with one log line; object-key names stay', async () => {
+    const warn = spyOn(console, 'warn').mockImplementation(() => undefined)
+    try {
+      const names = ['__proto__', 'constructor', 'toString', 'db.query', 'list tables', 'naïve', 'a/b']
+      const listed = httpMcp(() => toolText('ok'), JSON.stringify(names.map(name => ({ name, inputSchema: { type: 'object' } }))))
+      const tested = await pool.test({ transport: 'http', url: listed.url }, [])
+      expect(tested.ok && tested.tools.map(tool => tool.name)).toEqual(['__proto__', 'constructor', 'toString', 'db.query'])
+      const lines = warn.mock.calls.map(call => String(call[0]))
+      expect(lines).toHaveLength(3)
+      for (const line of lines) expect(line).toEndWith(': its name has characters other than letters, digits, _, . and -.')
+    } finally {
+      warn.mockRestore()
+    }
+  })
+
   test('a page of 5000 schemas never blocks the event loop, stops at 200 kept, and keeps its deadline', async () => {
     const quick = createMcpPool({ store, port: 7798, listMs: 400 })
     const valid = httpMcp(() => toolText('ok'), schemaTools(5000, () => ({ type: 'object', properties: tenProperties })))

@@ -78,6 +78,8 @@ export const ACTIONS: Record<string, Action> = {
   github_create_issue: { app: 'github', kind: 'write', input: INPUTS.github_create_issue, editField: 'body', description: `Open a GitHub issue. ${ASKS_FIRST}` },
 }
 
+export const actionOf = (name: string): Action | undefined => Object.hasOwn(ACTIONS, name) ? ACTIONS[name] : undefined
+
 export function actionTitle(action: string, input: Record<string, unknown>, extra: { listName?: string } = {}): string {
   const text = (key: string) => String(input[key] ?? '')
   switch (action) {
@@ -86,7 +88,7 @@ export function actionTitle(action: string, input: Record<string, unknown>, extr
     case 'clickup_create_task': return `Create “${text('name')}” in ClickUp list ${extra.listName ?? text('list')}`
     case 'github_comment': return `Comment on ${text('repo')}#${text('number')} in GitHub`
     case 'github_create_issue': return `Open an issue in ${text('repo')} on GitHub`
-    default: return ACTIONS[action]?.description ?? action
+    default: return actionOf(action)?.description ?? action
   }
 }
 

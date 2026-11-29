@@ -24,6 +24,22 @@ describe('MCP tool names in the grant', () => {
     expect(FULL + widest).toMatch(TOOL_NAME)
   })
 
+  test('tool names that are object keys get their own names and grant entries', () => {
+    const odd = ['__proto__', 'constructor', 'toString', 'hasOwnProperty']
+    const names = mcpToolNames('army', [...odd, 'list'])
+    expect(Object.keys(names)).toEqual([...odd, 'list'])
+    expect(odd.map(tool => names[tool])).toEqual(odd.map(tool => `m_army__${tool}`))
+    const server = { id: 'army', name: 'Army', lastError: null, tools: [...odd, 'list'].map(name => ({ name, description: '', inputSchema: { type: 'object' }, readOnly: true })) }
+    const grant = grantOf({ bot: bot(['mcp:army']), connectors: [], mcp: [server] })
+    expect(grant.tools.map(entry => [entry.short, entry.action])).toEqual([...odd, 'list'].map(tool => [`m_army__${tool}`, tool]))
+    for (const entry of grant.tools) expect(entry.name).toMatch(TOOL_NAME)
+  })
+
+  test('the guard never reads an inherited key as a decision', async () => {
+    const guard: ToolGuard = { botName: 'Mali', tools: { read: 'off', edit: 'off', web: 'off' }, projects: [], cwd: '/tmp', apps: { [`${FULL}slack_read_channel`]: 'allow' } }
+    for (const name of ['constructor', 'toString', '__proto__']) expect((await decideTool(guard, name, {})).decision).toBe('deny')
+  })
+
   test('a name that is already safe and fits keeps its plain form', () => {
     expect(mcpToolName('army-db', 'list_tables')).toBe('m_army-db__list_tables')
     const fits = 'b'.repeat(64 - FULL.length - 'm_army-db__'.length)

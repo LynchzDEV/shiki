@@ -5,7 +5,7 @@ import type { Approval, Approvals } from '../app-approvals'
 import { APP_TOOL_PREFIX } from '../apps-proxy'
 import { attentionKey, type AttentionStore } from '../attention'
 import { SHIKIDAN_BOT, createBotStore } from '../bots'
-import { ACTIONS, actionTitle, channelName, taskIdOf } from '../connectors/catalog'
+import { actionOf, actionTitle, channelName, taskIdOf } from '../connectors/catalog'
 import { toolErrorText, type PreCheck, type RunAction } from '../connectors/run'
 import { gate, principalOf } from '../gate'
 import type { GroupStore } from '../groups'
@@ -70,7 +70,7 @@ export function appsRoutes(deps: AppsDeps) {
     const checked = await deps.preCheck(app, action, input)
     if ('error' in checked) return { text: checked.error, isError: true }
     const root = groupRootOf(turn, manager.getJob) ?? manager.getJob(threadRootOf(turn)) ?? turn
-    const editField = ACTIONS[action]?.editField ?? null
+    const editField = actionOf(action)?.editField ?? null
     const title = actionTitle(action, checked.input, checked.extra)
     const approval = approvals.open({
       jobId: turn.id, chatId: root.id, app, action, input: checked.input, editField, title,
@@ -96,7 +96,7 @@ export function appsRoutes(deps: AppsDeps) {
       if (!parsed.success) return failed(set, 400, parsed.error.issues[0]?.message ?? 'tool and input are required')
       const granted = job.appGrant?.find(entry => entry.name === `${APP_TOOL_PREFIX}${parsed.data.tool}`)
       if (granted === undefined) return failed(set, 403, NOT_GRANTED)
-      const shape = ACTIONS[granted.action]?.input.safeParse(parsed.data.input)
+      const shape = actionOf(granted.action)?.input.safeParse(parsed.data.input)
       if (shape !== undefined && !shape.success) return failed(set, 400, shape.error.issues[0]?.message ?? 'That input doesn’t fit this tool.')
       const input = shape === undefined ? parsed.data.input : shape.data as Record<string, unknown>
       if (granted.decision === 'approve') {
