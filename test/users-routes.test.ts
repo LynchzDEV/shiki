@@ -717,6 +717,58 @@ describe('removal and role changes end live access', () => {
     }
   })
 
+  const roleSeenBy = async (team: TeamApp, cookie: string) => ((await (await team.call('GET', '/api/auth/me', { cookie })).json()) as { role: string }).role
+  const refillCacheOnce = (team: TeamApp, id: string) => {
+    let refilled = false
+    team.fake.after('users.get', () => {
+      if (refilled) return
+      refilled = true
+      void team.team.users.get(id)
+    })
+  }
+  const signInOnce = (team: TeamApp, id: string) => {
+    let session: Promise<unknown> | null = null
+    team.fake.after('users.get', () => { session ??= team.team.sessions.create(id, team.fake.users.get(id)!.epoch, null) })
+    return () => session
+  }
+
+  test('a request between the early revoke and a confirmed role write cannot leave the old role cached', async () => {
+    const team = await teamApp()
+    const ravi = await signInAs(team, 'ravi')
+    refillCacheOnce(team, 'u-3')
+    expect((await team.call('PUT', '/api/users/u-3/role', { bearer: team.bearer, body: { role: 'biz' } })).status).toBe(200)
+    expect(await roleSeenBy(team, ravi)).toBe('biz')
+  })
+
+  test('a request between the early revoke and an unconfirmed role write cannot leave the old role cached', async () => {
+    const team = await teamApp()
+    const ravi = await signInAs(team, 'ravi')
+    refillCacheOnce(team, 'u-3')
+    loseAnswerAndRecheck(team, 'users.role')
+    expect((await team.call('PUT', '/api/users/u-3/role', { bearer: team.bearer, body: { role: 'biz' } })).status).toBe(503)
+    pluginBack(team, 'users.role')
+    expect(await roleSeenBy(team, ravi)).toBe('biz')
+  })
+
+  test('a sign-in between the early sign-out and the reset write is signed out too', async () => {
+    const team = await teamApp()
+    const session = signInOnce(team, 'u-2')
+    expect((await team.call('POST', '/api/users/u-2/reset', { bearer: team.bearer, body: {} })).status).toBe(200)
+    expect(session()).not.toBeNull()
+    await session()
+    expect(team.team.sessions.count()).toBe(0)
+  })
+
+  test('a sign-in between the early revoke and an unconfirmed remove is signed out too', async () => {
+    const team = await teamApp()
+    const session = signInOnce(team, 'u-5')
+    loseAnswerAndRecheck(team, 'users.remove')
+    expect((await team.call('DELETE', '/api/users/u-5', { bearer: team.bearer })).status).toBe(503)
+    expect(session()).not.toBeNull()
+    await session()
+    expect(team.team.sessions.count()).toBe(0)
+  })
+
   test('a role change ends the person\'s open streams', async () => {
     const team = await teamApp()
     const mai = await signInAs(team, 'mai')
