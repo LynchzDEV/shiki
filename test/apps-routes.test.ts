@@ -194,6 +194,23 @@ describe('app calls', () => {
     expect(env).not.toContain(key)
   })
 
+  test('an asked bot that holds apps makes the asking chat strict, though the asker holds none', async () => {
+    const team = await teamApp({ apps: fakes().apps })
+    await slackReady()
+    await createBotStore().save({ ...researchBot(['admin']), apps: [], canAsk: ['helper'] })
+    await createBotStore().save({ ...researchBot(['admin']), id: 'helper', name: 'Helper', botsCanAsk: true })
+    const aiko = await team.signIn('aiko@kumo.co', 'long-password-1')
+    const chat = await startChat(team, aiko)
+    expect(chat.appGrant).toBeUndefined()
+    expect(team.team.getJob(chat.id)?.strictPreview).toBeUndefined()
+    const asked = await team.call('POST', '/api/bots/ask', { bearer: turnToken(chat.id, team.bearer), body: { bot: 'helper', question: 'fixture:hold' } })
+    const askTurn = team.team.getJob((await body(asked)).turn as string)!
+    expect((askTurn.appGrant?.length ?? 0) > 0).toBe(true)
+    expect(team.team.getJob(chat.id)?.strictPreview).toBe(true)
+    await stopped(team, askTurn.id)
+    await stopped(team, chat.id)
+  })
+
   test('a turn a bot asked holds the asked bot’s reads only, never its writes', async () => {
     const team = await teamApp({ apps: fakes().apps })
     await slackReady()
