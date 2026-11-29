@@ -236,6 +236,19 @@ describe('chats belong to a person', () => {
     expect(await readdir(join(team.dir, 'drops', 'admin'))).toContain('huge.bin')
   })
 
+  test("pruning a member's drops passes over folders inside them", async () => {
+    const team = await teamApp()
+    const folder = join(team.dir, 'drops', 'u-2')
+    await oldDrop(join(folder, 'inner'), 'kept.bin', MB, 5)
+    const ago = new Date(Date.now() - 4 * 3_600_000)
+    await utimes(join(folder, 'inner'), ago, ago)
+    await oldDrop(folder, 'oldest.bin', 300 * MB, 3)
+    await oldDrop(folder, 'older.bin', 199 * MB + MB / 2, 2)
+    expect((await team.call('POST', '/api/chat/drops', { cookie: await mai(team), body: pdfOf(MB) })).status).toBe(200)
+    expect((await readdir(folder)).sort()).toEqual(['big.pdf', 'inner', 'older.bin'])
+    expect(await readdir(join(folder, 'inner'))).toEqual(['kept.bin'])
+  })
+
   test('two member uploads at once still stay within 500 MB together', async () => {
     const team = await teamApp()
     const folder = join(team.dir, 'drops', 'u-2')
