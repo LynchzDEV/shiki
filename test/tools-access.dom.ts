@@ -52,7 +52,7 @@ const choices = (): string[] => [...menu()!.querySelectorAll('[role="menuitemrad
 const choice = (label: string): HTMLElement => [...menu()!.querySelectorAll<HTMLElement>('[role="menuitemradio"]')].find(entry => entry.querySelector('.ta-menu-label')?.textContent === label)!
 const policyPuts = (): Json[] => sent.filter(entry => entry.method === 'PUT' && entry.url === '/api/policy').map(entry => entry.body)
 const confirmDialog = (): HTMLDialogElement => byId<HTMLDialogElement>('ta-confirm')
-const tab = (label: string): HTMLElement => [...screen().querySelectorAll<HTMLElement>('.ta-tabs [role="tab"]')].find(entry => entry.textContent === label)!
+const tab = (label: string): HTMLElement => [...screen().querySelectorAll<HTMLElement>('.ta-tabs [role="tab"]')].find(entry => entry.textContent!.startsWith(label))!
 const selectedTab = (): string | null | undefined => screen().querySelector('.ta-tabs [aria-selected="true"]')?.textContent
 const key = (target: Element, name: string): void => { target.dispatchEvent(new window.KeyboardEvent('keydown', { key: name, bubbles: true, cancelable: true })) }
 const show = async (): Promise<void> => {
@@ -69,7 +69,7 @@ const hold = (match: (url: string, method: string) => boolean): Array<() => void
 }
 const releaseAll = async (pending: Array<() => void>): Promise<void> => { while (pending.length > 0) { pending.shift()!(); await flush() } }
 const boxes = (): string[][] => [...menu()!.querySelectorAll<HTMLElement>('[role="menuitemcheckbox"]')].map(entry => [entry.textContent!, entry.getAttribute('aria-checked')!])
-const LATER_ROWS = ['slack-read', 'slack-post', 'drive', 'clickup', 'github', 'mcp']
+const CONNECTOR_ROWS = ['slack-read', 'slack-post', 'drive', 'clickup', 'github']
 const MEMBERS = ['biz', 'po', 'dev']
 
 beforeAll(async () => {
@@ -161,7 +161,7 @@ test('changing a cell puts the policy', async () => {
   expect(choices()).toEqual(['Allowed', 'Asks first', 'Off'])
   expect([...menu()!.querySelectorAll('[role="menuitemradio"] .ta-menu-desc')].map(entry => entry.textContent)).toEqual(['Bots can use it without asking.', 'The person approves each use in the chat.', 'Biz bots can’t use it.'])
   expect(choice('Allowed').getAttribute('aria-checked')).toBe('true')
-  expect(menu()!.querySelector('.ta-menu-note')?.textContent).toBe('Used by 2 Biz bots, including Biz research.')
+  expect(menu()!.querySelector('.ta-menu-note')?.textContent).toBe('Used by 3 Biz bots, including Biz research.')
   expect(doc.activeElement).toBe(choice('Allowed'))
   key(choice('Allowed'), 'ArrowDown')
   expect(doc.activeElement).toBe(choice('Asks first'))
@@ -230,24 +230,20 @@ test('turning on Dev terminal asks to confirm with the warning text', async () =
   expect(policyPuts()).toEqual([{ role: 'dev', tool: 'terminal', access: 'allowed' }, { role: 'dev', tool: 'terminal', access: 'off' }])
 })
 
-test('later-tool rows are locked Off', () => {
-  expect([...screen().querySelectorAll('.ta-row')].map(row => row.querySelector('.ta-tool-name')?.textContent)).toEqual(['Read projects', 'Edit projects and run commands', 'Terminal', 'Web search and pages', 'Slack · read', 'Slack · post', 'Google Drive', 'ClickUp', 'GitHub', 'MCP servers'])
-  expect([...screen().querySelectorAll('.ta-group-label')].map(label => label.textContent)).toEqual(['Files and commands', 'Research', 'Connectors', 'MCP servers'])
-  expect(screen().querySelector('.ta-row[data-tool="mcp"] .ta-tool-sub')?.textContent).toBe('None added yet')
-  for (const tool of ['slack-read', 'slack-post', 'drive', 'clickup', 'github']) {
+test('connector rows are live cells with the link icon, and no MCP group shows before a server is added', () => {
+  expect([...screen().querySelectorAll('.ta-row')].map(row => row.querySelector('.ta-tool-name')?.textContent)).toEqual(['Read projects', 'Edit projects and run commands', 'Terminal', 'Web search and pages', 'Slack · read', 'Slack · post', 'Google Drive', 'ClickUp', 'GitHub'])
+  expect([...screen().querySelectorAll('.ta-group-label')].map(label => label.textContent)).toEqual(['Files and commands', 'Research', 'Connectors'])
+  for (const tool of CONNECTOR_ROWS) {
     const tile = screen().querySelector(`.ta-row[data-tool="${tool}"] .ta-tile`)!
     expect(tile.querySelector('use')?.getAttribute('href'), tool).toBe('#link-icon')
     expect(tile.textContent, tool).toBe('')
+    for (const role of MEMBERS) {
+      expect(cell(role, tool).tagName).toBe('BUTTON')
+      expect(cell(role, tool).textContent).toBe('Off')
+    }
   }
-  expect(screen().querySelector('.ta-row[data-tool="mcp"] .ta-tile')?.textContent).toBe('M')
   expect(screen().querySelector('.ta-row[data-tool="web"] .ta-tile use')?.getAttribute('href')).toBe('#search-icon')
-  for (const tool of LATER_ROWS) for (const role of MEMBERS) {
-    const locked = cell(role, tool)
-    expect(locked.tagName).toBe('SPAN')
-    expect(locked.textContent).toBe('Off')
-    expect(locked.getAttribute('aria-disabled')).toBe('true')
-    expect(locked.title).toBe('Not available yet.')
-  }
+  expect(screen().textContent).not.toContain('Not available yet')
 })
 
 test('a refused change shows the server message and keeps the old value', async () => {
@@ -357,7 +353,7 @@ test('turning a used tool off names the bots first', async () => {
   expect(confirmDialog().open).toBe(true)
   expect(byId('ta-confirm-head').textContent).toBe('Turn off Web search and pages for Biz?')
   expect(byId('ta-confirm-body').textContent).toBe('These bots lose it from their next message. Their chats keep working without it.')
-  expect([...confirmDialog().querySelectorAll('.cfg-confirm-row')].map(row => [row.children[1]!.textContent, row.children[2]!.textContent])).toEqual([['Biz research', 'Preset'], ['Market news', 'General bot']])
+  expect([...confirmDialog().querySelectorAll('.cfg-confirm-row')].map(row => [row.children[1]!.textContent, row.children[2]!.textContent])).toEqual([['Biz research', 'Preset'], ['Market news', 'General bot'], ['Biz grill bot', 'You']])
   expect(confirmDialog().querySelector('.cfg-confirm-row shiki-spirit')?.getAttribute('kind')).toBe('kumo')
   expect(byId('ta-confirm-go').textContent).toBe('Turn off')
   expect(policyPuts()).toEqual([])
@@ -452,28 +448,12 @@ test('the Connectors footer opens the Connectors tab', async () => {
   byId('open-connectors').click()
   await flush()
   expect(screen().hidden).toBe(false)
-  expect(selectedTab()).toBe('Connectors')
+  expect(selectedTab()).toBe('Connectors 0')
   expect(byId('open-connectors').getAttribute('aria-current')).toBe('page')
-  const cards = [...screen().querySelectorAll<HTMLElement>('.ta-connector')]
-  expect(cards.map(card => card.querySelector('.ta-connector-name')?.textContent)).toEqual(['Slack', 'Google Drive', 'ClickUp', 'GitHub'])
-  for (const card of cards) {
-    expect(card.querySelector('.ta-connector-tile use')?.getAttribute('href')).toBe('#link-icon')
-    expect(card.querySelector('.ta-connector-tile')?.textContent).toBe('')
-    expect(card.querySelector('.ta-connector-what')?.textContent).toBe('Not connected')
-    expect(card.querySelector('.ta-status')?.textContent).toBe('Not connected')
-    expect(card.querySelector('.ta-used')?.textContent).toBe('No bots yet')
-    const connect = card.querySelector<HTMLButtonElement>('.ta-connect')!
-    expect(connect.textContent).toBe('Connect')
-    expect(connect.disabled).toBe(true)
-    expect(connect.title).toBe('Not available yet.')
-  }
   expect(screen().querySelector('.ta-mcp-empty')?.textContent).toBe('No MCP servers yet.')
-  for (const id of ['ta-add-connector', 'ta-add-mcp']) {
-    expect(byId<HTMLButtonElement>(id).disabled).toBe(true)
-    expect(byId(id).title).toBe('Not available yet.')
-  }
+  for (const id of ['ta-add-connector', 'ta-add-mcp']) expect(byId<HTMLButtonElement>(id).disabled).toBe(false)
   tab('MCP servers').click()
-  expect(selectedTab()).toBe('MCP servers')
+  expect(selectedTab()).toBe('MCP servers 0')
   expect(screen().querySelectorAll('.ta-connector')).toHaveLength(0)
   expect(screen().querySelector('.ta-mcp-empty')?.textContent).toBe('No MCP servers yet.')
   expect(byId('open-connectors').getAttribute('aria-current')).toBeNull()
@@ -507,7 +487,7 @@ test('Connectors opens its tab after the leave confirm', async () => {
   byId('cfg-leave-discard').click()
   await flush()
   expect(screen().hidden).toBe(false)
-  expect(selectedTab()).toBe('Connectors')
+  expect(selectedTab()).toBe('Connectors 0')
   await dirtyBotSettings()
   byId('cfg-leave-stay').click()
   await flush()

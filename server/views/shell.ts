@@ -63,6 +63,7 @@ const BOT_DIALOGS = `
     <div class="cfg-confirm-list"></div>
     <div class="cfg-confirm-actions"><button type="button" id="ta-confirm-cancel">Cancel</button><button type="button" id="ta-confirm-go" class="cfg-confirm-danger"></button></div>
   </dialog>
+  <dialog id="ta-dialog" class="cfg-confirm ta-dialog" aria-labelledby="ta-dialog-head"></dialog>
   <dialog id="cfg-leave" class="cfg-confirm" aria-labelledby="cfg-leave-head" aria-describedby="cfg-leave-body">
     <strong id="cfg-leave-head" class="cfg-confirm-head">Leave without saving?</strong>
     <p id="cfg-leave-body" class="cfg-confirm-body"></p>

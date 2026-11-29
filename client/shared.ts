@@ -25,7 +25,7 @@ export async function getJson(url: string): Promise<ApiResult> {
   }
 }
 
-async function sendJson(method: 'POST' | 'PUT', url: string, body: JsonRecord): Promise<ApiResult> {
+async function sendJson(method: 'POST' | 'PUT' | 'DELETE', url: string, body: JsonRecord): Promise<ApiResult> {
   try {
     const response = await fetch(url, {
       method,
@@ -42,6 +42,7 @@ export const stored = (key: string): string | null => { try { return localStorag
 export const store = (key: string, value: string | null): void => { try { if (value) localStorage.setItem(key, value); else localStorage.removeItem(key) } catch {} }
 export const postJson = (url: string, body: JsonRecord): Promise<ApiResult> => sendJson('POST', url, body)
 export const putJson = (url: string, body: JsonRecord): Promise<ApiResult> => sendJson('PUT', url, body)
+export const deleteJson = (url: string): Promise<ApiResult> => sendJson('DELETE', url, {})
 
 export function openChatHome(): void {
   ;(document.getElementById('settings') as HTMLDialogElement).showModal()

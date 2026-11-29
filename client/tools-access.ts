@@ -1,24 +1,24 @@
 import { plural, strings } from './bot-fields'
-import { icon, readFeed, spirit, tag, type PickerBot } from './bot-picker'
+import { readFeed, spirit, type BotLook, type PickerBot } from './bot-picker'
+import { MEMBERS, ROLE_NAME, button, el, openConnectDialog, openSignedOutDialog, shortName, svg, type Member } from './connect-dialog'
+import { openFailingDialog, openServerDialog, toolsSummary, type McpServer } from './mcp-dialog'
+import { me, people, seesEveryone, type Person } from './people'
 import { readProjectList, type ProjectInfo } from './projects-dialog'
-import { PHONE_QUERY, getJson, putJson, readRecord, type ApiResult, type JsonRecord } from './shared'
+import { PHONE_QUERY, deleteJson, errorText, getJson, putJson, readArray, readNumber, readRecord, stored, store, type ApiResult, type JsonRecord } from './shared'
 import { createUndoToast, type UndoToast } from './undo-toast'
 
 type Access = 'allowed' | 'ask' | 'off'
-type Member = 'biz' | 'po' | 'dev'
 type Role = 'admin' | Member
 type Tab = 'role' | 'connectors' | 'mcp'
-type Tool = { id: string; name: string; tone: string; icon?: string; mono?: string; sub?: string }
+type Tool = { id: string; name: string; tone: string; icon?: string; mono?: string; sub?: string; app?: string }
+type ConnectorCard = { id: string; name: string; tone: string; status: 'connected' | 'signed-out' | 'not-connected'; as: string | null; what: string; failedAt: number | null; rows: Array<{ row: string; access: JsonRecord }>; bots: Array<{ id: string; look: BotLook }> }
 type Cell = { kind: 'always' } | { kind: 'locked'; why: string } | { kind: 'projects' } | { kind: 'pick'; choices: Access[] }
 type Open = { role: Member; tool: string }
 type Status = 'loading' | 'ready' | 'failed'
 
-const NOT_YET = 'Not available yet.'
 const COULD_NOT_SAVE = 'Couldn’t save. Nothing changed.'
 const COULD_NOT_LOAD = 'Couldn’t load Tools and access.'
 const NO_PROJECTS = 'None: the role can’t read any project.'
-const MEMBERS: Member[] = ['biz', 'po', 'dev']
-const ROLE_NAME: Record<Role, string> = { admin: 'Admin', biz: 'Biz', po: 'PO', dev: 'Dev' }
 const PEOPLE: Record<Role, number> = { admin: 1, biz: 0, po: 0, dev: 0 }
 const STATE: Record<Access | 'always', { label: string; icon: string }> = {
   allowed: { label: 'Allowed', icon: 'check-icon' },
@@ -27,7 +27,7 @@ const STATE: Record<Access | 'always', { label: string; icon: string }> = {
   always: { label: 'Always', icon: 'lock-icon' },
 }
 const CONNECTOR_ICON = 'link-icon'
-const GROUPS: Array<[string, Tool[]]> = [
+const BASE_GROUPS: Array<[string, Tool[]]> = [
   ['Files and commands', [
     { id: 'read', name: 'Read projects', tone: 'mint', icon: 'eye-icon' },
     { id: 'edit', name: 'Edit projects and run commands', tone: 'peach', icon: 'terminal-icon', sub: 'Shows as Full access' },
@@ -35,16 +35,15 @@ const GROUPS: Array<[string, Tool[]]> = [
   ]],
   ['Research', [{ id: 'web', name: 'Web search and pages', tone: 'sky', icon: 'search-icon' }]],
   ['Connectors', [
-    { id: 'slack-read', name: 'Slack · read', tone: 'sakura', icon: CONNECTOR_ICON, sub: 'Channels you’re in' },
-    { id: 'slack-post', name: 'Slack · post', tone: 'sakura', icon: CONNECTOR_ICON, sub: 'Send messages' },
-    { id: 'drive', name: 'Google Drive', tone: 'mint', icon: CONNECTOR_ICON, sub: 'Shared drives' },
-    { id: 'clickup', name: 'ClickUp', tone: 'lilac', icon: CONNECTOR_ICON, sub: 'Tasks and docs' },
-    { id: 'github', name: 'GitHub', tone: 'paper', icon: CONNECTOR_ICON, sub: 'Issues and PRs' },
+    { id: 'slack-read', name: 'Slack · read', tone: 'sakura', icon: CONNECTOR_ICON, sub: 'Channels you’re in', app: 'slack' },
+    { id: 'slack-post', name: 'Slack · post', tone: 'sakura', icon: CONNECTOR_ICON, sub: 'Send messages', app: 'slack' },
+    { id: 'drive', name: 'Google Drive', tone: 'mint', icon: CONNECTOR_ICON, sub: 'Shared drives', app: 'drive' },
+    { id: 'clickup', name: 'ClickUp', tone: 'lilac', icon: CONNECTOR_ICON, sub: 'Tasks and docs', app: 'clickup' },
+    { id: 'github', name: 'GitHub', tone: 'paper', icon: CONNECTOR_ICON, sub: 'Issues and PRs', app: 'github' },
   ]],
-  ['MCP servers', [{ id: 'mcp', name: 'MCP servers', tone: 'peach', mono: 'M', sub: 'None added yet' }]],
 ]
-const TOOLS = GROUPS.flatMap(([, tools]) => tools)
-const CONNECTORS = ['Slack', 'Google Drive', 'ClickUp', 'GitHub']
+const TONES = ['sky', 'peach', 'lilac', 'mint', 'sakura']
+const STATUS_LINE = { connected: 'Connected as', 'signed-out': 'Needs signing in again', 'not-connected': 'Not connected' }
 const OWNER: Record<string, string> = { preset: 'Preset', general: 'General bot', personal: 'You' }
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string): T => document.getElementById(id) as T
@@ -54,6 +53,9 @@ const phone = matchMedia(PHONE_QUERY)
 
 let policy: JsonRecord = {}
 let feed: PickerBot[] = []
+let connectors: ConnectorCard[] = []
+let servers: McpServer[] = []
+let names = new Map<string, Person>()
 let projects: ProjectInfo[] = []
 let tab: Tab = 'role'
 let landing: Tab | null = null
@@ -66,36 +68,25 @@ let undo: UndoToast | null = null
 let writes: Promise<unknown> = Promise.resolve()
 let confirmed: (() => void) | null = null
 
-function el<K extends keyof HTMLElementTagNameMap>(name: K, className: string, ...children: Array<Node | string>): HTMLElementTagNameMap[K] {
-  const element = tag(name, className)
-  element.append(...children)
-  return element
-}
-
-function svg(id: string): Element {
-  const holder = tag('span', '')
-  holder.innerHTML = icon(id)
-  return holder.firstElementChild!
-}
-
-function button(className: string, run: () => void, ...children: Array<Node | string>): HTMLButtonElement {
-  const element = el('button', className, ...children)
-  element.type = 'button'
-  element.onclick = run
-  return element
-}
-
-const toolOf = (id: string): Tool => TOOLS.find(tool => tool.id === id)!
+const serverTool = (server: McpServer, index: number): Tool => ({ id: `mcp:${server.id}`, name: server.name, tone: TONES[index % TONES.length]!, mono: server.name.charAt(0).toUpperCase(), sub: toolsSummary(server.tools), app: `mcp:${server.id}` })
+const groups = (): Array<[string, Tool[]]> => [...BASE_GROUPS, ...(servers.length > 0 ? [['MCP servers', servers.map(serverTool)] as [string, Tool[]]] : [])]
+const allTools = (): Tool[] => groups().flatMap(([, tools]) => tools)
+const toolOf = (id: string): Tool => allTools().find(tool => tool.id === id)!
 const rolePolicy = (role: Member): JsonRecord => readRecord(policy[role])
 const readProjects = (role: Member): string[] => strings(rolePolicy(role).readProjects)
 const projectName = (id: string): string => projects.find(project => project.id === id)?.name ?? id
 const accessOf = (role: Member, tool: string): Access => {
-  const value = rolePolicy(role)[tool]
+  const value = toolOf(tool)?.app === undefined ? rolePolicy(role)[tool] : readRecord(rolePolicy(role).apps)[tool]
   return value === 'allowed' || value === 'ask' ? value : 'off'
 }
-const uses = (bot: PickerBot, tool: string): boolean => bot.unavailable === null && (tool === 'read' ? bot.tools.read || bot.tools.edit : tool === 'web' && bot.tools.web)
+const uses = (bot: PickerBot, tool: string): boolean => bot.unavailable === null && (tool === 'read' ? bot.tools.read || bot.tools.edit : tool === 'web' ? bot.tools.web : bot.apps.includes(toolOf(tool)?.app ?? ''))
 const KIND_ORDER = Object.keys(OWNER)
-const affected = (role: Member, tool: string): PickerBot[] => feed.filter(bot => bot.roles.includes(role) && uses(bot, tool)).sort((a, b) => KIND_ORDER.indexOf(a.kind) - KIND_ORDER.indexOf(b.kind))
+const ownerLabel = (bot: PickerBot): string => bot.kind === 'personal' && !bot.mine ? names.get(bot.ownerId)?.name ?? 'Removed person' : OWNER[bot.kind] ?? 'Preset'
+const rolesOf = (bot: PickerBot): string[] => bot.kind === 'personal' ? feed.find(entry => entry.id === bot.presetId)?.roles ?? [] : bot.roles
+const affected = (role: Member, tool: string): PickerBot[] => feed.filter(bot => rolesOf(bot).includes(role) && uses(bot, tool)).sort((a, b) => KIND_ORDER.indexOf(a.kind) - KIND_ORDER.indexOf(b.kind))
+const rolesWith = (rows: string[]): Member[] => MEMBERS.filter(role => rows.some(row => accessOf(role, row) !== 'off'))
+const marked = (element: HTMLElement, key: string, value: string): HTMLElement => { element.dataset[key] = value; return element }
+const roleChips = (roles: Member[]): HTMLElement[] => roles.map(role => marked(el('span', 'ta-rchip', ROLE_NAME[role]), 'role', role))
 const usedLine = (count: number): string => count === 0 ? 'No bots yet' : `Used by ${plural(count, 'bot')}`
 const tile = (tool: Tool, className: string): HTMLElement => {
   const element = el('span', className, tool.icon ? svg(tool.icon) : tool.mono ?? '')
@@ -108,8 +99,7 @@ function cellOf(role: Role, tool: string): Cell {
   if (tool === 'read') return { kind: 'projects' }
   if (tool === 'edit') return { kind: 'locked', why: 'Edit projects and run commands is admin only.' }
   if (tool === 'terminal') return role === 'dev' ? { kind: 'pick', choices: ['allowed', 'off'] } : { kind: 'locked', why: 'Terminals are for Dev only.' }
-  if (tool === 'web') return { kind: 'pick', choices: ['allowed', 'ask', 'off'] }
-  return { kind: 'locked', why: NOT_YET }
+  return { kind: 'pick', choices: ['allowed', 'ask', 'off'] }
 }
 
 const opens = (spec: Cell): boolean => spec.kind === 'projects' || spec.kind === 'pick'
@@ -157,12 +147,12 @@ function matrix(): HTMLElement {
     name.dataset.role = role
     return name
   }))
-  const groups = GROUPS.flatMap(([label, tools]) => [el('div', 'ta-group-label', label), ...tools.map(tool => {
+  const rows = groups().flatMap(([label, tools]) => [el('div', 'ta-group-label', label), ...tools.map(tool => {
     const row = el('div', 'ta-grid ta-row', el('span', 'ta-tool', tile(tool, 'ta-tile'), toolText(tool)), ...roles.map(role => el('span', 'ta-cell', ...(status === 'ready' ? [cellElement(role, tool)] : []))))
     row.dataset.tool = tool.id
     return row
   })])
-  return busy(el('div', 'ta-card ta-matrix', head, ...groups, el('div', 'ta-foot', 'Changes apply from each bot’s next message. A bot that loses a tool shows it off, with the reason, on its settings page.')))
+  return busy(el('div', 'ta-card ta-matrix', head, ...rows, el('div', 'ta-foot', 'Changes apply from each bot’s next message. A bot that loses a tool shows it off, with the reason, on its settings page.')))
 }
 
 function busy(card: HTMLElement): HTMLElement {
@@ -186,7 +176,7 @@ function phoneMatrix(): HTMLElement[] {
   }))
   picker.setAttribute('role', 'group')
   picker.setAttribute('aria-label', 'Role')
-  const rows = TOOLS.map(tool => {
+  const rows = allTools().map(tool => {
     if (status !== 'ready') return el('div', 'ta-prow', tile(tool, 'ta-tile'), el('span', 'ta-prow-name', tool.name))
     const desk = cellElement(phoneRole, tool)
     const tappable = opens(cellOf(phoneRole, tool.id))
@@ -206,44 +196,119 @@ function phoneChip(role: Role, tool: Tool, desk: HTMLElement): HTMLElement {
   return granted.length === 0 ? chip('span', 'off', 'None') : chip('span', 'allowed', granted.map(projectName).join(', '), 'folder-icon')
 }
 
-function connectorCard(name: string): HTMLElement {
-  const more = button('ta-more', () => {}, svg('more-icon'))
-  more.disabled = true
-  more.title = NOT_YET
-  more.setAttribute('aria-label', `${name} options`)
-  const connect = button('ta-connect', () => {}, 'Connect')
-  connect.disabled = true
-  connect.title = NOT_YET
-  return el('div', 'ta-connector',
-    el('div', 'ta-connector-top', el('span', 'ta-connector-tile', svg(CONNECTOR_ICON)), el('span', 'ta-connector-text', el('strong', 'ta-connector-name', name), el('span', 'ta-connector-what', 'Not connected')), more),
-    el('span', 'ta-status', el('i', ''), 'Not connected'),
-    el('div', 'ta-allowed', el('span', '', 'Allowed for')),
-    el('div', 'ta-connector-foot', el('span', 'ta-used', 'No bots yet'), connect))
+function connectorCard(card: ConnectorCard): HTMLElement {
+  const more = button('ta-more', () => openCardMenu(more, cardActions(card)), svg('more-icon'))
+  more.disabled = card.status === 'not-connected'
+  more.setAttribute('aria-label', `${card.name} options`)
+  more.setAttribute('aria-haspopup', 'menu')
+  const tile = el('span', 'ta-connector-tile', svg(CONNECTOR_ICON))
+  tile.style.setProperty('--tone', `var(--tone-${card.tone})`)
+  const chip = el(card.status === 'signed-out' ? 'button' : 'span', 'ta-status', el('i', ''), card.status === 'connected' ? `${STATUS_LINE.connected} ${card.as ?? ''}`.trim() : STATUS_LINE[card.status])
+  chip.dataset.status = card.status
+  if (card.status === 'signed-out') Object.assign(chip, { type: 'button', onclick: () => openSignedOutDialog(card, () => startConnect(card)) })
+  const count = card.bots.length
+  const used = count === 0 ? 'No bots yet' : card.status === 'signed-out' ? `${plural(count, 'bot')} can’t ${card.id === 'drive' ? 'read' : 'use'} ${shortName(card.name)}` : usedLine(count)
+  const action = card.status === 'connected' ? [] : [button('ta-connect', () => startConnect(card), card.status === 'signed-out' ? 'Sign in' : 'Connect')]
+  const element = el('div', 'ta-connector',
+    el('div', 'ta-connector-top', tile, el('span', 'ta-connector-text', el('strong', 'ta-connector-name', card.name), el('span', 'ta-connector-what', card.what || 'Not connected')), more),
+    chip,
+    el('div', 'ta-allowed', el('span', '', 'Allowed for'), ...roleChips(rolesWith(card.rows.map(row => row.row)))),
+    el('div', 'ta-connector-foot', el('span', 'ta-spirits', ...card.bots.slice(0, 3).map(bot => el('span', '', spirit(bot.look, 24)))), el('span', 'ta-used', used), ...action))
+  element.dataset.connector = card.id
+  element.dataset.status = card.status
+  return element
+}
+
+function cardActions(card: ConnectorCard): HTMLButtonElement[] {
+  return [button('', () => startConnect(card), 'Sign in again'), button('', () => confirmDisconnect(card), 'Disconnect')]
+}
+
+function openCardMenu(anchor: HTMLElement, items: HTMLElement[]): void {
+  closeCardMenu()
+  const menu = el('div', 'popover ta-card-menu', ...(items.length > 0 ? items : [el('span', 'ta-picker-empty', 'Every connector is connected.')]))
+  menu.setAttribute('role', 'menu')
+  for (const item of items) {
+    item.classList.add('row')
+    item.setAttribute('role', 'menuitem')
+    item.addEventListener('click', closeCardMenu)
+  }
+  menu.addEventListener('keydown', (event) => { if (event.key === 'Escape') { closeCardMenu(); anchor.focus() } })
+  anchor.parentElement!.append(menu)
+  anchor.setAttribute('aria-expanded', 'true')
+  items[0]?.focus()
+}
+
+function closeCardMenu(): void {
+  section().querySelector('.ta-card-menu')?.remove()
+  section().querySelector('[aria-haspopup="menu"][aria-expanded="true"]:is(.ta-more, .ta-add)')?.setAttribute('aria-expanded', 'false')
+}
+
+function startConnect(card: ConnectorCard): void {
+  if (card.id === 'clickup') dispatchEvent(new CustomEvent('quiet:show', { detail: 'marketplace' }))
+  else openConnectDialog(card, () => void load())
+}
+
+function confirmDisconnect(card: ConnectorCard): void {
+  const github = card.id === 'github' ? ' Delete the token on GitHub too: Settings → Developer settings → Fine-grained tokens.' : ''
+  const bots = card.bots.flatMap(entry => feed.filter(bot => bot.id === entry.id))
+  ask({ id: card.id, name: card.name, tone: card.tone, icon: CONNECTOR_ICON }, `Disconnect ${card.name}?`, `Bots that use it lose it from their next message.${github}`, bots, 'Disconnect', null, () => void disconnect(card))
+}
+
+async function disconnect(card: ConnectorCard): Promise<void> {
+  const result = await deleteJson(`/api/connectors/${encodeURIComponent(card.id)}`)
+  if (!result.ok) dispatchEvent(new CustomEvent('quiet:toast', { detail: errorText(result) }))
+  await load()
+}
+
+function mcpRow(server: McpServer, index: number): HTMLElement {
+  const tool = serverTool(server, index)
+  const failing = server.lastError !== null
+  const row = button('ta-mcp-row', () => failing ? openFailingDialog(server, tileOf(tool), failingRole(tool.id), () => void load()) : openServerDialog(server, tileOf(tool), () => void load()),
+    tile(tool, 'ta-tile'),
+    el('span', 'ta-tool-text', el('span', 'ta-mcp-name', server.name), el('span', 'ta-mcp-tools', toolsSummary(server.tools))),
+    el('code', '', server.line),
+    marked(el('span', 'ta-status', el('i', ''), server.status), 'status', failing ? 'failing' : 'running'),
+    el('span', 'ta-rchips', ...roleChips(rolesWith([tool.id]))))
+  row.dataset.server = server.id
+  return row
+}
+
+const tileOf = (tool: Tool) => ({ tone: tool.tone, mono: tool.mono ?? '' })
+const failingRole = (row: string): string => {
+  const first = rolesWith([row])[0]
+  return first === undefined ? 'Bots' : ROLE_NAME[first]
 }
 
 function mcpSection(): HTMLElement {
-  return el('div', 'ta-mcp', el('strong', '', 'MCP servers'), el('p', 'ta-mcp-empty', 'No MCP servers yet.'))
+  return el('div', 'ta-mcp', el('strong', '', 'MCP servers'), servers.length === 0 ? el('p', 'ta-mcp-empty', 'No MCP servers yet.') : el('div', 'ta-card ta-mcp-table', ...servers.map(mcpRow)))
 }
 
-function connectors(): HTMLElement[] {
+function connectorsTab(): HTMLElement[] {
   const browse = button('ta-browse', () => dispatchEvent(new CustomEvent('quiet:show', { detail: 'marketplace' })), svg('store-icon'), el('span', 'ta-browse-name', 'Browse marketplace'), el('span', 'ta-browse-desc', 'More connectors and MCP servers, ready to add.'))
-  return [el('div', 'ta-connectors', ...CONNECTORS.map(connectorCard), browse), mcpSection()]
+  return [el('div', 'ta-connectors', ...connectors.map(connectorCard), browse), mcpSection()]
 }
 
 function head(): HTMLElement {
-  const add = (id: string, iconId: string, label: string): HTMLButtonElement => {
-    const element = button('ta-add', () => {}, svg(iconId), label)
+  const add = (id: string, iconId: string, label: string, run: (self: HTMLButtonElement) => void): HTMLButtonElement => {
+    const element = button('ta-add', () => run(element), svg(iconId), label)
     element.id = id
-    element.disabled = true
-    element.title = NOT_YET
+    element.disabled = status !== 'ready'
     return element
   }
-  return el('div', 'ta-top', el('h1', '', 'Tools and access'), add('ta-add-connector', 'link-icon', 'Add connector'), add('ta-add-mcp', 'plus-icon', 'Add MCP server'))
+  const chooser = add('ta-add-connector', 'link-icon', 'Add connector', (self) => openCardMenu(self, connectors.filter(card => card.status === 'not-connected').map(card => {
+    const face = el('span', 'ta-tile', svg(CONNECTOR_ICON))
+    face.style.setProperty('--tone', `var(--tone-${card.tone})`)
+    return button('', () => startConnect(card), face, card.name)
+  })))
+  chooser.setAttribute('aria-haspopup', 'menu')
+  return el('div', 'ta-top', el('h1', '', 'Tools and access'), chooser, add('ta-add-mcp', 'plus-icon', 'Add MCP server', () => openServerDialog(null, { tone: 'lilac', mono: '+' }, () => void load())))
 }
 
 function tabs(): HTMLElement {
+  const counts: Record<Tab, number | null> = { role: null, connectors: connectors.length, mcp: servers.length }
   const list = el('div', 'ta-tabs', ...([['role', 'By role'], ['connectors', 'Connectors'], ['mcp', 'MCP servers']] as Array<[Tab, string]>).map(([id, label]) => {
-    const element = button('', () => { tab = id; closeMenu(false); render() }, label)
+    const count = status === 'ready' ? counts[id] : null
+    const element = button('', () => { tab = id; closeMenu(false); render() }, label, ...(count === null ? [] : [' ', el('span', '', String(count))]))
     element.setAttribute('role', 'tab')
     element.setAttribute('aria-selected', String(id === tab))
     return element
@@ -254,7 +319,7 @@ function tabs(): HTMLElement {
 }
 
 function render(): void {
-  const body = tab === 'role' ? (status === 'failed' ? [failure()] : phone.matches ? phoneMatrix() : [matrix()]) : tab === 'connectors' ? connectors() : [mcpSection()]
+  const body = status === 'failed' ? [failure()] : tab === 'role' ? (phone.matches ? phoneMatrix() : [matrix()]) : tab === 'connectors' ? connectorsTab() : [mcpSection()]
   page().replaceChildren(head(), tabs(), ...body)
   page().dataset.tab = tab
   markFooter()
@@ -288,10 +353,12 @@ function menuKeys(menu: HTMLElement): void {
 function choiceMenu(at: Open, choices: Access[]): HTMLElement {
   const current = accessOf(at.role, at.tool)
   const role = ROLE_NAME[at.role]
-  const desc: Record<Access, string> = { allowed: 'Bots can use it without asking.', ask: 'The person approves each use in the chat.', off: `${role} bots can’t use it.` }
+  const allowed = at.tool === 'slack-post' ? 'Posting always asks first.' : at.tool === 'clickup' || at.tool === 'github' ? 'Bots read without asking. Writing still asks.' : 'Bots can use it without asking.'
+  const desc: Record<Access, string> = { allowed, ask: 'The person approves each use in the chat.', off: `${role} bots can’t use it.` }
   const items = choices.map(access => {
     const item = button('ta-choice', () => void pick(at, access), el('span', 'ta-choice-tile', svg(STATE[access].icon)), el('span', 'ta-choice-text', el('span', 'ta-menu-label', STATE[access].label), el('span', 'ta-menu-desc', desc[access])), el('span', 'ta-choice-check', ...(access === current ? [svg('check-icon')] : [])))
     item.dataset.state = access
+    item.disabled = at.tool === 'slack-post' && access === 'allowed'
     item.setAttribute('role', 'menuitemradio')
     item.setAttribute('aria-checked', String(access === current))
     return item
@@ -427,7 +494,10 @@ async function pick(at: Open, access: Access): Promise<void> {
   const using = affected(at.role, at.tool)
   if (access === 'off' && using.length > 0) {
     const tool = toolOf(at.tool)
-    ask(tool, `Turn off ${tool.name} for ${ROLE_NAME[at.role]}?`, 'These bots lose it from their next message. Their chats keep working without it.', using, 'Turn off', at, () => void save(at, access, before))
+    const [title, text] = at.tool === 'slack-post'
+      ? [`Turn off Slack posting for ${ROLE_NAME[at.role]}?`, 'These bots stop posting from their next message. They can still read Slack.']
+      : [`Turn off ${tool.name} for ${ROLE_NAME[at.role]}?`, 'These bots lose it from their next message. Their chats keep working without it.']
+    ask(tool, title, text, using, 'Turn off', at, () => void save(at, access, before))
     return
   }
   await save(at, access, before)
@@ -439,17 +509,17 @@ function confirmTerminal(at: Open, run: () => void): void {
   ask(toolOf('terminal'), 'Turn on terminals for Dev?', 'A Dev terminal can read everything on this machine, including other people’s chats, saved secrets and the API token.', [], 'Turn on', at, run)
 }
 
-function ask(tool: Tool, title: string, text: string, bots: PickerBot[], go: string, at: Open, run: () => void): void {
+function ask(tool: Tool, title: string, text: string, bots: PickerBot[], go: string, at: Open | null, run: () => void): void {
   const dialog = $<HTMLDialogElement>('ta-confirm')
   const face = dialog.querySelector<HTMLElement>('.ta-confirm-tile')!
   face.replaceChildren(tool.icon ? svg(tool.icon) : tool.mono ?? '')
   face.style.setProperty('--tone', `var(--tone-${tool.tone})`)
   $('ta-confirm-head').textContent = title
   $('ta-confirm-body').textContent = text
-  dialog.querySelector('.cfg-confirm-list')!.replaceChildren(...bots.map(bot => el('div', 'cfg-confirm-row', spirit(bot.look, 26), el('span', '', bot.name), el('span', 'cfg-confirm-owner', OWNER[bot.kind] ?? 'Preset'))))
+  dialog.querySelector('.cfg-confirm-list')!.replaceChildren(...bots.map(bot => el('div', 'cfg-confirm-row', spirit(bot.look, 26), el('span', '', bot.name), el('span', 'cfg-confirm-owner', ownerLabel(bot)))))
   $('ta-confirm-go').textContent = go
   confirmed = run
-  dialog.dataset.cell = `${at.role}:${at.tool}`
+  dialog.dataset.cell = at === null ? '' : `${at.role}:${at.tool}`
   dialog.showModal()
   $('ta-confirm-cancel').focus()
 }
@@ -467,16 +537,42 @@ async function load(): Promise<void> {
   const mine = ++loading
   status = 'loading'
   render()
-  const [policy_, bots_, projects_] = await Promise.all([writes.then(() => getJson('/api/policy')), getJson('/api/bots'), getJson('/api/projects')])
+  const [policy_, bots_, projects_, connectors_, servers_] = await Promise.all([writes.then(() => getJson('/api/policy')), getJson('/api/bots'), getJson('/api/projects'), getJson('/api/connectors'), getJson('/api/mcp')])
+  if (mine !== loading) return
+  if (seesEveryone(await me())) names = await people()
   if (mine !== loading) return
   const bots = bots_.ok ? readFeed(bots_.data) : null
-  if (hasPolicy(policy_) && bots !== null && projects_.ok) {
+  if (hasPolicy(policy_) && bots !== null && projects_.ok && connectors_.ok && servers_.ok) {
     policy = readRecord(policy_.data.policy)
     feed = bots.bots
     projects = readProjectList(projects_.data)
+    connectors = readArray(connectors_.data.connectors).map(readConnector)
+    servers = readArray(servers_.data.servers).map(readServer)
     status = 'ready'
   } else status = 'failed'
   render()
+  if (status === 'ready') showNewFailure()
+}
+
+const text = (value: unknown): string => typeof value === 'string' ? value : ''
+const readConnector = (raw: JsonRecord): ConnectorCard => ({
+  id: text(raw.id), name: text(raw.name), tone: text(raw.tone) || 'paper',
+  status: raw.status === 'connected' || raw.status === 'signed-out' ? raw.status : 'not-connected',
+  as: typeof raw.as === 'string' ? raw.as : null, what: text(raw.what), failedAt: readNumber(raw.failedAt),
+  rows: readArray(raw.rows).map(row => ({ row: text(row.row), access: readRecord(row.access) })),
+  bots: readArray(raw.bots).map(bot => ({ id: text(bot.id), look: { kind: text(readRecord(bot.look).kind) || 'mochi', palette: text(readRecord(bot.look).palette) || 'paper' } })),
+})
+const readServer = (raw: JsonRecord): McpServer => ({
+  id: text(raw.id), name: text(raw.name), line: text(raw.line), tools: readArray(raw.tools).map(tool => text(tool.name)),
+  lastOk: readNumber(raw.lastOk), lastError: typeof raw.lastError === 'string' ? raw.lastError : null, status: text(raw.status),
+})
+const seenKey = (card: ConnectorCard): string => `skd.ta.signedOut.${card.id}`
+
+function showNewFailure(): void {
+  const fresh = connectors.find(card => card.status === 'signed-out' && card.failedAt !== null && stored(seenKey(card)) !== String(card.failedAt))
+  if (fresh === undefined) return
+  store(seenKey(fresh), String(fresh.failedAt))
+  openSignedOutDialog(fresh, () => startConnect(fresh))
 }
 
 export function initToolsAccess(): void {
@@ -496,6 +592,7 @@ export function initToolsAccess(): void {
     queueMicrotask(() => void load())
   })
   document.addEventListener('pointerdown', (event) => {
+    if (!(event.target as Element).closest('.ta-card-menu, .ta-more, .ta-add')) closeCardMenu()
     if (open === null) return
     const target = event.target as Element
     if (!target.closest('.ta-menu, #ta-sheet') && target.closest('[data-cell]') !== cellNode(open)) closeMenu(false)
