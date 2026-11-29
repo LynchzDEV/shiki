@@ -208,6 +208,27 @@ describe('answering approvals', () => {
     expect(fake.calls).toEqual([])
   })
 
+  test('the CLI token answers the first admin’s requests and finds them in attention; a member’s request is neither listed nor answerable', async () => {
+    const fake = fakes()
+    const team = await teamApp({ apps: fake.apps })
+    await slackReady()
+    await setAccess('biz', 'slack-post', 'ask')
+    const openFor = async (cookie: string) => {
+      const chat = await startChat(team, cookie)
+      const { approval } = await body(await team.call('POST', '/api/apps/call', { bearer: turnToken(chat.id, team.bearer), body: post() }))
+      return { chat, approval }
+    }
+    const aikos = await openFor(await team.signIn('aiko@kumo.co', 'long-password-1'))
+    const mais = await openFor(await team.signIn('mai@kumo.co', 'long-password-2'))
+    const keys = ((await body(await team.call('GET', '/api/attention', { bearer: team.bearer }))).items as Array<{ key: string; detail: string }>)
+    expect(keys).toContainEqual(expect.objectContaining({ key: `approval:${aikos.chat.id}:${aikos.approval.id}`, detail: 'Acme is at 38 seats' }))
+    const refused = await team.call('POST', `/api/apps/approvals/${mais.approval.id}`, { bearer: team.bearer, body: { decision: 'post' } })
+    expect(refused.status).toBe(404)
+    expect(keys.map(item => item.key)).not.toContain(`approval:${mais.chat.id}:${mais.approval.id}`)
+    expect(await body(await team.call('POST', `/api/apps/approvals/${aikos.approval.id}`, { bearer: team.bearer, body: { decision: 'post' } }))).toEqual({ state: 'posted', result: POSTED })
+    expect(fake.calls).toHaveLength(1)
+  })
+
   test('Post runs the action once with the edited text, and the bridge reads the outcome', async () => {
     const { answer, outcome, fake, team, aiko, chat, approval } = await opened()
     const response = await answer({ decision: 'post', text: 'Edited' })
