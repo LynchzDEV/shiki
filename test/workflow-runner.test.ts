@@ -70,6 +70,10 @@ async function until(id: string, predicate: (run: WorkflowRun) => boolean) {
   for (let i = 0; i < 200; i++) { const run = runner.get(id)!; if (predicate(run)) return run; await Bun.sleep(20) }
   throw new Error('Run never reached the expected state')
 }
+async function savedUntil(id: string, predicate: (run: WorkflowRun) => boolean) {
+  for (let i = 0; i < 200; i++) { if (predicate(await saved(id))) return; await Bun.sleep(20) }
+  throw new Error('The saved run never reached the expected state')
+}
 
 test('default workflow skips the arena when the architect is confident, with pinned policy and no mandatory commits', async () => {
   await build()
@@ -1657,7 +1661,7 @@ test('after a restart with one path waiting at the join and one working, both re
   await homeConfig()
   const store = await build(overlapping)
   const started = await runner.start({ cwd: repo, request: 'Write both files', label: 'fork', graph: forked({ b: { instructions: 'Write B SLOW' } }) }, { startedByUser: true })
-  await until(started.id, run => run.tokens.some(token => token.state === 'waiting') && run.tokens.some(token => token.state === 'working'))
+  await savedUntil(started.id, run => run.tokens.some(token => token.state === 'waiting') && run.tokens.some(token => token.state === 'working'))
   runner = createWorkflowRunner({ manager, resolver: overlapping, store, base: dir, requireApproval: async () => false })
   await runner.recover()
   const done = await finished(started.id)
