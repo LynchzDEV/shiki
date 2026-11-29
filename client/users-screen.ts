@@ -1,6 +1,7 @@
 import { icon, tag } from './bot-picker'
-import { ROLES, ROLE_NAME, firstName, forgetPeople, initials, me, type Me, type Role } from './people'
-import { readViewer } from './viewer'
+import { firstName, initials } from './names'
+import { ROLES, forgetPeople, me, type Me } from './people'
+import { ROLE_LABELS, readViewer, type Role } from './viewer'
 import { getJson, postJson, putJson, readArray, readRecord, type ApiResult, type JsonRecord } from './shared'
 import { createUndoToast, type UndoToast } from './undo-toast'
 
@@ -121,7 +122,7 @@ function rowElement(user: User, now: number): HTMLElement {
   if (user.pending !== null) who.append(tag('span', 'users-note users-pending', user.pending))
   const note = noteOf(user)
   if (note !== '') who.append(tag('span', 'users-note', note))
-  who.append(tag('span', 'users-sub', `${ROLE_NAME[user.role]} · ${user.email} · ${lastSeen(user.lastActive, now)}`))
+  who.append(tag('span', 'users-sub', `${ROLE_LABELS[user.role]} · ${user.email} · ${lastSeen(user.lastActive, now)}`))
   const person = tag('span', 'users-person')
   person.append(ini, who)
   const chip = tag('button', 'users-role')
@@ -131,8 +132,8 @@ function rowElement(user: User, now: number): HTMLElement {
   chip.disabled = locks.role !== null
   chip.setAttribute('aria-haspopup', 'menu')
   chip.setAttribute('aria-expanded', 'false')
-  chip.setAttribute('aria-label', `Role: ${ROLE_NAME[user.role]}. ${locks.role ?? 'Change role'}`)
-  chip.append(ROLE_NAME[user.role])
+  chip.setAttribute('aria-label', `Role: ${ROLE_LABELS[user.role]}. ${locks.role ?? 'Change role'}`)
+  chip.append(ROLE_LABELS[user.role])
   chip.insertAdjacentHTML('beforeend', icon('chevron-icon'))
   chip.onclick = () => { if (menu?.opener === chip) closeMenu(true); else openRoleMenu(user, chip) }
   const actions = tag('span', 'users-actions')
@@ -248,7 +249,7 @@ function menuKeys(element: HTMLElement, selector: string): void {
 function impactNote(note: HTMLElement, user: User, to: Role, data: JsonRecord): void {
   const stops = readArray(data.stops).map(stop => ({ name: String(stop.name ?? ''), preset: typeof stop.preset === 'string' ? stop.preset : null }))
   const chats = typeof data.chats === 'number' ? data.chats : 0
-  note.replaceChildren(`Moving ${firstName(user.name)} to ${ROLE_NAME[to]}: `)
+  note.replaceChildren(`Moving ${firstName(user.name)} to ${ROLE_LABELS[to]}: `)
   if (stops.length === 0) note.append('no bots stop working.')
   else {
     stops.forEach((stop, index) => {
@@ -289,7 +290,7 @@ function openRoleMenu(user: User, opener: HTMLElement): void {
     item.type = 'button'
     item.setAttribute('role', 'menuitemradio')
     item.setAttribute('aria-checked', String(role === user.role))
-    item.append(tag('span', 'users-menu-label', ROLE_NAME[role]))
+    item.append(tag('span', 'users-menu-label', ROLE_LABELS[role]))
     const check = tag('span', 'users-menu-check')
     if (role === user.role) check.innerHTML = icon('check-icon')
     item.append(check, tag('span', 'users-menu-desc', ROLE_ALLOWS[role]))
@@ -369,7 +370,7 @@ async function pickRole(user: User, to: Role): Promise<void> {
     return
   }
   chipOf(user)?.focus()
-  undo?.show(`${user.name} is now ${ROLE_NAME[to]}.`, () => void setRole({ ...user, role: to }, user.role))
+  undo?.show(`${user.name} is now ${ROLE_LABELS[to]}.`, () => void setRole({ ...user, role: to }, user.role))
 }
 
 function field(label: string, input: HTMLInputElement, help = ''): HTMLLabelElement {
@@ -494,7 +495,7 @@ async function addUser(): Promise<void> {
   seg.setAttribute('role', 'group')
   seg.setAttribute('aria-label', 'Role')
   const segButtons = ROLES.map(value => {
-    const element = tag('button', '', ROLE_NAME[value])
+    const element = tag('button', '', ROLE_LABELS[value])
     element.type = 'button'
     element.onclick = () => { role = value; check() }
     return element

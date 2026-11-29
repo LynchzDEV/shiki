@@ -1,3 +1,4 @@
+import { firstName } from './names'
 import './spirit'
 
 const UNAVAILABLE = 'Sign-in isn’t available right now. Ask your admin to check Shikidan.'
@@ -13,7 +14,6 @@ type Banner = { tone: 'red' | 'plain'; icon: 'alert-icon' | 'history-icon'; text
 type SpiritState = 'idle' | 'thinking' | 'blocked' | 'sleep' | 'happy'
 
 const red = (text: string): Banner => ({ tone: 'red', icon: 'alert-icon', text })
-const firstName = (name: string): string => name.trim().split(/\s+/)[0] ?? name
 
 export function startSignIn(main: HTMLElement): void {
   const form = main.querySelector<HTMLFormElement>('.si-card')!

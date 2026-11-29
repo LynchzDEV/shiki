@@ -12,7 +12,8 @@ import { isBadApple, playBadApple } from './badapple'
 import { askCardBot, askGroups, runningAsk, type AskTurnView } from './ask-groups'
 import { askCard, askerRow, type AskCardActions } from './bot-asks'
 import { isAdmin } from './viewer'
-import { UNKNOWN_PERSON, firstName, me, people, seesEveryone, type Me, type Person } from './people'
+import { firstName } from './names'
+import { UNKNOWN_PERSON, me, people, seesEveryone, type Me, type Person } from './people'
 
 const $ = (id: string): HTMLElement => document.getElementById(id) as HTMLElement
 const RUNNING_POLL_MS = 700

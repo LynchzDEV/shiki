@@ -2,9 +2,7 @@ import { LEGACY_STORAGE_COPY } from './legacy-storage'
 import { SYMBOLS } from './symbols'
 
 export type SignInBanner = 'none' | 'ended' | 'unavailable'
-export type SignInProps = { banner: SignInBanner; listen: string }
-
-const escapeAttribute = (value: string): string => value.replaceAll('&', '&amp;').replaceAll('"', '&quot;').replaceAll('<', '&lt;')
+export type SignInProps = { banner: SignInBanner }
 
 export function SignInPage(props: SignInProps): string {
   return `<!doctype html>
@@ -23,7 +21,7 @@ export function SignInPage(props: SignInProps): string {
 </head>
 <body>
 ${SYMBOLS}
-  <main id="sign-in" class="si" data-banner="${props.banner}" data-listen="${escapeAttribute(props.listen)}">
+  <main id="sign-in" class="si" data-banner="${props.banner}">
     <div class="si-logo" role="img" aria-label="Shikidan"></div>
     <form class="si-card" method="post" novalidate>
       <span class="si-spirit" aria-hidden="true"><shiki-spirit kind="mochi" palette="sakura" size="76" track="1" shy="1" listen="down" label="Shikidan spirit"></shiki-spirit></span>

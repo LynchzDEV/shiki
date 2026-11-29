@@ -1,5 +1,7 @@
 import type { HistoryItem } from './chat-view'
-import { ROLE_NAME, UNKNOWN_PERSON, initials, type Me, type Person } from './people'
+import { initials } from './names'
+import { UNKNOWN_PERSON, type Me, type Person } from './people'
+import { ROLE_LABELS } from './viewer'
 import { rosterRows, shortTime, type BotLook, type RosterBot, type TerminalItem } from './roster'
 
 export type Scope = 'mine' | 'everyone'
@@ -82,7 +84,7 @@ function groupElement(group: PersonGroup, expanded: boolean, open: boolean, acti
   const ini = tag('span', 'sb-person-ini', initials(group.person.name))
   ini.dataset.role = role
   const who = tag('span', 'sb-person-who')
-  const chip = tag('span', 'sb-person-role', group.person.removed ? 'Removed' : ROLE_NAME[group.person.role])
+  const chip = tag('span', 'sb-person-role', group.person.removed ? 'Removed' : ROLE_LABELS[group.person.role])
   chip.dataset.role = role
   who.append(tag('strong', 'sb-person-name', group.you ? 'You' : group.person.name), chip)
   head.append(ini, who)

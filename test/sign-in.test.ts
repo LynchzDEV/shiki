@@ -11,14 +11,13 @@ test('sign-in page (own process)', () => {
   expect(run.exitCode).toBe(0)
 }, 120000)
 
-test('the sign-in page loads its own script and the shared stylesheet, and escapes the listen address', () => {
-  const page = SignInPage({ banner: 'none', listen: '127.0.0.1:7777"><script>' })
+test('the sign-in page loads its own script and the shared stylesheet', () => {
+  const page = SignInPage({ banner: 'none' })
   expect(page).toContain('<script src="/js/sign-in.js" type="module" defer></script>')
   expect(page).toContain('<link rel="stylesheet" href="/quiet.css">')
-  expect(page).toContain('data-listen="127.0.0.1:7777&quot;>&lt;script>"')
   expect(page).not.toContain('/js/shell.js')
 })
 
 test('the sign-in form posts, so a submit before the script runs never puts the password in the address', () => {
-  expect(SignInPage({ banner: 'none', listen: '127.0.0.1:7777' })).toContain('<form class="si-card" method="post" novalidate>')
+  expect(SignInPage({ banner: 'none' })).toContain('<form class="si-card" method="post" novalidate>')
 })

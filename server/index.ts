@@ -146,8 +146,7 @@ function page(markup: string): Response {
 }
 
 function signInPage(banner: SignInBanner): Response {
-  const target = listenTarget()
-  return page(SignInPage({ banner, listen: `${target.hostname}:${target.port}` }))
+  return page(SignInPage({ banner }))
 }
 
 async function appShellPage(principal: Principal): Promise<Response> {

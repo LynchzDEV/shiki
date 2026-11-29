@@ -38,7 +38,7 @@ function type(input: HTMLInputElement, value: string): void {
 }
 
 async function render(banner: SignInBanner = 'none'): Promise<void> {
-  const page = SignInPage({ banner, listen: '127.0.0.1:7777' })
+  const page = SignInPage({ banner })
   doc.body.innerHTML = page.slice(page.indexOf('<body>') + 6, page.indexOf('</body>'))
   startSignIn(doc.getElementById('sign-in')!)
   await flush()
