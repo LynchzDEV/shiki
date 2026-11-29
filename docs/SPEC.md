@@ -636,7 +636,7 @@ directory mode 0700, files mode 0600:
 | `connections/<id>.json` | `agent-connections.ts` | non-built-in AI connections |
 | `worker-claude/`, `worker-codex/` | `worker-profile.ts` | isolated profile for `glm`/`codex` headless jobs |
 | `chat-claude/` | `chat-profile.ts` | isolated profile for `glm`-engine chats (`CLAUDE_CONFIG_DIR`) |
-| `drops/` | `drops.ts` | copies of files dropped onto a terminal pane when the original can't be found |
+| `drops/` | `drops.ts` | copies of files dropped onto a terminal pane when the original can't be found; `drops/<person>/` holds files attached in chat |
 
 ## Routes
 
@@ -709,12 +709,30 @@ sets `resetUnconfirmed: true` (in memory) until a reset is confirmed.
 | POST | `/api/jobs/:id/reviewed` | — | `JobRecord` or `404` |
 | POST | `/api/jobs/:id/kill` | — | `{ok:true}` or `404` |
 
+### Chat drops
+
+`POST /api/chat/drops` takes any kind of file, for admins and members alike, and saves a copy in
+`drops/<person>/` (folder 0700, file 0600; the owner, the CLI token and solo mode use `drops/admin/`) under a cleaned name of at most
+200 bytes. On macOS an admin's non-image file is answered with the original's path when Spotlight finds
+exactly one match; members never get a path outside their folder. Limits:
+
+- Images: 3.75 MB, for everyone.
+- Admins: 100 MB a file, no total.
+- Members: 25 MB a file (`413 That file is over 25 MB.`) and 500 MB in their folder. An upload that
+  would pass 500 MB first deletes the person's oldest drops, by modified time, until it fits; the check,
+  the deletions and the write run one at a time per person.
+
+A chat turn's guard lets the chat owner's read tools into `drops/<owner>/` and nowhere else in `drops/`.
+A turn image whose file was deleted answers `404` on `/api/jobs/:id/images/:n`, and the chat shows the
+attachment's name with "No longer stored".
+
 ### Chat, history, terminals, secrets, roles, models, providers, quota, meta — **local** unless noted
 
 | Method | Path | Body | Response | Token? |
 |---|---|---|---|---|
 | GET | `/api/chat/home` | — | `ChatHomeStatus` | no |
 | PUT | `/api/chat/home` | `{path}` | `{ok, path}` or `400` | no |
+| POST | `/api/chat/drops` | multipart `{file, lastModified?}` | `{path}`, or `413` (see **Chat drops**) | no |
 | GET | `/api/projects` | — | `{projects}` each with `missing`, `bots`, `roles` | no |
 | GET | `/api/projects/repos` | — | `{home, repos: {name, path}[], truncated}` | no |
 | POST | `/api/projects` | `{name, description?, repos}` | `{project}` or `400` | no |
