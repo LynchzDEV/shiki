@@ -20,6 +20,7 @@ import type {
 import { createSdkMcpServer, tool } from '@anthropic-ai/claude-agent-sdk'
 import { z } from 'zod'
 import { APPS_SERVER, APP_TOOL_PREFIX, appsServer, preAllowedApps, runAppTool, type BridgeApps } from './apps-proxy'
+import { clip } from './fence'
 import { ASK_SERVER, ASK_TOOL, ASK_TOOL_NAME, ASK_TOOL_TIMEOUT_MS, askBotCall, askToolDescription, type BridgeAsk, type BridgeTools } from './ask-bot-tool'
 import { logEvent } from './log-events'
 import { decideTool, type ToolGuard } from './tool-guard'
@@ -197,8 +198,9 @@ function appWish(short: string, input: Record<string, unknown>): string {
   if (short.startsWith('clickup_')) return `read ClickUp ${text('task')}`
   if (short === 'github_read') return `read GitHub ${text('repo')}#${text('number')}`
   if (short.startsWith('github_')) return 'search GitHub'
-  const [server = short, tool = ''] = short.replace(/^m_/, '').split('__')
-  return `use ${server} · ${tool}`
+  const name = short.replace(/^m_/, '')
+  const split = name.indexOf('__')
+  return split < 0 ? `use ${name}` : `use ${name.slice(0, split)} · ${name.slice(split + 2)}`
 }
 
 export function permissionTitle(toolName: string, input: Record<string, unknown>, botName: string | null, offered?: string): string {
@@ -355,7 +357,7 @@ export async function runBridge(launch: BridgeLaunch, deps: BridgeDeps): Promise
   const ask = launch.ask
   const apps = launch.apps
   const askPerson = async (name: string, input: Record<string, unknown>): Promise<string | null> => {
-    const answer = await canUseTool(name, input, { signal: abortController.signal, toolUseID: '', requestId: crypto.randomUUID(), suppressAlwaysAllowRule: true })
+    const answer = await canUseTool(name, input, { signal: abortController.signal, toolUseID: '', requestId: crypto.randomUUID(), suppressAlwaysAllowRule: true, description: clip(JSON.stringify(input), 2000) })
     if (answer?.behavior === 'allow') return null
     return answer?.behavior === 'deny' ? answer.message : DENY_MESSAGES.declined
   }

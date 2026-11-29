@@ -630,7 +630,7 @@ describe('app tools', () => {
       const running = bridgeRun(baseLaunch({ prompt: 'fixture:app-ask', toolGuard: { ...guardOf({}), apps: { 'mcp__shiki_apps__drive_search': 'allow' } }, apps: { url, token: 'skt_t', key: 'bridge-key', test: false, tools: [search] } }), h, fakeQuery(FIXTURES))
       await answerFakeAsk(h, 'allow_once')
       expect(await running).toBe(0)
-      expect(byType(h, 'skd_permission_request')).toEqual([expect.objectContaining({ toolName: 'mcp__shiki_apps__drive_search', suppressAlways: true, input: { query: 'renewals' } })])
+      expect(byType(h, 'skd_permission_request')).toEqual([expect.objectContaining({ toolName: 'mcp__shiki_apps__drive_search', suppressAlways: true, input: { query: 'renewals' }, description: '{"query":"renewals"}' })])
       expect(hits).toEqual(['bridge-key drive_search'])
       expect(results(h)).toEqual([expect.objectContaining({ content: 'found it', is_error: false })])
     })

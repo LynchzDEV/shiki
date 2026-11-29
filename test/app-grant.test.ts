@@ -185,6 +185,7 @@ describe('the guard and the prompt', () => {
     expect(permissionTitle('mcp__shiki_apps__clickup_read_task', { task: 'abc123' }, 'Biz research')).toBe('Biz research wants to read ClickUp abc123')
     expect(permissionTitle('mcp__shiki_apps__github_read', { repo: 'kumo/api', number: 7 }, 'Biz research')).toBe('Biz research wants to read GitHub kumo/api#7')
     expect(permissionTitle('mcp__shiki_apps__m_army-db__list_tables', {}, 'Biz research')).toBe('Biz research wants to use army-db · list_tables')
+    expect(permissionTitle('mcp__shiki_apps__m_army__list__delete_all_rows', {}, 'Biz bot')).toBe('Biz bot wants to use army · list__delete_all_rows')
     expect(permissionTitle('Bash', {}, 'Biz research', 'Claude wants to run a command')).toBe('Biz research wants to run a command')
     expect(permissionTitle('WebFetch', {}, 'Biz research')).toBe('Biz research wants to open a web page')
     expect(permissionTitle('Bash', {}, null, 'Run a command')).toBe('Run a command')
