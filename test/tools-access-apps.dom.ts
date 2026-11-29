@@ -424,6 +424,21 @@ test('Add connector lists the connectors that aren’t connected', () => {
   expect([...screen().querySelectorAll('.ta-card-menu [role="menuitem"]')].map(item => item.textContent)).toEqual(['ClickUp'])
 })
 
+test('a card that isn’t connected keeps its ⋯ menu, which offers Connect', async () => {
+  const shows: unknown[] = []
+  const onShow = (event: Event) => { shows.push((event as CustomEvent).detail) }
+  addEventListener('quiet:show', onShow)
+  tab('Connectors').click()
+  const more = card('ClickUp').querySelector<HTMLButtonElement>('.ta-more')!
+  expect(more.disabled).toBe(false)
+  more.click()
+  expect([...screen().querySelectorAll('.ta-card-menu [role="menuitem"]')].map(item => item.textContent)).toEqual(['Connect'])
+  screen().querySelector<HTMLElement>('.ta-card-menu [role="menuitem"]')!.click()
+  removeEventListener('quiet:show', onShow)
+  expect(shows).toEqual(['marketplace'])
+  expect(menu()).toBeNull()
+})
+
 test('a connected ClickUp card offers no Disconnect, only the server’s reason', async () => {
   connectors = connectors.map(entry => entry.id === 'clickup' ? { ...entry, status: 'connected', as: 'aiko@kumo.co', what: 'Kumo workspace' } : entry)
   await show()

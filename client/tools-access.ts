@@ -199,7 +199,6 @@ function phoneChip(role: Role, tool: Tool, desk: HTMLElement): HTMLElement {
 
 function connectorCard(card: ConnectorCard): HTMLElement {
   const more = button('ta-more', () => openCardMenu(more, cardActions(card)), svg('more-icon'))
-  more.disabled = card.status === 'not-connected'
   more.setAttribute('aria-label', `${card.name} options`)
   more.setAttribute('aria-haspopup', 'menu')
   const tile = el('span', 'ta-connector-tile', svg(CONNECTOR_ICON))
@@ -221,6 +220,7 @@ function connectorCard(card: ConnectorCard): HTMLElement {
 }
 
 function cardActions(card: ConnectorCard): HTMLElement[] {
+  if (card.status === 'not-connected') return [button('', () => startConnect(card), 'Connect')]
   const refusal = disconnectRefusal(card.id)
   return [button('', () => startConnect(card), 'Sign in again'), refusal === null ? button('', () => confirmDisconnect(card), 'Disconnect') : el('p', 'ta-card-note', refusal)]
 }
