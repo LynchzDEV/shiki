@@ -761,7 +761,7 @@ export function jobsRoutes(manager: JobManager, resolver: EngineResolver, option
       const snapshot = isChat && chatUsesBridge(job.engine, 'chat') ? await liveSnapshot(chain, manager, readLogBytes) : null
       const assembled = await assembleThread(chain, (jobId) => (snapshot !== null && jobId === snapshot.live.jobId ? Promise.resolve(snapshot.log) : readRedactedLog(manager.logPath(jobId))))
       const heldApps = (jobId: string) => (manager.getJob(jobId)?.appGrant?.length ?? 0) > 0
-      const strictPreview = (jobId: string) => threadHead?.group !== undefined || heldApps(jobId)
+      const strictPreview = (jobId: string) => threadHead?.strictPreview === true || threadHead?.group !== undefined || heldApps(jobId)
       const messages = isChat ? assembled.map(message => message.role === 'assistant' ? { ...message, strictPreview: strictPreview(message.jobId) } : message) : assembled
       const group = isChat ? await threadGroup(threadHead, chain, { groups, bots, jobs: manager.listJobs(), people: groupPeople, name: async id => await firstNameOf(id) ?? id }) : null
       const pathSession = tree !== null && leaf !== null ? nearestSessionId(tree, leaf) : replySessionId(chain)

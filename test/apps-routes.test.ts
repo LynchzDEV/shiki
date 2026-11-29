@@ -383,6 +383,7 @@ describe('approvals in groups', () => {
     const scratch = await mkdtemp(join(tmpdir(), 'skd-apps-attention-'))
     const attention = createAttentionStore(join(scratch, 'attention.json'))
     const { fake, team, mai, ken, group, chatId, turn, approval, answer, waiting } = await groupApproval(attention)
+    expect(team.team.getJob(chatId)?.strictPreview).toBe(true)
     const key = `approval:${turn.id}:${approval.id}`
     const item = attention.list().find(entry => entry.key === key)!
     expect(item).toMatchObject({ kind: 'approval', command: `shiki apps approve ${approval.id}`, title: 'Biz research wants to: Post to #sales in Slack', chatId })

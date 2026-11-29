@@ -204,7 +204,7 @@ describe('turns that hold apps', () => {
     }
   }
 
-  test('store their grant on the job and get strict previews; a turn without apps does not', async () => {
+  test('store their grant on the job and mark the chat strict for good; a chat that never held apps is not', async () => {
     const team = await teamApp()
     await writeConnector('slack', { token: 'xoxb-test-token', team: 'Kumo', url: 'kumo.slack.com', as: '@shikidan', by: 'u-1', connectedAt: 1 })
     const store = createBotStore()
@@ -222,8 +222,20 @@ describe('turns that hold apps', () => {
     expect(JSON.stringify(held.job.appGrant)).not.toContain('inputSchema')
     expect(held.assistant.length).toBeGreaterThan(0)
     expect(held.assistant.every(message => message.strictPreview === true)).toBe(true)
+    expect(team.team.getJob(held.job.id)?.strictPreview).toBe(true)
+    await store.save({ ...bot([]), id: 'research', engine: 'claude', ownerId: 'u-1', roles: ['admin'] } as unknown as Bot)
+    const reply = await team.call('POST', `/api/jobs/${held.job.id}/reply`, { cookie: aiko, body: { message: 'and now?' } })
+    expect(reply.status).toBe(200)
+    const second = await settled(team, ((await reply.json()) as JobRecord).id)
+    expect(second.appGrant).toBeUndefined()
+    const thread = await (await team.call('GET', `/api/jobs/${held.job.id}/thread`, { cookie: aiko })).json() as { messages: Array<{ role: string; jobId: string; strictPreview?: boolean }> }
+    const later = thread.messages.filter(message => message.role === 'assistant' && message.jobId === second.id)
+    expect(later.length).toBeGreaterThan(0)
+    expect(later.every(message => message.strictPreview === true)).toBe(true)
+    expect(team.team.getJob(held.job.id)?.strictPreview).toBe(true)
     const plain = await chatWith('plain')
     expect(plain.job.appGrant).toBeUndefined()
+    expect(plain.job.strictPreview).toBeUndefined()
     expect(plain.assistant.length).toBeGreaterThan(0)
     expect(plain.assistant.every(message => message.strictPreview === false)).toBe(true)
   })

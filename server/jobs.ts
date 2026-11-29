@@ -28,7 +28,7 @@ import { appsKey, turnToken } from './turn-tokens'
 import { askableBots } from './bot-asks'
 import type { BridgeAsk } from './ask-bot-tool'
 import type { BridgeApps } from './apps-proxy'
-import { groupAsker, hiddenThread } from './threads'
+import { groupAsker, hiddenThread, threadRootOf } from './threads'
 import { createGroupStore, type Group, type GroupStore } from './groups'
 
 export const JOBS_FILE = 'jobs.jsonl'
@@ -108,6 +108,7 @@ export type JobRecord = {
   speaker?: string
   said?: GroupSaid
   appGrant?: GrantedUse[]
+  strictPreview?: true
   queueBots?: string[]
   groupAsk?: GroupAsk
   skipped?: string[]
@@ -798,6 +799,20 @@ export function createJobManager(options: JobManagerOptions = {}): JobManager {
     return bots.length === 0 ? undefined : { url: `http://127.0.0.1:${listenTarget().port}`, token: turnToken(id, await readApiToken()), bots }
   }
 
+  function strictChat(params: CreateJobParams, turn: BotTurn | null): boolean {
+    if (params.purpose !== 'chat') return false
+    const root = params.threadRoot === undefined ? undefined : jobs.get(params.threadRoot)
+    return (turn?.grant.tools.length ?? 0) > 0 || params.group !== undefined || root?.group !== undefined
+  }
+
+  async function markStrict(chatIds: Array<string | undefined>): Promise<void> {
+    for (const chatId of chatIds) {
+      const chat = chatId === undefined ? undefined : jobs.get(chatId)
+      const root = chat === undefined ? undefined : jobs.get(threadRootOf(chat)) ?? chat
+      if (root !== undefined && root.strictPreview !== true) await persist({ ...root, strictPreview: true })
+    }
+  }
+
   async function chatApps(params: CreateJobParams, id: string, turn: BotTurn | null): Promise<{ apps?: BridgeApps }> {
     if (params.purpose !== 'chat' || turn === null || turn.grant.tools.length === 0) return {}
     const root = params.threadRoot === undefined ? undefined : jobs.get(params.threadRoot)
@@ -1011,10 +1026,12 @@ export function createJobManager(options: JobManagerOptions = {}): JobManager {
       ...(params.branchFrom === undefined ? {} : { branchFrom: params.branchFrom }),
       ...chatRecordFields(params, chatContext.edit, turn?.web === true, role),
       ...(turn === null || turn.grant.tools.length === 0 ? {} : { appGrant: turn.grant.tools.map(({ name, app, action, kind, decision }) => ({ name, app, action, kind, decision })) }),
+      ...(params.threadRoot === undefined && strictChat(params, turn) ? { strictPreview: true as const } : {}),
       ...(params.workflowRunId ? { workflowRunId: params.workflowRunId, workflowNodeId: params.workflowNodeId, workflowAttempt: params.workflowAttempt } : {}),
     }
     sessionScans.set(id, '')
     await persist(record)
+    if (strictChat(params, turn)) await markStrict([params.threadRoot, askChatOf(params)])
     options.onJobStarted?.(record)
 
     void finalizeJob(id, proc, record).catch(() => settleFailed(id, record).catch(() => {}))
