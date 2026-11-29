@@ -203,8 +203,7 @@ export function usersRoutes(team: Team, deps: UsersDeps) {
       if (!isRole(role)) { set.status = 400; return { error: PICK_A_ROLE, field: 'role' } }
       if (params.id === firstAdmin()) { set.status = 409; return { error: OWNER_STAYS } }
       const actor = actorOf(principalOf(request))
-      const before = await team.plugin().get(params.id).catch(unsent)
-      if (before === UNSENT) return unconfirmed(set)
+      const before = await team.plugin().get(params.id)
       if (before?.role === role) return { user: before }
       await afterRoleChange(params.id, role)
       const user = await confirmed(() => team.plugin().setRole(params.id, role), async () => {

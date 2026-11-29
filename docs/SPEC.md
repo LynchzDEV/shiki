@@ -690,7 +690,8 @@ the new role's terminal rule. A change the plugin then refuses doesn't undo that
 again and starts their turns again, and a removal that was never sent keeps blocking sign-in (see
 below). A write the plugin may have applied without answering, or couldn't be
 sent because the plugin is down or hung, gets 503 `The change may still have gone through. Check the
-list.`. An unconfirmed removal keeps them in `users` with `removalUnconfirmed: true` (built from their
+list.`, except a role change the plugin couldn't answer `users.get` for: it was never sent, so it gets
+503 `Sign-in is unavailable.`. An unconfirmed removal keeps them in `users` with `removalUnconfirmed: true` (built from their
 `users-removed.json` entry if the plugin no longer lists them), and their sign-in gets the
 wrong-password answer and counts as a failed try whatever the password. The mark ends when a repeated
 `DELETE` is confirmed, which then removes their personal bots, or when a confirmed reset takes it back,

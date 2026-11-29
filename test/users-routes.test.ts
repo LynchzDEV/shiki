@@ -557,7 +557,7 @@ describe('removal and role changes end live access', () => {
       team.fake.hang(true)
       const answer = await team.call('PUT', '/api/users/u-3/role', { bearer: team.bearer, body: { role: 'biz' } })
       expect(answer.status).toBe(503)
-      expect(await answer.json()).toEqual({ error: 'The change may still have gone through. Check the list.' })
+      expect(await answer.json()).toEqual({ error: 'Sign-in is unavailable.' })
       expect(sent(team, 'users.role')).toBe(false)
       expect(await terminalIds(team)).toContain(terminal)
     } finally {
