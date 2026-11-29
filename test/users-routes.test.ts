@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, test } from 'bun:test'
-import { readFile } from 'node:fs/promises'
+import { readFile, stat, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 
 import { KILL_ESCALATION_MS, type JobRecord } from '../server/jobs'
@@ -627,6 +627,22 @@ describe('removal and role changes end live access', () => {
     expect((await usersOf(team)).users.find(user => user.id === 'u-2')?.resetUnconfirmed).toBe(true)
     expect((await team.call('POST', '/api/users/u-2/reset', { bearer: team.bearer, body: {} })).status).toBe(200)
     expect((await usersOf(team)).users.find(user => user.id === 'u-2')?.resetUnconfirmed).toBeUndefined()
+  })
+
+  test('a reset that cannot be confirmed is marked on disk, so a restart keeps it, until a confirmed reset or remove', async () => {
+    const team = await teamApp()
+    const file = join(team.dir, 'users-reset-unconfirmed.json')
+    loseAnswerAndRecheck(team, 'users.reset')
+    expect((await team.call('POST', '/api/users/u-2/reset', { bearer: team.bearer, body: {} })).status).toBe(503)
+    pluginBack(team, 'users.reset')
+    expect(JSON.parse(await readFile(file, 'utf8'))).toEqual(['u-2'])
+    expect((await stat(file)).mode & 0o777).toBe(0o600)
+    await writeFile(file, JSON.stringify(['u-2', 'u-5']))
+    const marked = (await usersOf(team)).users.filter(user => user.resetUnconfirmed === true).map(user => user.id)
+    expect(marked).toEqual(['u-2', 'u-5'])
+    expect((await team.call('POST', '/api/users/u-2/reset', { bearer: team.bearer, body: {} })).status).toBe(200)
+    expect((await team.call('DELETE', '/api/users/u-5', { bearer: team.bearer })).status).toBe(200)
+    expect(JSON.parse(await readFile(file, 'utf8'))).toEqual([])
   })
 
   test('a role change that cannot be confirmed still ends Dev terminals', async () => {

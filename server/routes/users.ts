@@ -12,7 +12,7 @@ import type { Team } from '../team'
 import type { TerminalRegistry } from '../terminals'
 import { threadRootOf } from '../threads'
 import { mayOpenTerminal, readPolicy } from '../tool-policy'
-import { confirmRemovedUser, forgetRemovedUser, readRemovedUsers, recordRemovedUser } from '../removed-users'
+import { clearResetUnconfirmed, confirmRemovedUser, forgetRemovedUser, markResetUnconfirmed, readRemovedUsers, readUnconfirmedResets, recordRemovedUser } from '../removed-users'
 import { PEOPLE_LOCKED, turnPrincipal } from '../turn-tokens'
 import { PLUGIN_FIRST, actorOf, writeFailure } from './auth'
 
@@ -35,7 +35,6 @@ const audit = (event: AuthEvent) => auditAuth(event).catch(error => console.erro
 export function usersRoutes(team: Team, deps: UsersDeps) {
   const firstAdmin = () => team.mode().firstAdmin
   const store = () => createBotStore()
-  const resetsUnconfirmed = new Set<string>()
 
   const chatRootsOf = (userId: string) => deps.manager.listJobs().filter(job =>
     job.purpose === 'chat' && threadRootOf(job) === job.id && !hiddenThread(job) && job.deletedAt === undefined && ownerOf(job, firstAdmin()) === userId)
@@ -80,6 +79,7 @@ export function usersRoutes(team: Team, deps: UsersDeps) {
 
   async function endEverythingOf(userId: string, actor: string): Promise<string[]> {
     await revokeAccessOf(userId, actor)
+    await clearResetUnconfirmed(userId, team.dir).catch((error: unknown) => console.error('Clearing a reset mark failed', error))
     const removedBots: string[] = []
     for (const bot of await personalBotsOf(userId).catch(() => [])) {
       try {
@@ -154,7 +154,7 @@ export function usersRoutes(team: Team, deps: UsersDeps) {
       return { error: PLUGIN_FIRST }
     })
     .get('/api/users', ({ set }) => guarded(set, async () => {
-      const [users, removed] = await Promise.all([team.plugin().list(), readRemovedUsers(team.dir)])
+      const [users, removed, resets] = await Promise.all([team.plugin().list(), readRemovedUsers(team.dir), readUnconfirmedResets(team.dir)])
       const active = team.sessions.lastActive()
       const listed = new Set(users.map(user => user.id))
       const row = (user: PublicUser) => ({
@@ -162,7 +162,7 @@ export function usersRoutes(team: Team, deps: UsersDeps) {
         chats: chatRootsOf(user.id).length,
         lastActive: active[user.id] ?? null,
         ...(removed[user.id]?.unconfirmed === true ? { removalUnconfirmed: true } : {}),
-        ...(resetsUnconfirmed.has(user.id) ? { resetUnconfirmed: true } : {}),
+        ...(resets.has(user.id) ? { resetUnconfirmed: true } : {}),
       })
       const pending = Object.entries(removed).filter(([id, entry]) => entry.unconfirmed === true && !listed.has(id))
       return {
@@ -228,11 +228,11 @@ export function usersRoutes(team: Team, deps: UsersDeps) {
       })().catch(unsent).catch(error => confirmIfRemoved(params.id, actor, error))
       if (answer !== UNSENT) await signOutEverywhere(params.id, 'reset', actor)
       if (answer === null || answer === UNSENT) {
-        resetsUnconfirmed.add(params.id)
+        await markResetUnconfirmed(params.id, team.dir).catch((error: unknown) => console.error('Marking a reset failed', error))
         return unconfirmed(set)
       }
       const { user, password } = answer
-      resetsUnconfirmed.delete(params.id)
+      await clearResetUnconfirmed(params.id, team.dir).catch((error: unknown) => console.error('Clearing a reset mark failed', error))
       await audit({ actor, action: 'user.reset', target: user.email, result: 'ok' })
       return typeof chosen === 'string' ? { user } : { user, password }
     }, { request, action: 'user.reset', target: params.id }))

@@ -233,6 +233,8 @@ Team mode files, all mode 0600 in the config folder:
   person's chats keep their name. It is written with `unconfirmed: true` before the plugin is asked,
   loses the flag once the removal is confirmed, and is taken back if the plugin refuses. When the
   plugin can't be reached, it holds the last name core saw for them, or their id until a retry.
+- `users-reset-unconfirmed.json`: `[userId]` of people whose reset wasn't confirmed (mode 0600), so the
+  mark survives a restart. A confirmed reset or removal takes the id out.
 - `server.lock`: `{ pid, startedAt }` of the running server.
 
 ## Engines (`server/engines.ts`)
@@ -688,7 +690,8 @@ list.`. An unconfirmed removal keeps them in `users` with `removalUnconfirmed: t
 `users-removed.json` entry if the plugin no longer lists them), and their sign-in gets the wrong-password
 answer, until a repeated `DELETE` is confirmed, which then removes their personal bots; a plugin `not-found` on a role change or reset of that person confirms it the same way, and the
 route still answers 404. The Users screen offers only Remove again on that row. An unconfirmed reset
-sets `resetUnconfirmed: true` (in memory) until a reset is confirmed.
+sets `resetUnconfirmed: true` (kept in `users-reset-unconfirmed.json`) until a reset or removal is
+confirmed.
 
 ### Jobs (`server/routes/jobs.ts`) — all **local**; GET and POST anywhere under `/api/jobs*` also accept the Bearer token (PATCH and DELETE do not — those two routes below are browser-origin only)
 

@@ -7,6 +7,7 @@ import { configDir } from './secrets'
 import { atomicJson } from './workflows'
 
 export const USERS_REMOVED_FILE = 'users-removed.json'
+export const RESETS_UNCONFIRMED_FILE = 'users-reset-unconfirmed.json'
 
 const removedUserSchema = z.object({ name: z.string(), email: z.string(), role: z.enum(ROLES), removedAt: z.string(), unconfirmed: z.literal(true).optional() })
 export type RemovedUser = z.infer<typeof removedUserSchema>
@@ -32,16 +33,19 @@ export async function readRemovedUsers(base = configDir()): Promise<Record<strin
   }))
 }
 
-let removedWrites: Promise<unknown> = Promise.resolve()
+let writes: Promise<unknown> = Promise.resolve()
 
-function changeRemoved(base: string, change: (entries: Record<string, RemovedUser>) => Record<string, RemovedUser>): Promise<void> {
-  const write = removedWrites.then(async () => {
+function written(file: string, base: string, next: () => Promise<unknown>): Promise<void> {
+  const write = writes.then(async () => {
     await mkdir(base, { recursive: true, mode: 0o700 })
-    await atomicJson(join(base, USERS_REMOVED_FILE), change(await readRemovedUsers(base)))
+    await atomicJson(join(base, file), await next())
   })
-  removedWrites = write.catch(() => undefined)
+  writes = write.catch(() => undefined)
   return write
 }
+
+const changeRemoved = (base: string, change: (entries: Record<string, RemovedUser>) => Record<string, RemovedUser>): Promise<void> =>
+  written(USERS_REMOVED_FILE, base, async () => change(await readRemovedUsers(base)))
 
 export const recordRemovedUser = (id: string, entry: RemovedUser, base = configDir()): Promise<void> => changeRemoved(base, entries => ({ ...entries, [id]: entry }))
 
@@ -54,3 +58,19 @@ export const confirmRemovedUser = (id: string, base = configDir()): Promise<void
   return { ...entries, [id]: confirmed }
 })
 
+
+export async function readUnconfirmedResets(base = configDir()): Promise<Set<string>> {
+  const parsed: unknown = await readFile(join(base, RESETS_UNCONFIRMED_FILE), 'utf8').then(JSON.parse).catch(() => [])
+  return new Set(Array.isArray(parsed) ? parsed.filter((id): id is string => typeof id === 'string') : [])
+}
+
+const changeResets = (base: string, change: (ids: Set<string>) => void): Promise<void> =>
+  written(RESETS_UNCONFIRMED_FILE, base, async () => {
+    const ids = await readUnconfirmedResets(base)
+    change(ids)
+    return [...ids]
+  })
+
+export const markResetUnconfirmed = (id: string, base = configDir()): Promise<void> => changeResets(base, ids => ids.add(id))
+
+export const clearResetUnconfirmed = (id: string, base = configDir()): Promise<void> => changeResets(base, ids => ids.delete(id))
