@@ -922,6 +922,7 @@ a.pill:hover { color: var(--accent); }
   .pick-start { min-height: 44px; }
   .bot-foot { min-height: 44px; padding: 6px 10px; font-size: 14px; }
   .chip.bot-chip { max-width: min(170px, 40%); }
+  body[data-chat-group] .chip.bot-chip { max-width: 60%; }
 }
 .flat { box-shadow: 0 24px 60px var(--flat-shadow, #737ea32e); }
 .flat .field-stack label { gap: 6px; font-size: 12px; color: var(--muted); margin-bottom: 16px; }
