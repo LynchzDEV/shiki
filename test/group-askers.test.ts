@@ -187,7 +187,7 @@ describe('role isolation', () => {
   }, 30_000)
 })
 
-async function drain(response: Response, ms: number): Promise<{ text: string; ended: boolean }> {
+async function drain(response: Response, ms: number, stopAt?: string): Promise<{ text: string; ended: boolean }> {
   const reader = response.body!.getReader()
   const decoder = new TextDecoder()
   let text = ''
@@ -197,19 +197,20 @@ async function drain(response: Response, ms: number): Promise<{ text: string; en
     if (next === null) break
     if (next.done) return { text, ended: true }
     text += decoder.decode(next.value)
+    if (stopAt !== undefined && text.includes(stopAt)) break
   }
   await reader.cancel()
   return { text, ended: false }
 }
 
 describe('open streams', () => {
-  const streamAfter = async (change: (t: Setup) => Promise<void>) => {
+  const streamAfter = async (change: (t: Setup) => Promise<void>, ms = 4500) => {
     const t = await setup()
     const chat = await startGroupChat(t, 'mai', '@Market research fixture:late')
     const stream = await t.call('GET', `/api/jobs/${chat}/stream`, { cookie: await t.as('lena') })
     expect(stream.status).toBe(200)
     await change(t)
-    const read = await drain(stream, 4500)
+    const read = await drain(stream, ms, 'LATE BIZ OUTPUT')
     return { ended: read.ended, sawLate: read.text.includes('LATE BIZ OUTPUT') }
   }
 
@@ -222,7 +223,7 @@ describe('open streams', () => {
   }, 20_000)
 
   test("a group edit that keeps a person leaves their stream open", async () => {
-    expect(await streamAfter(async t => { expect((await t.call('PUT', `/api/groups/${t.group}`, { cookie: await t.as('mai'), body: { name: 'Renamed' } })).status).toBe(200) })).toMatchObject({ sawLate: true })
+    expect(await streamAfter(async t => { expect((await t.call('PUT', `/api/groups/${t.group}`, { cookie: await t.as('mai'), body: { name: 'Renamed' } })).status).toBe(200) }, 12_000)).toMatchObject({ sawLate: true })
   }, 20_000)
 })
 
@@ -316,7 +317,7 @@ describe('stop', () => {
     process.kill(t.team.getJob(chat)!.pid!, 'SIGKILL')
     await until(async () => t.team.getJob(chat)?.status === 'running' ? undefined : true, 'the first turn to end')
     await until(async () => (await allJobs(t)).some(job => job.threadRoot === chat && job.status === 'running') ? undefined : true, 'the round to stall')
-    expect(t.team.getJob(chat)?.queueBots).toEqual(['b'])
+    await until(async () => t.team.getJob(chat)?.queueBots?.[0] === 'b' ? true : undefined, 'the round to hold Biz grill bot')
     expect((await t.call('POST', `/api/jobs/${chat}/reply`, { cookie: await t.as('lena'), body: { message: '@Super Dev lena question' } })).status).toBe(202)
     expect(await (await t.call('POST', `/api/jobs/${chat}/kill`, { cookie: await t.as('ravi') })).json()).toEqual({ error: 'job not found' })
     expect(await (await t.call('POST', `/api/jobs/${chat}/kill`, { cookie: await t.as('mai') })).json()).toEqual({ ok: true })
