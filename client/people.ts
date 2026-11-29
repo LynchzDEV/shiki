@@ -24,36 +24,41 @@ function peopleFrom(data: JsonRecord): Map<string, Person> {
   return new Map([...readArray(data.removed).flatMap(entry => person(entry, true)), ...readArray(data.users).flatMap(entry => person(entry, false))].map(entry => [entry.id, entry]))
 }
 
-let listed: Promise<Map<string, Person>> | null = null
+type Cache = { listed: Promise<Map<string, Person>> | null; askedAbout: Set<string>; refetch?: ReturnType<typeof setTimeout>; listening?: true }
+const SHARED = Symbol.for('skd.people')
+const cache: Cache = ((globalThis as typeof globalThis & { [SHARED]?: Cache })[SHARED] ??= { listed: null, askedAbout: new Set() })
+
 export function people(): Promise<Map<string, Person>> {
-  listed ??= getJson('/api/users').then(result => {
-    if (!result.ok) listed = null
+  const listed = cache.listed ?? getJson('/api/users').then(result => {
+    if (!result.ok && cache.listed === listed) cache.listed = null
     return peopleFrom(result.data)
   })
+  cache.listed = listed
   return listed
 }
 
 export function forgetPeople(): void {
-  listed = null
+  cache.listed = null
   dispatchEvent(new Event('quiet:people'))
 }
 
 const REFETCH_MS = 300
-const askedAbout = new Set<string>()
-let refetch: ReturnType<typeof setTimeout> | undefined
 
 function refetchSoon(): void {
-  if (listed === null) return
-  clearTimeout(refetch)
-  refetch = setTimeout(forgetPeople, REFETCH_MS)
+  if (cache.listed === null) return
+  clearTimeout(cache.refetch)
+  cache.refetch = setTimeout(forgetPeople, REFETCH_MS)
 }
 
 export function knowOwners(owners: Iterable<string | undefined>, known: ReadonlyMap<string, Person>): void {
   for (const owner of owners) {
-    if (owner === undefined || known.has(owner) || askedAbout.has(owner)) continue
-    askedAbout.add(owner)
+    if (owner === undefined || known.has(owner) || cache.askedAbout.has(owner)) continue
+    cache.askedAbout.add(owner)
     refetchSoon()
   }
 }
 
-if (typeof addEventListener === 'function') addEventListener('focus', refetchSoon)
+if (cache.listening !== true && typeof addEventListener === 'function') {
+  cache.listening = true
+  addEventListener('focus', refetchSoon)
+}
