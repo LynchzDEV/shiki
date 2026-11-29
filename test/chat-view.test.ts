@@ -382,6 +382,12 @@ describe('titleFrom', () => {
     expect(titleFrom(`'/x/drops/u-2/${'long name '.repeat(8)}.pdf'`)).toBe(`${'long name '.repeat(8)}.pdf`.slice(0, 60))
     expect(titleFrom('look at /home/a/project/src/app.ts')).toBe('look at /home/a/project/src/app.ts')
   })
+
+  test('a huge prompt full of slashes is titled at once', () => {
+    const started = performance.now()
+    expect(titleFrom(`${'/'.repeat(40_000)}\n${'/'.repeat(40_000)}`)).toBe('/'.repeat(60))
+    expect(performance.now() - started).toBeLessThan(100)
+  })
 })
 
 describe('historyDay', () => {
