@@ -15,8 +15,8 @@ export type BridgeApps = { url: string; token: string; test: boolean; tools: Bri
 export type AppResult = { text: string; isError: boolean }
 export type AppsDeps = { fetch: typeof fetch; waitMs: (ms: number) => Promise<void>; emit: (line: object) => void }
 
-type Opened = { id: string; app: string; title: string; target: string; text: string; editable: boolean }
-type Outcome = { state: string; text?: string; result?: string; error?: string }
+type Opened = { id: string; app: string; title: string; target: string; text: string; editable: boolean; editFields: string[]; fields: Record<string, string> }
+type Outcome = { state: string; text?: string; fields?: Record<string, string>; result?: string; error?: string }
 
 const NOT_SENT = 'Shikidan didn’t answer, so nothing was sent. Try again in a moment.'
 const RESTARTED = 'Shikidan restarted before anyone answered, so nothing was sent.'
@@ -40,21 +40,21 @@ function resultOf(outcome: Outcome): AppResult {
 }
 
 async function waitForPerson(apps: BridgeApps, opened: Opened, deps: AppsDeps): Promise<AppResult> {
-  deps.emit({ type: logEvent('app_approval'), skd: true, approvalId: opened.id, app: opened.app, title: opened.title, target: opened.target, text: opened.text, editable: opened.editable, test: apps.test })
-  const done = (state: string, text: string, result: AppResult): AppResult => {
-    deps.emit({ type: logEvent('app_approval_done'), skd: true, approvalId: opened.id, state, text })
+  deps.emit({ type: logEvent('app_approval'), skd: true, approvalId: opened.id, app: opened.app, title: opened.title, target: opened.target, text: opened.text, editable: opened.editable, editFields: opened.editFields, fields: opened.fields, test: apps.test })
+  const done = (state: string, sent: Pick<Outcome, 'text' | 'fields'>, result: AppResult): AppResult => {
+    deps.emit({ type: logEvent('app_approval_done'), skd: true, approvalId: opened.id, state, text: sent.text ?? opened.text, fields: sent.fields ?? opened.fields })
     return result
   }
   for (let poll = 0; poll < MAX_POLLS; poll += 1) {
     await deps.waitMs(POLL_MS)
     const response = await deps.fetch(`${apps.url}/api/apps/approvals/${encodeURIComponent(opened.id)}`, { headers: { authorization: `Bearer ${apps.token}` } }).catch(() => null)
-    if (response?.status === 404) return done('expired', opened.text, { text: RESTARTED, isError: false })
+    if (response?.status === 404) return done('expired', {}, { text: RESTARTED, isError: false })
     if (response === null || !response.ok) continue
     const outcome = await response.json().catch(() => null) as Outcome | null
     if (!isRecord(outcome) || outcome.state === 'pending') continue
-    return done(outcome.state, outcome.text ?? opened.text, resultOf(outcome))
+    return done(outcome.state, outcome, resultOf(outcome))
   }
-  return done('expired', opened.text, { text: EXPIRED, isError: false })
+  return done('expired', {}, { text: EXPIRED, isError: false })
 }
 
 export async function appsCall(apps: BridgeApps, short: string, input: Record<string, unknown>, deps: AppsDeps): Promise<AppResult> {

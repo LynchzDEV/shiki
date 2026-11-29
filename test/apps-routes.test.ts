@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, test } from 'bun:test'
+import { z } from 'zod'
 import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -7,7 +8,7 @@ import { createApprovals } from '../server/app-approvals'
 import { createAttentionStore } from '../server/attention'
 
 import { createBotStore, type Bot } from '../server/bots'
-import { externalText } from '../server/connectors/catalog'
+import { ACTIONS, actionOf, externalText } from '../server/connectors/catalog'
 import { FencedError } from '../server/connectors/run'
 import { writeConnector } from '../server/connectors/token-store'
 import { allowMember, allowMemberTurn } from '../server/gate'
@@ -256,7 +257,7 @@ describe('answering approvals', () => {
     expect(again.status).toBe(409)
     expect(await body(again)).toEqual({ error: 'This request was already answered.' })
     expect(fake.calls).toHaveLength(1)
-    expect(await body(await outcome())).toEqual({ state: 'posted', text: 'Edited', result: POSTED })
+    expect(await body(await outcome())).toEqual({ state: 'posted', text: 'Edited', fields: { channel: 'sales', text: 'Edited' }, result: POSTED })
     expect((await outcome({ bearer: team.bearer })).status).toBe(404)
     expect((await outcome({ cookie: aiko! })).status).toBe(404)
     expect((await body(await team.call('GET', '/api/attention', { cookie: aiko }))).items.filter((item: { key: string }) => item.key === `approval:${chat.id}:${approval.id}`)).toEqual([])
@@ -413,11 +414,62 @@ describe('approvals in groups', () => {
 
   test('a pending approval waits only in a chat the viewer can still write', () => {
     const approvals = createApprovals({ run: async () => 'ok', connected: async () => true })
-    approvals.open({ jobId: 'j1', chatId: 'c1', app: 'slack', action: 'slack_post_message', input: {}, editField: 'text', title: 'Post', target: '#sales', text: 'hi', approver: 'u-4', test: false })
-    approvals.open({ jobId: 'j2', chatId: 'c2', app: 'slack', action: 'slack_post_message', input: {}, editField: 'text', title: 'Post', target: '#sales', text: 'hi', approver: null, test: false })
+    approvals.open({ jobId: 'j1', chatId: 'c1', app: 'slack', action: 'slack_post_message', input: { channel: 'sales', text: 'hi' }, title: 'Post', target: '#sales', approver: 'u-4', test: false, extra: {} })
+    approvals.open({ jobId: 'j2', chatId: 'c2', app: 'slack', action: 'slack_post_message', input: { channel: 'sales', text: 'hi' }, title: 'Post', target: '#sales', approver: null, test: false, extra: {} })
     expect([...approvals.pendingChats('u-4', () => true)].sort()).toEqual(['c1', 'c2'])
     expect([...approvals.pendingChats('u-4', chatId => chatId !== 'c1')]).toEqual(['c2'])
     expect([...approvals.pendingChats('u-2', () => true)]).toEqual(['c2'])
+  })
+})
+
+describe('what an approval shows', () => {
+  const SAMPLES: Record<string, Record<string, unknown>> = {
+    slack_post_message: { channel: 'sales', text: 'Acme is at 38 seats', thread_ts: '1700000000.000100' },
+    clickup_comment: { task: '86abc', text: 'Looks good' },
+    clickup_create_task: { list: '901', name: 'Renew Acme', description: 'Call Lena' },
+    github_comment: { repo: 'kumo-co/site', number: 7, body: 'Fixed in main' },
+    github_create_issue: { repo: 'kumo-co/site', title: 'Typo on pricing', body: 'Small typo on the pricing page.' },
+  }
+
+  test('every write action’s approval lists every field it publishes, and every text field is editable', () => {
+    const writes = Object.entries(ACTIONS).filter(([, action]) => action.kind === 'write').map(([name]) => name)
+    expect(Object.keys(SAMPLES).sort()).toEqual(writes.sort())
+    const approvals = createApprovals({ run: async () => 'ok', connected: async () => true })
+    for (const [action, sample] of Object.entries(SAMPLES)) {
+      const input = actionOf(action)!.input.parse(sample) as Record<string, unknown>
+      const approval = approvals.open({ jobId: `j-${action}`, chatId: 'c1', app: actionOf(action)!.app, action, input, title: action, target: '', approver: null, test: false, extra: {} })!
+      expect(approval.fields).toEqual(Object.fromEntries(Object.entries(sample).map(([key, value]) => [key, String(value)])))
+      const textFields = Object.entries(actionOf(action)!.input.shape).filter(([key, schema]) => schema instanceof z.ZodString && !['channel', 'task', 'list', 'repo'].includes(key)).map(([key]) => key)
+      expect([...approval.editFields].sort()).toEqual(textFields.sort())
+    }
+  })
+
+  test('a GitHub issue’s approval shows its title, and an edited title is what gets sent', async () => {
+    const fake = fakes()
+    const team = await teamApp({ apps: fake.apps })
+    await writeConnector('github', { token: 'github_pat_test', as: 'kumo-bot', what: '1 repo', by: 'u-1', connectedAt: 1 })
+    await createBotStore().save({ ...researchBot(['admin']), apps: ['github'] } as Bot)
+    const aiko = await team.signIn('aiko@kumo.co', 'long-password-1')
+    const chat = await startChat(team, aiko)
+    const bearer = turnToken(chat.id, team.bearer)
+    const opened = await team.call('POST', '/api/apps/call', { bearer, body: { tool: 'github_create_issue', input: SAMPLES.github_create_issue } })
+    expect(opened.status).toBe(202)
+    const { approval } = await body(opened)
+    expect(approval).toMatchObject({ fields: { repo: 'kumo-co/site', title: 'Typo on pricing', body: 'Small typo on the pricing page.' }, editFields: ['body', 'title'], text: 'Small typo on the pricing page.' })
+    expect(await body(await team.call('GET', `/api/apps/approvals/${approval.id}`, { bearer }))).toMatchObject({ state: 'pending', fields: approval.fields })
+    const repo = await team.call('POST', `/api/apps/approvals/${approval.id}`, { cookie: aiko, body: { decision: 'post', fields: { repo: 'kumo-co/secret' } } })
+    expect({ status: repo.status, body: await body(repo) }).toEqual({ status: 400, body: { error: 'repo can’t be edited.' } })
+    const posted = await team.call('POST', `/api/apps/approvals/${approval.id}`, { cookie: aiko, body: { decision: 'post', fields: { title: 'Edited title' }, text: 'Edited body' } })
+    expect(posted.status).toBe(200)
+    expect(fake.calls).toEqual([{ app: 'github', action: 'github_create_issue', input: { repo: 'kumo-co/site', title: 'Edited title', body: 'Edited body' } }])
+    expect(await body(await team.call('GET', `/api/apps/approvals/${approval.id}`, { bearer }))).toMatchObject({ state: 'posted', text: 'Edited body', fields: { title: 'Edited title', body: 'Edited body' } })
+    await stopped(team, chat.id)
+  })
+
+  test('a Slack reply’s approval names its thread', async () => {
+    const { call } = await setupAiko()
+    const { approval } = await body(await call(post({ channel: 'sales', text: 'hi', thread_ts: '1700000000.000100' })))
+    expect(approval).toMatchObject({ title: 'Reply in a thread in #sales in Slack', fields: { channel: 'sales', text: 'hi', thread_ts: '1700000000.000100' }, editFields: ['text'] })
   })
 })
 

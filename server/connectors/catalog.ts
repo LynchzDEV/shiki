@@ -4,7 +4,7 @@ import { clip, fenceAttr, fenceText } from '../fence'
 export type ConnectorId = 'slack' | 'drive' | 'clickup' | 'github'
 export type ConnectorRow = 'slack-read' | 'slack-post' | 'drive' | 'clickup' | 'github'
 export type CatalogEntry = { id: ConnectorId; name: string; mono: string; tone: string; rows: ConnectorRow[]; verb: 'read' | 'use' }
-export type Action = { app: ConnectorId; kind: 'read' | 'write'; input: z.ZodObject; editField?: string; description: string }
+export type Action = { app: ConnectorId; kind: 'read' | 'write'; input: z.ZodObject; editFields?: string[]; description: string }
 
 export class ConnectorSignedOut extends Error {}
 
@@ -66,16 +66,16 @@ export const ACTIONS: Record<string, Action> = {
   slack_list_channels: { app: 'slack', kind: 'read', input: INPUTS.slack_list_channels, description: 'List the Slack channels Shikidan’s app is in.' },
   slack_read_channel: { app: 'slack', kind: 'read', input: INPUTS.slack_read_channel, description: 'Read recent messages in a Slack channel, named without #.' },
   slack_read_thread: { app: 'slack', kind: 'read', input: INPUTS.slack_read_thread, description: 'Read the replies in a Slack thread.' },
-  slack_post_message: { app: 'slack', kind: 'write', input: INPUTS.slack_post_message, editField: 'text', description: `Post a message to a Slack channel. ${ASKS_FIRST}` },
+  slack_post_message: { app: 'slack', kind: 'write', input: INPUTS.slack_post_message, editFields: ['text'], description: `Post a message to a Slack channel. ${ASKS_FIRST}` },
   drive_search: { app: 'drive', kind: 'read', input: INPUTS.drive_search, description: 'Search files in the shared Google Drives Shikidan may read.' },
   drive_read_file: { app: 'drive', kind: 'read', input: INPUTS.drive_read_file, description: 'Read a Google Drive file by its id.' },
   clickup_read_task: { app: 'clickup', kind: 'read', input: INPUTS.clickup_read_task, description: 'Read a ClickUp task with its subtasks and comments, by id or link.' },
-  clickup_comment: { app: 'clickup', kind: 'write', input: INPUTS.clickup_comment, editField: 'text', description: `Comment on a ClickUp task. ${ASKS_FIRST}` },
-  clickup_create_task: { app: 'clickup', kind: 'write', input: INPUTS.clickup_create_task, editField: 'description', description: `Create a task in a ClickUp list. ${ASKS_FIRST}` },
+  clickup_comment: { app: 'clickup', kind: 'write', input: INPUTS.clickup_comment, editFields: ['text'], description: `Comment on a ClickUp task. ${ASKS_FIRST}` },
+  clickup_create_task: { app: 'clickup', kind: 'write', input: INPUTS.clickup_create_task, editFields: ['description', 'name'], description: `Create a task in a ClickUp list. ${ASKS_FIRST}` },
   github_search: { app: 'github', kind: 'read', input: INPUTS.github_search, description: 'Search GitHub issues and pull requests.' },
   github_read: { app: 'github', kind: 'read', input: INPUTS.github_read, description: 'Read a GitHub issue or pull request with its comments.' },
-  github_comment: { app: 'github', kind: 'write', input: INPUTS.github_comment, editField: 'body', description: `Comment on a GitHub issue or pull request. ${ASKS_FIRST}` },
-  github_create_issue: { app: 'github', kind: 'write', input: INPUTS.github_create_issue, editField: 'body', description: `Open a GitHub issue. ${ASKS_FIRST}` },
+  github_comment: { app: 'github', kind: 'write', input: INPUTS.github_comment, editFields: ['body'], description: `Comment on a GitHub issue or pull request. ${ASKS_FIRST}` },
+  github_create_issue: { app: 'github', kind: 'write', input: INPUTS.github_create_issue, editFields: ['body', 'title'], description: `Open a GitHub issue. ${ASKS_FIRST}` },
 }
 
 export const actionOf = (name: string): Action | undefined => Object.hasOwn(ACTIONS, name) ? ACTIONS[name] : undefined

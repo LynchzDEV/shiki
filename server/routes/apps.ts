@@ -33,7 +33,7 @@ const OWN_REQUEST = 'A bot can’t answer its own request.'
 const TOO_MANY = 'Too many posts are waiting for an OK.'
 
 const callBody = z.object({ tool: z.string().min(1).max(200), input: z.record(z.string(), z.unknown()).default({}) })
-const answerBody = z.object({ decision: z.enum(['post', 'skip']), text: z.string().max(40_000).optional() })
+const answerBody = z.object({ decision: z.enum(['post', 'skip']), text: z.string().max(40_000).optional(), fields: z.record(z.string(), z.string().max(40_000)).optional() })
 
 const failed = (set: Status, status: number, error: string) => {
   set.status = status
@@ -51,6 +51,7 @@ function target(action: string, input: Record<string, unknown>, extra: Record<st
 const outcome = (approval: Approval) => ({
   state: approval.state === 'running' ? 'pending' : approval.state,
   text: approval.text,
+  fields: approval.fields,
   ...(approval.result === undefined ? {} : { result: approval.result }),
   ...(approval.error === undefined ? {} : { error: approval.error }),
 })
@@ -70,19 +71,17 @@ export function appsRoutes(deps: AppsDeps) {
     const checked = await deps.preCheck(app, action, input)
     if ('error' in checked) return { text: checked.error, isError: true }
     const root = groupRootOf(turn, manager.getJob) ?? manager.getJob(threadRootOf(turn)) ?? turn
-    const editField = actionOf(action)?.editField ?? null
     const title = actionTitle(action, checked.input, checked.extra)
     const approval = approvals.open({
-      jobId: turn.id, chatId: root.id, app, action, input: checked.input, editField, title,
-      target: target(action, checked.input, checked.extra), text: editField === null ? '' : String(checked.input[editField] ?? ''),
-      approver: approverOf(turn, root), test: root.ephemeral === true,
+      jobId: turn.id, chatId: root.id, app, action, input: checked.input, extra: checked.extra, title,
+      target: target(action, checked.input, checked.extra), approver: approverOf(turn, root), test: root.ephemeral === true,
     })
     if (approval === null) return { text: TOO_MANY, isError: true }
     await deps.attention?.raise({
       key: attentionKey.approval(turn.id, approval.id), kind: 'approval', title: `${await botNameOf(turn)} wants to: ${title}`, detail: approval.text,
       command: `shiki apps approve ${approval.id}`, chatId: root.id, jobId: turn.id, requestId: approval.id,
     })
-    return { approval: { id: approval.id, app, title, target: approval.target, text: approval.text, editable: editField !== null } }
+    return { approval: { id: approval.id, app, title, target: approval.target, text: approval.text, editable: approval.editFields.length > 0, editFields: approval.editFields, fields: approval.fields } }
   }
 
   return new Elysia()
@@ -120,7 +119,7 @@ export function appsRoutes(deps: AppsDeps) {
     .post('/api/apps/approvals/:id', async ({ params, body, request, set }) => {
       if ((await turnPrincipal(request, manager.getJob)) !== null) return failed(set, 403, OWN_REQUEST)
       const parsed = answerBody.safeParse(body)
-      if (!parsed.success) return failed(set, 400, 'decision must be post or skip, and text at most 40000 characters')
+      if (!parsed.success) return failed(set, 400, 'decision must be post or skip, and text and fields at most 40000 characters each')
       const approval = approvals.get(params.id)
       const root = approval === null ? undefined : manager.getJob(approval.chatId)
       if (approval === null || root === undefined) return failed(set, 404, 'There’s no request with that id.')
@@ -128,7 +127,7 @@ export function appsRoutes(deps: AppsDeps) {
       const group = root.group === undefined ? null : await deps.groups.get(root.group)
       if (!canWriteChat(principal, root, group)) return failed(set, 404, 'There’s no request with that id.')
       if (approval.approver !== null && principal.userId !== approval.approver) return failed(set, 403, `Only ${await firstNameOf(approval.approver) ?? 'the person who asked'} can answer this.`)
-      const decided = await approvals.decide(approval.id, parsed.data.decision, parsed.data.text)
+      const decided = await approvals.decide(approval.id, parsed.data.decision, { ...(parsed.data.text === undefined ? {} : { text: parsed.data.text }), ...(parsed.data.fields === undefined ? {} : { fields: parsed.data.fields }) })
       if ('refused' in decided) return failed(set, decided.refused, decided.error)
       return { state: decided.state, ...(decided.result === undefined ? {} : { result: decided.result }), ...(decided.error === undefined ? {} : { error: decided.error }) }
     })

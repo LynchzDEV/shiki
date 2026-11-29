@@ -92,14 +92,14 @@ describe('the catalog', () => {
     expect(z.toJSONSchema(ACTIONS.slack_post_message!.input).required).toEqual(expect.arrayContaining(['channel', 'text']))
   })
 
-  test('writes name the field a person may edit', () => {
-    const writes = Object.entries(ACTIONS).filter(([, action]) => action.kind === 'write').map(([name, action]) => [name, action.editField])
+  test('writes name every field a person may edit, main text first', () => {
+    const writes = Object.entries(ACTIONS).filter(([, action]) => action.kind === 'write').map(([name, action]) => [name, action.editFields])
     expect(writes).toEqual([
-      ['slack_post_message', 'text'],
-      ['clickup_comment', 'text'],
-      ['clickup_create_task', 'description'],
-      ['github_comment', 'body'],
-      ['github_create_issue', 'body'],
+      ['slack_post_message', ['text']],
+      ['clickup_comment', ['text']],
+      ['clickup_create_task', ['description', 'name']],
+      ['github_comment', ['body']],
+      ['github_create_issue', ['body', 'title']],
     ])
   })
 })

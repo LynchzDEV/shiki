@@ -26,7 +26,8 @@ const APPS: BridgeApps = {
     { short: 'drive_search', title: 'Google Drive', description: 'Search', inputSchema: { type: 'object', properties: {} }, write: false, decision: 'ask' },
   ],
 }
-const APPROVAL = { approval: { id: 'ap-1', app: 'slack', title: 'Post to #sales in Slack', target: '#sales', text: 'hi', editable: true } }
+const FIELDS = { channel: 'sales', text: 'hi' }
+const APPROVAL = { approval: { id: 'ap-1', app: 'slack', title: 'Post to #sales in Slack', target: '#sales', text: 'hi', editable: true, editFields: ['text'], fields: FIELDS } }
 
 type Seen = { method: string; url: string; auth: string | null; body: unknown }
 
@@ -68,11 +69,11 @@ describe('appsCall', () => {
   })
 
   test('a write prints both approval lines and waits for the person', async () => {
-    const fake = fakeDeps([json(APPROVAL, 202), json({ state: 'pending', text: 'hi' }), json({ state: 'pending', text: 'hi' }), json({ state: 'posted', text: 'hi there', result: 'Posted to #sales in Slack: https://x' })])
+    const fake = fakeDeps([json(APPROVAL, 202), json({ state: 'pending', text: 'hi' }), json({ state: 'pending', text: 'hi' }), json({ state: 'posted', text: 'hi there', fields: { channel: 'sales', text: 'hi there' }, result: 'Posted to #sales in Slack: https://x' })])
     expect(await post(fake.deps)).toEqual({ text: 'Posted to #sales in Slack: https://x', isError: false })
     expect(fake.lines).toEqual([
-      { type: 'skd_app_approval', skd: true, approvalId: 'ap-1', app: 'slack', title: 'Post to #sales in Slack', target: '#sales', text: 'hi', editable: true, test: false },
-      { type: 'skd_app_approval_done', skd: true, approvalId: 'ap-1', state: 'posted', text: 'hi there' },
+      { type: 'skd_app_approval', skd: true, approvalId: 'ap-1', app: 'slack', title: 'Post to #sales in Slack', target: '#sales', text: 'hi', editable: true, editFields: ['text'], fields: FIELDS, test: false },
+      { type: 'skd_app_approval_done', skd: true, approvalId: 'ap-1', state: 'posted', text: 'hi there', fields: { channel: 'sales', text: 'hi there' } },
     ])
     expect(fake.waits).toEqual([1500, 1500, 1500])
     expect(fake.seen.slice(1).map(entry => [entry.method, entry.url, entry.auth])).toEqual(Array(3).fill(['GET', 'http://127.0.0.1:7812/api/apps/approvals/ap-1', 'Bearer skt_turn']))
@@ -92,7 +93,7 @@ describe('appsCall', () => {
   test('a 404 while waiting means Shikidan restarted', async () => {
     const fake = fakeDeps([json(APPROVAL, 202), json({ state: 'pending', text: 'hi' }), json({ error: 'There’s no request with that id.' }, 404)])
     expect(await post(fake.deps)).toEqual({ text: 'Shikidan restarted before anyone answered, so nothing was sent.', isError: false })
-    expect(fake.lines.at(-1)).toEqual({ type: 'skd_app_approval_done', skd: true, approvalId: 'ap-1', state: 'expired', text: 'hi' })
+    expect(fake.lines.at(-1)).toEqual({ type: 'skd_app_approval_done', skd: true, approvalId: 'ap-1', state: 'expired', text: 'hi', fields: FIELDS })
   })
 
   test('a network error or a 5xx while waiting is retried', async () => {
@@ -251,7 +252,7 @@ describe('a chat turn that holds apps', () => {
         }
       }
       const opened = await logLine('skd_app_approval')
-      expect(opened).toMatchObject({ app: 'slack', title: 'Post to #sales in Slack', target: '#sales', text: 'hi', editable: true, test: false })
+      expect(opened).toMatchObject({ app: 'slack', title: 'Post to #sales in Slack', target: '#sales', text: 'hi', editable: true, editFields: ['text'], fields: { channel: 'sales', text: 'hi' }, test: false })
       expect(calls).toEqual([])
       const answered = await team.call('POST', `/api/apps/approvals/${String(opened.approvalId)}`, { cookie: aiko, body: { decision: 'post' } })
       expect(await answered.json()).toEqual({ state: 'posted', result: posted })
