@@ -3,7 +3,7 @@ import { Elysia } from 'elysia'
 import type { PublicUser } from '../auth-plugin'
 import { botUsableBy, readRemovedBots, resolveBot, type createBotStore } from '../bots'
 import { gate, principalOf, type Principal } from '../gate'
-import { dropQueuedOf, groupRootsOf, startGroupChat, type GroupFlushDeps } from '../group-flush'
+import { dropQueuedOf, endGroupChats, groupRootsOf, startGroupChat, type GroupFlushDeps } from '../group-flush'
 import { GROUP_MESSAGE_TOO_LONG, ITEM_MAX } from '../group-route'
 import { groupBotViews, groupChatCount, type BotView } from '../group-view'
 import { checkGroup, GroupError, mergeGroup, type Group, type GroupPatch, type GroupStore } from '../groups'
@@ -151,6 +151,7 @@ export function groupsRoutes(deps: GroupsDeps) {
       if ('error' in group) return group
       await deps.groups.remove(group.id)
       closeGroup(group.id)
+      await endGroupChats(group.id, deps.flush)
       return { ok: true }
     })
     .post('/api/groups/:id/chats', async ({ params, body, request, set }) => {

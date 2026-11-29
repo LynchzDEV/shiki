@@ -401,6 +401,23 @@ describe('askers', () => {
     expect(queued.map(item => item.text)).toEqual(['ken asks'])
   }, 20_000)
 
+  test('deleting a group stops its turns and clears its queue, so no card waits on nobody', async () => {
+    const t = await setup()
+    await setAccess('biz', 'web', 'ask')
+    const chat = await startGroupChat(t, 'mai', '@Biz grill bot @Market research fixture:web-permission')
+    const card = await until(async () => {
+      const thread = (await (await t.call('GET', `/api/jobs/${chat}/thread`, { cookie: await t.as('mai') })).json()) as { messages: Array<{ kind: string; jobId: string }> }
+      return thread.messages.find(message => message.kind === 'permission')
+    }, 'the permission card')
+    expect((await t.call('POST', `/api/jobs/${chat}/reply`, { cookie: await t.as('lena'), body: { message: 'lena asks' } })).status).toBe(202)
+    expect((await t.call('DELETE', `/api/groups/${t.group}`, { cookie: await t.as('mai') })).status).toBe(200)
+    expect(typeof t.team.getJob(card.jobId)?.stoppedAt).toBe('number')
+    expect(t.team.getJob(chat)?.queueBots).toEqual([])
+    expect(((await (await t.call('GET', `/api/jobs/${chat}/queue`, { bearer: t.bearer })).json()) as { items: unknown[] }).items).toEqual([])
+    await until(async () => (await allJobs(t)).some(job => job.threadRoot === chat && job.status === 'running') ? undefined : true, 'the turns to end')
+    expect((await allJobs(t)).filter(job => job.threadRoot === chat).map(job => job.speaker)).toEqual(['b'])
+  }, 20_000)
+
   test('removing a person stops only what they asked', async () => {
     const t = await setup()
     const chat = await startGroupChat(t, 'mai', '@Market research hi')
