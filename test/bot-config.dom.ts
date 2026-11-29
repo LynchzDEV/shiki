@@ -47,6 +47,7 @@ let saveReply: (sent: Json) => Response = (sent) => Response.json({ bot: { ...se
 let testRunning = true
 let testAsks = false
 let testApproval = false
+let testApprovalId = 'ap-t1'
 let hold: Promise<void> | null = null
 let botReply: (() => Response) | null = null
 const sent: Sent[] = []
@@ -112,7 +113,7 @@ beforeAll(async () => {
     if (url === '/api/jobs/test-1/reply') { await hold; return Response.json({ id: 'test-2' }) }
     if (url === '/api/jobs/test-1' && method === 'PATCH') return Response.json({ id: 'test-1' })
     if (url.endsWith('/kill')) return Response.json({ ok: true })
-    if (url === '/api/jobs/test-1/thread') return Response.json({ running: testRunning, messages: [{ role: 'user', kind: 'prompt', jobId: 'test-1', ts: 1, text: 'hello' }, ...(testAsks ? [{ role: 'assistant', kind: 'permission', jobId: 'test-1', requestId: 'r1', toolName: 'WebSearch', title: 'Biz research wants to search the web', description: '', command: null, target: null, plan: null, suppressAlways: false, state: 'pending' }] : []), ...(testApproval ? [{ role: 'assistant', kind: 'tool', jobId: 'test-1', title: 'mcp__shiki_apps__slack_post_message', detail: 'sales', input: '', result: '', resultIsError: false }, { role: 'assistant', kind: 'approval', jobId: 'test-1', approvalId: 'ap-t1', app: 'slack', title: 'Post to #sales in Slack', target: '#sales', text: 'hi', editable: true, editFields: ['text'], fields: { channel: 'sales', text: 'hi' }, hasHidden: {}, approver: 'u-1', tool: 'mcp__shiki_apps__slack_post_message', test: true, state: 'pending' }] : []), ...(testRunning ? [] : [{ role: 'assistant', kind: 'text', jobId: 'test-1', text: 'Hi there.' }])] })
+    if (url === '/api/jobs/test-1/thread') return Response.json({ running: testRunning, messages: [{ role: 'user', kind: 'prompt', jobId: 'test-1', ts: 1, text: 'hello' }, ...(testAsks ? [{ role: 'assistant', kind: 'permission', jobId: 'test-1', requestId: 'r1', toolName: 'WebSearch', title: 'Biz research wants to search the web', description: '', command: null, target: null, plan: null, suppressAlways: false, state: 'pending' }] : []), ...(testApproval ? [{ role: 'assistant', kind: 'tool', jobId: 'test-1', title: 'mcp__shiki_apps__slack_post_message', detail: 'sales', input: '', result: '', resultIsError: false }, { role: 'assistant', kind: 'approval', jobId: 'test-1', approvalId: testApprovalId, app: 'slack', title: 'Post to #sales in Slack', target: '#sales', text: 'hi', editable: true, editFields: ['text'], fields: { channel: 'sales', text: 'hi' }, hasHidden: {}, approver: 'u-1', tool: 'mcp__shiki_apps__slack_post_message', test: true, state: 'pending' }] : []), ...(testRunning ? [] : [{ role: 'assistant', kind: 'text', jobId: 'test-1', text: 'Hi there.' }])] })
     if (url === '/api/jobs?chat=test-1') return Response.json({ jobs: [{ id: 'test-1', threadRoot: 'test-1', status: testRunning ? 'running' : 'done', startedAt: 1, endedAt: testRunning ? null : 2 }] })
     if (url === '/api/bots') return Response.json({ bots, recent: [], lastBotId: null, removed: [] })
     if (url.startsWith('/api/bots/') && botReply) return botReply()
@@ -260,6 +261,26 @@ test('a test chat waiting on an approval card leaves an open edit alone between 
   expect(chat.querySelector('.tc-bot')).toBe(reply)
   expect(doc.activeElement).toBe(area)
   testApproval = false
+  chat.querySelector<HTMLButtonElement>('.tc-restart')!.click()
+  await flush()
+})
+
+test('Stop in a test chat takes the buttons off the pending card at once', async () => {
+  testApproval = true
+  testApprovalId = 'ap-t2'
+  await open({ id: 'biz-preset' })
+  const chat = byId('test-chat')
+  type(byId<HTMLTextAreaElement>('tc-input'), 'hello')
+  chat.querySelector<HTMLFormElement>('.tc-composer')!.requestSubmit()
+  await flush()
+  expect(chat.querySelector('.approve .approve-actions')).not.toBeNull()
+  chat.querySelector<HTMLButtonElement>('.tc-send')!.click()
+  expect(chat.querySelector('.approve .approve-actions')).toBeNull()
+  expect(chat.querySelector('.approve .approve-done')?.textContent).toBe('Expired')
+  await flush()
+  expect(of('POST', '/api/jobs/test-1/kill')).toHaveLength(1)
+  testApproval = false
+  testApprovalId = 'ap-t1'
   chat.querySelector<HTMLButtonElement>('.tc-restart')!.click()
   await flush()
 })

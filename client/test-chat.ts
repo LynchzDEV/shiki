@@ -1,4 +1,4 @@
-import { approvalCard } from './approval-card'
+import { approvalCard, expireApprovals } from './approval-card'
 import { ROLE_NAMES, listed, plural, withSlash } from './bot-fields'
 import { icon, spirit, tag, type BotLook } from './bot-picker'
 import { turnStatus, turnsFrom, waitsForOk, WAITING_FOR_OK, type PermissionView, type ThreadMessage, type Turn, type TurnJob } from './chat-view'
@@ -147,7 +147,10 @@ export function createTestChat(host: HTMLElement): TestChat {
 
   async function stop(): Promise<void> {
     const job = [...turns].reverse().find(turn => turn.running)?.id ?? liveJob
-    if (job !== null) await postJson(`/api/jobs/${encodeURIComponent(job)}/kill`, {})
+    if (job !== null) {
+      expireApprovals(job)
+      await postJson(`/api/jobs/${encodeURIComponent(job)}/kill`, {})
+    }
     await refresh()
   }
 

@@ -7,14 +7,14 @@ export type ApprovalView = {
   fields: Record<string, string>; hasHidden: Record<string, true>; approver: string | null; approverName?: string; tool: string; test: boolean; state: ApprovalState; error?: string
 }
 export type ApprovalDeps = { viewerId: string | null; readOnlyBy: string | null; onAnswered: () => void }
-type Local = { state: ApprovalState | 'sending'; error?: string; note?: string }
+type Local = { state: ApprovalState | 'sending'; error?: string; note?: string; closed?: true }
 
 const APPS: Record<string, { mono: string; tone: string }> = { slack: { mono: 'S', tone: 'sakura' }, drive: { mono: 'D', tone: 'mint' }, clickup: { mono: 'C', tone: 'lilac' }, github: { mono: 'G', tone: 'paper' } }
 const HIDDEN_LINE = 'This has hidden characters.'
 const MAY_HAVE_POSTED = 'It may have been posted. Check before posting again.'
 const DONE: Record<Exclude<ApprovalState, 'pending'>, string> = { posted: 'Posted.', skipped: 'Not posted', expired: 'Expired', test: 'Not posted (test chat)', failed: 'Sending failed.', unknown: MAY_HAVE_POSTED }
 const local = new Map<string, Local>()
-const painted = new Map<string, { key: string; card: HTMLElement }>()
+const painted = new Map<string, { key: string; card: HTMLElement; view: ApprovalView; deps: ApprovalDeps }>()
 
 function el<K extends keyof HTMLElementTagNameMap>(name: K, className: string, ...children: Array<Node | string>): HTMLElementTagNameMap[K] {
   const element = tag(name, className)
@@ -51,8 +51,16 @@ export function approvalCard(view: ApprovalView, deps: ApprovalDeps): HTMLElemen
   const last = painted.get(view.approvalId)
   if (last?.key === key) return last.card
   const card = buildCard(view, deps)
-  painted.set(view.approvalId, { key, card })
+  painted.set(view.approvalId, { key, card, view, deps })
   return card
+}
+
+export function expireApprovals(jobId: string): void {
+  for (const [id, entry] of painted) {
+    if (entry.view.jobId !== jobId || entry.view.state !== 'pending' || local.get(id)?.state === 'sending') continue
+    local.set(id, { state: 'expired' })
+    entry.card.replaceWith(approvalCard(entry.view, entry.deps))
+  }
 }
 
 function buildCard(view: ApprovalView, deps: ApprovalDeps): HTMLElement {
@@ -108,13 +116,14 @@ function buildCard(view: ApprovalView, deps: ApprovalDeps): HTMLElement {
       local.set(view.approvalId, { state: 'unknown' })
       card.replaceWith(approvalCard(view, deps))
     } else {
-      local.set(view.approvalId, { state: 'pending', note: data?.error ?? 'Shikidan didn’t answer. Try again.' })
-      for (const control of actions.querySelectorAll('button')) control.disabled = false
-      editButton.disabled = editors.size > 0
+      const closed = response?.status === 409
+      local.set(view.approvalId, { state: 'pending', note: data?.error ?? 'Shikidan didn’t answer. Try again.', ...(closed ? { closed } : {}) })
+      for (const control of actions.querySelectorAll('button')) control.disabled = closed
+      editButton.disabled = closed || editors.size > 0
       card.dataset.state = 'pending'
       note.textContent = local.get(view.approvalId)!.note!
       note.dataset.tone = 'danger'
-      painted.set(view.approvalId, { key: keyOf(view, deps), card })
+      painted.set(view.approvalId, { key: keyOf(view, deps), card, view, deps })
     }
     deps.onAnswered()
   }
@@ -125,7 +134,7 @@ function buildCard(view: ApprovalView, deps: ApprovalDeps): HTMLElement {
     editButton,
     button('approve-text', view.test ? 'Skip' : 'Don’t post', () => void answer('skip')),
     ...(view.test ? [el('span', 'approve-test', 'Test chats never post')] : []))
-  if (state === 'sending') for (const control of actions.querySelectorAll('button')) control.disabled = true
+  if (state === 'sending' || saved?.closed) for (const control of actions.querySelectorAll('button')) control.disabled = true
   if (saved?.note) note.dataset.tone = 'danger'
   card.append(head(view), ...(others.length > 0 ? [list] : []), box, ...hidden, ...(answerable ? [actions] : []), note)
   return card

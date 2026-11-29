@@ -51,6 +51,8 @@ roots['c-approve'] = { ...root('c-approve', 'grill'), status: 'running', endedAt
 threads['c-approve'] = [prompt('c-approve', 'Post the summary to #sales.'), { role: 'assistant', kind: 'tool', jobId: 'c-approve', title: 'mcp__shiki_apps__slack_post_message', detail: 'sales', input: '', result: '', resultIsError: false }, { role: 'assistant', kind: 'approval', jobId: 'c-approve', approvalId: 'ap-1', app: 'slack', title: 'Post to #sales in Slack', target: '#sales', text: 'Acme is at 38 seats (+6)…', editable: true, editFields: ['text'], fields: { channel: 'sales', text: 'Acme is at 38 seats (+6)…' }, hasHidden: {}, approver: null, tool: 'mcp__shiki_apps__slack_post_message', test: false, state: 'pending', strictPreview: true }]
 roots['c-approve-other'] = { ...root('c-approve-other', 'grill'), status: 'running', endedAt: null }
 threads['c-approve-other'] = [prompt('c-approve-other', 'Post it.'), { ...(threads['c-approve']![2] as Record<string, unknown>), jobId: 'c-approve-other', approvalId: 'ap-2', approver: 'u-9', approverName: 'Ken' }]
+roots['c-approve-stop'] = { ...root('c-approve-stop', 'grill'), status: 'running', endedAt: null }
+threads['c-approve-stop'] = [prompt('c-approve-stop', 'Post it.'), { ...(threads['c-approve']![2] as Record<string, unknown>), jobId: 'c-approve-stop', approvalId: 'ap-3' }]
 threads['c-three'] = [prompt('c-three', 'Read three notes.'), ...[1, 2, 3].map(index => ranTool('c-three', index)), blockedTool('c-three'), { role: 'assistant', kind: 'text', jobId: 'c-three', text: 'Done.' }]
 const chatItem = (id: string, title: string, botId: string, updatedAt: number) => ({ kind: 'chat', id, title, updatedAt, project: null, bot: botId, running: false, agents: [] })
 const historyItems = [chatItem('c-grill', 'Pricing page objections', 'grill', Date.now() - 60_000), chatItem('c-grill-2', 'Grill the Q3 pitch', 'grill', Date.now() - 3_600_000), chatItem('c-old', 'Old chat', 'shikidan', Date.now() - 7_200_000), chatItem('c-churn', 'Churn reasons', 'churn', Date.now() - 9_000_000)]
@@ -97,7 +99,7 @@ beforeAll(async () => {
     const chat = new URL(url, 'http://x').searchParams.get('chat')
     if (url.startsWith('/api/jobs?chat=') && chat) return Response.json({ jobs: roots[chat] ? [roots[chat]] : [] })
     const thread = /^\/api\/jobs\/([^/]+)\/thread/.exec(url)?.[1]
-    if (thread) return Response.json({ messages: threads[thread] ?? [prompt(thread, 'Hello')], versions: {}, branchPoints: [], running: false })
+    if (thread) return Response.json({ messages: threads[thread] ?? [prompt(thread, 'Hello')], versions: {}, branchPoints: [], running: thread === 'c-approve-stop' })
     if (url.includes('/queue')) return Response.json({ items: [] })
     return Response.json({})
   }) as typeof fetch
@@ -414,6 +416,16 @@ test('a pending approval shows the pink card and makes the header wait for your 
   await flush()
   expect(requests).toEqual([{ url: '/api/apps/approvals/ap-1', method: 'POST', body: { decision: 'post' } }])
   expect(doc.querySelector('#messages .approve .approve-done')?.textContent).toBe('Posted.')
+})
+
+test('Stop takes the buttons off the pending card before the stop request answers', async () => {
+  await openChat('c-approve-stop')
+  requests.length = 0
+  byId('composer').querySelector<HTMLButtonElement>('.send')!.click()
+  expect(doc.querySelector('#messages .approve .approve-actions')).toBeNull()
+  expect(doc.querySelector('#messages .approve .approve-done')?.textContent).toBe('Expired')
+  await flush()
+  expect(requests).toContainEqual(expect.objectContaining({ url: '/api/jobs/c-approve-stop/kill', method: 'POST' }))
 })
 
 test('an approval someone else answers is read-only and doesn’t make the header wait', async () => {

@@ -12,7 +12,7 @@ import { isBadApple, playBadApple } from './badapple'
 import { askCardBot, askGroups, runningAsk, type AskTurnView } from './ask-groups'
 import { askCard, askerRow, type AskCardActions } from './bot-asks'
 import { isAdmin } from './viewer'
-import { approvalCard, mayAnswer, type ApprovalDeps } from './approval-card'
+import { approvalCard, expireApprovals, mayAnswer, type ApprovalDeps } from './approval-card'
 import { firstName } from './names'
 import { UNKNOWN_PERSON, me, people, seesEveryone, type Me, type Person } from './people'
 import { shownDropName } from '../server/drop-name'
@@ -344,6 +344,7 @@ function setRunning(on: boolean): void {
 async function stopReply(): Promise<void> {
   const runningTurn = [...shownTurns].reverse().find(turn => turn.running)
   if (runningTurn === undefined) return
+  expireApprovals(runningTurn.id)
   const result = await postJson(`/api/jobs/${encodeURIComponent(runningTurn.id)}/kill`, {})
   if (!result.ok) { chatError(`Could not stop the reply: ${errorText(result)}`); return }
   await refresh()

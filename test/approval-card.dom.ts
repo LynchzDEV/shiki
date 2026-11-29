@@ -10,6 +10,7 @@ const sent: Sent[] = []
 let reply: () => Promise<Response> = async () => Response.json({ state: 'posted' })
 let answered = 0
 let approvalCard: (view: ApprovalView, deps: ApprovalDeps) => HTMLElement
+let expireApprovals: (jobId: string) => void
 const flush = async (): Promise<void> => { for (let index = 0; index < 8; index++) await new Promise(resolve => setTimeout(resolve, 0)) }
 const TEXT = 'Acme is at 38 seats (+6)…'
 let serial = 0
@@ -29,7 +30,7 @@ beforeAll(async () => {
     sent.push({ url: String(input), body: JSON.parse(String(init?.body ?? '{}')) as Record<string, unknown> })
     return reply()
   }) as typeof fetch
-  approvalCard = (await import('../client/approval-card')).approvalCard
+  ;({ approvalCard, expireApprovals } = await import('../client/approval-card'))
 })
 
 beforeEach(() => {
@@ -157,6 +158,28 @@ test('a refused post keeps the edit open through a repaint', async () => {
   mount(approvalCard({ ...approval }, deps()))
   expect(shownCard().querySelector<HTMLTextAreaElement>('.approve-box textarea')?.value).toBe('Too long')
   expect(shownCard().querySelector('.approve-note')?.textContent).toBe('That edit doesn’t fit this request.')
+})
+
+test('stopping the turn takes the buttons off its pending cards at once', () => {
+  const mine = view({ jobId: 'job-stop' })
+  const other = view({ jobId: 'job-other' })
+  doc.body.replaceChildren(approvalCard(mine, deps()), approvalCard(other, deps()))
+  expireApprovals('job-stop')
+  const [stoppedCard, otherCard] = [...doc.body.querySelectorAll<HTMLElement>('.approve')]
+  expect(stoppedCard!.querySelector('.approve-actions')).toBeNull()
+  expect(stoppedCard!.querySelector('.approve-done')?.textContent).toBe('Expired')
+  expect(otherCard!.querySelector('.approve-actions')).not.toBeNull()
+  mount(approvalCard({ ...mine }, deps()))
+  expect(shownCard().querySelector('.approve-done')?.textContent).toBe('Expired')
+})
+
+test('a stopped turn’s answer keeps the buttons off and shows the server’s words', async () => {
+  reply = async () => Response.json({ error: 'This turn was stopped.' }, { status: 409 })
+  mount(approvalCard(view(), deps()))
+  press('Post')
+  await flush()
+  expect(shownCard().querySelector('.approve-note')?.textContent).toBe('This turn was stopped.')
+  expect([...shownCard().querySelectorAll<HTMLButtonElement>('.approve-actions button')].every(entry => entry.disabled)).toBe(true)
 })
 
 test('someone who isn’t the approver sees the card read-only', () => {

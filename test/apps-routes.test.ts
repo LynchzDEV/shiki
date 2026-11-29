@@ -421,6 +421,18 @@ describe('answering approvals', () => {
     expect(second.fake.calls).toEqual([])
   })
 
+  test('Stop expires the turn’s approvals on the request itself, so a Post, Skip or edit right behind it never runs', async () => {
+    const { team, chat, answer, outcome, fake } = await opened()
+    expect((await team.call('POST', `/api/jobs/${chat.id}/kill`, { bearer: team.bearer })).status).toBe(200)
+    for (const decision of [{ decision: 'post' }, { decision: 'post', text: 'Edited' }, { decision: 'skip' }]) {
+      const response = await answer(decision)
+      expect(response.status).toBe(409)
+      expect(await body(response)).toEqual({ error: 'This turn was stopped.' })
+    }
+    expect((await body(await outcome())).state).toBe('expired')
+    expect(fake.calls).toEqual([])
+  })
+
   test('test chats never post', async () => {
     const fake = fakes()
     const team = await teamApp({ apps: fake.apps })

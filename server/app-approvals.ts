@@ -27,10 +27,11 @@ export type Approval = {
   state: ApprovalState
   result?: string
   error?: string
+  stopped?: true
   createdAt: number
 }
 
-export type ApprovalInput = Omit<Approval, 'id' | 'state' | 'createdAt' | 'result' | 'error' | 'fields' | 'hasHidden' | 'editFields' | 'text'>
+export type ApprovalInput = Omit<Approval, 'id' | 'state' | 'createdAt' | 'result' | 'error' | 'stopped' | 'fields' | 'hasHidden' | 'editFields' | 'text'>
 export type ApprovalEdit = { text?: string; fields?: Record<string, string> }
 export type Refused = { refused: 400 | 404 | 409; error: string }
 
@@ -39,6 +40,7 @@ export type Approvals = {
   get(id: string): Approval | null
   decide(id: string, decision: 'post' | 'skip', edit?: ApprovalEdit): Promise<Approval | Refused>
   endJob(jobId: string): void
+  stopJob(jobId: string): void
   pendingChats(viewer: string | null, canWrite: (chatId: string) => boolean): Set<string>
 }
 
@@ -53,6 +55,7 @@ export type ApprovalOptions = {
 
 export const MAX_PENDING_PER_JOB = 5
 export const ALREADY_ANSWERED = 'This request was already answered.'
+export const TURN_STOPPED = 'This turn was stopped.'
 const TTL_MS = 10 * 60_000
 
 const appName = (app: string) => CATALOG.find(entry => entry.id === app)?.name ?? app
@@ -127,13 +130,16 @@ export function createApprovals(options: ApprovalOptions): Approvals {
       sweep()
       const approval = all.get(id)
       if (approval === undefined) return { refused: 404, error: 'There’s no request with that id.' }
-      if (approval.state !== 'pending') return { refused: 409, error: ALREADY_ANSWERED }
+      if (approval.state !== 'pending') return { refused: 409, error: approval.stopped ? TURN_STOPPED : ALREADY_ANSWERED }
       approval.state = 'sending'
       if (decision === 'skip') return leave(approval, 'skipped')
       return post(approval, edit)
     },
     endJob(jobId) {
       for (const approval of pendingOf(jobId)) leave(approval, 'expired')
+    },
+    stopJob(jobId) {
+      for (const approval of pendingOf(jobId)) leave(Object.assign(approval, { stopped: true as const }), 'expired')
     },
     pendingChats(viewer, canWrite) {
       sweep()
