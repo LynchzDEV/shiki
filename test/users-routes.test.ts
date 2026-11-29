@@ -3,6 +3,7 @@ import { readFile } from 'node:fs/promises'
 import { join } from 'node:path'
 
 import { KILL_ESCALATION_MS, type JobRecord } from '../server/jobs'
+import { recordRemovedUser } from '../server/removed-users'
 import { CLOSE_SIGNED_OUT } from '../server/routes/terminals'
 import { turnToken } from '../server/turn-tokens'
 import { closeTeamApps, teamApp, type TeamApp } from './support/team-app'
@@ -56,6 +57,14 @@ describe('users routes', () => {
     expect(row.lastActive).toBe(team.clock.now)
     expect((await usersOf(team)).users.find(user => user.id === 'u-3')!.lastActive).toBeNull()
     await team.call('POST', `/api/jobs/${first.id}/kill`, { bearer: team.bearer })
+  })
+
+  test('someone the plugin still lists is never shown as removed', async () => {
+    const team = await teamApp()
+    await recordRemovedUser('u-2', { name: 'Mai Tanaka', email: 'mai@kumo.co', role: 'biz', removedAt: '2026-11-28T00:00:00.000Z' }, team.dir)
+    const listed = await usersOf(team)
+    expect(listed.removed).toEqual([])
+    expect(listed.users.filter(user => user.id === 'u-2')).toHaveLength(1)
   })
 
   test('add answers the user and audits user.add', async () => {
