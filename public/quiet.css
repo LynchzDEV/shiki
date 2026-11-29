@@ -2716,6 +2716,7 @@ button.ta-status:hover:not(:disabled) { transform: none; }
 .popover.ta-card-menu { top: calc(100% + 4px); right: 0; z-index: 6; width: 220px; }
 .ta-card-menu .row { border: 0; background: transparent; color: var(--text-strong); }
 .ta-card-menu .row .ta-tile { flex: none; width: 24px; height: 24px; }
+.ta-card-note { margin: 0; padding: 6px 10px 8px; font-size: 12px; line-height: 1.45; color: var(--muted); }
 .ta-dialog .ta-field { display: grid; gap: 5px; }
 .ta-field-label { font-size: 12px; color: var(--muted); }
 .ta-input { min-height: 38px; padding: 0 12px; border: 0; border-radius: var(--r-button); corner-shape: var(--corner); background: var(--paper); box-shadow: var(--inset); font-size: 13px; color: var(--text-strong); }

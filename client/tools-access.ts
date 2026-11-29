@@ -1,3 +1,4 @@
+import { disconnectRefusal } from '../server/connectors/disconnect-rule'
 import { plural, strings } from './bot-fields'
 import { readFeed, spirit, type BotLook, type PickerBot } from './bot-picker'
 import { MEMBERS, ROLE_NAME, button, el, openConnectDialog, openSignedOutDialog, shortName, svg, type Member } from './connect-dialog'
@@ -219,15 +220,16 @@ function connectorCard(card: ConnectorCard): HTMLElement {
   return element
 }
 
-function cardActions(card: ConnectorCard): HTMLButtonElement[] {
-  return [button('', () => startConnect(card), 'Sign in again'), button('', () => confirmDisconnect(card), 'Disconnect')]
+function cardActions(card: ConnectorCard): HTMLElement[] {
+  const refusal = disconnectRefusal(card.id)
+  return [button('', () => startConnect(card), 'Sign in again'), refusal === null ? button('', () => confirmDisconnect(card), 'Disconnect') : el('p', 'ta-card-note', refusal)]
 }
 
 function openCardMenu(anchor: HTMLElement, items: HTMLElement[]): void {
   closeCardMenu()
   const menu = el('div', 'popover ta-card-menu', ...(items.length > 0 ? items : [el('span', 'ta-picker-empty', 'Every connector is connected.')]))
   menu.setAttribute('role', 'menu')
-  for (const item of items) {
+  for (const item of items.filter(entry => entry.tagName === 'BUTTON')) {
     item.classList.add('row')
     item.setAttribute('role', 'menuitem')
     item.addEventListener('click', closeCardMenu)

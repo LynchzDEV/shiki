@@ -9,6 +9,7 @@ import { driveSignInUrl, finishDriveSignIn, revokeDrive } from '../connectors/dr
 import { connectGitHub } from '../connectors/github'
 import { createPendingSignIns, pkcePair, type PendingSignIn } from '../connectors/oauth'
 import { fakeConnectors, fakeGitHubRecord, fakeSlackRecord } from '../connectors/run'
+import { disconnectRefusal } from '../connectors/disconnect-rule'
 import { connectSlack, revokeSlack, SLACK_MANIFEST } from '../connectors/slack'
 import { clearConnector, connectorViews, readConnectorTokens, updateConnector, writeConnector, type ConnectorView } from '../connectors/token-store'
 import { gate, loopbackPageAllowed, principalOf, type Principal } from '../gate'
@@ -31,7 +32,6 @@ type Status = { status?: number | string }
 const MEMBER_ROLES: readonly MemberRole[] = ['biz', 'po', 'dev']
 const LOCAL_NAMES = ['127.0.0.1', 'localhost', '[::1]']
 const DRIVE_HERE = 'Sign in to Google Drive on the computer running Shikidan.'
-const CLICKUP_PLUGIN_ONLY = 'ClickUp is connected through its plugin. Remove the token in the plugin’s Settings.'
 const DRIVE_NOT_CONNECTED = 'Google Drive isn’t connected.'
 const TOKEN_SHAPE = 'Paste the token, and pick roles from biz, po and dev.'
 const DRIVE_SHAPE = 'Send the Client ID and Client secret, and pick roles from biz, po and dev.'
@@ -167,7 +167,8 @@ export function connectorsRoutes(deps: ConnectorDeps) {
       return { connector: await viewOf('drive') }
     })
     .delete('/api/connectors/:id', async ({ params, request, set }) => {
-      if (params.id === 'clickup') return failed(set, 409, CLICKUP_PLUGIN_ONLY)
+      const refusal = disconnectRefusal(params.id)
+      if (refusal !== null) return failed(set, 409, refusal)
       const entry = CATALOG.find(candidate => candidate.id === params.id)
       if (entry === undefined) return failed(set, 404, `There’s no connector called ${params.id}.`)
       const tokens = await readConnectorTokens()

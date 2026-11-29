@@ -424,6 +424,15 @@ test('Add connector lists the connectors that aren’t connected', () => {
   expect([...screen().querySelectorAll('.ta-card-menu [role="menuitem"]')].map(item => item.textContent)).toEqual(['ClickUp'])
 })
 
+test('a connected ClickUp card offers no Disconnect, only the server’s reason', async () => {
+  connectors = connectors.map(entry => entry.id === 'clickup' ? { ...entry, status: 'connected', as: 'aiko@kumo.co', what: 'Kumo workspace' } : entry)
+  await show()
+  tab('Connectors').click()
+  card('ClickUp').querySelector<HTMLElement>('.ta-more')!.click()
+  expect([...screen().querySelectorAll('.ta-card-menu [role="menuitem"]')].map(item => item.textContent)).toEqual(['Sign in again'])
+  expect(screen().querySelector('.ta-card-menu .ta-card-note')?.textContent).toBe('ClickUp is connected through its plugin. Remove the token in the plugin’s Settings.')
+})
+
 test('Disconnect asks first and then forgets the token', async () => {
   tab('Connectors').click()
   card('GitHub').querySelector<HTMLElement>('.ta-more')!.click()
