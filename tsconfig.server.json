@@ -24,6 +24,7 @@
     "server/ownership.ts",
     "server/removed-users.ts",
     "server/routes/apps.ts",
+    "server/apps-proxy.ts",
     "server/routes/auth.ts",
     "server/routes/connectors.ts",
     "server/routes/mcp.ts",

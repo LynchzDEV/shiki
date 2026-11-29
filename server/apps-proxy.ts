@@ -1,0 +1,94 @@
+import type { McpSdkServerConfigWithInstance } from '@anthropic-ai/claude-agent-sdk'
+import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
+import { CallToolRequestSchema, ListToolsRequestSchema, type Tool } from '@modelcontextprotocol/sdk/types.js'
+
+import { logEvent } from './log-events'
+
+export const APPS_SERVER = 'shiki_apps'
+export const APP_TOOL_PREFIX = `mcp__${APPS_SERVER}__`
+export const APPS_TIMEOUT_MS = 12 * 60_000
+const POLL_MS = 1500
+const MAX_POLLS = 420
+
+export type BridgeAppTool = { short: string; title: string; description: string; inputSchema: Record<string, unknown>; write: boolean; decision: 'allow' | 'ask' | 'approve' }
+export type BridgeApps = { url: string; token: string; test: boolean; tools: BridgeAppTool[] }
+export type AppResult = { text: string; isError: boolean }
+export type AppsDeps = { fetch: typeof fetch; waitMs: (ms: number) => Promise<void>; emit: (line: object) => void }
+
+type Opened = { id: string; app: string; title: string; target: string; text: string; editable: boolean }
+type Outcome = { state: string; text?: string; result?: string; error?: string }
+
+const NOT_SENT = 'Shikidan didn’t answer, so nothing was sent. Try again in a moment.'
+const RESTARTED = 'Shikidan restarted before anyone answered, so nothing was sent.'
+const EXPIRED = 'Nobody answered within 10 minutes, so nothing was sent.'
+
+const isRecord = (value: unknown): value is Record<string, unknown> => value !== null && typeof value === 'object' && !Array.isArray(value)
+
+async function errorText(response: Response): Promise<string> {
+  const body = await response.json().catch(() => ({})) as { error?: unknown }
+  return typeof body.error === 'string' ? body.error : `HTTP ${response.status}`
+}
+
+function resultOf(outcome: Outcome): AppResult {
+  switch (outcome.state) {
+    case 'posted': return { text: outcome.result ?? '', isError: false }
+    case 'skipped': return { text: 'The person chose not to send this. Nothing was sent.', isError: false }
+    case 'failed': return { text: `Sending failed: ${outcome.error ?? 'unknown error'}`, isError: true }
+    case 'test': return { text: 'Test chat: nothing was sent.', isError: false }
+    default: return { text: EXPIRED, isError: false }
+  }
+}
+
+async function waitForPerson(apps: BridgeApps, opened: Opened, deps: AppsDeps): Promise<AppResult> {
+  deps.emit({ type: logEvent('app_approval'), skd: true, approvalId: opened.id, app: opened.app, title: opened.title, target: opened.target, text: opened.text, editable: opened.editable, test: apps.test })
+  const done = (state: string, text: string, result: AppResult): AppResult => {
+    deps.emit({ type: logEvent('app_approval_done'), skd: true, approvalId: opened.id, state, text })
+    return result
+  }
+  for (let poll = 0; poll < MAX_POLLS; poll += 1) {
+    await deps.waitMs(POLL_MS)
+    const response = await deps.fetch(`${apps.url}/api/apps/approvals/${encodeURIComponent(opened.id)}`, { headers: { authorization: `Bearer ${apps.token}` } }).catch(() => null)
+    if (response?.status === 404) return done('expired', opened.text, { text: RESTARTED, isError: false })
+    if (response === null || !response.ok) continue
+    const outcome = await response.json().catch(() => null) as Outcome | null
+    if (!isRecord(outcome) || outcome.state === 'pending') continue
+    return done(outcome.state, outcome.text ?? opened.text, resultOf(outcome))
+  }
+  return done('expired', opened.text, { text: EXPIRED, isError: false })
+}
+
+export async function appsCall(apps: BridgeApps, short: string, input: Record<string, unknown>, deps: AppsDeps): Promise<AppResult> {
+  const response = await deps.fetch(`${apps.url}/api/apps/call`, {
+    method: 'POST',
+    headers: { authorization: `Bearer ${apps.token}`, 'content-type': 'application/json' },
+    body: JSON.stringify({ tool: short, input }),
+  }).catch(() => null)
+  if (response === null) return { text: NOT_SENT, isError: true }
+  if (response.status !== 200 && response.status !== 202) return { text: await errorText(response), isError: true }
+  const body = await response.json().catch(() => null) as unknown
+  if (response.status === 202 && isRecord(body) && isRecord(body.approval)) return await waitForPerson(apps, body.approval as Opened, deps)
+  if (isRecord(body) && typeof body.text === 'string') return { text: body.text, isError: body.isError === true }
+  return { text: 'Shikidan sent an answer this tool can’t read.', isError: true }
+}
+
+const listed = (tool: BridgeAppTool): Tool => ({
+  name: tool.short,
+  title: tool.title,
+  description: tool.description,
+  inputSchema: tool.inputSchema as Tool['inputSchema'],
+  annotations: { readOnlyHint: !tool.write },
+  _meta: { 'anthropic/alwaysLoad': true },
+})
+
+export function appsServer(apps: BridgeApps, deps: AppsDeps): McpSdkServerConfigWithInstance {
+  const instance = new McpServer({ name: APPS_SERVER, version: '1.0.0' }, { capabilities: { tools: {} } })
+  instance.server.setRequestHandler(ListToolsRequestSchema, async () => ({ tools: apps.tools.map(listed) }))
+  instance.server.setRequestHandler(CallToolRequestSchema, async (request) => {
+    const result = await appsCall(apps, request.params.name, request.params.arguments ?? {}, deps)
+    return { content: [{ type: 'text', text: result.text }], isError: result.isError }
+  })
+  return { type: 'sdk', name: APPS_SERVER, timeout: APPS_TIMEOUT_MS, instance }
+}
+
+export const preAllowedApps = (apps: BridgeApps | null): string[] =>
+  apps?.tools.filter(tool => tool.decision !== 'ask').map(tool => `${APP_TOOL_PREFIX}${tool.short}`) ?? []

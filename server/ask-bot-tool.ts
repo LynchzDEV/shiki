@@ -12,7 +12,7 @@ const POLL_MS = 1000
 export type BridgeAsk = { url: string; token: string; bots: AskTarget[] }
 export type AskArgs = { bot: string; question: string }
 export type AskResult = { text: string; isError: boolean }
-export type BridgeTools = { ask_bot?: (args: AskArgs) => Promise<AskResult> }
+export type BridgeTools = { ask_bot?: (args: AskArgs) => Promise<AskResult>; apps?: (short: string, input: Record<string, unknown>) => Promise<AskResult> }
 type AskCallDeps = { fetch: typeof fetch; waitMs: (ms: number) => Promise<void> }
 type AskStatusBody = { status?: string; name?: string; answer?: string; error?: string; limit?: boolean }
 

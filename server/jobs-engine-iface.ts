@@ -27,6 +27,7 @@ export type EngineResolverParams = {
   toolGuard?: import('./tool-guard').ToolGuard | null
   botName?: string
   ask?: import('./ask-bot-tool').BridgeAsk
+  apps?: import('./apps-proxy').BridgeApps
   neverAlways?: boolean
   settingSources?: import('./chat-bridge-core').SettingSource[]
 }
@@ -82,7 +83,7 @@ const BRIDGE_FIXTURES_DIR = join(import.meta.dir, '..', 'test', 'fixtures', 'cha
 
 async function chatBridgeSpawn(
   name: EngineName,
-  params: Pick<EngineResolverParams, 'prompt' | 'resumeSessionId' | 'model' | 'coreRules' | 'edit' | 'images' | 'permissionMode' | 'forkSession' | 'resumeSessionAt' | 'allowedTools' | 'toolGuard' | 'botName' | 'ask' | 'neverAlways' | 'settingSources'>,
+  params: Pick<EngineResolverParams, 'prompt' | 'resumeSessionId' | 'model' | 'coreRules' | 'edit' | 'images' | 'permissionMode' | 'forkSession' | 'resumeSessionAt' | 'allowedTools' | 'toolGuard' | 'botName' | 'ask' | 'apps' | 'neverAlways' | 'settingSources'>,
 ): Promise<EngineSpawn> {
   const launch: BridgeLaunch = {
     prompt: params.prompt ?? '',
@@ -99,6 +100,7 @@ async function chatBridgeSpawn(
     toolGuard: params.toolGuard ?? null,
     botName: params.botName ?? null,
     ask: params.ask ?? null,
+    apps: params.apps ?? null,
     ...(params.neverAlways === true ? { neverAlways: true } : {}),
     ...(params.settingSources === undefined ? {} : { settingSources: params.settingSources }),
   }
@@ -112,7 +114,7 @@ async function chatBridgeSpawn(
   }
 }
 
-export const realEngineResolver: EngineResolver = async ({ engine, prompt, resumeSessionId, model, connection, coreRules, mcpServers, readOnly, purpose, edit, images, permissionMode, forkSession, resumeSessionAt, allowedTools, disallowedTools, step, toolGuard, botName, ask, neverAlways, settingSources }) => {
+export const realEngineResolver: EngineResolver = async ({ engine, prompt, resumeSessionId, model, connection, coreRules, mcpServers, readOnly, purpose, edit, images, permissionMode, forkSession, resumeSessionAt, allowedTools, disallowedTools, step, toolGuard, botName, ask, apps, neverAlways, settingSources }) => {
   const guarded = toolGuard !== undefined && toolGuard !== null
   if (guarded && !(ENGINE_NAMES.includes(engine as EngineName) && chatUsesBridge(engine, purpose))) throw new Error(`${engine} cannot enforce bot tools`)
   if (!ENGINE_NAMES.includes(engine as EngineName)) {
@@ -125,7 +127,7 @@ export const realEngineResolver: EngineResolver = async ({ engine, prompt, resum
   if (mcpServers?.length) throw new Error('Attached MCP tools require an ACP connection; configure a native ACP adapter for this agent')
   const name = engine as EngineName
   if (chatUsesBridge(engine, purpose)) {
-    return await chatBridgeSpawn(name, { prompt, resumeSessionId, model, coreRules, edit, images, permissionMode, forkSession, resumeSessionAt, allowedTools, toolGuard, botName, ask, neverAlways, settingSources })
+    return await chatBridgeSpawn(name, { prompt, resumeSessionId, model, coreRules, edit, images, permissionMode, forkSession, resumeSessionAt, allowedTools, toolGuard, botName, ask, apps, neverAlways, settingSources })
   }
   const args = readOnly ? name === 'codex'
     ? ['exec', '--sandbox', 'read-only', '--ignore-user-config', '-c', 'approval_policy="never"', '--json', ...modelArgs(name, model), prompt]

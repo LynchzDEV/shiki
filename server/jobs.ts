@@ -27,6 +27,7 @@ import { isLogEvent, mentionsLogEvent } from './log-events'
 import { turnToken } from './turn-tokens'
 import { askableBots } from './bot-asks'
 import type { BridgeAsk } from './ask-bot-tool'
+import type { BridgeApps } from './apps-proxy'
 import { groupAsker, hiddenThread } from './threads'
 import { createGroupStore, type Group, type GroupStore } from './groups'
 
@@ -797,6 +798,13 @@ export function createJobManager(options: JobManagerOptions = {}): JobManager {
     return bots.length === 0 ? undefined : { url: `http://127.0.0.1:${listenTarget().port}`, token: turnToken(id, await readApiToken()), bots }
   }
 
+  async function chatApps(params: CreateJobParams, id: string, turn: BotTurn | null): Promise<{ apps?: BridgeApps }> {
+    if (params.purpose !== 'chat' || turn === null || turn.grant.tools.length === 0) return {}
+    const root = params.threadRoot === undefined ? undefined : jobs.get(params.threadRoot)
+    const tools = turn.grant.tools.map(({ short, title, description, inputSchema, kind, decision }) => ({ short, title, description, inputSchema, write: kind === 'write', decision }))
+    return { apps: { url: `http://127.0.0.1:${listenTarget().port}`, token: turnToken(id, await readApiToken()), test: params.ephemeral === true || root?.ephemeral === true, tools } }
+  }
+
   function chatCoreRules(params: CreateJobParams, id: string, chatHomePath: string, turn: BotTurn | null, askable: BridgeAsk['bots'], person: ChatPerson | null, speaking: boolean, edit: boolean, project: string | null): string {
     if (turn !== null && speaking) return groupRules(turn, turn.guard?.tools ?? turn.tools, askable)
     if (turn !== null && askChatOf(params) !== undefined) return askRules(turn, params.askerName ?? '')
@@ -902,7 +910,7 @@ export function createJobManager(options: JobManagerOptions = {}): JobManager {
 
     ensureDirsSync(dir, logsDir)
     const id = crypto.randomUUID()
-    const chatContext = chatSpawnContext(params, id, cwdCheck.path, turn, await chatAsk(params, id, turn, role), role, person, speaking)
+    const chatContext = { ...chatSpawnContext(params, id, cwdCheck.path, turn, await chatAsk(params, id, turn, role), role, person, speaking), ...await chatApps(params, id, turn) }
     let spawnSpec: EngineSpawn
     try {
       spawnSpec = await resolver({

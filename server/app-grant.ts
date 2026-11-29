@@ -9,8 +9,9 @@ import type { McpServer } from './mcp-store'
 import { configDir } from './secrets'
 import { removeAppRows, type Access, type AppRow, type Policy } from './tool-policy'
 
-export const APPS_SERVER = 'shiki_apps'
-const FULL_PREFIX = `mcp__${APPS_SERVER}__`
+import { APP_TOOL_PREFIX as FULL_PREFIX } from './apps-proxy'
+
+export { APPS_SERVER } from './apps-proxy'
 const MAX_TOOL_NAME = 64
 const HASH_LENGTH = 6
 const SAFE_NAME = /^[A-Za-z0-9_-]+$/

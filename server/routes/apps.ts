@@ -2,6 +2,7 @@ import { Elysia } from 'elysia'
 import { z } from 'zod'
 
 import type { Approval, Approvals } from '../app-approvals'
+import { APP_TOOL_PREFIX } from '../apps-proxy'
 import { attentionKey, type AttentionStore } from '../attention'
 import { SHIKIDAN_BOT, createBotStore } from '../bots'
 import { ACTIONS, actionTitle, channelName, taskIdOf } from '../connectors/catalog'
@@ -25,7 +26,6 @@ export type AppsDeps = {
 
 type Status = { status?: number | string }
 
-const FULL_PREFIX = 'mcp__shiki_apps__'
 const NO_LONGER_VALID = 'This turn token is no longer valid.'
 const TURNS_ONLY = 'App tools run only inside a bot turn.'
 const NOT_GRANTED = 'This bot can’t use that tool.'
@@ -82,7 +82,7 @@ export function appsRoutes(deps: AppsDeps) {
       key: attentionKey.approval(turn.id, approval.id), kind: 'approval', title: `${await botNameOf(turn)} wants to: ${title}`, detail: approval.text,
       command: `shiki apps approve ${approval.id}`, chatId: root.id, jobId: turn.id, requestId: approval.id,
     })
-    return { approval: { id: approval.id, title, target: approval.target, text: approval.text, editable: editField !== null } }
+    return { approval: { id: approval.id, app, title, target: approval.target, text: approval.text, editable: editField !== null } }
   }
 
   return new Elysia()
@@ -94,7 +94,7 @@ export function appsRoutes(deps: AppsDeps) {
       const job = manager.getJob(turn.turn)!
       const parsed = callBody.safeParse(body)
       if (!parsed.success) return failed(set, 400, parsed.error.issues[0]?.message ?? 'tool and input are required')
-      const granted = job.appGrant?.find(entry => entry.name === `${FULL_PREFIX}${parsed.data.tool}`)
+      const granted = job.appGrant?.find(entry => entry.name === `${APP_TOOL_PREFIX}${parsed.data.tool}`)
       if (granted === undefined) return failed(set, 403, NOT_GRANTED)
       const shape = ACTIONS[granted.action]?.input.safeParse(parsed.data.input)
       if (shape !== undefined && !shape.success) return failed(set, 400, shape.error.issues[0]?.message ?? 'That input doesn’t fit this tool.')

@@ -19,6 +19,7 @@ import type {
 } from '@anthropic-ai/claude-agent-sdk'
 import { createSdkMcpServer, tool } from '@anthropic-ai/claude-agent-sdk'
 import { z } from 'zod'
+import { APPS_SERVER, APP_TOOL_PREFIX, appsCall, appsServer, preAllowedApps, type BridgeApps } from './apps-proxy'
 import { ASK_SERVER, ASK_TOOL, ASK_TOOL_NAME, ASK_TOOL_TIMEOUT_MS, askBotCall, askToolDescription, type BridgeAsk, type BridgeTools } from './ask-bot-tool'
 import { logEvent } from './log-events'
 import { decideTool, type ToolGuard } from './tool-guard'
@@ -44,6 +45,7 @@ export type BridgeLaunch = {
   toolGuard: ToolGuard | null
   botName: string | null
   ask: BridgeAsk | null
+  apps: BridgeApps | null
   neverAlways?: boolean
   settingSources?: SettingSource[]
 }
@@ -297,11 +299,16 @@ function askServer(ask: BridgeAsk, call: NonNullable<BridgeTools['ask_bot']>) {
   })
 }
 
-function launchOptions(launch: BridgeLaunch, abortController: AbortController, canUseTool: CanUseTool, spawnClaudeCodeProcess: (options: SpawnOptions) => SpawnedProcess, tools: BridgeTools): Options {
+type AppsMcp = ReturnType<typeof appsServer>
+
+function launchOptions(launch: BridgeLaunch, abortController: AbortController, canUseTool: CanUseTool, spawnClaudeCodeProcess: (options: SpawnOptions) => SpawnedProcess, tools: BridgeTools, appsMcp: AppsMcp | null): Options {
   const server = launch.ask === null || tools.ask_bot === undefined ? null : askServer(launch.ask, tools.ask_bot)
   const asking = server !== null
+  const guarded = launch.toolGuard !== null && launch.toolGuard.webOnly !== true
+  const servers = { ...(server === null ? {} : { [ASK_SERVER]: server }), ...(appsMcp === null ? {} : { [APPS_SERVER]: appsMcp }) }
   return {
-    ...(server === null ? {} : { mcpServers: { [ASK_SERVER]: server } }),
+    ...(Object.keys(servers).length === 0 ? {} : { mcpServers: servers }),
+    ...(guarded ? { strictMcpConfig: true } : {}),
     ...(launch.resumeSessionId === null ? {} : { resume: launch.resumeSessionId }),
     forkSession: launch.forkSession,
     ...(launch.resumeSessionAt === null ? {} : { resumeSessionAt: launch.resumeSessionAt }),
@@ -315,7 +322,7 @@ function launchOptions(launch: BridgeLaunch, abortController: AbortController, c
     pathToClaudeCodeExecutable: launch.claudePath,
     abortController,
     canUseTool,
-    allowedTools: allowedToolsFor(launch.toolGuard, launch.allowedTools, asking),
+    allowedTools: [...allowedToolsFor(launch.toolGuard, launch.allowedTools, asking), ...(guarded ? [] : preAllowedApps(launch.apps))],
     ...(launch.toolGuard === null ? {} : { hooks: { PreToolUse: [{ hooks: [guardHookFor(launch.toolGuard)] }] } }),
     spawnClaudeCodeProcess,
   }
@@ -346,7 +353,13 @@ export async function runBridge(launch: BridgeLaunch, deps: BridgeDeps): Promise
   const hub = createControlHub(deps.controls, deps.signal)
   const canUseTool = createPermissionHandler(write, hub, waitMs, launch.neverAlways === true || (launch.toolGuard !== null && !launch.toolGuard.webOnly), launch.botName ?? null)
   const ask = launch.ask
-  const tools: BridgeTools = deps.tools ?? (ask === null ? {} : { ask_bot: (args) => askBotCall(ask, args, { fetch, waitMs }) })
+  const apps = launch.apps
+  const appsDeps = { fetch, waitMs, emit: write }
+  const tools: BridgeTools = deps.tools ?? {
+    ...(ask === null ? {} : { ask_bot: (args) => askBotCall(ask, args, { fetch, waitMs }) }),
+    ...(apps === null ? {} : { apps: (short, input) => appsCall(apps, short, input, appsDeps) }),
+  }
+  const appsMcp = apps === null ? null : appsServer(apps, appsDeps)
   let exitCode = 1
 
   const consume = async (): Promise<void> => {
@@ -360,7 +373,7 @@ export async function runBridge(launch: BridgeLaunch, deps: BridgeDeps): Promise
     const options = launchOptions(launch, abortController, canUseTool, (spawnOptions) => {
       child = spawner(spawnOptions)
       return child
-    }, tools)
+    }, tools, appsMcp)
     const q = deps.query({ prompt: promptStream(), options, tools })
     const pendingInfo: Array<Promise<void>> = []
     let initSeen = false
@@ -430,6 +443,10 @@ export function fakeQuery(dir: string): BridgeQuery {
           }
           if (parsed.fake === 'ask') {
             yield* fakeAsk(parsed, options, tools ?? {})
+            continue
+          }
+          if (parsed.fake === 'app') {
+            yield* fakeApp(parsed, options, tools ?? {})
             continue
           }
           if (parsed.fake === 'sleep') {
@@ -504,6 +521,21 @@ async function* fakeAsk(parsed: Record<string, unknown>, options: Options, tools
     return
   }
   const result = tools.ask_bot === undefined ? { text: `No such tool available: ${ASK_TOOL}`, isError: true } : await tools.ask_bot(input)
+  yield fakeToolResult(toolUseId, result.text, result.isError)
+}
+
+async function* fakeApp(parsed: Record<string, unknown>, options: Options, tools: BridgeTools): AsyncGenerator<SDKMessage> {
+  const short = asString(parsed.tool)
+  const name = `${APP_TOOL_PREFIX}${short}`
+  const input = isRecord(parsed.input) ? parsed.input : {}
+  const toolUseId = `toolu_fake_${crypto.randomUUID().slice(0, 8)}`
+  yield freshFakeLine({ type: 'assistant', message: { role: 'assistant', content: [{ type: 'tool_use', id: toolUseId, name, input }] }, uuid: '' }) as SDKMessage
+  const hooked = await hookVerdict(options, name, input, toolUseId)
+  if (hooked?.decision === 'deny') {
+    yield fakeToolResult(toolUseId, hooked.reason, true)
+    return
+  }
+  const result = tools.apps === undefined ? { text: `No such tool available: ${name}`, isError: true } : await tools.apps(short, input)
   yield fakeToolResult(toolUseId, result.text, result.isError)
 }
 

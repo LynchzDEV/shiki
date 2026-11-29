@@ -25,6 +25,7 @@ import { attentionKey, type AttentionStore } from '../attention'
 import { returnedOriginals } from '../drops'
 import { shownDropName } from '../drop-name'
 import { plainFolderError, validateWorkspaceCwd } from '../workspace'
+import { APP_TOOL_PREFIX } from '../apps-proxy'
 import type { BridgeImage, BridgeImageMedia, ChatPermissionMode } from '../chat-bridge-core'
 import type { EngineResolver } from '../jobs-engine-iface'
 import { chatUsesBridge, engineSupportsResume } from '../jobs-engine-iface'
@@ -299,8 +300,6 @@ function chatPatch(body: Record<string, unknown>, root: JobRecord): ChatJobPatch
   }
   return patch
 }
-
-const APP_TOOL_PREFIX = 'mcp__shiki_apps__'
 
 function pendingPermission(log: string, requestId: string): { toolName: string } | null {
   let pending: { toolName: string } | null = null

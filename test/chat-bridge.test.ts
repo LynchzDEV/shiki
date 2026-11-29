@@ -52,6 +52,7 @@ function baseLaunch(overrides: Partial<BridgeLaunch> = {}): BridgeLaunch {
     toolGuard: null,
     botName: null,
     ask: null,
+    apps: null,
     ...overrides,
   }
 }

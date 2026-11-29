@@ -1,0 +1,253 @@
+import { afterEach, describe, expect, test } from 'bun:test'
+import { join } from 'node:path'
+
+import { Client } from '@modelcontextprotocol/sdk/client/index.js'
+import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js'
+import type { Options, SDKMessage } from '@anthropic-ai/claude-agent-sdk'
+
+import { appsCall, appsServer, type AppsDeps, type BridgeApps } from '../server/apps-proxy'
+import { createBotStore, type Bot } from '../server/bots'
+import { runBridge, type BridgeLaunch, type BridgeQuery } from '../server/chat-bridge-core'
+import { externalText } from '../server/connectors/catalog'
+import { writeConnector } from '../server/connectors/token-store'
+import type { JobRecord } from '../server/jobs'
+import type { ToolGuard } from '../server/tool-guard'
+import { closeTeamApps, teamApp } from './support/team-app'
+
+const channel = { type: 'object', properties: { channel: { type: 'string' } }, required: ['channel'] }
+const APPS: BridgeApps = {
+  url: 'http://127.0.0.1:7812',
+  token: 'skt_turn',
+  test: false,
+  tools: [
+    { short: 'slack_read_channel', title: 'Slack', description: 'Read a channel', inputSchema: channel, write: false, decision: 'allow' },
+    { short: 'slack_post_message', title: 'Slack', description: 'Post a message', inputSchema: { ...channel, properties: { ...channel.properties, text: { type: 'string' } } }, write: true, decision: 'approve' },
+    { short: 'drive_search', title: 'Google Drive', description: 'Search', inputSchema: { type: 'object', properties: {} }, write: false, decision: 'ask' },
+  ],
+}
+const APPROVAL = { approval: { id: 'ap-1', app: 'slack', title: 'Post to #sales in Slack', target: '#sales', text: 'hi', editable: true } }
+
+type Seen = { method: string; url: string; auth: string | null; body: unknown }
+
+function fakeDeps(answers: Array<Response | Error>) {
+  const seen: Seen[] = []
+  const waits: number[] = []
+  const lines: Array<Record<string, unknown>> = []
+  const deps: AppsDeps = {
+    fetch: (async (url: string, init: RequestInit = {}) => {
+      seen.push({ method: init.method ?? 'GET', url, auth: new Headers(init.headers).get('authorization'), body: init.body === undefined ? undefined : JSON.parse(String(init.body)) })
+      const next = answers.length > 1 ? answers.shift()! : answers[0]!
+      if (next instanceof Error) throw next
+      return next.clone()
+    }) as unknown as typeof fetch,
+    waitMs: async (ms) => { waits.push(ms) },
+    emit: (line) => { lines.push(line as Record<string, unknown>) },
+  }
+  return { deps, seen, waits, lines }
+}
+
+const json = (body: unknown, status = 200) => Response.json(body, { status })
+const post = (deps: AppsDeps) => appsCall(APPS, 'slack_post_message', { channel: 'sales', text: 'hi' }, deps)
+
+describe('appsCall', () => {
+  test('a read returns the server text with the turn token and the short name', async () => {
+    const fake = fakeDeps([json({ text: 'x', isError: false })])
+    expect(await appsCall(APPS, 'slack_read_channel', { channel: 'sales' }, fake.deps)).toEqual({ text: 'x', isError: false })
+    expect(fake.seen).toEqual([{ method: 'POST', url: 'http://127.0.0.1:7812/api/apps/call', auth: 'Bearer skt_turn', body: { tool: 'slack_read_channel', input: { channel: 'sales' } } }])
+    expect(fake.lines).toEqual([])
+  })
+
+  test('a refused call is a tool error with the server reason, and a lost server is never retried', async () => {
+    const refused = fakeDeps([json({ error: 'This bot can’t use that tool.' }, 403)])
+    expect(await post(refused.deps)).toEqual({ text: 'This bot can’t use that tool.', isError: true })
+    const lost = fakeDeps([new TypeError('fetch failed')])
+    expect(await post(lost.deps)).toEqual({ text: 'Shikidan didn’t answer, so nothing was sent. Try again in a moment.', isError: true })
+    expect(lost.seen).toHaveLength(1)
+    expect(lost.waits).toEqual([])
+  })
+
+  test('a write prints both approval lines and waits for the person', async () => {
+    const fake = fakeDeps([json(APPROVAL, 202), json({ state: 'pending', text: 'hi' }), json({ state: 'pending', text: 'hi' }), json({ state: 'posted', text: 'hi there', result: 'Posted to #sales in Slack: https://x' })])
+    expect(await post(fake.deps)).toEqual({ text: 'Posted to #sales in Slack: https://x', isError: false })
+    expect(fake.lines).toEqual([
+      { type: 'skd_app_approval', skd: true, approvalId: 'ap-1', app: 'slack', title: 'Post to #sales in Slack', target: '#sales', text: 'hi', editable: true, test: false },
+      { type: 'skd_app_approval_done', skd: true, approvalId: 'ap-1', state: 'posted', text: 'hi there' },
+    ])
+    expect(fake.waits).toEqual([1500, 1500, 1500])
+    expect(fake.seen.slice(1).map(entry => [entry.method, entry.url, entry.auth])).toEqual(Array(3).fill(['GET', 'http://127.0.0.1:7812/api/apps/approvals/ap-1', 'Bearer skt_turn']))
+  })
+
+  test.each([
+    ['skipped', { state: 'skipped', text: 'hi' }, { text: 'The person chose not to send this. Nothing was sent.', isError: false }],
+    ['failed', { state: 'failed', text: 'hi', error: 'Slack is signed out.' }, { text: 'Sending failed: Slack is signed out.', isError: true }],
+    ['expired', { state: 'expired', text: 'hi' }, { text: 'Nobody answered within 10 minutes, so nothing was sent.', isError: false }],
+    ['test', { state: 'test', text: 'hi' }, { text: 'Test chat: nothing was sent.', isError: false }],
+  ])('a %s answer gives the C20 tool result', async (_state, answer, result) => {
+    const fake = fakeDeps([json(APPROVAL, 202), json(answer)])
+    expect(await post(fake.deps)).toEqual(result)
+    expect(fake.lines.at(-1)).toMatchObject({ type: 'skd_app_approval_done', state: answer.state })
+  })
+
+  test('a 404 while waiting means Shikidan restarted', async () => {
+    const fake = fakeDeps([json(APPROVAL, 202), json({ state: 'pending', text: 'hi' }), json({ error: 'There’s no request with that id.' }, 404)])
+    expect(await post(fake.deps)).toEqual({ text: 'Shikidan restarted before anyone answered, so nothing was sent.', isError: false })
+    expect(fake.lines.at(-1)).toEqual({ type: 'skd_app_approval_done', skd: true, approvalId: 'ap-1', state: 'expired', text: 'hi' })
+  })
+
+  test('a network error or a 5xx while waiting is retried', async () => {
+    const fake = fakeDeps([json(APPROVAL, 202), new TypeError('fetch failed'), json({ error: 'busy' }, 503), json({ state: 'posted', text: 'hi', result: 'ok' })])
+    expect(await post(fake.deps)).toEqual({ text: 'ok', isError: false })
+    expect(fake.waits).toEqual([1500, 1500, 1500])
+  })
+
+  test('waiting stops after 10 minutes 30 seconds', async () => {
+    const fake = fakeDeps([json(APPROVAL, 202), json({ state: 'pending', text: 'hi' })])
+    expect(await post(fake.deps)).toEqual({ text: 'Nobody answered within 10 minutes, so nothing was sent.', isError: false })
+    expect(fake.waits).toHaveLength(420)
+    expect(fake.seen).toHaveLength(421)
+    expect(fake.lines.at(-1)).toMatchObject({ state: 'expired' })
+  })
+})
+
+describe('appsServer', () => {
+  async function connected(deps: AppsDeps) {
+    const config = appsServer(APPS, deps)
+    const [clientSide, serverSide] = InMemoryTransport.createLinkedPair()
+    await config.instance.connect(serverSide)
+    const client = new Client({ name: 'test', version: '1.0.0' })
+    await client.connect(clientSide)
+    return { config, client }
+  }
+
+  test('lists the granted tools with their JSON schemas, loaded up front', async () => {
+    const { config, client } = await connected(fakeDeps([json({ text: 'x', isError: false })]).deps)
+    expect(config).toMatchObject({ type: 'sdk', name: 'shiki_apps', timeout: 720_000 })
+    const { tools } = await client.listTools()
+    expect(tools.map(entry => entry.name)).toEqual(['slack_read_channel', 'slack_post_message', 'drive_search'])
+    expect(tools[0]!.inputSchema.required).toContain('channel')
+    expect(tools.every(entry => entry._meta?.['anthropic/alwaysLoad'] === true)).toBe(true)
+    expect(tools.map(entry => entry.annotations?.readOnlyHint)).toEqual([true, false, true])
+    await client.close()
+  })
+
+  test('a call returns the server text as tool content', async () => {
+    const fake = fakeDeps([json({ text: 'x', isError: false })])
+    const { client } = await connected(fake.deps)
+    expect(await client.callTool({ name: 'slack_read_channel', arguments: { channel: 'sales' } })).toEqual({ content: [{ type: 'text', text: 'x' }], isError: false })
+    expect(fake.seen[0]!.body).toEqual({ tool: 'slack_read_channel', input: { channel: 'sales' } })
+    await client.close()
+  })
+})
+
+const INIT = { type: 'system', subtype: 'init', session_id: 's1', slash_commands: [], tools: [] }
+const RESULT = { type: 'result', subtype: 'success', is_error: false, result: 'done', num_turns: 1, duration_ms: 1, session_id: 's1' }
+
+function launchWith(overrides: Partial<BridgeLaunch>): BridgeLaunch {
+  return {
+    prompt: 'hi', images: [], resumeSessionId: null, forkSession: false, resumeSessionAt: null, model: null, permissionMode: 'ask', appendSystemPrompt: '',
+    disallowedTools: [], allowedTools: [], claudePath: '/usr/bin/true', toolGuard: null, botName: null, ask: null, apps: null, ...overrides,
+  }
+}
+
+async function optionsFor(overrides: Partial<BridgeLaunch>): Promise<Options> {
+  let captured: Options | undefined
+  const query: BridgeQuery = ({ options }) => {
+    captured = options
+    return Object.assign((async function* () { yield INIT as unknown as SDKMessage; yield RESULT as unknown as SDKMessage })(), {
+      interrupt: async () => undefined, supportedCommands: async () => [], getContextUsage: async () => ({ percentage: 1, totalTokens: 1, maxTokens: 2 }) as never,
+    })
+  }
+  await runBridge(launchWith(overrides), { query, write: () => {}, controls: (async function* () {})(), readFile: async () => new Uint8Array(), signal: new AbortController().signal, waitMs: async () => {} })
+  return captured!
+}
+
+const guard = (extra: Partial<ToolGuard> = {}): ToolGuard => ({ botName: 'Mali', tools: { read: 'off', edit: 'off', web: 'off' }, projects: [], cwd: '/tmp', ...extra })
+const ASK = { url: 'http://127.0.0.1:7812', token: 'skt_turn', bots: [{ id: 'super-dev', name: 'Super Dev', description: '' }] }
+const FULL = (short: string) => `mcp__shiki_apps__${short}`
+
+describe('launchOptions', () => {
+  test('adds shiki_apps next to shiki and goes strict when guarded', async () => {
+    const options = await optionsFor({ toolGuard: guard(), ask: ASK, apps: APPS })
+    expect(Object.keys(options.mcpServers ?? {})).toEqual(['shiki', 'shiki_apps'])
+    expect(options.strictMcpConfig).toBe(true)
+    expect((options.mcpServers?.shiki_apps as { timeout?: number }).timeout).toBe(720_000)
+    expect(options.allowedTools).toEqual(['mcp__shiki__ask_bot'])
+  })
+
+  test('a guarded turn without apps is strict too, and no MCP server is added for nothing', async () => {
+    const options = await optionsFor({ toolGuard: guard() })
+    expect(options.strictMcpConfig).toBe(true)
+    expect(options.mcpServers).toBeUndefined()
+  })
+
+  test('unguarded turns pre-allow reads and writes but not asks', async () => {
+    const options = await optionsFor({ apps: APPS, allowedTools: ['Bash(ls)'] })
+    expect(options.strictMcpConfig).toBeUndefined()
+    expect(options.allowedTools).toEqual(['Bash(ls)', FULL('slack_read_channel'), FULL('slack_post_message')])
+  })
+
+  test('a web-only guard counts as unguarded', async () => {
+    const options = await optionsFor({ toolGuard: guard({ webOnly: true }), apps: APPS })
+    expect(options.strictMcpConfig).toBeUndefined()
+    expect(options.allowedTools).toContain(FULL('slack_post_message'))
+    expect(options.allowedTools).not.toContain(FULL('drive_search'))
+  })
+})
+
+describe('a chat turn that holds apps', () => {
+  afterEach(closeTeamApps)
+
+  test('gets a turn token, never a connector token, and the fake bridge waits for the person to post', async () => {
+    const calls: Array<{ app: string; action: string; input: Record<string, unknown> }> = []
+    const posted = externalText('slack', '#sales', 'Posted to #sales in Slack: https://x')
+    const team = await teamApp({ apps: {
+      run: async (app, action, input) => { calls.push({ app, action, input }); return posted },
+      connected: async () => true,
+      preCheck: async (_app, _action, input) => ({ extra: {}, input }),
+    } })
+    const server = Bun.serve({ port: 0, hostname: '127.0.0.1', fetch: request => team.app.handle(request) })
+    process.env.SKD_PORT = String(server.port)
+    let chatId: string | null = null
+    try {
+      await writeConnector('slack', { token: 'xoxb-test-token', team: 'Kumo', url: 'kumo.slack.com', as: '@shikidan', by: 'u-1', connectedAt: 1 })
+      await createBotStore().save({
+        id: 'research', name: 'Biz research', description: '', kind: 'general', ownerId: 'u-1', presetId: null, look: { kind: 'kumo', palette: 'sky' }, engine: 'claude', model: null,
+        allowedModels: [], instructions: '', starters: [], tools: { read: false, edit: false, web: false }, apps: ['slack'], projects: [], roles: ['admin'], canAsk: [],
+        limits: { maxRunMinutes: 5, answersPerDay: 0, generalAsks: 3 },
+      } as Bot)
+      const aiko = await team.signIn('aiko@kumo.co', 'long-password-1')
+      const started = await team.call('POST', '/api/jobs', { cookie: aiko, body: { purpose: 'chat', engine: 'claude', cwd: team.home, prompt: 'fixture:app-post', bot: 'research' } })
+      expect(started.status).toBe(200)
+      const chat = await started.json() as JobRecord
+      chatId = chat.id
+      const resolved = team.resolved.at(-1)!
+      expect(resolved.params.apps?.token).toMatch(/^skt_/)
+      expect(resolved.params.apps?.test).toBe(false)
+      expect((resolved.launch?.apps as BridgeApps).tools.map(entry => entry.short)).toEqual(chat.appGrant!.map(entry => entry.name.replace('mcp__shiki_apps__', '')))
+      expect(JSON.stringify(resolved.launch)).not.toContain('xoxb-')
+
+      const logLine = async (type: string) => {
+        const deadline = Date.now() + 10_000
+        for (;;) {
+          const log = await Bun.file(join(team.dir, 'logs', `${chat.id}.log`)).text().catch(() => '')
+          const line = log.split('\n').find(entry => entry.includes(`"type":"${type}"`))
+          if (line !== undefined) return JSON.parse(line) as Record<string, unknown>
+          if (Date.now() > deadline) throw new Error(`no ${type} line in ${chat.id}`)
+          await Bun.sleep(50)
+        }
+      }
+      const opened = await logLine('skd_app_approval')
+      expect(opened).toMatchObject({ app: 'slack', title: 'Post to #sales in Slack', target: '#sales', text: 'hi', editable: true, test: false })
+      expect(calls).toEqual([])
+      const answered = await team.call('POST', `/api/apps/approvals/${String(opened.approvalId)}`, { cookie: aiko, body: { decision: 'post' } })
+      expect(await answered.json()).toEqual({ state: 'posted', result: posted })
+      expect(await logLine('skd_app_approval_done')).toMatchObject({ approvalId: opened.approvalId, state: 'posted' })
+      const log = await Bun.file(join(team.dir, 'logs', `${chat.id}.log`)).text()
+      expect(log).toContain('Posted to #sales in Slack: https://x')
+      expect(calls).toEqual([{ app: 'slack', action: 'slack_post_message', input: { channel: 'sales', text: 'hi' } }])
+    } finally {
+      if (chatId !== null) await team.call('POST', `/api/jobs/${chatId}/kill`, { bearer: team.bearer })
+      server.stop(true)
+    }
+  }, 20_000)
+})
