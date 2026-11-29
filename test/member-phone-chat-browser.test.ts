@@ -86,6 +86,26 @@ describe.skipIf(chromiumPath === undefined)('member phone chat header in Chromiu
     }
   })
 
+  test('a group chat keeps its chip and send on one row below 390 by shortening the chip, and shows the name whole at 390 and wider', async () => {
+    for (const width of [320, 360, 375, 390, 430]) {
+      const page = await browser.newPage({ viewport: { width, height: 800 }, hasTouch: true, isMobile: true })
+      await page.setContent(staticShell(MAI))
+      await page.evaluate(openConversation)
+      const [chipRow, sendRow, cut] = await page.evaluate(() => {
+        document.body.dataset.chatGroup = 'g-1'
+        const chip = document.getElementById('bot-chip')!
+        chip.dataset.kind = 'locked'
+        chip.innerHTML = '<shiki-spirit style="display:inline-block;width:20px;height:20px"></shiki-spirit><span class="bot-chip-name">Q3 launch review</span><svg class="bot-power"><use href="#chat-icon"/></svg>'
+        const name = chip.querySelector<HTMLElement>('.bot-chip-name')!
+        const row = (part: Element) => { const box = part.getBoundingClientRect(); return Math.round(box.top + box.height / 2) }
+        return [row(chip), row(document.querySelector('#composer .send')!), name.scrollWidth > name.clientWidth]
+      })
+      expect(sendRow, `send at ${width}`).toBe(chipRow)
+      if (width >= 390) expect(cut, `name at ${width}`).toBe(false)
+      await page.close()
+    }
+  })
+
   test('on phones the empty message box cuts B3’s placeholder with “…”, never mid-letter, and typed text still wraps', async () => {
     for (const width of [390, 320]) {
       const page = await browser.newPage({ viewport: { width, height: 800 }, hasTouch: true, isMobile: true })
