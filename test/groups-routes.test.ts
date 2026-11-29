@@ -315,6 +315,17 @@ describe('group routes', () => {
     expect((await t.call('DELETE', `/api/groups/${id}`)).status).toBe(200)
   })
 
+  test("team off: nobody writes in a deleted group's chat", async () => {
+    const t = await setup({ on: false })
+    const id = await makeGroup(t, 'open', { bots: ['m', 'b'] })
+    const chat = await openChat(t, id, 'open', 'hello')
+    expect((await t.call('DELETE', `/api/groups/${id}`)).status).toBe(200)
+    const removed = { status: 409, body: { error: 'This group was removed. You can read this chat but not continue it.' } }
+    expect(await json(await t.call('PATCH', `/api/jobs/${chat}`, { body: { label: 'renamed' } }))).toEqual(removed)
+    expect(await json(await t.call('POST', `/api/jobs/${chat}/reply`, { body: { message: 'still there?' } }))).toEqual(removed)
+    expect((await t.call('GET', `/api/jobs/${chat}/thread`)).status).toBe(200)
+  })
+
   test('team off: a bot turn token is refused on group routes', async () => {
     const t = await setup({ on: false })
     const forged = { authorization: `Bearer skt_${crypto.randomUUID()}_${'0'.repeat(64)}` }
