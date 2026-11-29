@@ -166,6 +166,18 @@ describe('group turns', () => {
     expect(root.chatRole).toBe('biz')
   })
 
+  test("a group turn reads no one's drops, not even its asker's", async () => {
+    const resolver = recording()
+    const jobs = manager()
+    const root = await started(jobs, groupRoot({ speaker: 'b', bot: 'b', said: { by: 'u-5', text: 'hi' }, groupAsk: { by: 'u-5', text: 'hi', at: 1 } }), resolver)
+    expect(resolver.calls[0]!.toolGuard?.drops).toBeUndefined()
+    const asked = recording()
+    const asks = createBotAsks({ dir: configDir, manager: jobs, resolver: asked, knownDirectories: () => [], ownerRole: roles(), readLog: id => readRedactedLog(jobs.logPath(id)), groups })
+    const result = await asks.startAsk({ chatId: root.id, askTurn: root.id, targetId: 's', question: 'q' })
+    if (!result.ok) throw new Error(result.error)
+    expect(asked.calls[0]!.toolGuard?.drops).toBeUndefined()
+  })
+
   test("an admin's chat in a biz group runs as biz", async () => {
     const resolver = recording()
     const root = await started(manager(), groupRoot({ owner: 'u-1', said: { by: 'u-1', text: 'hi' }, groupAsk: { by: 'u-1', text: 'hi', at: 1 } }), resolver)

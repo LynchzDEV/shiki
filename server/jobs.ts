@@ -877,8 +877,7 @@ export function createJobManager(options: JobManagerOptions = {}): JobManager {
       speaking = scope?.speaking === true
       role = scope !== null ? scope.group.role : ephemeralTurn && ownerAnswer === 'admin' ? input.testRole ?? 'admin' : ownerAnswer
       const botId = speaking ? input.speaker! : root === undefined ? input.bot ?? SHIKIDAN_BOT_ID : root.bot ?? SHIKIDAN_BOT_ID
-      const dropsOf = scope === null ? chatOwner ?? null : scope.asker
-      const drops = dropsOf === null && scope !== null ? undefined : join(dir, 'drops', recentsKey(dropsOf, firstAdminNow()))
+      const drops = scope === null ? join(dir, 'drops', recentsKey(chatOwner ?? null, firstAdminNow())) : undefined
       turn = await resolveBotTurn(dir, botId, cwdCheck.path, scope === null ? input.draftBot : undefined, role, drops)
       if (turn === null) return { ok: false, status: 409, error: BOT_UNAVAILABLE }
       const name = await ownerName(chatOwner)
