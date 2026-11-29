@@ -2,10 +2,10 @@ import type { HistoryItem } from './chat-view'
 import { initials } from './names'
 import { UNKNOWN_PERSON, type Me, type Person } from './people'
 import { ROLE_LABELS } from './viewer'
-import { rosterRows, shortTime, type BotLook, type RosterBot, type TerminalItem } from './roster'
+import { groupRows, rosterRows, shortTime, type BotLook, type RosterBot, type RosterGroup, type TerminalItem } from './roster'
 
 export type Scope = 'mine' | 'everyone'
-export type GroupEntry = { key: string; name: string; preview: string; live: boolean; at: number; look: BotLook | null; opens: HistoryItem }
+export type GroupEntry = { key: string; name: string; preview: string; live: boolean; at: number; look: BotLook | null; opens: HistoryItem; group?: true }
 export type PersonGroup = { id: string; person: Person; you: boolean; live: boolean; at: number; entries: GroupEntry[] }
 export type GroupActions = { toggle: (id: string, open: boolean) => void; expand: (id: string) => void; open: (item: HistoryItem) => void }
 
@@ -35,7 +35,7 @@ export function openGroups(groups: readonly PersonGroup[], ranked: Map<string, b
   }).map(group => group.id))
 }
 
-export function everyoneGroups(items: readonly HistoryItem[], terminals: readonly TerminalItem[], bots: readonly RosterBot[], names: ReadonlyMap<string, Person>, viewer: Me, now: number): PersonGroup[] {
+export function everyoneGroups(items: readonly HistoryItem[], terminals: readonly TerminalItem[], bots: readonly RosterBot[], names: ReadonlyMap<string, Person>, viewer: Me, now: number, teams: readonly RosterGroup[] = []): PersonGroup[] {
   const owned = new Map<string, HistoryItem[]>()
   for (const item of [...items.filter(entry => entry.kind === 'chat'), ...terminals]) {
     const owner = ownerOfItem(item)
@@ -43,8 +43,9 @@ export function everyoneGroups(items: readonly HistoryItem[], terminals: readonl
   }
   return [...owned].map(([id, mine]): PersonGroup => {
     const botEntries = rosterRows(mine, bots).flatMap((row): GroupEntry[] => row.latest === null ? [] : [{ key: `${id}/${row.key}`, name: row.name, preview: `${row.latest.title} · ${shortTime(row.latest.updatedAt, now)}`, live: row.latest.running, at: row.latest.updatedAt, look: row.look, opens: row.latest }])
+    const teamEntries = groupRows(mine, teams, viewer.userId, {}, true, now).flatMap((row): GroupEntry[] => row.latest === null ? [] : [{ key: `${id}/${row.key}`, name: row.name, preview: row.preview, live: row.latest.running, at: row.latest.updatedAt, look: row.looks[0] ?? null, opens: row.latest, group: true }])
     const terminalEntries = mine.flatMap((item): GroupEntry[] => item.kind === 'chat' ? [] : [{ key: `${id}/${item.kind}:${item.id}`, name: item.title, preview: `Terminal · ${shortTime(item.updatedAt, now)}`, live: false, at: item.updatedAt, look: null, opens: item }])
-    const entries = [...botEntries, ...terminalEntries].sort((a, b) => b.at - a.at)
+    const entries = [...botEntries, ...teamEntries, ...terminalEntries].sort((a, b) => b.at - a.at)
     return { id, person: names.get(id) ?? { ...UNKNOWN_PERSON, id }, you: id === viewer.userId, live: mine.some(item => item.kind === 'chat' && item.running), at: entries[0]?.at ?? 0, entries }
   }).sort((a, b) => b.at - a.at)
 }
@@ -55,6 +56,7 @@ function entryElement(entry: GroupEntry, actions: GroupActions): HTMLAnchorEleme
   const row = tag('a', 'sb-row sb-person-row')
   row.href = entry.opens.kind === 'chat' ? `?chat=${encodeURIComponent(entry.opens.id)}` : '#'
   row.dataset.key = entry.key
+  if (entry.group) row.dataset.kind = 'group'
   if (entry.look !== null) row.style.setProperty('--tone', `var(--tone-${entry.look.palette})`)
   const tile = tag('span', 'sb-person-tile')
   if (entry.look === null) tile.innerHTML = '<svg aria-hidden="true"><use href="#terminal-icon"/></svg>'

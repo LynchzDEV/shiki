@@ -1259,6 +1259,11 @@ body:has(#welcome:not([hidden])) :is(.phone-logo, .sb-strip-logo) { display: non
 .sb-tile { flex: none; display: grid; place-items: center; width: 40px; height: 40px; border-radius: var(--r-md); background: color-mix(in srgb, var(--tone) 26%, var(--paper)); color: var(--text-soft); }
 .sb-roster.sel .sb-tile { background: color-mix(in srgb, var(--tone) 40%, var(--paper)); }
 .sb-roster:not([data-kind="bot"], [data-kind="preset"]) .sb-tile { background: var(--field); }
+.sb-roster[data-kind="group"] .sb-tile { position: relative; }
+.sb-g { position: absolute; display: grid; line-height: 0; }
+.sb-g1 { left: 0; top: 2px; }
+.sb-g2 { right: 0; top: 4px; }
+.sb-g3 { left: 9px; bottom: 0; }
 .sb-roster[data-kind="preset"], .sb-roster[data-kind="preset"]:hover { cursor: default; background: transparent; }
 .sb-chat { flex: none; display: inline-flex; align-items: center; gap: 6px; padding: 6px 12px; border: 0; border-radius: 10px; corner-shape: round; background: var(--paper); box-shadow: var(--raised); font: inherit; font-size: 12.5px; color: var(--accent); white-space: nowrap; cursor: pointer; }
 .sb-chat svg { width: 14px; height: 14px; }
@@ -2836,7 +2841,7 @@ body:not([data-role="admin"]) .toolbar { min-height: 82px; }
 .sb-row.sb-person-row.sel { background: color-mix(in srgb, var(--tone) 14%, var(--paper)); }
 .sb-person-tile { flex: none; display: grid; place-items: center; width: 30px; height: 30px; border-radius: 9px; corner-shape: var(--corner); background: color-mix(in srgb, var(--tone) 26%, var(--paper)); color: var(--text-soft); }
 .sb-person-row.sel .sb-person-tile { background: color-mix(in srgb, var(--tone) 40%, var(--paper)); }
-.sb-person-row:not([style]) .sb-person-tile { background: var(--field); }
+.sb-person-row:is(:not([style]), [data-kind="group"]) .sb-person-tile { background: var(--field); }
 .sb-person-tile svg { width: 15px; height: 15px; }
 .sb-person-text { flex: 1; min-width: 0; display: grid; white-space: nowrap; }
 .sb-person-row-name { overflow: hidden; text-overflow: ellipsis; color: var(--text-strong); }

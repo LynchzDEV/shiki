@@ -1,5 +1,6 @@
 import { opensScreen } from '../server/views/screen-link'
 import { chatSignal, type HistoryItem } from './chat-view'
+import { firstName } from './names'
 import { readArray, terminalEngineName, type JsonRecord } from './shared'
 
 type ChatItem = Extract<HistoryItem, { kind: 'chat' }>
@@ -8,6 +9,9 @@ export type PinnableTerminal = { kind: TerminalItem['kind']; id: string; session
 export type BotLook = { kind: string; palette: string }
 export type RosterBot = { id: string; name: string; description: string; kind: string; look: BotLook; unavailable: boolean; usable: boolean }
 export type SpiritState = 'thinking' | 'talking' | 'sleep' | 'idle'
+export type GroupBot = { id: string; name: string; look: BotLook; awake: boolean }
+export type RosterGroup = { id: string; name: string; bots: GroupBot[]; people: string[]; names: Record<string, string> }
+export type GroupRow = { key: string; id: string; name: string; looks: BotLook[]; state: SpiritState; latest: ChatItem | null; preview: string; busy: boolean; needs: boolean }
 export type BotRow = { key: string; id: string; name: string; description: string; look: BotLook; general: boolean; unavailable: boolean; needs: boolean; state: SpiritState; latest: ChatItem | null; pinned: boolean; known: boolean; asking: string | null }
 
 const SHIKIDAN_BOT_ID = 'shikidan'
@@ -28,8 +32,49 @@ export function readBots(payload: Record<string, unknown>): RosterBot[] | null {
   })
 }
 
+export function readGroups(payload: Record<string, unknown>): RosterGroup[] {
+  return readArray(payload.groups).flatMap(group => {
+    if (typeof group.id !== 'string' || typeof group.name !== 'string') return []
+    const bots = readArray(group.botViews).flatMap((bot): GroupBot[] => {
+      const look = bot.look as Partial<BotLook> | undefined
+      return typeof bot.id === 'string' && typeof bot.name === 'string' && typeof look?.kind === 'string' && typeof look.palette === 'string' ? [{ id: bot.id, name: bot.name, look: { kind: look.kind, palette: look.palette }, awake: bot.awake === true }] : []
+    })
+    const people = Array.isArray(group.people) ? group.people.filter((id): id is string => typeof id === 'string') : []
+    const names = Object.fromEntries(Object.entries((group.peopleNames ?? {}) as Record<string, unknown>).filter((entry): entry is [string, string] => typeof entry[1] === 'string'))
+    return [{ id: group.id, name: group.name, bots, people, names }]
+  })
+}
+
+const groupChats = (items: readonly HistoryItem[]): ChatItem[] => items.filter((item): item is ChatItem => item.kind === 'chat' && item.group !== undefined).sort((a, b) => b.updatedAt - a.updatedAt)
+
+function groupPreview(group: RosterGroup, latest: ChatItem | null, viewer: string | null, names: Readonly<Record<string, string>>, everyone: boolean, now: number): string {
+  const answering = latest?.running === true ? latest.group?.answering ?? null : null
+  if (answering !== null) return `${group.bots.find(bot => bot.id === answering)?.name ?? answering} is answering…`
+  if (latest === null) return ''
+  if (everyone) return `Group · ${shortTime(latest.updatedAt, now)}`
+  const last = latest.group?.last ?? null
+  if (last === null) return latest.title
+  const from = last.from === viewer ? 'You' : firstName(names[last.from ?? ''] ?? group.names[last.from ?? ''] ?? 'Someone')
+  return `${from}: ${last.text}`
+}
+
+export function groupRows(items: readonly HistoryItem[], groups: readonly RosterGroup[], viewer: string | null, names: Readonly<Record<string, string>>, everyone: boolean, now = Date.now()): GroupRow[] {
+  const chats = groupChats(items)
+  const shown = groups.filter(group => everyone || viewer === null || group.people.includes(viewer))
+  const rows = shown.map((group): GroupRow => {
+    const latest = chats.find(chat => chat.group?.id === group.id) ?? null
+    const busy = latest?.running === true && (latest.group?.answering ?? null) !== null
+    return {
+      key: `group:${group.id}`, id: group.id, name: group.name, looks: group.bots.slice(0, 3).map(bot => bot.look),
+      state: busy ? 'thinking' : group.bots.every(bot => !bot.awake) ? 'sleep' : 'idle',
+      latest, preview: groupPreview(group, latest, viewer, names, everyone, now), busy, needs: latest?.waiting === true,
+    }
+  })
+  return [...rows.filter(row => row.latest !== null).sort((a, b) => b.latest!.updatedAt - a.latest!.updatedAt), ...rows.filter(row => row.latest === null)]
+}
+
 export function rosterRows(items: readonly HistoryItem[], bots: readonly RosterBot[], pinned: readonly string[] = []): BotRow[] {
-  const chats = items.filter((item): item is ChatItem => item.kind === 'chat').sort((a, b) => b.updatedAt - a.updatedAt)
+  const chats = items.filter((item): item is ChatItem => item.kind === 'chat' && item.group === undefined).sort((a, b) => b.updatedAt - a.updatedAt)
   const newest = new Map<string, ChatItem>()
   for (const chat of chats) if (!newest.has(botOf(chat))) newest.set(botOf(chat), chat)
   const shownPins = pinned.filter(id => newest.has(id) || bots.some(entry => entry.id === id))
@@ -150,6 +195,29 @@ export function botRowElement(row: BotRow, now: number): HTMLAnchorElement {
   })
   if (asking !== null) element.title = `Waiting for ${asking}’s answer`
   return element
+}
+
+function stackedSpirits(looks: readonly BotLook[], state: SpiritState): HTMLElement {
+  const stack = tag('span', 'sb-stack')
+  const slots = looks.length >= 3 ? ['sb-g1', 'sb-g2', 'sb-g3'] : ['sb-g1', 'sb-g3']
+  looks.slice(0, slots.length).forEach((look, index) => {
+    const last = index === slots.length - 1
+    const element = document.createElement('shiki-spirit')
+    for (const [name, value] of Object.entries({ kind: look.kind, palette: look.palette, size: slots[index] === 'sb-g2' ? '20' : '22', ...(last ? { state } : { calm: '1' }) })) element.setAttribute(name, value)
+    const slot = tag('span', `sb-g ${slots[index]}`)
+    slot.append(element)
+    stack.append(slot)
+  })
+  return stack
+}
+
+export function groupRowElement(row: GroupRow, now: number): HTMLAnchorElement {
+  const href = row.latest === null ? `?group=${encodeURIComponent(row.id)}` : `?chat=${encodeURIComponent(row.latest.id)}`
+  return rosterRow(link(href), {
+    key: row.key, kind: 'group', name: row.name, ...(row.latest ? { time: shortTime(row.latest.updatedAt, now) } : {}),
+    preview: row.preview, ...(row.busy ? { tone: 'busy' as const } : {}), ...(row.needs ? { badge: 'Needs your OK', needs: true } : {}),
+    palette: row.looks[0]?.palette ?? 'lilac', tile: stackedSpirits(row.looks, row.state),
+  })
 }
 
 export function terminalRowElement(item: TerminalItem, href: string, now: number, pinned = false): HTMLAnchorElement {

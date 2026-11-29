@@ -5,7 +5,7 @@ import { blendColor, fold, glide, settleIn, still } from './morph'
 import { historyDay, historyOpen, type HistoryItem } from './chat-view'
 import { renameValue, sessionSlot, type Session } from './terminal-state'
 import { confirmButton } from './confirm-button'
-import { botMiniElement, botOf, botRowElement, droppedPinned, keepRowlessPins, presetBots, presetRowElement, railRows, readBots, rosterRows, sectionHead, shortTime, terminalOrder, terminalPinKey, terminalRowElement, type BotRow, type RosterBot, type TerminalItem } from './roster'
+import { botMiniElement, botOf, botRowElement, droppedPinned, groupRowElement, groupRows, keepRowlessPins, presetBots, presetRowElement, railRows, readBots, readGroups, rosterRows, sectionHead, shortTime, terminalOrder, terminalPinKey, terminalRowElement, type BotRow, type GroupRow, type RosterBot, type RosterGroup, type TerminalItem } from './roster'
 import type { TerminalDrag } from './terminals'
 import { isAdmin } from './viewer'
 import { knowOwners, me, people, seesEveryone, type Me, type Person } from './people'
@@ -63,6 +63,8 @@ let signature = ''
 let historyItems: HistoryItem[] = []
 let liveTerminals: Session[] | null = null
 let knownBots: RosterBot[] | null = null
+let knownGroups: RosterGroup[] | null = null
+let openGroupId: string | null = null
 let reconnecting = false
 let historyLoaded = false
 let numbered: Array<() => void> = []
@@ -179,7 +181,8 @@ function selectedKey(): string | null {
   if (document.body.dataset.live === 'true') { const id = new URL(location.href).searchParams.get('terminal'); return id ? `terminal:${id}` : null }
   if (screen === 'queue' || screen === 'queue-review') return QUEUE_KEY
   const chat = historyItems.find(item => item.kind === 'chat' && item.id === currentChatId())
-  if (chat?.kind !== 'chat') return null
+  if (chat?.kind !== 'chat') return openGroupId === null || showingEveryone() ? null : `group:${openGroupId}`
+  if (chat.group !== undefined) return showingEveryone() ? `${ownerOfItem(chat) ?? ''}/group:${chat.group.id}` : `group:${chat.group.id}`
   if (showingEveryone()) return `${ownerOfItem(chat) ?? ''}/bot:${botOf(chat)}`
   return seesEveryone(viewer) && !isMine(chat, viewer) ? null : `bot:${botOf(chat)}`
 }
@@ -310,6 +313,16 @@ function openRow(row: BotRow): void {
 
 function opensRow<T extends HTMLAnchorElement>(element: T, row: BotRow): T {
   element.onclick = (event) => { event.preventDefault(); openRow(row) }
+  return element
+}
+
+function groupItem(row: GroupRow, now: number): HTMLElement {
+  const element = groupRowElement(row, now)
+  element.onclick = (event) => {
+    event.preventDefault()
+    if (row.latest) open(row.latest)
+    else dispatchEvent(new CustomEvent('quiet:open-group', { detail: row.id }))
+  }
   return element
 }
 
@@ -586,7 +599,8 @@ function paint(items: HistoryItem[]): void {
   const minis = railRows(bots)
   const everyTerminal = withLiveTerminals(items, liveTerminals, now).filter((item): item is TerminalItem => item.kind !== 'chat')
   const allTerminals = everyoneOn ? everyTerminal.filter(item => isMine(item, viewer)) : everyTerminal
-  const groups = everyoneOn && knownBots !== null ? everyoneGroups(items, recentTerminals(everyTerminal, now), knownBots, names, viewer, now) : []
+  const groups = everyoneOn && knownBots !== null ? everyoneGroups(items, recentTerminals(everyTerminal, now), knownBots, names, viewer, now, knownGroups ?? []) : []
+  const teams = knownGroups === null ? [] : groupRows(items, knownGroups, viewer.userId, personNames(), false, now)
   const openChat = items.find(item => item.kind === 'chat' && item.id === openChatId)
   const openIds = openGroups(groups, rankedOpen, viewer, openChat === undefined ? null : ownerOfItem(openChat) ?? null, isPhone())
   const order = terminalOrder(allTerminals, recentTerminals(visibleItems(allTerminals, hidden), now), pins.terminals)
@@ -599,9 +613,9 @@ function paint(items: HistoryItem[]): void {
   numbered = slots.map(([, run]) => run)
   shownPins.pinned = bots.map(row => ({ key: row.key, pin: row.id, name: row.name, pinned: row.pinned, ...(row.known ? {} : { unknown: true as const }) }))
   shownPins.terminals = terminals.map(item => ({ key: keyOf(item), pin: terminalPinKey(item), name: item.title, pinned: order.pinned.includes(item), ...(isLiveTerminal(item) ? { liveId: item.id } : {}) }))
-  const next = JSON.stringify([pluginRows.map(plugin => [plugin.id, plugin.name, plugin.icon ?? null, plugin.queueSource === true]), currentQueueItems().map(item => [item.source, item.id, item.title, item.state]), bots.map(row => [row.key, row.name, row.look, row.general, row.unavailable, row.needs, row.state, row.latest?.id ?? null, row.latest?.title ?? row.description, row.pinned]), terminals.map(item => [item.kind, item.id, item.title, isLiveTerminal(item), order.pinned.includes(item)]), clearable.length, keys, presets.map(bot => [bot.id, bot.name, bot.look, bot.description]), reconnecting, everyoneOn, scope, groupSignature(groups, expanded, openIds)])
+  const next = JSON.stringify([pluginRows.map(plugin => [plugin.id, plugin.name, plugin.icon ?? null, plugin.queueSource === true]), currentQueueItems().map(item => [item.source, item.id, item.title, item.state]), bots.map(row => [row.key, row.name, row.look, row.general, row.unavailable, row.needs, row.state, row.latest?.id ?? null, row.latest?.title ?? row.description, row.pinned]), teams.map(row => [row.key, row.name, row.looks, row.state, row.latest?.id ?? null, row.preview, row.needs]), terminals.map(item => [item.kind, item.id, item.title, isLiveTerminal(item), order.pinned.includes(item)]), clearable.length, keys, presets.map(bot => [bot.id, bot.name, bot.look, bot.description]), reconnecting, everyoneOn, scope, groupSignature(groups, expanded, openIds)])
   const list = document.getElementById('sidebar-list')!
-  if (next === signature) { patchTimes(list, new Map([...bots.flatMap(row => row.latest ? [[row.key, shortTime(row.latest.updatedAt, now)] as const] : []), ...terminals.map(item => [`${item.kind}:${item.id}`, shortTime(item.updatedAt, now)] as const)])); return }
+  if (next === signature) { patchTimes(list, new Map([...[...bots, ...teams].flatMap(row => row.latest ? [[row.key, shortTime(row.latest.updatedAt, now)] as const] : []), ...terminals.map(item => [`${item.kind}:${item.id}`, shortTime(item.updatedAt, now)] as const)])); return }
   signature = next
   paintScope(groups.length)
   const dots = dotColors()
@@ -617,6 +631,7 @@ function paint(items: HistoryItem[]): void {
     ...(reconnecting ? [Object.assign(document.createElement('p'), { className: 'sb-reconnecting', textContent: 'Reconnecting…' })] : []),
     box,
     ...presets.map(bot => startsChat(presetRowElement(bot), bot.id)),
+    ...(teams.length > 0 ? [sectionHead('Groups', teams.length), ...teams.map(row => groupItem(row, now))] : []),
     ...(terminals.length > 0 ? [terminalsHeader(terminals, clearable), terminalBox] : []),
   )
   const sourced = currentQueueItems().filter(item => pluginRows.some(plugin => plugin.id === item.source))
@@ -637,6 +652,8 @@ function startsChat(element: HTMLElement, botId: string): HTMLElement {
   return element
 }
 
+const personNames = (): Record<string, string> => Object.fromEntries([...names].map(([id, person]) => [id, person.name]))
+
 const readStrings = (value: unknown): string[] | null => Array.isArray(value) ? value.filter((id): id is string => typeof id === 'string') : null
 
 let timer = 0
@@ -644,7 +661,7 @@ async function poll(): Promise<void> {
   clearTimeout(timer)
   if (document.visibilityState === 'visible') {
     const seen = pinVersion
-    const [feed, botFeed, rosterFeed, who] = await Promise.all([getJson('/api/history'), getJson('/api/bots'), getJson('/api/roster'), me()])
+    const [feed, botFeed, rosterFeed, groupFeed, who] = await Promise.all([getJson('/api/history'), getJson('/api/bots'), getJson('/api/roster'), getJson('/api/groups'), me()])
     if (viewer.userId !== who.userId) scope = readScope(who)
     viewer = who
     if (seesEveryone(who)) {
@@ -652,7 +669,9 @@ async function poll(): Promise<void> {
       if (feed.ok) knowOwners((readArray(feed.data.items) as unknown as HistoryItem[]).map(ownerOfItem), names)
     }
     knownBots = (botFeed.ok ? readBots(botFeed.data) : null) ?? knownBots
+    if (groupFeed.ok) knownGroups = readGroups(groupFeed.data)
     dispatchEvent(new CustomEvent('quiet:bots', { detail: botFeed.ok ? botFeed.data : null }))
+    if (groupFeed.ok) dispatchEvent(new CustomEvent('quiet:groups', { detail: groupFeed.data }))
     if (feed.ok) dispatchEvent(new CustomEvent('quiet:history', { detail: feed.data.items }))
     if (rosterFeed.ok && seen === pinVersion && pinSaves === 0) for (const field of ['pinned', 'terminals'] as const) pins[field] = readStrings(rosterFeed.data[field]) ?? pins[field]
     reconnecting = !feed.ok || !botFeed.ok
@@ -663,9 +682,10 @@ async function poll(): Promise<void> {
 }
 
 if (typeof document !== 'undefined') {
-  addEventListener('quiet:chat-open', (event) => { openChatId = (event as CustomEvent<string>).detail; markSelected(); void poll() })
+  addEventListener('quiet:chat-open', (event) => { openChatId = (event as CustomEvent<string>).detail; openGroupId = null; markSelected(); void poll() })
+  addEventListener('quiet:group-open', (event) => { openGroupId = (event as CustomEvent<string>).detail; openChatId = null; markSelected() })
   addEventListener('quiet:terminals', (event) => { liveTerminals = (event as CustomEvent<Session[]>).detail; paint(historyItems); markSelected() })
-  addEventListener('quiet:new-chat', () => { openChatId = null; markSelected() })
+  addEventListener('quiet:new-chat', () => { openChatId = null; openGroupId = null; markSelected() })
   addEventListener('quiet:sidebar-toggle', () => paint(historyItems))
   addEventListener('quiet:terminal-ended', (event) => {
     const id = (event as CustomEvent<string>).detail

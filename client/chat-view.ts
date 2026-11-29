@@ -266,8 +266,9 @@ export function historyDay(at: number, now: number): string {
   return monthDay(at)
 }
 
+export type HistoryGroup = { id: string; name: string; bots: string[]; people: string[]; answering: string | null; last: { from: string | null; text: string } | null }
 export type HistoryItem =
-  | { kind: 'chat'; id: string; title: string; updatedAt: number; project: string | null; bot?: string; waiting?: boolean; asking?: string; running: boolean; agents: SignalJob[]; owner?: string }
+  | { kind: 'chat'; id: string; title: string; updatedAt: number; project: string | null; bot?: string; waiting?: boolean; asking?: string; running: boolean; agents: SignalJob[]; owner?: string; group?: HistoryGroup }
   | { kind: 'terminal'; id: string; title: string; updatedAt: number; cwd: string; engine: string; sessionId: string | null; live: boolean; owner?: string }
   | { kind: 'claude-history'; id: string; title: string; updatedAt: number; cwd: string; bytes: number }
 
