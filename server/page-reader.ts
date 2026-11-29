@@ -16,8 +16,6 @@ const replySchema = z.union([
     pages: z.array(z.object({
       n: z.number().int().positive(),
       title: z.string().nullable(),
-      closed: z.boolean(),
-      complete: z.boolean(),
       spans: z.array(z.number().int().nonnegative()).nullable(),
       textLength: z.number().int().nonnegative(),
       html: z.string(),

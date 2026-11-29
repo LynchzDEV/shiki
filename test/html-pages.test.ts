@@ -125,10 +125,10 @@ describe('htmlBlocks', () => {
 })
 
 describe('readPages', () => {
-  test('reads the pages htmlBlocks finds, with titles, flags and the text length', () => {
+  test('reads the pages htmlBlocks finds, with titles, spans and the text length', () => {
     expect(readPages('```html\n<title>A</title>\n```\n\n```html\n<p>2', true)).toEqual([
-      { n: 1, title: 'A', closed: true, complete: true, spans: [8, 24], textLength: 42, html: '<title>A</title>\n' },
-      { n: 2, title: null, closed: false, complete: true, spans: [38, 42], textLength: 42, html: '<p>2\n' },
+      { n: 1, title: 'A', spans: [8, 24], textLength: 42, html: '<title>A</title>\n' },
+      { n: 2, title: null, spans: [38, 42], textLength: 42, html: '<p>2\n' },
     ])
     expect(readPages('Just words.', true)).toEqual([])
   })

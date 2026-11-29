@@ -257,6 +257,20 @@ describe('html', () => {
     expect(await readFile(join(dir, PAGES_INDEX_FILE), 'utf8')).not.toContain('<p>')
   })
 
+  test('saves only the title, spans and text length of each page', async () => {
+    const pages = index()
+    await pages.add(manager.getJob('t2')!)
+    expect((await indexFile()).turns.t2).toEqual([{ n: 1, title: 'Sales board', spans: [8, 34], textLength: 60 }, { n: 2, title: null, spans: [48, 56], textLength: 60 }])
+  })
+
+  test('an entry that still carries the old closed and complete flags is read and cut as before', async () => {
+    await writeFile(join(dir, PAGES_INDEX_FILE), JSON.stringify({ version: 1, turns: { t2: [{ n: 1, title: 'Sales board', closed: true, complete: true, spans: [8, 34], textLength: 60 }] } }))
+    const pages = index()
+    expect(await pages.html(manager.getJob('t2')!, 1)).toBe('<title>Sales board</title>\n')
+    expect(readerCalls).toBe(0)
+    expect(errorLines()).toEqual([])
+  })
+
   test('an entry saved before positions reads its turn once, then saves them', async () => {
     await writeFile(join(dir, PAGES_INDEX_FILE), JSON.stringify({ version: 1, turns: { t2: [{ n: 1, title: 'Sales board' }, { n: 2, title: null }] } }))
     const pages = index()

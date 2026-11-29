@@ -1,7 +1,7 @@
 import { Lexer, marked, type Tokens } from 'marked'
 
 export type HtmlBlock = { n: number; html: string }
-export type IndexedPage = { n: number; title: string | null; closed?: boolean; complete?: boolean; spans?: number[] | null; textLength?: number }
+export type IndexedPage = { n: number; title: string | null; spans?: number[] | null; textLength?: number }
 export type ReadPage = Required<IndexedPage> & { html: string }
 
 export const UNTITLED_PAGE = 'Untitled page'
@@ -59,24 +59,23 @@ export function lexable(text: string): boolean {
   return true
 }
 
-function fencedHtml(text: string, complete: boolean): { html: string; closed: boolean }[] {
+function fencedHtml(text: string, complete: boolean): string[] {
   const normalized = normalizedText(text)
   if (!lexable(normalized)) return []
   const tokens = new Lexer({ gfm: true }).blockTokens(normalized, [])
-  const blocks: { html: string; closed: boolean }[] = []
+  const blocks: string[] = []
   marked.walkTokens(tokens, (token) => {
     if (token.type !== 'code') return
     const code = token as Tokens.Code
     if (FENCE_LANGUAGE.exec(code.lang ?? '')?.[0] !== 'html' || code.text.trim() === '') return
-    const closed = closedFence(code.raw)
-    if (!complete && !closed) return
-    blocks.push({ html: `${code.text.replace(/\n$/, '')}\n`, closed })
+    if (!complete && !closedFence(code.raw)) return
+    blocks.push(`${code.text.replace(/\n$/, '')}\n`)
   })
   return blocks
 }
 
 export function htmlBlocks(text: string, complete: boolean): HtmlBlock[] {
-  return fencedHtml(text, complete).map(({ html }, index) => ({ n: index + 1, html }))
+  return fencedHtml(text, complete).map((html, index) => ({ n: index + 1, html }))
 }
 
 function spansOf(lines: string[], starts: number[], html: string, from: number): { spans: number[]; next: number } | null {
@@ -106,10 +105,10 @@ export function readPages(text: string, complete: boolean): ReadPage[] {
   let at = 0
   const starts = lines.map((line) => { const start = at; at += line.length + 1; return start })
   let from = 0
-  return blocks.map(({ html, closed }, index) => {
+  return blocks.map((html, index) => {
     const placed = spansOf(lines, starts, html, from)
     if (placed !== null) from = placed.next
-    return { n: index + 1, title: pageTitle(html), closed, complete, spans: placed?.spans ?? null, textLength: normalized.length, html }
+    return { n: index + 1, title: pageTitle(html), spans: placed?.spans ?? null, textLength: normalized.length, html }
   })
 }
 
