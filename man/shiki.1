@@ -350,6 +350,27 @@ Messages queued behind a running reply.
 .TP
 .BI "shiki job queue rm " "id itemId"
 Remove one queued message.
+.SS Pages
+A page is a finished html block a bot wrote in a chat you can read. Versions of a page group by its title within one chat, and a row id shows the newest version. While older chats are still being indexed, after an upgrade or after the index file is deleted, ids and version numbers may shift.
+.TP
+.BR "shiki pages" ", " "shiki pages list" " \fR[\fB\-\-search\fR \fItext\fR] [\fB\-\-limit\fR \fIn\fR] [\fB\-\-offset\fR \fIn\fR]"
+Table of pages, newest first, with their ids, titles, chats, version counts and when they last changed.
+.B \-\-search
+keeps pages whose title or chat title contains the text.
+.B \-\-limit
+is 1 to 200 (default 50); when there are more pages, stderr says which
+.B \-\-offset
+shows the next ones.
+.TP
+.BI "shiki pages show " id " \fR[\fB\-\-page\-version\fR \fIn\fR]"
+One page: its title, version, chat, turn, preview mode and when it changed, then a blank line and its html exactly. A row id shows the newest version and a version id shows that version;
+.B \-\-page\-version
+picks one by number.
+.TP
+.BI "shiki pages save " id " \fR[\fIfile\fR] [\fB\-\-page\-version\fR \fIn\fR]"
+Save a page's html to
+.IR file ,
+named after the page title by default. It never overwrites a file.
 .SH STUDIO WORKFLOWS AND RUNS
 .TP
 .B shiki workflows
@@ -1558,6 +1579,9 @@ The running server's pid; a second server on the same folder refuses to start.
 Webhook events not yet delivered, and the last event sent per queue item or job.
 Delivery retries after 10 s, 1 min, 5 min, then every 30 min with the same
 eventId until the receiver answers 2xx, and resumes after a restart.
+.TP
+.B ~/.config/shikidan/pages\-index.json
+Titles of the HTML pages bots wrote (no page content); delete it to rebuild.
 .TP
 .B ~/.config/shikidan/published/
 One folder per card with published design\-pick mockups, named after the
