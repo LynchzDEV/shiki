@@ -329,6 +329,21 @@ test.if(isBiz)('a member’s composer has no context and cost line', async () =>
   expect((await openChatWithUsage()).hidden).toBe(true)
 })
 
+test.if(isBiz)('bot settings and an @ in a new chat ask nothing a member is refused', async () => {
+  dispatchEvent(new window.CustomEvent('quiet:new-chat'))
+  dispatchEvent(new window.CustomEvent('quiet:bot-config', { detail: { target: { blank: true } } }))
+  await flush()
+  const message = byId<HTMLTextAreaElement>('message')
+  message.value = '@rea'
+  message.selectionStart = message.selectionEnd = 4
+  message.dispatchEvent(new window.Event('input', { bubbles: true }))
+  await Bun.sleep(200)
+  await flush()
+  expect(requests.filter(request => request.startsWith('GET /api/chat/home') || request.startsWith('GET /api/chat/files?root=&'))).toEqual([])
+  message.value = ''
+  message.dispatchEvent(new window.Event('input', { bubbles: true }))
+})
+
 test.if(isBiz)('members open no admin feeds', () => {
   expect(streams.filter(url => ['/api/attention/stream', '/api/queue/stream'].includes(url) || url.startsWith('/api/studio/events'))).toEqual([])
   expect(requests.filter(request => ADMIN_ONLY.some(prefix => request.split(' ')[1]!.startsWith(prefix)))).toEqual([])

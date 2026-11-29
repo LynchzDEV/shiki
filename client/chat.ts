@@ -1828,6 +1828,7 @@ function paintMentionMenu(matches: ReadonlyArray<{ path: string }>): void {
 }
 
 async function loadMentionFiles(query: string): Promise<void> {
+  if (root === null && !isAdmin()) return
   const result = await getJson(`/api/chat/files?root=${encodeURIComponent(root ?? '')}&q=${encodeURIComponent(query)}`)
   if (!result.ok) return
   const payload = result.data as { files?: unknown; project?: unknown }
