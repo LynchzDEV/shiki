@@ -332,7 +332,7 @@ describe('the chat follows a fast stream only while the reader stays at the bott
         expect(await gap(page)).toBeLessThan(5)
         if (move === 'focus()') await page.evaluate(() => document.querySelector<HTMLButtonElement>('#messages .code-toggle')!.focus())
         else {
-          await page.evaluate(() => [...document.querySelectorAll<HTMLButtonElement>('[data-turn="c-chart"][data-part="reply"] button')].at(-1)!.focus({ preventScroll: true }))
+          await page.evaluate(() => [...document.querySelectorAll<HTMLButtonElement>('[data-turn="c-chart"][data-part="reply"] button')].filter(button => button.offsetParent !== null).at(-1)!.focus({ preventScroll: true }))
           await sleep(500)
           await page.keyboard.press('Shift+Tab')
         }

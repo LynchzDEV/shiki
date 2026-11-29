@@ -2,9 +2,9 @@ import { afterAll, describe, expect, test } from 'bun:test'
 import { JSDOM } from 'jsdom'
 
 const { window } = new JSDOM('')
-Object.assign(globalThis, { window, document: window.document })
-const { HTML_PREVIEW_CSP, STRICT_PREVIEW_CSP, renderMarkdown } = await import('../client/markdown')
-afterAll(() => { window.close(); Reflect.deleteProperty(globalThis, 'window'); Reflect.deleteProperty(globalThis, 'document') })
+Object.assign(globalThis, { window, document: window.document, CustomEvent: window.CustomEvent, dispatchEvent: window.dispatchEvent.bind(window) })
+const { HTML_PREVIEW_CSP, STRICT_PREVIEW_CSP, PAGE_FULL_EVENT, previewFrame, renderMarkdown } = await import('../client/markdown')
+afterAll(() => { window.close(); Reflect.deleteProperty(globalThis, 'window'); Reflect.deleteProperty(globalThis, 'document'); Reflect.deleteProperty(globalThis, 'CustomEvent'); Reflect.deleteProperty(globalThis, 'dispatchEvent') })
 
 function render(source: string): HTMLElement {
   const host = document.createElement('div')
@@ -86,6 +86,8 @@ describe('renderMarkdown', () => {
   })
 })
 
+const headButtons = (card: Element): (string | null)[] => [...card.querySelectorAll('.code-head button')].map(button => button.getAttribute('aria-label') ?? button.textContent)
+
 describe('HTML previews in finished replies', () => {
   const CSP = `<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline' https://cdn.jsdelivr.net https://cdnjs.cloudflare.com https://unpkg.com; style-src 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com data:; img-src data: blob: https:; connect-src 'none'; frame-src 'none'; form-action 'none'; base-uri 'none'">`
   const page = '<!doctype html><h1>Sales</h1><script>document.title = "x"</script>'
@@ -106,7 +108,7 @@ describe('HTML previews in finished replies', () => {
     expect(frame.hidden).toBe(false)
     expect(card.querySelector<HTMLElement>('pre.md-code')!.hidden).toBe(true)
     expect(card.querySelector('.code-lang')!.textContent).toBe('HTML')
-    expect([...card.querySelectorAll('.code-head button')].map(button => button.textContent)).toEqual(['Code', 'Copy'])
+    expect(headButtons(card)).toEqual(['Code', 'Copy', 'Full screen'])
   })
 
   test('the Code toggle swaps the preview and the source, and says which one shows', () => {
@@ -157,6 +159,7 @@ describe('HTML previews in finished replies', () => {
     const [first, second] = [...host.querySelectorAll<HTMLElement>('.code-card')]
     expect(host.querySelector('iframe')).toBeNull()
     expect(first!.querySelector<HTMLElement>('pre.md-code')!.hidden).toBe(false)
+    expect(headButtons(first!)).toEqual(['Run preview', 'Copy', 'Full screen'])
     const run = first!.querySelector<HTMLButtonElement>('.code-head .preview-run')!
     expect([run.textContent, run.classList.contains('text-button')]).toEqual(['Run preview', true])
     document.body.append(host)
@@ -167,11 +170,60 @@ describe('HTML previews in finished replies', () => {
     expect(host.querySelectorAll('iframe')).toHaveLength(1)
     const frame = first!.querySelector('iframe')!
     expect([frame.getAttribute('sandbox'), frame.srcdoc]).toEqual(['allow-scripts', `<!doctype html>${CSP}${page}\n`])
-    expect([...first!.querySelectorAll('.code-head button')].map(button => button.textContent)).toEqual(['Code', 'Copy'])
+    expect(headButtons(first!)).toEqual(['Code', 'Copy', 'Full screen'])
     expect(second!.querySelector('.preview-run')).not.toBeNull()
   })
 
   test('raw HTML in the reply text itself still never becomes a frame', () => {
     expect(preview('<iframe srcdoc="<script>alert(1)</script>"></iframe> hi').querySelector('iframe')).toBeNull()
+  })
+})
+
+describe('previewFrame and Full screen', () => {
+  const CSP = HTML_PREVIEW_CSP
+  const card = (source: string, options: Parameters<typeof renderMarkdown>[1]): HTMLElement => {
+    const host = document.createElement('div')
+    host.append(renderMarkdown(source, options))
+    return host.querySelector<HTMLElement>('.code-card')!
+  }
+  const fullDetail = (target: HTMLElement): Record<string, unknown> => {
+    let detail: Record<string, unknown> = {}
+    const listener = (event: Event): void => { detail = (event as CustomEvent).detail }
+    window.addEventListener(PAGE_FULL_EVENT, listener)
+    target.querySelector<HTMLButtonElement>('.preview-full')!.click()
+    window.removeEventListener(PAGE_FULL_EVENT, listener)
+    return detail
+  }
+  const src = '```html\n<p>hi</p>\n```'
+
+  test('previewFrame builds the locked frame, loose or strict', () => {
+    const loose = previewFrame('<p>x</p>\n', false)
+    expect([loose.getAttribute('sandbox'), loose.getAttribute('referrerpolicy'), loose.getAttribute('loading'), loose.title, loose.srcdoc]).toEqual(['allow-scripts', 'no-referrer', 'lazy', 'HTML preview', `<!doctype html>${CSP}<p>x</p>\n`])
+    expect([loose.hasAttribute('allow'), loose.hasAttribute('allowfullscreen')]).toEqual([false, false])
+    const strict = previewFrame('<p>x</p>\n', true)
+    expect(strict.getAttribute('sandbox')).toBe('')
+    expect(strict.srcdoc.startsWith(`<!doctype html><meta http-equiv="Content-Security-Policy" content="${STRICT_PREVIEW_CSP}">`)).toBe(true)
+  })
+
+  test('the card frame is the one previewFrame builds', () => {
+    expect(card(src, { htmlPreview: 'auto' }).querySelector('iframe')!.outerHTML).toBe(previewFrame('<p>hi</p>\n', false).outerHTML)
+    expect(card(src, { htmlPreview: 'auto', strict: true }).querySelector('iframe')!.outerHTML).toBe(previewFrame('<p>hi</p>\n', true).outerHTML)
+  })
+
+  test('Full screen says what the card shows and which button opened it', () => {
+    const auto = card(src, { htmlPreview: 'auto', chatTitle: () => 'Q3 planning' })
+    expect(fullDetail(auto)).toMatchObject({ html: '<p>hi</p>\n', strict: false, needsRun: false, startOn: 'preview', chatTitle: 'Q3 planning', opener: auto.querySelector('.preview-full') })
+    auto.querySelector<HTMLButtonElement>('.code-toggle')!.click()
+    expect(fullDetail(auto).startOn).toBe('code')
+    const click = card(src, { htmlPreview: 'click' })
+    expect(fullDetail(click)).toMatchObject({ needsRun: true, startOn: 'code', chatTitle: '' })
+    click.querySelector<HTMLButtonElement>('.preview-run')!.click()
+    expect(fullDetail(click)).toMatchObject({ needsRun: false, startOn: 'preview' })
+    expect(fullDetail(card(src, { htmlPreview: 'auto', strict: true }))).toMatchObject({ strict: true, needsRun: false, startOn: 'code' })
+  })
+
+  test('only an html preview card has Full screen', () => {
+    expect(card('```js\nx\n```', { htmlPreview: 'auto' }).querySelector('.preview-full')).toBeNull()
+    expect(card(src, {}).querySelector('.preview-full')).toBeNull()
   })
 })

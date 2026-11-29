@@ -18,7 +18,7 @@ function loadHighlighter(): Promise<HighlightModule | null> {
   return highlightModule
 }
 
-function applyHighlight(pre: HTMLElement, code: string, lang: string): void {
+export function applyHighlight(pre: HTMLElement, code: string, lang: string): void {
   void loadHighlighter().then(module => module?.highlight(code, lang) ?? null).then(html => {
     if (html === null) return
     const template = document.createElement('template')
@@ -50,9 +50,38 @@ const STRICT_PREVIEW_META = `<meta http-equiv="Content-Security-Policy" content=
 
 type HtmlPreview = 'auto' | 'click'
 
-function wrapHtmlPreview(pre: HTMLElement, mode: HtmlPreview, strict: boolean): void {
+export const PAGE_FULL_EVENT = 'quiet:page-full'
+export type PageFull = { html: string; strict: boolean; needsRun: boolean; startOn: 'preview' | 'code'; chatTitle: string; opener: HTMLElement }
+
+export function previewFrame(html: string, strict: boolean): HTMLIFrameElement {
+  const page = document.createElement('iframe')
+  page.setAttribute('sandbox', strict ? '' : 'allow-scripts')
+  page.setAttribute('referrerpolicy', 'no-referrer')
+  page.setAttribute('loading', 'lazy')
+  page.title = 'HTML preview'
+  page.srcdoc = `<!doctype html>${strict ? STRICT_PREVIEW_META : HTML_PREVIEW_CSP}${html}`
+  return page
+}
+
+function addFullScreen(card: HTMLElement, pre: HTMLElement, strict: boolean, chatTitle: () => string): void {
+  const button = document.createElement('button')
+  button.type = 'button'
+  button.className = 'text-button preview-full'
+  button.setAttribute('aria-label', 'Full screen')
+  button.title = 'Full screen'
+  button.insertAdjacentHTML('afterbegin', '<svg><use href="#expand-icon"/></svg>')
+  button.onclick = () => {
+    const frame = card.querySelector<HTMLElement>('.html-frame')
+    const detail: PageFull = { html: pre.querySelector('code')?.textContent ?? '', strict, needsRun: frame === null, startOn: frame !== null && !frame.hidden ? 'preview' : 'code', chatTitle: chatTitle(), opener: button }
+    window.dispatchEvent(new CustomEvent(PAGE_FULL_EVENT, { detail }))
+  }
+  card.querySelector('.code-head')!.append(button)
+}
+
+function wrapHtmlPreview(pre: HTMLElement, mode: HtmlPreview, strict: boolean, chatTitle: () => string): void {
   const card = wrapCodeCard(pre, 'html')
   card.querySelector('.code-lang')!.textContent = 'HTML'
+  addFullScreen(card, pre, strict, chatTitle)
   if (strict) return addPreview(card, pre, true)
   if (mode === 'auto') return addPreview(card, pre)
   const run = document.createElement('button')
@@ -66,12 +95,7 @@ function wrapHtmlPreview(pre: HTMLElement, mode: HtmlPreview, strict: boolean): 
 function addPreview(card: HTMLElement, pre: HTMLElement, strict = false): void {
   const frame = document.createElement('div')
   frame.className = 'html-frame'
-  const page = document.createElement('iframe')
-  page.setAttribute('sandbox', strict ? '' : 'allow-scripts')
-  page.setAttribute('referrerpolicy', 'no-referrer')
-  page.setAttribute('loading', 'lazy')
-  page.title = 'HTML preview'
-  page.srcdoc = `<!doctype html>${strict ? STRICT_PREVIEW_META : HTML_PREVIEW_CSP}${pre.querySelector('code')?.textContent ?? ''}`
+  const page = previewFrame(pre.querySelector('code')?.textContent ?? '', strict)
   frame.append(page)
   const toggle = document.createElement('button')
   toggle.type = 'button'
@@ -89,7 +113,7 @@ function addPreview(card: HTMLElement, pre: HTMLElement, strict = false): void {
   show(strict)
 }
 
-export function renderMarkdown(source: string, options: { htmlPreview?: HtmlPreview; strict?: boolean } = {}): DocumentFragment {
+export function renderMarkdown(source: string, options: { htmlPreview?: HtmlPreview; strict?: boolean; chatTitle?: () => string } = {}): DocumentFragment {
   const html = marked.parse(source, { gfm: true, async: false })
   const fragment = DOMPurify.sanitize(html, {
     RETURN_DOM_FRAGMENT: true,
@@ -101,7 +125,7 @@ export function renderMarkdown(source: string, options: { htmlPreview?: HtmlPrev
   for (const pre of fragment.querySelectorAll<HTMLElement>('pre')) {
     const lang = /language-([\w+-]+)/.exec(pre.querySelector('code')?.className ?? '')?.[1]
     if (lang) pre.dataset.lang = lang
-    if (options.htmlPreview !== undefined && lang === 'html') wrapHtmlPreview(pre, options.htmlPreview, options.strict === true)
+    if (options.htmlPreview !== undefined && lang === 'html') wrapHtmlPreview(pre, options.htmlPreview, options.strict === true, options.chatTitle ?? (() => ''))
     else wrapCodeCard(pre, lang)
   }
   for (const link of fragment.querySelectorAll('a')) {
