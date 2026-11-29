@@ -170,6 +170,8 @@ function announceChip(): void {
 function clearGroupHead(): void {
   if (!head.hasAttribute('data-group')) return
   head.removeAttribute('data-group')
+  document.body.removeAttribute('data-chat-no-rename')
+  document.body.removeAttribute('data-chat-no-delete')
   $('chat-cast').hidden = true
   $('chat-cast').replaceChildren()
   $('chat-ended').hidden = true
@@ -182,6 +184,9 @@ function paintGroupHead(group: GroupHead): void {
   const newest = newestAnswer(shownTurns)
   const choice = groupChoices.find(entry => entry.id === group.id)
   const canAdd = !group.removed && choice?.canEdit === true && choice.addable.length > 0
+  document.body.removeAttribute('data-chat-others')
+  document.body.toggleAttribute('data-chat-no-rename', !writesInGroup(group, viewer))
+  document.body.toggleAttribute('data-chat-no-delete', choice?.canEdit !== true)
   const now = Date.now()
   const signature = JSON.stringify(['group', group, answering, newest?.speaker, newest?.ended, Math.floor(now / 60_000), canAdd, phone.matches, viewer])
   if (signature === headSignature) return

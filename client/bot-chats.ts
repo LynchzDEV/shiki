@@ -92,8 +92,8 @@ export function initBotChats(): void {
     const exported = Object.assign(menuRow('a', 'Export as Markdown', 'export-icon'), { href: chatExportUrl(chat.id) })
     const remove = Object.assign(menuRow('button', 'Delete chat', 'trash-icon'), { type: 'button' })
     remove.classList.add('danger')
-    if (document.body.hasAttribute('data-chat-others')) list.append(exported)
-    else list.append(rename, exported, tag('div', 'divider'), remove)
+    const refused = (flag: string): boolean => document.body.hasAttribute('data-chat-others') || document.body.hasAttribute(flag)
+    list.append(...(refused('data-chat-no-rename') ? [] : [rename]), exported, ...(refused('data-chat-no-delete') ? [] : [tag('div', 'divider'), remove]))
     confirmButton(remove, 'Delete chat', () => { close(false); void deleteChat(chat.id) })
     list.addEventListener('keydown', (event) => {
       if (event.key !== 'Escape') return

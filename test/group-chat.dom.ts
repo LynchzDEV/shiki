@@ -165,6 +165,23 @@ describe(`a group chat as ${AS}`, () => {
     expect(card.querySelector('.chat-perm-note')!.textContent).toBe(lena ? 'Nothing runs until you choose' : 'Waiting for Lena')
   })
 
+  test('the chats menu offers Rename to people who write and Delete chat to those the server allows', async () => {
+    byId('chat-chats').click()
+    doc.querySelector<HTMLElement>('.chats-menu .chats-item .chats-more')!.click()
+    const rows = [...doc.querySelectorAll<HTMLElement>('.row-menu .row')].map(row => row.textContent!.trim())
+    expect(rows).toEqual(member ? ['Rename', 'Export as Markdown', 'Delete chat'] : lena ? ['Rename', 'Export as Markdown'] : ['Export as Markdown', 'Delete chat'])
+    doc.body.click()
+    byId('chat-chats').click()
+  })
+
+  test('the phone header menu offers Delete chat only to those the server allows', () => {
+    dispatchEvent(new window.CustomEvent('quiet:screen', { detail: 'conversation' }))
+    doc.querySelector<HTMLElement>('[data-screen-actions]')!.click()
+    const rows = [...doc.querySelectorAll<HTMLElement>('.row-menu .row')].map(row => row.textContent!.trim())
+    expect(rows).toEqual(lena ? ['Export as Markdown'] : ['Export as Markdown', 'Delete chat'])
+    doc.body.click()
+  })
+
   test('edit, regenerate and branch controls are hidden in group chats', () => {
     expect(doc.querySelector('#messages [aria-label="Edit message"]')).toBeNull()
     expect(doc.querySelector('#messages [aria-label="Branch from this message"]')).toBeNull()
