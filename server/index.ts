@@ -113,6 +113,7 @@ const MODULE_NAME_PATTERN = /^[a-zA-Z0-9_-]+$/
 
 type CachedModule = {
   stamp: string
+  inputs: string[]
   code: string
   css: string
 }
@@ -134,18 +135,23 @@ export async function transpileClientModule(requested: string): Promise<string |
   }
   if (!info.isFile()) return null
 
-  const files = [...new Bun.Glob('*.{ts,tsx}').scanSync(CLIENT_DIR)].sort()
-  const stamp = (await Promise.all(files.map(async (file) => { const value = await stat(join(CLIENT_DIR, file)); return `${file}:${value.mtimeMs}:${value.size}` }))).join('|')
+  const clientFiles = [...new Bun.Glob('*.{ts,tsx}').scanSync(CLIENT_DIR)].map(file => join(CLIENT_DIR, file))
   const cached = transpileCache.get(name)
-  if (cached !== undefined && cached.stamp === stamp) return cached.code
+  if (cached !== undefined && cached.stamp === await stampOf([...clientFiles, ...cached.inputs])) return cached.code
 
-  const built = await Bun.build({ entrypoints: [path], target: 'browser', write: false, ...(name === 'studio' ? { minify: true, define: { 'process.env.NODE_ENV': '"production"' } } : {}) })
+  const built = await Bun.build({ entrypoints: [path], target: 'browser', write: false, metafile: true, ...(name === 'studio' ? { minify: true, define: { 'process.env.NODE_ENV': '"production"' } } : {}) })
   if (!built.success || built.outputs.length === 0) return null
 
   const code = await built.outputs.find(output => output.path.endsWith('.js'))!.text()
   const css = await built.outputs.find(output => output.path.endsWith('.css'))?.text() ?? ''
-  transpileCache.set(name, { stamp, code, css })
+  const inputs = Object.keys(built.metafile?.inputs ?? {}).map(input => resolve(input))
+  transpileCache.set(name, { stamp: await stampOf([...clientFiles, ...inputs]), inputs, code, css })
   return code
+}
+
+async function stampOf(files: readonly string[]): Promise<string> {
+  const unique = [...new Set(files)].sort()
+  return (await Promise.all(unique.map(async (file) => { const value = await stat(file).catch(() => null); return `${file}:${value?.mtimeMs}:${value?.size}` }))).join('|')
 }
 
 export async function transpileClientStyles(requested: string): Promise<string | null> {

@@ -1,5 +1,5 @@
-import { describe, expect, test } from 'bun:test'
-import { mkdtemp, rm } from 'node:fs/promises'
+import { describe, expect, spyOn, test } from 'bun:test'
+import { mkdtemp, rm, stat, utimes } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
@@ -30,6 +30,23 @@ describe('transpileClientModule', () => {
     expect(code).not.toBeNull()
     for (const marker of ['belongsToTerminal', 'live-agents-list']) expect(code).toContain(marker)
     for (const specifier of ['./awareness', './work', './shared']) expect(code).not.toContain(specifier)
+  })
+
+  test('rebuilds a bundle when a server file it imports changes', async () => {
+    const imported = join(import.meta.dir, '..', 'server', 'hidden-chars.ts')
+    const { atime, mtime } = await stat(imported)
+    await transpileClientModule('approval-card.js')
+    const build = spyOn(Bun, 'build')
+    try {
+      await transpileClientModule('approval-card.js')
+      expect(build).toHaveBeenCalledTimes(0)
+      await utimes(imported, atime, new Date(mtime.getTime() + 1000))
+      await transpileClientModule('approval-card.js')
+      expect(build).toHaveBeenCalledTimes(1)
+    } finally {
+      build.mockRestore()
+      await utimes(imported, atime, mtime)
+    }
   })
 
   test('returns null for an unknown module', async () => {
