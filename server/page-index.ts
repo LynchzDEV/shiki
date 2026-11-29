@@ -11,6 +11,7 @@ import { atomicJson } from './workflows'
 
 export const PAGES_INDEX_FILE = 'pages-index.json'
 const BACKFILL_SAVE_EVERY = 200
+const KEPT_SHOW_READS = 50
 const INDEX_UNREADABLE = 'pages: index unreadable, rebuilding'
 
 const indexFileSchema = z.object({
@@ -62,6 +63,7 @@ export function createPageIndex(deps: PageIndexDeps): PageIndex {
   let saving = Promise.resolve()
   let dirty = false
   let running = false
+  const showReads = new Map<string, Promise<ReadPage[]>>()
 
   async function read(job: JobRecord, text: string): Promise<ReadPage[]> {
     try {
@@ -72,6 +74,17 @@ export function createPageIndex(deps: PageIndexDeps): PageIndex {
       else throw error
       return []
     }
+  }
+
+  function readForShow(job: JobRecord, text: string): Promise<ReadPage[]> {
+    const key = `${job.id}\u0000${text.length}`
+    const kept = showReads.get(key)
+    showReads.delete(key)
+    const reading = kept ?? read(job, text)
+    showReads.set(key, reading)
+    if (showReads.size > KEPT_SHOW_READS) showReads.delete(showReads.keys().next().value!)
+    if (kept === undefined) reading.catch(() => { if (showReads.get(key) === reading) showReads.delete(key) })
+    return reading
   }
 
   async function pagesOf(job: JobRecord): Promise<IndexedPage[] | null> {
@@ -145,7 +158,7 @@ export function createPageIndex(deps: PageIndexDeps): PageIndex {
       if (Array.isArray(page.spans) && page.textLength === text.length) return sliceHtml(text, page.spans)
       let pages: ReadPage[]
       try {
-        pages = await read(job, text)
+        pages = await readForShow(job, text)
       } catch {
         return null
       }

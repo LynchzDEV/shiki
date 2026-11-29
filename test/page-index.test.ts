@@ -10,6 +10,8 @@ import type { JobRecord } from '../server/jobs'
 const TEXT = '```html\n<title>Sales board</title>\n```\n\n```html\n<p>x</p>\n```'
 const BOTH_PAGES = [expect.objectContaining({ n: 1, title: 'Sales board' }), expect.objectContaining({ n: 2, title: null })]
 const UNCLOSED = '```html\n<p>1</p>\n```\n\n```html\n<p>2'
+const UNPLACED = '- x\n\n  ```html\n\t<p>tab</p>\n  ```'
+const UNPLACED_HTML = '  <p>tab</p>\n'
 
 function said(text: string): string {
   return JSON.stringify({ type: 'assistant', message: { role: 'assistant', content: [{ type: 'text', text }] } })
@@ -301,6 +303,53 @@ describe('html', () => {
     expect(await pages.html(manager.getJob('t2')!, 2)).toBeNull()
     logs.set('t2', '')
     expect(await pages.html(manager.getJob('t2')!, 1)).toBeNull()
+  })
+
+  test('shows of a page without positions share one read, at once or one after another', async () => {
+    logs.set('t2', said(UNPLACED))
+    const pages = index()
+    await pages.add(manager.getJob('t2')!)
+    expect((await pages.entries()).get('t2')).toEqual([expect.objectContaining({ spans: null })])
+    readerCalls = 0
+    const shown = await Promise.all(Array.from({ length: 20 }, () => pages.html(manager.getJob('t2')!, 1)))
+    expect(shown).toEqual(Array.from({ length: 20 }, () => UNPLACED_HTML))
+    expect(await pages.html(manager.getJob('t2')!, 1)).toBe(UNPLACED_HTML)
+    expect(readerCalls).toBe(1)
+    logs.set('t2', said(`Note.\n\n${UNPLACED}`))
+    expect(await pages.html(manager.getJob('t2')!, 1)).toBe(UNPLACED_HTML)
+    expect(readerCalls).toBe(2)
+  })
+
+  test('keeps the reads of the last 50 turns shown, dropping the least recently shown', async () => {
+    const ids = Array.from({ length: 51 }, (_, at) => `u${at}`)
+    for (const id of ids) {
+      jobs.push(job(id))
+      logs.set(id, said(UNPLACED))
+    }
+    const pages = index()
+    for (const id of ids) await pages.add(manager.getJob(id)!)
+    readerCalls = 0
+    const show = (id: string) => pages.html(manager.getJob(id)!, 1)
+    for (const id of ids.slice(0, 50)) await show(id)
+    expect(readerCalls).toBe(50)
+    await show('u0')
+    await show('u50')
+    expect(readerCalls).toBe(51)
+    await show('u0')
+    expect(readerCalls).toBe(51)
+    await show('u1')
+    expect(readerCalls).toBe(52)
+  })
+
+  test('a read the worker never finished is not kept', async () => {
+    logs.set('t2', said(UNPLACED))
+    await index().add(manager.getJob('t2')!)
+    let stopped = false
+    const pages = index({ reader: { read: (text, complete) => { readerCalls += 1; if (stopped) return pageReader.read(text, complete); stopped = true; return Promise.reject(new Error('the page reader stopped')) } } })
+    readerCalls = 0
+    expect(await pages.html(manager.getJob('t2')!, 1)).toBeNull()
+    expect(await pages.html(manager.getJob('t2')!, 1)).toBe(UNPLACED_HTML)
+    expect(readerCalls).toBe(2)
   })
 
   test('a turn too slow to read on show has no html and is stored with none', async () => {
