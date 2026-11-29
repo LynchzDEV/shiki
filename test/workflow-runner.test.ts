@@ -1356,7 +1356,7 @@ test('a pending change survives a restart, still holds dispatch, and approving i
   const store = await build(slow, true)
   const started = await runner.start({ cwd: repo, request: 'Implement', label: 'fixture' }, { startedByUser: true })
   await runner.propose(started.id, { graph: withMigrate(), reason: 'Needs a migration' }, { via: 'drawer' })
-  await until(started.id, run => run.attempts[0]?.status === 'settled')
+  await savedUntil(started.id, run => run.attempts[0]?.status === 'settled')
   runner = createWorkflowRunner({ manager, resolver: slow, store, base: dir, requireApproval: async () => true })
   await runner.recover()
   const reloaded = runner.get(started.id)!
