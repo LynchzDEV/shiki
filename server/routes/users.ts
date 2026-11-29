@@ -58,7 +58,7 @@ export function usersRoutes(team: Team, deps: UsersDeps) {
   }
 
   const stopTurnsOf = (userId: string) => Promise.all(deps.manager.listJobs()
-    .filter(job => job.status === 'running' && jobOwnership(deps.manager.getJob, job, firstAdmin()).owner === userId)
+    .filter(job => job.status === 'running' && jobOwnership(deps.manager.getJob, job, null).owner === userId)
     .map(job => deps.manager.killJob(job.id)))
 
   async function afterRoleChange(userId: string, role: Role): Promise<void> {
@@ -196,11 +196,14 @@ export function usersRoutes(team: Team, deps: UsersDeps) {
     .put('/api/users/:id/role', ({ params, body, set, request }) => guarded(set, async () => {
       const role = typeof body === 'object' && body !== null ? (body as Record<string, unknown>).role : undefined
       if (!isRole(role)) { set.status = 400; return { error: PICK_A_ROLE, field: 'role' } }
-      if (params.id === firstAdmin() && role !== 'admin') { set.status = 409; return { error: OWNER_STAYS } }
+      if (params.id === firstAdmin()) { set.status = 409; return { error: OWNER_STAYS } }
       const actor = actorOf(principalOf(request))
-      await afterRoleChange(params.id, role)
+      const cachedSame = team.users.peek(params.id)?.role === role
+      if (!cachedSame) await afterRoleChange(params.id, role)
       const before = await team.plugin().get(params.id).catch(unsent)
       if (before === UNSENT) return unconfirmed(set)
+      if (before?.role === role) return { user: before }
+      if (cachedSame) await afterRoleChange(params.id, role)
       const user = await confirmed(() => team.plugin().setRole(params.id, role), async () => {
         const after = await team.plugin().get(params.id)
         return after !== null && after.role === role && before?.role !== role ? after : null

@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, test } from 'bun:test'
-import { readFile, stat, writeFile } from 'node:fs/promises'
+import { mkdir, readFile, stat, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 
 import { KILL_ESCALATION_MS, type JobRecord } from '../server/jobs'
@@ -708,6 +708,53 @@ describe('removal and role changes end live access', () => {
     expect(await stops(team, turn)).toBe(true)
     expect((await team.call('GET', '/api/auth/me', { cookie: mai })).status).toBe(200)
   }, 15_000)
+
+  const runningIds = async (team: TeamApp) => ((await (await team.call('GET', '/api/jobs', { bearer: team.bearer })).json()) as { jobs: JobRecord[] }).jobs.filter(job => job.status === 'running').map(job => job.id)
+
+  async function cliJob(team: TeamApp): Promise<JobRecord> {
+    const repo = join(team.home, 'cli-repo')
+    await mkdir(repo, { recursive: true })
+    Bun.spawnSync(['git', 'init', '-q', repo])
+    const hold = join(team.home, 'hold.sh')
+    await writeFile(hold, '#!/bin/sh\nexec sleep 30\n', { mode: 0o755 })
+    process.env.SKD_FAKE_ENGINE_CMD = hold
+    try {
+      const started = await team.call('POST', '/api/jobs', { bearer: team.bearer, body: { engine: 'claude', cwd: repo, prompt: 'build it', label: 'CLI job' } })
+      expect(started.status).toBe(200)
+      return await started.json() as JobRecord
+    } finally {
+      delete process.env.SKD_FAKE_ENGINE_CMD
+    }
+  }
+
+  test("a role change stops only that person's work: a CLI job and other people's chats keep running", async () => {
+    const team = await teamApp()
+    const cli = await cliJob(team)
+    const aikoChat = await startChat(team, { cookie: await signInAs(team, 'aiko') }, 'fixture:hold')
+    const maiChat = await startChat(team, { cookie: await signInAs(team, 'mai') }, 'fixture:hold')
+    const raviChat = await startChat(team, { cookie: await signInAs(team, 'ravi') }, 'fixture:hold')
+    const owner = await team.call('PUT', '/api/users/u-1/role', { bearer: team.bearer, body: { role: 'admin' } })
+    expect(owner.status).toBe(409)
+    expect(await owner.json()).toEqual({ error: 'The owner stays admin.' })
+    expect((await team.call('PUT', '/api/users/u-3/role', { bearer: team.bearer, body: { role: 'biz' } })).status).toBe(200)
+    expect(await stops(team, raviChat.id)).toBe(true)
+    expect(await runningIds(team)).toEqual(expect.arrayContaining([cli.id, aikoChat.id, maiChat.id]))
+    for (const id of [cli.id, aikoChat.id, maiChat.id]) await team.call('POST', `/api/jobs/${id}/kill`, { bearer: team.bearer })
+  }, 15_000)
+
+  test('a role change to the role the person already has changes nothing: their turn and stream go on', async () => {
+    const team = await teamApp()
+    const mai = await signInAs(team, 'mai')
+    const chat = await startChat(team, { cookie: mai }, 'fixture:hold')
+    const ending = streamEnds(await team.call('GET', `/api/jobs/${chat.id}/stream`, { cookie: mai }))
+    const same = await team.call('PUT', '/api/users/u-2/role', { bearer: team.bearer, body: { role: 'biz' } })
+    expect(same.status).toBe(200)
+    expect(((await same.json()) as { user: UserRow }).user.role).toBe('biz')
+    expect(sent(team, 'users.role')).toBe(false)
+    expect(await Promise.race([ending, Bun.sleep(300).then(() => false)])).toBe(false)
+    expect(await runningIds(team)).toContain(chat.id)
+    await team.call('POST', `/api/jobs/${chat.id}/kill`, { bearer: team.bearer })
+  }, 10_000)
 
   test('a role change while the plugin hangs stops running turns before asking it', async () => {
     const team = await teamApp()

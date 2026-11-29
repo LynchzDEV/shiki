@@ -674,7 +674,7 @@ at all (never returns anything secret).
 | GET | `/api/users/password` | — | `{password}`, a generated one | gate |
 | POST | `/api/users` | `{name, email, role, password}` | `{user}` or `400`/`409` with `field` | gate |
 | GET | `/api/users/:id/impact` | query `role` | `{stops: {id, name, preset}[], chats}` | gate |
-| PUT | `/api/users/:id/role` | `{role}` | `{user}`, `400` for an unknown role, or `409` for the owner and the last admin | gate |
+| PUT | `/api/users/:id/role` | `{role}` | `{user}` (the role they already have changes nothing), `400` for an unknown role, or `409` for the owner (any role) and the last admin | gate |
 | POST | `/api/users/:id/reset` | `{password?}` | `{user, password?}`; signs the person out everywhere | gate |
 | DELETE | `/api/users/:id` | — | `{ok, removedBots}`, or `409` for yourself, the owner and the last admin | gate |
 
