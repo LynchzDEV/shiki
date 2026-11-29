@@ -194,6 +194,20 @@ test('a job that settles after its run stopped frees the workspace without savin
   expect(manager.claimWorkspace(repo, 'next-run')).toBe(true)
 })
 
+test('a job that ignores the stop frees the workspace when it finally settles', async () => {
+  await build(() => ({ cmd: '/bin/sh', args: ['-c', 'trap "" TERM; echo trapped; sleep 1'], env: {} }))
+  const run = await runner.start({ cwd: repo, request: 'Inspect', label: 'stubborn' })
+  const jobId = (await until(run.id, current => !!current.attempts[0]?.jobId)).attempts[0]!.jobId!
+  const trapped = () => readFile(manager.logPath(jobId), 'utf8').then(log => log.includes('trapped'), () => false)
+  for (let i = 0; i < 200 && !await trapped(); i++) await Bun.sleep(20)
+  await runner.stop(run.id)
+  expect(manager.getJob(jobId)?.status).toBe('running')
+  expect(manager.claimWorkspace(repo, 'next-run')).toBe(false)
+  await allJobsStopped()
+  for (let i = 0; i < 50 && !manager.claimWorkspace(repo, 'next-run'); i++) await Bun.sleep(20)
+  expect(manager.claimWorkspace(repo, 'next-run')).toBe(true)
+})
+
 test('failure routing is bounded and does not turn an endless loop into success', async () => {
   const store = await build(() => ({ cmd: '/bin/echo', args: [report('fail')], env: {} }))
   const graph = await store.save({ ...classicWorkflow(), id: 'loop', entry: 'test', nodes: [{ id: 'test', title: 'Test', instructions: 'Check', maxVisits: 2 }], edges: [{ source: 'test', target: 'test', outcome: 'fail' }] })
