@@ -1,5 +1,5 @@
 import type { AttentionItem } from '../server/attention'
-import { ageText, alertFor, diffItems, QUEUE_HASH, requestFor, shouldAlert, tabTitle } from './attention-core'
+import { ageText, alertFor, diffItems, itemText, QUEUE_HASH, requestFor, shouldAlert, tabTitle } from './attention-core'
 import { isAdmin } from './viewer'
 
 const MUTE_KEY = 'skd.alerts'
@@ -66,8 +66,8 @@ function itemView(item: AttentionItem, now: number): HTMLElement {
   card.dataset.k = item.kind === 'permission' ? 'perm' : item.kind
   card.dataset.key = item.key
   const top = node('div', 'nt-top')
-  top.append(node('strong', '', item.title), node('time', '', ageText(now - item.createdAt)))
-  if (item.kind !== 'permission') {
+  top.append(node('strong', '', itemText(item, item.title)), node('time', '', ageText(now - item.createdAt)))
+  if (item.kind !== 'permission' && item.kind !== 'approval') {
     const dismiss = button('', 'dismiss', 'nt-dismiss', item.key)
     dismiss.setAttribute('aria-label', 'Dismiss')
     dismiss.insertAdjacentHTML('afterbegin', '<svg><use href="#close-icon"/></svg>')
@@ -82,7 +82,7 @@ function itemView(item: AttentionItem, now: number): HTMLElement {
   body.append(actions(item))
   const failure = failures.get(item.key)
   if (failure !== undefined) body.append(node('p', 'nt-fail', failure))
-  card.append(icon(ICONS[item.kind], 'nt-ico'), top, node('div', 'nt-what', item.detail), body)
+  card.append(icon(ICONS[item.kind], 'nt-ico'), top, node('div', 'nt-what', itemText(item, item.detail)), body)
   return card
 }
 

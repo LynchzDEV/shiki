@@ -683,6 +683,14 @@ describe('what an approval shows', () => {
     await stopped(team, chat.id)
   })
 
+  test('the bell item escapes hidden characters in its title and detail', async () => {
+    const { call, team, aiko } = await setupAiko()
+    const { approval } = await body(await call(post({ channel: 'sa\u200Bles', text: 'Wire \u202Egnp.exe\u202C now' })))
+    const items = (await body(await team.call('GET', '/api/attention', { cookie: aiko }))).items as Array<{ key: string; title: string; detail: string }>
+    const item = items.find(entry => entry.key.endsWith(`:${approval.id}`))
+    expect(item).toMatchObject({ title: 'Biz research wants to: Post to #sa\\u{200B}les in Slack', detail: 'Wire \\u{202E}gnp.exe\\u{202C} now' })
+  })
+
   test('a Slack reply’s approval names its thread', async () => {
     const { call } = await setupAiko()
     const { approval } = await body(await call(post({ channel: 'sales', text: 'hi', thread_ts: '1700000000.000100' })))

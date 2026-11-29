@@ -223,3 +223,20 @@ test('ages refresh once a minute while the list is open and stop when it closes'
   expect(cleared).toContain(ticks[0]!.id)
   setSystemTime()
 })
+
+test('an approval item shows hidden characters escaped, in the bell and its alert, and has no Dismiss', async () => {
+  $('attention-on').click()
+  await flush()
+  shown.length = 0
+  const approval = item({ key: 'approval:c1:ap-1', kind: 'approval', title: 'Ops bot wants to: Post to #sa‮les in Slack', detail: 'Wire ‮gnp.exe‬ to ​finance', command: 'shiki apps approve ap-1', jobId: 'j1', requestId: 'ap-1' })
+  FakeSource.last.send([needs, loop, approval])
+  await flush()
+  expect(shown.map(entry => entry.title)).toEqual(['Ops bot wants to: Post to #sa\\u{202E}les in Slack'])
+  $('open-attention').click()
+  const card = $('attention-list').querySelector<HTMLElement>('[data-key="approval:c1:ap-1"]')!
+  expect(card.querySelector('.nt-top strong')?.textContent).toBe('Ops bot wants to: Post to #sa\\u{202E}les in Slack')
+  expect(card.querySelector('.nt-what')?.textContent).toBe('Wire \\u{202E}gnp.exe\\u{202C} to \\u{200B}finance')
+  expect(card.textContent).not.toMatch(/[‮‬​]/)
+  expect([...card.querySelectorAll<HTMLElement>('button[data-act]')].map(button => button.dataset.act)).toEqual(['open'])
+  $('open-attention').click()
+})

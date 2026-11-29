@@ -1,3 +1,4 @@
+import { showHiddenChars } from '../server/hidden-chars'
 import type { AttentionItem } from '../server/attention'
 
 export type AlertData = Pick<AttentionItem, 'key' | 'kind' | 'chatId' | 'jobId' | 'requestId'>
@@ -30,9 +31,11 @@ export const shouldAlert = (state: { permission: string; enabled: boolean; visib
 
 const dataOf = (item: AlertData): AlertData => ({ key: item.key, kind: item.kind, chatId: item.chatId, jobId: item.jobId, requestId: item.requestId })
 
+export const itemText = (item: AttentionItem, text: string): string => item.kind === 'approval' ? showHiddenChars(text) : text
+
 export function alertFor(item: AttentionItem): { title: string; options: AlertOptions } {
-  const body = item.kind === 'permission' && item.command !== null ? `Wants to run: ${item.command}` : item.detail
-  return { title: item.title, options: { body, tag: item.key, renotify: false, icon: '/favicon.svg', data: dataOf(item), actions: ACTIONS[item.kind] } }
+  const body = item.kind === 'permission' && item.command !== null ? `Wants to run: ${item.command}` : itemText(item, item.detail)
+  return { title: itemText(item, item.title), options: { body, tag: item.key, renotify: false, icon: '/favicon.svg', data: dataOf(item), actions: ACTIONS[item.kind] } }
 }
 
 export const QUEUE_HASH = '#queue'

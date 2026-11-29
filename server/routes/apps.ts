@@ -11,6 +11,7 @@ import { gate, principalOf } from '../gate'
 import type { GroupStore } from '../groups'
 import type { JobManager, JobRecord } from '../jobs'
 import { canWriteChat, firstAdminNow, firstNameOf, ownerOf } from '../ownership'
+import { showHiddenChars } from '../hidden-chars'
 import { groupAsker, groupRootOf, threadRootOf } from '../threads'
 import { appsKeyMatches, turnPrincipal } from '../turn-tokens'
 import { readApiToken } from '../secrets'
@@ -81,7 +82,7 @@ export function appsRoutes(deps: AppsDeps) {
     })
     if (approval === null) return { text: TOO_MANY, isError: true }
     await deps.attention?.raise({
-      key: attentionKey.approval(turn.id, approval.id), kind: 'approval', title: `${await botNameOf(turn)} wants to: ${title}`, detail: approval.text,
+      key: attentionKey.approval(turn.id, approval.id), kind: 'approval', title: showHiddenChars(`${await botNameOf(turn)} wants to: ${title}`), detail: showHiddenChars(approval.text),
       command: `shiki apps approve ${approval.id}`, chatId: root.id, jobId: turn.id, requestId: approval.id, fields: approval.fields,
     })
     return { approval: { id: approval.id, app, title, target: approval.target, text: approval.text, editable: approval.editFields.length > 0, editFields: approval.editFields, fields: approval.fields, hasHidden: approval.hasHidden, approver: approval.approver } }
