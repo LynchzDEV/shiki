@@ -3,7 +3,7 @@ import { botUsableBy, readRemovedBots, resolveBot, type createBotStore, type Res
 import type { ChatQueue } from './chat-queue'
 import { groupPrompt, speakersFor, type GroupBot, type PacketItem } from './group-route'
 import type { Group, GroupStore } from './groups'
-import type { CreateJobResult, GroupAsk, GroupSaid, JobManager, JobRecord } from './jobs'
+import { GROUP_REMOVED, type CreateJobResult, type GroupAsk, type GroupSaid, type JobManager, type JobRecord } from './jobs'
 import { engineSupportsResume, type EngineResolver } from './jobs-engine-iface'
 import { groupRootOf, threadChain, threadIsRunning, threadRootOf } from './threads'
 import { buildTurnTree } from './thread-tree'
@@ -32,12 +32,19 @@ export function groupRootsOf(jobs: readonly JobRecord[], groupId?: string): JobR
   return jobs.filter(job => job.group !== undefined && threadRootOf(job) === job.id && (groupId === undefined || job.group === groupId))
 }
 
+async function clearRounds(rootId: string, deps: Pick<GroupFlushDeps, 'manager' | 'queue'>): Promise<void> {
+  await deps.manager.updateJob(rootId, { queueBots: [] })
+  for (const item of deps.queue.list(rootId)) await deps.queue.remove(rootId, item.id)
+}
+
+async function gone(rootId: string, deps: Pick<GroupFlushDeps, 'manager' | 'queue'>): Promise<'idle'> {
+  await clearRounds(rootId, deps)
+  return 'idle'
+}
+
 export async function endGroupChats(groupId: string, deps: Pick<GroupFlushDeps, 'manager' | 'queue'>): Promise<void> {
   const jobs = deps.manager.listJobs()
-  for (const root of groupRootsOf(jobs, groupId)) {
-    await deps.manager.updateJob(root.id, { queueBots: [] })
-    for (const item of deps.queue.list(root.id)) await deps.queue.remove(root.id, item.id)
-  }
+  for (const root of groupRootsOf(jobs, groupId)) await clearRounds(root.id, deps)
   await Promise.all(jobs.filter(job => job.status === 'running' && groupRootOf(job, deps.manager.getJob)?.group === groupId).map(job => deps.manager.killJob(job.id)))
 }
 
@@ -85,6 +92,13 @@ async function packetPeople(group: Group, name: GroupFlushDeps['name']): Promise
 type Turn = { root: JobRecord | null; group: Group; cast: CastBot[]; speaker: string; ask: GroupAsk; said?: GroupSaid; skipped: string[]; queueBots?: string[] }
 
 async function startSpeaker(turn: Turn, deps: GroupFlushDeps): Promise<CreateJobResult | Failure> {
+  const created = await createSpeaker(turn, deps)
+  if (!created.ok || await deps.groups.get(turn.group.id) !== null) return created
+  await deps.manager.killJob(created.job.id)
+  return { ok: false, status: 409, error: GROUP_REMOVED }
+}
+
+async function createSpeaker(turn: Turn, deps: GroupFlushDeps): Promise<CreateJobResult | Failure> {
   const bot = turn.cast.find(entry => entry.id === turn.speaker)?.bot
   if (bot === null || bot === undefined) return { ok: false, status: 409, error: NO_BOT_AWAKE }
   const start = await botStartFolder(bot, turn.group.role, deps.knownDirectories)
@@ -133,8 +147,9 @@ export async function flushGroup(root: JobRecord, deps: GroupFlushDeps): Promise
     deps.wait(root)
     return 'waiting'
   }
-  const group = root.group === undefined ? null : await deps.groups.get(root.group)
-  if (group === null) return 'idle'
+  if (root.group === undefined) return 'idle'
+  const group = await deps.groups.get(root.group)
+  if (group === null) return gone(root.id, deps)
   const cast = await groupCast(group, deps.bots)
   const awake = (id: string) => cast.some(entry => entry.id === id && entry.awake)
   const current = deps.manager.getJob(root.id) ?? root
@@ -148,6 +163,7 @@ export async function flushGroup(root: JobRecord, deps: GroupFlushDeps): Promise
       await deps.manager.updateJob(root.id, { queueBots: queued.slice(next + 1) })
       const created = await startSpeaker({ root: current, group, cast, speaker, ask: current.groupAsk, skipped: queued.slice(0, next) }, deps)
       if (created.ok) return 'started'
+      if (created.error === GROUP_REMOVED) return gone(root.id, deps)
       await deps.manager.updateJob(root.id, { queueBots: queued })
       await refused(created.error)
       return 'idle'
@@ -169,6 +185,7 @@ export async function flushGroup(root: JobRecord, deps: GroupFlushDeps): Promise
   await deps.manager.updateJob(root.id, { groupAsk: ask, queueBots: rest })
   const created = await startSpeaker({ root: current, group, cast, speaker: first, ask, said: { by, text: item.text }, skipped }, deps)
   if (created.ok) return 'started'
+  if (created.error === GROUP_REMOVED) return gone(root.id, deps)
   await deps.queue.restore(root.id, [item])
   await deps.manager.updateJob(root.id, { groupAsk: current.groupAsk, queueBots: current.queueBots })
   await refused(created.error)

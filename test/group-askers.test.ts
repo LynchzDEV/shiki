@@ -337,6 +337,49 @@ describe('stop', () => {
   })
 })
 
+describe('delete races', () => {
+  const survivors = async (t: Setup, group: string) => (await allJobs(t)).filter(job => groupOfJob(t, job) === group && job.status === 'running' && job.stoppedAt === undefined)
+  const groupOfJob = (t: Setup, job: JobRecord) => t.team.getJob(job.threadRoot ?? job.id)?.group
+
+  test('no new chat started while its group is deleted keeps running', async () => {
+    const t = await setup()
+    const [mai, ken] = [await t.as('mai'), await t.as('ken')]
+    const left: string[] = []
+    for (let round = 0; round < 24; round += 1) {
+      const made = await t.call('POST', '/api/groups', { cookie: mai, body: { bots: ['m', 's'], people: ['ken@kumo.co'], name: `race ${round}` } })
+      const group = ((await made.json()) as { id: string }).id
+      await Promise.all([
+        t.call('POST', `/api/groups/${group}/chats`, { cookie: ken, body: { message: '@Super Dev fixture:hold' } }),
+        Bun.sleep(round % 5).then(() => t.call('DELETE', `/api/groups/${group}`, { cookie: mai })),
+      ])
+      for (const job of await survivors(t, group)) left.push(`${round}:${job.id}`)
+    }
+    expect(left).toEqual([])
+  }, 90_000)
+
+  test('no reply racing its group delete starts a turn that keeps running, and nothing stays queued', async () => {
+    const t = await setup()
+    const [mai, ken] = [await t.as('mai'), await t.as('ken')]
+    const left: string[] = []
+    for (let round = 0; round < 16; round += 1) {
+      const made = await t.call('POST', '/api/groups', { cookie: mai, body: { bots: ['m', 'b', 's'], people: ['ken@kumo.co'], name: `race ${round}` } })
+      const group = ((await made.json()) as { id: string }).id
+      const opened = await t.call('POST', `/api/groups/${group}/chats`, { cookie: mai, body: { message: '@Market research hi' } })
+      const chat = ((await opened.json()) as { chat: string }).chat
+      await settled(t, chat)
+      await Promise.all([
+        t.call('POST', `/api/jobs/${chat}/reply`, { cookie: ken, body: { message: '@Super Dev fixture:hold race' } }),
+        Bun.sleep(round % 6).then(() => t.call('DELETE', `/api/groups/${group}`, { cookie: mai })),
+      ])
+      await Bun.sleep(700)
+      for (const job of await survivors(t, group)) left.push(`${round}:turn`)
+      const queued = ((await (await t.call('GET', `/api/jobs/${chat}/queue`, { bearer: t.bearer })).json()) as { items: unknown[] }).items
+      if (queued.length > 0 || (t.team.getJob(chat)?.queueBots?.length ?? 0) > 0) left.push(`${round}:queue`)
+    }
+    expect(left).toEqual([])
+  }, 90_000)
+})
+
 describe('askers', () => {
   test('only the asker answers a permission card, and only the asker sees it', async () => {
     const t = await setup()
