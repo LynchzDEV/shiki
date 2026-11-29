@@ -149,6 +149,8 @@ async function settled(t: Setup, chat: string): Promise<void> {
   }, `${chat} to settle`)
 }
 
+const answered = (t: Setup, text: string) => until(async () => (await allJobs(t)).find(job => job.said?.text === text && job.status !== 'running')?.id, `the turn for "${text}"`)
+
 describe('role isolation', () => {
   test('a root owner moved out of the group role reads nothing of the group chat', async () => {
     const t = await setup()
@@ -157,10 +159,11 @@ describe('role isolation', () => {
     await settled(t, chat)
     const lena = await t.as('lena')
     expect((await t.call('POST', `/api/jobs/${chat}/reply`, { cookie: lena, body: { message: 'lena follows up' } })).status).toBe(202)
+    const turn = await answered(t, 'lena follows up')
     await settled(t, chat)
-    const turn = (await allJobs(t)).find(job => job.said?.text === 'lena follows up')!.id
     expect((await t.call('PUT', '/api/users/u-5/role', { bearer: t.bearer, body: { role: 'dev' } })).status).toBe(200)
     expect((await t.call('POST', `/api/jobs/${chat}/reply`, { cookie: await t.as('ken'), body: { message: 'KEN SECRET BIZ PLAN' } })).status).toBe(202)
+    await answered(t, 'KEN SECRET BIZ PLAN')
     await settled(t, chat)
     const history = await t.call('GET', '/api/history', { cookie: lena })
     expect(history.status).toBe(200)
