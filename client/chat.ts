@@ -494,16 +494,19 @@ function userRow(turn: Turn): HTMLElement {
       const shot = document.createElement('img')
       shot.className = 'chat-shot'
       shot.alt = name
-      shot.src = `/api/jobs/${encodeURIComponent(turn.id)}/images/${index}`
+      const src = `/api/jobs/${encodeURIComponent(turn.id)}/images/${index}`
+      shot.src = src
+      const label = document.createTextNode(`${name} · sent as image`)
       shot.onerror = () => {
         const icon = document.createElement('span')
         icon.className = 'attach-icon'
         icon.insertAdjacentHTML('afterbegin', '<svg><use href="#file-icon"/></svg>')
         shot.replaceWith(icon)
+        void fetch(src).then(response => { if (response.status === 404) label.textContent = `${name} · No longer stored` }, () => {})
       }
       const caption = document.createElement('figcaption')
       caption.insertAdjacentHTML('afterbegin', '<svg><use href="#file-icon"/></svg>')
-      caption.append(`${name} · sent as image`)
+      caption.append(label)
       figure.append(shot, caption)
       bubble.append(figure)
     })

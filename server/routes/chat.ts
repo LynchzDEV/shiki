@@ -6,7 +6,7 @@ import { ADMINS_ONLY, gate, principalOf, type Principal } from '../gate'
 import { SHIKIDAN_BOT_ID, createBotStore, resolveBot } from '../bots'
 import { chatHome } from '../chat-home'
 import { rankFiles, listProjectFiles } from '../chat-files'
-import { checkDropSize, findOriginalFile, returnedOriginals, saveDroppedCopy } from '../drops'
+import { MEMBER_DROP_BYTES, checkDropSize, findOriginalFile, returnedOriginals, saveDroppedCopy, saveMemberDrop } from '../drops'
 import type { JobManager, JobRecord } from '../jobs'
 import { firstAdminNow, isMember, ownerOf, recentsKey } from '../ownership'
 import { configDir, readConfig, writeConfig } from '../secrets'
@@ -25,6 +25,7 @@ async function realHome(home: string): Promise<string> {
 }
 
 const IMAGE_TOO_LARGE = 'Images can be up to 3.75 MB.'
+const MEMBER_FILE_TOO_LARGE = 'That file is over 25 MB.'
 
 async function memberSeesProject(root: JobRecord, principal: Principal, home: string): Promise<boolean> {
   const bot = await resolveBot(createBotStore(), root.bot ?? SHIKIDAN_BOT_ID)
@@ -72,15 +73,17 @@ export function chatRoutes(deps: ChatDeps): Elysia {
       const file = payload?.file
       if (!(file instanceof File)) { set.status = 400; return { error: 'file is required' } }
       if (!checkDropSize(file.size)) { set.status = 413; return { error: 'file too large' } }
+      const member = isMember(principalOf(request))
+      if (member && file.size > MEMBER_DROP_BYTES) { set.status = 413; return { error: MEMBER_FILE_TOO_LARGE } }
       const bytes = new Uint8Array(await file.arrayBuffer())
       const image = imageMediaType(bytes) !== null
       if (image && file.size > IMAGE_MAX_BYTES) { set.status = 413; return { error: IMAGE_TOO_LARGE } }
-      if (!image && !isMember(principalOf(request))) {
+      if (!image && !member) {
         const modified = Number(payload?.lastModified)
         const found = await findOriginalFile({ name: file.name, size: file.size, lastModified: Number.isFinite(modified) ? modified : Date.now() })
         if (found !== null) { returnedOriginals.add(found); return { path: found } }
       }
       const folder = join(configDir(), 'drops', recentsKey(principalOf(request).userId, firstAdminNow()))
-      return { path: await saveDroppedCopy(file.name, bytes, folder) }
+      return { path: await (member ? saveMemberDrop : saveDroppedCopy)(file.name, bytes, folder) }
     })
 }

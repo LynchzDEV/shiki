@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, test } from 'bun:test'
-import { mkdir, writeFile } from 'node:fs/promises'
+import { mkdir, readdir, truncate, utimes, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 
 import type { JobRecord } from '../server/jobs'
@@ -202,6 +202,62 @@ describe('chats belong to a person', () => {
       expect(saved.status).toBe(200)
       expect(((await saved.json()) as { path: string }).path.startsWith(`${join(team.dir, 'drops', 'u-2')}/`)).toBe(true)
     }
+  })
+
+  const MB = 1024 * 1024
+  const pdfOf = (bytes: number) => imageForm('big.pdf', new Uint8Array(bytes), 'application/pdf')
+  async function oldDrop(folder: string, name: string, bytes: number, hoursAgo: number): Promise<void> {
+    await mkdir(folder, { recursive: true })
+    await writeFile(join(folder, name), '')
+    await truncate(join(folder, name), bytes)
+    const at = new Date(Date.now() - hoursAgo * 3_600_000)
+    await utimes(join(folder, name), at, at)
+  }
+
+  test('a member file over 25 MB is refused, and an admin file that size is not', async () => {
+    const team = await teamApp()
+    const refused = await team.call('POST', '/api/chat/drops', { cookie: await mai(team), body: pdfOf(25 * MB + 1) })
+    expect(refused.status).toBe(413)
+    expect(await refused.json()).toEqual({ error: 'That file is over 25 MB.' })
+    expect((await team.call('POST', '/api/chat/drops', { bearer: team.bearer, body: pdfOf(25 * MB + 1) })).status).toBe(200)
+  })
+
+  test("a member upload that would pass 500 MB deletes that person's oldest drops first, and never an admin's", async () => {
+    const team = await teamApp()
+    const folder = join(team.dir, 'drops', 'u-2')
+    await oldDrop(folder, 'oldest.bin', 300 * MB, 3)
+    await oldDrop(folder, 'older.bin', 199 * MB, 2)
+    await oldDrop(folder, 'old.bin', MB / 2, 1)
+    await oldDrop(join(team.dir, 'drops', 'admin'), 'huge.bin', 600 * MB, 3)
+    const saved = await team.call('POST', '/api/chat/drops', { cookie: await mai(team), body: pdfOf(MB) })
+    expect(saved.status).toBe(200)
+    expect((await readdir(folder)).sort()).toEqual(['big.pdf', 'old.bin', 'older.bin'])
+    expect((await team.call('POST', '/api/chat/drops', { bearer: team.bearer, body: pdfOf(MB) })).status).toBe(200)
+    expect(await readdir(join(team.dir, 'drops', 'admin'))).toContain('huge.bin')
+  })
+
+  test('two member uploads at once still stay within 500 MB together', async () => {
+    const team = await teamApp()
+    const folder = join(team.dir, 'drops', 'u-2')
+    await oldDrop(folder, 'oldest.bin', 250 * MB, 3)
+    await oldDrop(folder, 'older.bin', 249 * MB, 2)
+    const cookie = await mai(team)
+    const both = await Promise.all([team.call('POST', '/api/chat/drops', { cookie, body: pdfOf(MB) }), team.call('POST', '/api/chat/drops', { cookie, body: pdfOf(MB) })])
+    expect(both.map(response => response.status)).toEqual([200, 200])
+    expect(await readdir(folder)).not.toContain('oldest.bin')
+  })
+
+  test('a chat image whose drop was deleted answers 404', async () => {
+    const team = await teamApp()
+    const cookie = await mai(team)
+    const { path } = await (await team.call('POST', '/api/chat/drops', { cookie, body: imageForm('shot.png', PNG, 'image/png') })).json() as { path: string }
+    const chat = await startChat(team, { cookie }, { images: [{ path }] })
+    await settled(team, chat.id)
+    expect((await team.call('GET', `/api/jobs/${chat.id}/images/0`, { cookie })).status).toBe(200)
+    await utimes(path, new Date(Date.now() - 7_200_000), new Date(Date.now() - 7_200_000))
+    await oldDrop(join(team.dir, 'drops', 'u-2'), 'filler.bin', 500 * MB - 1000, 1)
+    expect((await team.call('POST', '/api/chat/drops', { cookie, body: pdfOf(MB) })).status).toBe(200)
+    expect((await team.call('GET', `/api/jobs/${chat.id}/images/0`, { cookie })).status).toBe(404)
   })
 
   test('a member attaches a PDF: it lands in their own drops, and only their chats may read it', async () => {

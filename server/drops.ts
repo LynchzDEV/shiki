@@ -1,4 +1,4 @@
-import { chmod, exists, mkdir, stat } from 'node:fs/promises'
+import { chmod, exists, mkdir, readdir, rm, stat } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { basename, join } from 'node:path'
 
@@ -17,6 +17,8 @@ export type DropDeps = {
 }
 
 export const MAX_DROP_BYTES = 100 * 1024 * 1024
+export const MEMBER_DROP_BYTES = 25 * 1024 * 1024
+export const MEMBER_DROPS_TOTAL_BYTES = 500 * 1024 * 1024
 export const MTIME_TOLERANCE_MS = 2_000
 
 const MDFIND_TIMEOUT_MS = 8_000
@@ -115,4 +117,30 @@ export async function saveDroppedCopy(
   await Bun.write(path, bytes)
   await chmod(path, DROP_FILE_MODE)
   return path
+}
+
+async function makeRoom(folder: string, incoming: number): Promise<void> {
+  const entries = await readdir(folder, { withFileTypes: true }).catch(() => [])
+  const files = (await Promise.all(entries.filter(entry => entry.isFile()).map(async entry => {
+    const path = join(folder, entry.name)
+    const info = await stat(path).catch(() => null)
+    return info === null ? [] : [{ path, size: info.size, mtimeMs: info.mtimeMs }]
+  }))).flat().sort((a, b) => a.mtimeMs - b.mtimeMs)
+  let total = files.reduce((sum, file) => sum + file.size, incoming)
+  for (const file of files) {
+    if (total <= MEMBER_DROPS_TOTAL_BYTES) return
+    await rm(file.path, { force: true })
+    total -= file.size
+  }
+}
+
+const memberSaves = new Map<string, Promise<unknown>>()
+
+export function saveMemberDrop(name: string | undefined, bytes: Uint8Array, folder: string): Promise<string> {
+  const save = (memberSaves.get(folder) ?? Promise.resolve()).then(async () => {
+    await makeRoom(folder, bytes.byteLength)
+    return await saveDroppedCopy(name, bytes, folder)
+  })
+  memberSaves.set(folder, save.catch(() => undefined))
+  return save
 }

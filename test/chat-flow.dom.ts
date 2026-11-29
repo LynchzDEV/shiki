@@ -24,6 +24,7 @@ const chats: Record<string, Chat> = {
   'c-chart-no-web': { thread: [prompt('c-chart-no-web', 'Chart sales', false), chart('c-chart-no-web')], jobs: [job('c-chart-no-web', 'c-chart-no-web', 'done')] },
   'c-chart-old': { thread: [prompt('c-chart-old', 'Chart sales'), chart('c-chart-old')], jobs: [job('c-chart-old', 'c-chart-old', 'done')] },
   'c-chart-live': { thread: [prompt('c-chart-live', 'Chart sales')], jobs: [job('c-chart-live', 'c-chart-live', 'running')], running: true, live: { jobId: 'c-chart-live', offset: 0, partial: false } },
+  'c-shots': { thread: [{ ...prompt('c-shots', 'Look'), images: ['gone.png', 'busy.png'] }], jobs: [job('c-shots', 'c-shots', 'done')] },
 }
 const deferred = (): Deferred => { let resolve: (response: Response) => void = () => {}; const promise = new Promise<Response>(done => { resolve = done }); return { promise, resolve } }
 let answerReply: () => Promise<Response> = async () => Response.json({ ok: true, id: 'turn-2' })
@@ -99,6 +100,8 @@ beforeAll(async () => {
       if (entry === undefined) return Response.json({ error: 'not found' }, { status: 404 })
       return Response.json({ messages: entry.thread, versions: {}, branchPoints: [], running: entry.running === true, live: entry.live ?? null })
     }
+    const shot = /^\/api\/jobs\/c-shots\/images\/(\d)$/.exec(url)?.[1]
+    if (shot) return Response.json({ error: 'image not found' }, { status: shot === '0' ? 404 : 503 })
     const queue = /^\/api\/jobs\/([^/]+)\/queue/.exec(url)?.[1]
     if (queue) return Response.json({ items: chats[queue]?.queue ?? [] })
     return Response.json({ items: [], jobs: [], providers: [] })
@@ -415,4 +418,11 @@ test('an html block in a reply that is still streaming stays a code card', async
   expect(liveReply().dataset.live).toBe('1')
   expect(liveReply().querySelector('.md .code-card pre')?.textContent).toContain('<h1>Sales</h1>')
   expect(liveReply().querySelector('iframe')).toBeNull()
+})
+
+test('an attached image the server no longer stores shows its name with No longer stored', async () => {
+  await openChat('c-shots')
+  for (const shot of doc.querySelectorAll('#messages .chat-shot')) shot.dispatchEvent(new window.Event('error'))
+  await flush()
+  expect([...doc.querySelectorAll('#messages .chat-attach figcaption')].map(caption => caption.textContent)).toEqual(['gone.png · No longer stored', 'busy.png · sent as image'])
 })
