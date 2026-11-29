@@ -174,6 +174,26 @@ describe('app calls', () => {
     expect(fake.calls).toEqual([])
   })
 
+  test('an unguarded turn’s shell gets the turn token, never the bridge key', async () => {
+    const team = await teamApp({ apps: fakes().apps, spawnAs: spawn => ({ ...spawn, cmd: '/bin/sh', args: ['-c', 'env'] }) })
+    await slackReady()
+    await createBotStore().save({ ...researchBot(['admin']), tools: { read: true, edit: true, web: true } })
+    const aiko = await team.signIn('aiko@kumo.co', 'long-password-1')
+    const chat = await startChat(team, aiko)
+    const resolved = team.resolved.at(-1)!
+    expect(resolved.params.toolGuard ?? null).toBeNull()
+    const key = appsKey(chat.id, team.bearer)
+    expect((resolved.launch?.apps as { key: string }).key).toBe(key)
+    const deadline = Date.now() + 8000
+    while (team.team.getJob(chat.id)?.status === 'running') {
+      if (Date.now() > deadline) throw new Error('env dump kept running')
+      await Bun.sleep(20)
+    }
+    const env = await Bun.file(join(team.dir, 'logs', `${chat.id}.log`)).text()
+    expect(env).toContain(`SKD_TOKEN=${turnToken(chat.id, team.bearer)}`)
+    expect(env).not.toContain(key)
+  })
+
   test('a turn a bot asked holds the asked bot’s reads only, never its writes', async () => {
     const team = await teamApp({ apps: fakes().apps })
     await slackReady()

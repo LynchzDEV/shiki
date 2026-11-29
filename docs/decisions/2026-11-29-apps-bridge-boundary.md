@@ -18,4 +18,4 @@ Plan decisions C4 and C17 stand:
 
 Approvals protect against guarded bots and against members.
 
-With team mode off, a request from 127.0.0.1 with no token counts as the owner. A bot whose shell runs without asking can therefore act as the owner, including approving its own requests. It could already read `secrets.json`, so this is the same accepted limit (spec decision 4, "a sandbox for non-admin shells" is a non-goal). In team mode, such a bot has the owner's power only by reading `secrets.json`.
+With team mode off, a request from 127.0.0.1 with no token counts as the owner. A bot whose shell runs without asking can therefore act as the owner, including approving its own requests. It could already read `secrets.json`, so this is the same accepted limit: the team-bots spec's non-goal "A sandbox for non-admin shells" and the limit its Turn tokens section states. In team mode, such a bot has the owner's power only by reading `secrets.json`.

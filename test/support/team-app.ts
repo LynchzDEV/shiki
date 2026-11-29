@@ -53,7 +53,7 @@ function launchOf(stdin: string | undefined): Record<string, unknown> | null {
 
 export const cookieOf = (response: Response): string => (response.headers.get('set-cookie') ?? '').split(';')[0]!
 
-export async function teamApp(options: { seed?: FakeSeed[]; on?: boolean; authJson?: string; attention?: AttentionStore; pluginId?: string; fetch?: typeof fetch; apps?: AppsOverrides } = {}): Promise<TeamApp> {
+export async function teamApp(options: { seed?: FakeSeed[]; on?: boolean; authJson?: string; attention?: AttentionStore; pluginId?: string; fetch?: typeof fetch; apps?: AppsOverrides; spawnAs?: (spawn: Awaited<ReturnType<EngineResolver>>) => Awaited<ReturnType<EngineResolver>> } = {}): Promise<TeamApp> {
   const previous = process.env.SKD_CONFIG_DIR
   const dir = await mkdtemp(join(tmpdir(), 'skd-team-app-'))
   const scratch = await realpath(await mkdtemp(join(homedir(), 'skd-team-app-')))
@@ -78,7 +78,7 @@ export async function teamApp(options: { seed?: FakeSeed[]; on?: boolean; authJs
   const resolver: EngineResolver = async (params) => {
     const spawn = await realEngineResolver(params)
     resolved.push({ params, launch: launchOf(spawn.stdin), env: spawn.env })
-    return spawn
+    return options.spawnAs?.(spawn) ?? spawn
   }
   const app = await createApp({ team: { plugin: fake.deps, clock: () => clock.now }, resolver, ...(options.attention === undefined ? {} : { attention: options.attention }), ...(options.fetch === undefined ? {} : { fetch: options.fetch }), ...(options.apps === undefined ? {} : { apps: options.apps }) })
   const team = currentTeam()!

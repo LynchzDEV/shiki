@@ -264,7 +264,6 @@ describe('a chat turn that holds apps', () => {
       expect(JSON.stringify(resolved.launch)).not.toContain('xoxb-')
       const key = appsKey(chat.id, team.bearer)
       expect((resolved.launch?.apps as BridgeApps).key).toBe(key)
-      expect(JSON.stringify(resolved.env)).not.toContain(key)
 
       const logLine = async (type: string) => {
         const deadline = Date.now() + 10_000
