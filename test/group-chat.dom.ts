@@ -278,6 +278,15 @@ describe(`a group chat as ${AS}`, () => {
     doc.body.click()
   })
 
+  test('a link to a group that isn’t there goes back to a new chat and says so', async () => {
+    dispatchEvent(new window.CustomEvent('quiet:open-group', { detail: 'g-gone' }))
+    await flush(24)
+    expect(window.location.search).toBe('')
+    expect(toasts.at(-1)).toBe('That group isn’t available.')
+    expect(doc.body.dataset.chatGroup).toBeUndefined()
+    expect(byId('composer').hidden).toBe(false)
+  })
+
   test('a one-bot chat after a group chat clears the group header', async () => {
     THREADS['c-solo'] = () => ({ rootId: 'c-solo', running: false, canReply: true, messages: [{ role: 'user', kind: 'prompt', jobId: 'c-solo', ts: NOW, text: 'solo', web: false }] })
     await openChat('c-solo')

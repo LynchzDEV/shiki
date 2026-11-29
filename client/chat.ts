@@ -1689,7 +1689,9 @@ function openGroupChat(id: string): void {
   if (choiceHead(id) === null) void getJson('/api/groups').then(result => {
     if (!result.ok || openGroup !== id) return
     groupChoices = readGroupChoices(result.data)
-    paintHead()
+    if (choiceHead(id) !== null) { paintHead(); return }
+    toast('That group isn’t available.')
+    dispatchEvent(new Event('quiet:new-chat'))
   })
 }
 
