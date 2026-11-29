@@ -33,7 +33,7 @@ export const headOfChoice = (choice: GroupChoice): GroupHead => ({ id: choice.id
 export const writesInGroup = (group: GroupHead, viewer: { teamMode: boolean; userId: string | null }): boolean =>
   !group.removed && (!viewer.teamMode || group.people.some(person => person.id === viewer.userId))
 
-export const newestAnswer = (turns: readonly Turn[]): Turn | undefined => [...turns].reverse().find(turn => !turn.running && turn.speaker !== undefined)
+export const newestAnswer = (turns: readonly Turn[]): Turn | undefined => turns.findLast(turn => !turn.running && !turn.failed && !turn.stopped && turn.speaker !== undefined)
 
 export function speakerState(turn: Turn, bot: CastBot, newest: Turn | undefined): string {
   if (turn.running) return 'talking'

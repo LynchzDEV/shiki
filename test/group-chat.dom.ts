@@ -195,10 +195,11 @@ describe(`a group chat as ${AS}`, () => {
     await openChat('c1')
   })
 
-  test('a failed group turn shows its error with no Retry', async () => {
+  test('a failed group turn shows its error with no Retry, and its bot isn’t marked as answered', async () => {
     await openChat('c-fail')
     expect(reply('c-fail').textContent).toContain('The engine stopped.')
     expect(doc.querySelector('#messages .retry-button')).toBeNull()
+    expect(doc.querySelector<HTMLElement>('#chat-head .cast-bot[data-bot="m"]')!.title).toBe('Idle')
     await openChat('c1')
   })
 
