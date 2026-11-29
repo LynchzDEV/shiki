@@ -169,7 +169,28 @@ describe('app calls', () => {
     expect(approval).toMatchObject({ title: 'Post to #sales in Slack', target: '#sales', text: 'Acme is at 38 seats', editable: true })
     const items = (await body(await team.call('GET', '/api/attention', { cookie: aiko }))).items as Array<Record<string, unknown>>
     expect(items).toContainEqual(expect.objectContaining({ key: `approval:${chat.id}:${approval.id}`, kind: 'approval', command: `shiki apps approve ${approval.id}`, title: 'Biz research wants to: Post to #sales in Slack' }))
+    const dismissed = await team.call('POST', `/api/attention/${encodeURIComponent(`approval:${chat.id}:${approval.id}`)}/dismiss`, { cookie: aiko })
+    expect({ status: dismissed.status, body: await body(dismissed) }).toEqual({ status: 409, body: { error: 'Post or skip the request instead' } })
     expect(fake.calls).toEqual([])
+  })
+
+  test('a turn a bot asked holds the asked bot’s reads only, never its writes', async () => {
+    const team = await teamApp({ apps: fakes().apps })
+    await slackReady()
+    await createBotStore().save({ ...researchBot(['admin']), canAsk: ['helper'] })
+    await createBotStore().save({ ...researchBot(['admin']), id: 'helper', name: 'Helper', botsCanAsk: true })
+    const aiko = await team.signIn('aiko@kumo.co', 'long-password-1')
+    const chat = await startChat(team, aiko)
+    expect(chat.appGrant?.some(entry => entry.action === 'slack_post_message')).toBe(true)
+    const asked = await team.call('POST', '/api/bots/ask', { bearer: turnToken(chat.id, team.bearer), body: { bot: 'helper', question: 'fixture:hold' } })
+    expect(asked.status).toBe(200)
+    const askTurn = team.team.getJob((await body(asked)).turn as string)!
+    expect(askTurn.askChat).toBe(chat.id)
+    expect(askTurn.appGrant?.some(entry => entry.action === 'slack_read_channel')).toBe(true)
+    expect(askTurn.appGrant?.some(entry => entry.kind === 'write')).toBe(false)
+    expect((await team.call('POST', '/api/apps/call', { ...viaBridge(team, askTurn.id), body: post() })).status).toBe(403)
+    await stopped(team, askTurn.id)
+    await stopped(team, chat.id)
   })
 
   test('posting to a channel the app is not in opens no card', async () => {
@@ -222,6 +243,24 @@ describe('answering approvals', () => {
       setup.team.call('POST', `/api/apps/approvals/${approval.id}`, { ...auth, body: decision })
     const outcome = (auth: { cookie?: string; bearer?: string } = { bearer: setup.bearer }) => setup.team.call('GET', `/api/apps/approvals/${approval.id}`, auth)
     return { ...setup, approval, answer, outcome }
+  }
+
+  test('another turn’s token can’t read the approval', async () => {
+    const { team, aiko, outcome } = await opened()
+    const other = await startChat(team, aiko)
+    expect((await outcome({ bearer: turnToken(other.id, team.bearer) })).status).toBe(404)
+    expect((await outcome()).status).toBe(200)
+    await stopped(team, other.id)
+  })
+
+  for (const [on, status] of [[false, 403], [true, 401]] as const) {
+    test(`team ${on ? 'on' : 'off'}: a stopped turn’s token can’t answer another turn’s approval`, async () => {
+      const { team, aiko, answer, fake } = await opened({}, on)
+      const other = await startChat(team, aiko)
+      await stopped(team, other.id)
+      expect((await answer({ decision: 'post' }, { bearer: turnToken(other.id, team.bearer) })).status).toBe(status)
+      expect(fake.calls).toEqual([])
+    })
   }
 
   test("a turn token can't answer its own approval", async () => {
@@ -320,6 +359,7 @@ describe('answering approvals', () => {
     expect(started.status).toBe(200)
     const jobId = (await body(started)).id as string
     expect(team.team.getJob(jobId)?.ephemeral).toBe(true)
+    expect(team.resolved.at(-1)?.params.apps?.test).toBe(true)
     const opened = await team.call('POST', '/api/apps/call', { ...viaBridge(team, jobId), body: post() })
     expect(opened.status).toBe(202)
     const { approval } = await body(opened)
@@ -401,6 +441,48 @@ describe('approvals in groups', () => {
     await Bun.sleep(10)
     expect(attention.list().some(entry => entry.key === key)).toBe(false)
     await rm(scratch, { recursive: true, force: true })
+  })
+
+  test('a turn answering Ken in a chat Mai started is Ken’s to approve', async () => {
+    const fake = fakes()
+    const team = await teamApp({ seed: GROUP_SEED, apps: fake.apps })
+    await slackReady()
+    await createBotStore().save(researchBot(['biz']))
+    await createBotStore().save({ ...researchBot(['biz']), id: 'grill', name: 'Biz grill', apps: [] })
+    await setAccess('biz', 'slack-post', 'ask')
+    const mai = await team.signIn('mai@kumo.co', 'long-password-2')
+    const ken = await team.signIn('ken@kumo.co', 'long-password-4')
+    const group = (await body(await team.call('POST', '/api/groups', { cookie: mai, body: { bots: ['research', 'grill'], people: ['ken@kumo.co'], name: 'Renewals' } }))).id as string
+    const chatId = (await body(await team.call('POST', `/api/groups/${group}/chats`, { cookie: mai, body: { message: '@Biz grill hello' } }))).chat as string
+    const deadline = Date.now() + 8000
+    while (((await body(await team.call('GET', '/api/jobs', { bearer: team.bearer }))).jobs as JobRecord[]).some(job => job.threadRoot === chatId && job.status === 'running')) {
+      if (Date.now() > deadline) throw new Error('first turn kept running')
+      await Bun.sleep(20)
+    }
+    expect((await team.call('POST', `/api/jobs/${chatId}/reply`, { cookie: ken, body: { message: '@Biz research fixture:hold' } })).status).toBe(202)
+    const turn = await runningTurn(team, chatId, 'research')
+    const { approval } = await body(await team.call('POST', '/api/apps/call', { ...viaBridge(team, turn.id), body: post() }))
+    const answer = (cookie: string) => team.call('POST', `/api/apps/approvals/${approval.id}`, { cookie, body: { decision: 'post' } })
+    expect(await body(await answer(mai))).toEqual({ error: 'Only Ken can answer this.' })
+    expect(fake.calls).toEqual([])
+    expect((await answer(ken)).status).toBe(200)
+    expect(fake.calls).toHaveLength(1)
+  })
+
+  test('an admin asking in a Biz group gets the Biz grant', async () => {
+    const team = await teamApp({ seed: GROUP_SEED, apps: fakes().apps })
+    await slackReady()
+    await createBotStore().save(researchBot(['biz']))
+    await createBotStore().save({ ...researchBot(['biz']), id: 'grill', name: 'Biz grill', apps: [] })
+    await setAccess('biz', 'slack-read', 'ask')
+    const mai = await team.signIn('mai@kumo.co', 'long-password-2')
+    const aiko = await team.signIn('aiko@kumo.co', 'long-password-1')
+    const group = (await body(await team.call('POST', '/api/groups', { cookie: mai, body: { bots: ['research', 'grill'], people: ['aiko@kumo.co'], name: 'Renewals' } }))).id as string
+    const chatId = (await body(await team.call('POST', `/api/groups/${group}/chats`, { cookie: aiko, body: { message: '@Biz research fixture:hold' } }))).chat as string
+    const turn = await runningTurn(team, chatId, 'research')
+    expect(turn.appGrant?.find(entry => entry.action === 'slack_read_channel')?.decision).toBe('ask')
+    expect(turn.appGrant?.some(entry => entry.action === 'slack_post_message')).toBe(false)
+    await stopped(team, turn.id)
   })
 
   test('a deleted group’s approval is refused and no longer waits', async () => {
