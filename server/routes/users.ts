@@ -1,7 +1,7 @@
 import { Elysia } from 'elysia'
 
 import { auditAuth, type AuthEvent } from '../audit-log'
-import { CHANGE_UNCONFIRMED, ChangeUnconfirmed, ENTER_A_NAME, Refused, fitsOnOneLine, type PublicUser } from '../auth-plugin'
+import { CHANGE_UNCONFIRMED, ChangeUnconfirmed, ENTER_A_NAME, PluginDown, Refused, fitsOnOneLine, type PublicUser } from '../auth-plugin'
 import type { BotAsks } from '../bot-asks'
 import { ROLES, botUsableBy, createBotStore, type Bot, type Role } from '../bots'
 import { gate, principalOf } from '../gate'
@@ -19,6 +19,7 @@ import { PLUGIN_FIRST, actorOf, writeFailure } from './auth'
 export const OWNER_STAYS = 'The owner stays admin.'
 export const NOT_YOURSELF = 'You can’t remove yourself.'
 export const NO_PLUGIN_CALLS = 'Manage people with shiki users.'
+const PICK_A_ROLE = 'Pick a role.'
 export { readRemovedUsers, recordRemovedUser, USERS_REMOVED_FILE, type RemovedUser } from '../removed-users'
 
 export type UsersDeps = {
@@ -99,6 +100,12 @@ export function usersRoutes(team: Team, deps: UsersDeps) {
     }
   }
 
+  const UNSENT = Symbol('unsent')
+  const unsent = (error: unknown): typeof UNSENT => {
+    if (error instanceof PluginDown) return UNSENT
+    throw error
+  }
+
   const unconfirmed = (set: Set) => {
     set.status = 503
     return { error: CHANGE_UNCONFIRMED }
@@ -174,14 +181,17 @@ export function usersRoutes(team: Team, deps: UsersDeps) {
       return { stops, chats: chatRootsOf(params.id).length }
     })
     .put('/api/users/:id/role', ({ params, body, set, request }) => guarded(set, async () => {
-      const role = (typeof body === 'object' && body !== null ? (body as Record<string, unknown>).role : undefined) as Role
+      const role = typeof body === 'object' && body !== null ? (body as Record<string, unknown>).role : undefined
+      if (!isRole(role)) { set.status = 400; return { error: PICK_A_ROLE, field: 'role' } }
       if (params.id === firstAdmin() && role !== 'admin') { set.status = 409; return { error: OWNER_STAYS } }
-      const before = await team.plugin().get(params.id)
+      await afterRoleChange(params.id, role)
+      const before = await team.plugin().get(params.id).catch(unsent)
+      if (before === UNSENT) return unconfirmed(set)
       const user = await confirmed(() => team.plugin().setRole(params.id, role), async () => {
         const after = await team.plugin().get(params.id)
         return after !== null && after.role === role && before?.role !== role ? after : null
-      })
-      if (user === null) {
+      }).catch(unsent)
+      if (user === null || user === UNSENT) {
         await afterRoleChange(params.id, role)
         return unconfirmed(set)
       }
@@ -191,18 +201,23 @@ export function usersRoutes(team: Team, deps: UsersDeps) {
     }, { request, action: 'user.role', target: params.id }))
     .post('/api/users/:id/reset', ({ params, body, set, request }) => guarded(set, async () => {
       const chosen = typeof body === 'object' && body !== null ? (body as Record<string, unknown>).password : undefined
-      const password = typeof chosen === 'string' ? chosen : await team.plugin().generatePassword()
-      const before = await team.plugin().get(params.id)
-      const user = await confirmed(() => team.plugin().reset(params.id, password), async () => {
-        const after = await team.plugin().get(params.id)
-        return after !== null && before !== null && after.epoch > before.epoch ? after : null
-      })
       const actor = actorOf(principalOf(request))
       await signOutEverywhere(params.id, 'reset', actor)
-      if (user === null) {
+      const answer = await (async () => {
+        const password = typeof chosen === 'string' ? chosen : await team.plugin().generatePassword()
+        const before = await team.plugin().get(params.id)
+        const user = await confirmed(() => team.plugin().reset(params.id, password), async () => {
+          const after = await team.plugin().get(params.id)
+          return after !== null && before !== null && after.epoch > before.epoch ? after : null
+        })
+        return user === null ? null : { user, password }
+      })().catch(unsent)
+      if (answer !== UNSENT) await signOutEverywhere(params.id, 'reset', actor)
+      if (answer === null || answer === UNSENT) {
         resetsUnconfirmed.add(params.id)
         return unconfirmed(set)
       }
+      const { user, password } = answer
       resetsUnconfirmed.delete(params.id)
       await audit({ actor, action: 'user.reset', target: user.email, result: 'ok' })
       return typeof chosen === 'string' ? { user } : { user, password }
@@ -211,20 +226,27 @@ export function usersRoutes(team: Team, deps: UsersDeps) {
       const principal = principalOf(request)
       if (principal.userId === params.id && principal.via === 'session') { set.status = 409; return { error: NOT_YOURSELF } }
       if (params.id === firstAdmin()) { set.status = 409; return { error: OWNER_STAYS } }
-      const keepName = (person: PublicUser, pending: boolean) => recordRemovedUser(person.id, { name: person.name, email: person.email, role: person.role, removedAt: new Date(team.clock()).toISOString(), ...(pending ? { unconfirmed: true as const } : {}) }, team.dir)
+      const keepName = (person: Pick<PublicUser, 'id' | 'name' | 'email' | 'role'>, pending: boolean) => recordRemovedUser(person.id, { name: person.name, email: person.email, role: person.role, removedAt: new Date(team.clock()).toISOString(), ...(pending ? { unconfirmed: true as const } : {}) }, team.dir)
         .catch((error: unknown) => console.error('Keeping a removed name failed', error))
-      const before = await team.plugin().get(params.id)
+      const actor = actorOf(principal)
       const earlier = (await readRemovedUsers(team.dir))[params.id]
+      const known = team.users.peek(params.id)
+      await revokeAccessOf(params.id, actor)
+      const before = await team.plugin().get(params.id).catch(unsent)
+      if (before === UNSENT) {
+        if (earlier === undefined) await keepName(known ?? { id: params.id, name: params.id, email: '', role: 'biz' }, true)
+        return unconfirmed(set)
+      }
       if (before !== null) await keepName(before, true)
       const gone = await confirmed<PublicUser | 'gone'>(
         () => team.plugin().remove(params.id),
         async () => (await team.plugin().get(params.id)) === null ? 'gone' : null,
         error => error instanceof ChangeUnconfirmed || (error instanceof Refused && error.code === 'not-found'),
       ).catch(async (error: unknown) => {
-        if (before !== null && (error instanceof Refused || earlier === undefined)) await forgetRemovedUser(before.id, team.dir).catch(() => {})
+        if (error instanceof PluginDown) return null
+        if (before !== null && error instanceof Refused) await forgetRemovedUser(before.id, team.dir).catch(() => {})
         throw error
       })
-      const actor = actorOf(principal)
       if (gone === null) {
         await revokeAccessOf(params.id, actor)
         return unconfirmed(set)

@@ -424,13 +424,100 @@ describe('removal and role changes end live access', () => {
     expect(after.removed).toEqual([expect.objectContaining({ id: 'u-5', name: 'Lena Park' })])
   })
 
-  test('a remove the plugin never received leaves no mark and signs no one out', async () => {
+  test('a remove the plugin never received still signs the person out and marks them as not confirmed', async () => {
     const team = await teamApp()
     await signInAs(team, 'lena')
     team.fake.after('users.get', () => team.fake.disable())
+    const answer = await team.call('DELETE', '/api/users/u-5', { bearer: team.bearer })
+    expect(answer.status).toBe(503)
+    expect(await answer.json()).toEqual({ error: 'The change may still have gone through. Check the list.' })
+    expect(team.team.sessions.count()).toBe(0)
+    expect(JSON.parse(await readFile(join(team.dir, 'users-removed.json'), 'utf8'))['u-5']).toMatchObject({ name: 'Lena Park', unconfirmed: true })
+  })
+
+  const asked = async (team: TeamApp, from: number, method: string) => {
+    while (!team.fake.calls.slice(from).some(call => call.method === method)) await Bun.sleep(5)
+  }
+  const sent = (team: TeamApp, method: string) => team.fake.calls.some(call => call.method === method)
+
+  test('a remove while the plugin hangs ends access before asking it and marks the person as not confirmed', async () => {
+    const team = await teamApp()
+    const { listening, ravi, terminal, socket } = await raviWithTerminal(team)
+    try {
+      const chat = await startChat(team, { cookie: ravi }, 'fixture:hold')
+      const ending = streamEnds(await team.call('GET', `/api/jobs/${chat.id}/stream`, { cookie: ravi }))
+      team.fake.hang(true)
+      const from = team.fake.calls.length
+      const removing = team.call('DELETE', '/api/users/u-3', { bearer: team.bearer })
+      await asked(team, from, 'users.get')
+      expect(team.team.sessions.count()).toBe(0)
+      expect(await terminalIds(team)).not.toContain(terminal)
+      expect(await socket.closed).toBe(CLOSE_SIGNED_OUT)
+      expect(await ending).toBe(true)
+      expect(await stops(team, chat.id)).toBe(true)
+      const answer = await removing
+      expect(answer.status).toBe(503)
+      expect(await answer.json()).toEqual({ error: 'The change may still have gone through. Check the list.' })
+      expect(sent(team, 'users.remove')).toBe(false)
+      team.fake.hang(false)
+      expect((await usersOf(team)).users.find(user => user.id === 'u-3')).toMatchObject({ name: 'Ravi Rao', removalUnconfirmed: true })
+    } finally {
+      void listening.stop(true)
+    }
+  }, 15_000)
+
+  test('a hung remove of someone not seen since the server started is marked, and the retry keeps their real name', async () => {
+    const team = await teamApp()
+    team.fake.hang(true)
     expect((await team.call('DELETE', '/api/users/u-5', { bearer: team.bearer })).status).toBe(503)
-    expect(team.team.sessions.count()).toBe(1)
-    expect(await readFile(join(team.dir, 'users-removed.json'), 'utf8').catch(() => '{}')).not.toContain('u-5')
+    team.fake.hang(false)
+    expect((await usersOf(team)).users.find(user => user.id === 'u-5')).toMatchObject({ name: 'Lena Park', email: 'lena@kumo.co', removalUnconfirmed: true })
+    expect((await team.call('DELETE', '/api/users/u-5', { bearer: team.bearer })).status).toBe(200)
+    expect((await usersOf(team)).removed).toEqual([expect.objectContaining({ id: 'u-5', name: 'Lena Park', email: 'lena@kumo.co', role: 'po' })])
+  }, 10_000)
+
+  test('a reset while the plugin hangs signs the person out before asking it and lists the reset as not confirmed', async () => {
+    const team = await teamApp()
+    const mai = await signInAs(team, 'mai')
+    const chat = await startChat(team, { cookie: mai })
+    const ending = streamEnds(await team.call('GET', `/api/jobs/${chat.id}/stream`, { cookie: mai }))
+    team.fake.hang(true)
+    const from = team.fake.calls.length
+    const resetting = team.call('POST', '/api/users/u-2/reset', { bearer: team.bearer, body: { password: 'plum-river-48' } })
+    await asked(team, from, 'users.get')
+    expect(team.team.sessions.count()).toBe(0)
+    expect(await ending).toBe(true)
+    expect((await resetting).status).toBe(503)
+    expect(sent(team, 'users.reset')).toBe(false)
+    team.fake.hang(false)
+    expect((await usersOf(team)).users.find(user => user.id === 'u-2')?.resetUnconfirmed).toBe(true)
+  }, 10_000)
+
+  test('a role change while the plugin hangs ends Dev terminals before asking it', async () => {
+    const team = await teamApp()
+    const { listening, terminal, socket } = await raviWithTerminal(team)
+    try {
+      team.fake.hang(true)
+      const from = team.fake.calls.length
+      const changing = team.call('PUT', '/api/users/u-3/role', { bearer: team.bearer, body: { role: 'biz' } })
+      await asked(team, from, 'users.get')
+      expect(await terminalIds(team)).not.toContain(terminal)
+      expect(await socket.closed).toBe(CLOSE_SIGNED_OUT)
+      const answer = await changing
+      expect(answer.status).toBe(503)
+      expect(await answer.json()).toEqual({ error: 'The change may still have gone through. Check the list.' })
+      expect(sent(team, 'users.role')).toBe(false)
+    } finally {
+      void listening.stop(true)
+    }
+  }, 10_000)
+
+  test('a role that does not exist is refused before anyone loses access', async () => {
+    const team = await teamApp()
+    const refused = await team.call('PUT', '/api/users/u-3/role', { bearer: team.bearer, body: { role: 'boss' } })
+    expect(refused.status).toBe(400)
+    expect(await refused.json()).toEqual({ error: 'Pick a role.', field: 'role' })
+    expect(sent(team, 'users.role')).toBe(false)
   })
 
   test('a retry the plugin never receives keeps the person marked as not confirmed', async () => {

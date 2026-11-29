@@ -156,6 +156,7 @@ export function authPlugin(pluginId: string, deps: AuthPluginDeps = defaultAuthP
 
 export type UserCache = {
   get(id: string): Promise<PublicUser | null>
+  peek(id: string): PublicUser | null
   verifyFresh(email: string, password: string): Promise<PublicUser | null>
   drop(id: string): void
   clear(): void
@@ -198,6 +199,7 @@ export function createUserCache(plugin: () => AuthPlugin, clock: () => number = 
 
   return {
     get,
+    peek: id => entries.get(id)?.user ?? null,
     verifyFresh,
     drop,
     clear: () => {
