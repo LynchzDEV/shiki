@@ -46,12 +46,12 @@ function harness(reply: (call: Call) => Response | undefined = () => undefined) 
 }
 
 describe('shiki groups', () => {
-  test('shiki groups lists name, bots, people and chats', async () => {
+  test('shiki groups lists id, name, bots, people and chats', async () => {
     const h = harness(call => call.path === '/api/groups' ? Response.json({ groups: [GROUP], peopleChoices: [] }) : undefined)
     expect(await main(['groups'], h.deps)).toBe(0)
     const [head, row] = h.out().split('\n')
-    expect(head).toMatch(/^NAME\s+BOTS\s+PEOPLE\s+CHATS$/)
-    for (const part of ['Q3 launch review', 'Market research, Biz grill bot', 'you and Lena', '1 chat']) expect(row).toContain(part)
+    expect(head).toMatch(/^ID\s+NAME\s+BOTS\s+PEOPLE\s+CHATS$/)
+    for (const part of [String(GROUP.id), 'Q3 launch review', 'Market research, Biz grill bot', 'you and Lena', '1 chat']) expect(row).toContain(part)
   })
 
   test('shiki groups lists deleted groups only with --deleted', async () => {

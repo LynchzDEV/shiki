@@ -35,6 +35,7 @@ async function listGroups(ctx: Context): Promise<void> {
   const listed = await ctx.client.get(flag(ctx, 'deleted') ? '/api/groups?deleted=1' : '/api/groups')
   const me = ctx.json ? null : await viewer(ctx)
   emit(ctx, listed, value => table(records(value, 'groups'), [
+    { header: 'ID', value: group => cell(group.id) },
     { header: 'NAME', value: group => cell(group.name) },
     { header: 'BOTS', value: group => botNames(group).join(', ') },
     { header: 'PEOPLE', value: group => peopleCell(group, me) },
