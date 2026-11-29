@@ -480,7 +480,7 @@ describe('the MCP pool', () => {
   test('a page of 5000 schemas never blocks the event loop, stops at 200 kept, and keeps its deadline', async () => {
     const quick = createMcpPool({ store, port: 7798, listMs: 400 })
     const valid = httpMcp(() => toolText('ok'), schemaTools(5000, () => ({ type: 'object', properties: tenProperties })))
-    const kept = await checksPerTurn(() => quick.test({ transport: 'http', url: valid.url }, []))
+    const kept = await checksPerTurn(() => pool.test({ transport: 'http', url: valid.url }, []))
     expect(kept.result.ok && kept.result.tools.length).toBe(200)
     expect(kept.checks.reduce((sum, count) => sum + count, 0)).toBe(200)
     expect(Math.max(...kept.checks)).toBeLessThanOrEqual(25)
