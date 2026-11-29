@@ -610,3 +610,40 @@ describe('ask tool', () => {
     expect(uses[0]).toMatchObject({ name: 'mcp__shiki__ask_bot', input: { bot: 'super-dev', question: 'What files are in the project?' } })
   })
 })
+
+describe('app tools', () => {
+  const search = { short: 'drive_search', title: 'Google Drive', description: 'Search', inputSchema: { type: 'object', properties: { query: { type: 'string' } } }, write: false, decision: 'ask' as const }
+
+  async function withStub(run: (url: string, hits: string[]) => Promise<void>): Promise<void> {
+    const hits: string[] = []
+    const stub = Bun.serve({ port: 0, hostname: '127.0.0.1', fetch: async (request) => {
+      hits.push(`${request.headers.get('x-skd-apps')} ${(await request.json() as { tool: string }).tool}`)
+      return Response.json({ text: 'found it', isError: false })
+    } })
+    try { await run(`http://127.0.0.1:${stub.port}`, hits) } finally { stub.stop(true) }
+  }
+  const results = (h: Harness) => byType(h, 'user').flatMap(line => (line.message as { content: Line[] }).content).filter(block => block.type === 'tool_result')
+
+  test('an ask tool waits on the bridge’s own permission card, with no Always, then runs once allowed', async () => {
+    await withStub(async (url, hits) => {
+      const h = harness()
+      const running = bridgeRun(baseLaunch({ prompt: 'fixture:app-ask', toolGuard: { ...guardOf({}), apps: { 'mcp__shiki_apps__drive_search': 'allow' } }, apps: { url, token: 'skt_t', key: 'bridge-key', test: false, tools: [search] } }), h, fakeQuery(FIXTURES))
+      await answerFakeAsk(h, 'allow_once')
+      expect(await running).toBe(0)
+      expect(byType(h, 'skd_permission_request')).toEqual([expect.objectContaining({ toolName: 'mcp__shiki_apps__drive_search', suppressAlways: true, input: { query: 'renewals' } })])
+      expect(hits).toEqual(['bridge-key drive_search'])
+      expect(results(h)).toEqual([expect.objectContaining({ content: 'found it', is_error: false })])
+    })
+  })
+
+  test('a denied ask tool never reaches Shikidan', async () => {
+    await withStub(async (url, hits) => {
+      const h = harness()
+      const running = bridgeRun(baseLaunch({ prompt: 'fixture:app-ask', apps: { url, token: 'skt_t', key: 'bridge-key', test: false, tools: [search] } }), h, fakeQuery(FIXTURES))
+      await answerFakeAsk(h, 'deny')
+      await running
+      expect(hits).toEqual([])
+      expect(results(h)).toEqual([expect.objectContaining({ is_error: true })])
+    })
+  })
+})

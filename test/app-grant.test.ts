@@ -143,7 +143,7 @@ describe('the turn grant', () => {
 })
 
 describe('the guard and the prompt', () => {
-  const guardWith = (apps: Record<string, 'allow' | 'ask'> | undefined, web: Policy['biz']['web'] = 'allowed'): ToolGuard => ({ botName: 'Biz research', tools: { read: 'allowed', edit: 'off', web }, projects: [], cwd: '/tmp', ...(apps === undefined ? {} : { apps }) })
+  const guardWith = (apps: Record<string, 'allow'> | undefined, web: Policy['biz']['web'] = 'allowed'): ToolGuard => ({ botName: 'Biz research', tools: { read: 'allowed', edit: 'off', web }, projects: [], cwd: '/tmp', ...(apps === undefined ? {} : { apps }) })
 
   test('the guard trusts exact granted names only', async () => {
     const guard = guardWith({ 'mcp__shiki_apps__slack_read_channel': 'allow' })
@@ -152,10 +152,11 @@ describe('the guard and the prompt', () => {
     expect((await decideTool(guard, 'mcp__shiki_apps__slack_post_message', {})).decision).toBe('deny')
   })
 
-  test('approve maps to allow in the guard, ask stays ask', () => {
+  test('every granted app tool is allow in the guard: the bridge itself asks for ask tools and approves writes', () => {
     const grant = grantOf({ bot: bot(['slack', 'clickup']), role: 'biz', policy: withApps('biz', { 'slack-read': 'allowed', 'slack-post': 'ask', clickup: 'ask' }), connectors: [view('slack'), view('clickup')] })
+    expect(grant.tools.find(entry => entry.name === 'mcp__shiki_apps__clickup_read_task')?.decision).toBe('ask')
     const guard = toolGuardFor(bot(['slack', 'clickup']), 'biz', withApps('biz', {}), '/tmp', grant)!
-    expect(guard.apps).toMatchObject({ 'mcp__shiki_apps__slack_post_message': 'allow', 'mcp__shiki_apps__slack_read_channel': 'allow', 'mcp__shiki_apps__clickup_read_task': 'ask' })
+    expect(guard.apps).toEqual(Object.fromEntries(grant.tools.map(entry => [entry.name, 'allow'])))
     expect(toolGuardFor(bot([]), 'biz', DEFAULT_POLICY, '/tmp', { tools: [], notes: [] })!.apps).toBeUndefined()
   })
 

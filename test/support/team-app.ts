@@ -40,7 +40,7 @@ export type TeamApp = {
   home: string
   clock: { now: number }
   bearer: string
-  resolved: Array<{ params: EngineResolverParams; launch: Record<string, unknown> | null }>
+  resolved: Array<{ params: EngineResolverParams; launch: Record<string, unknown> | null; env: Record<string, string> }>
   signIn(email: string, password: string): Promise<string>
   call(method: string, path: string, init?: { cookie?: string; bearer?: string; body?: unknown; headers?: Record<string, string> }): Promise<Response>
 }
@@ -77,7 +77,7 @@ export async function teamApp(options: { seed?: FakeSeed[]; on?: boolean; authJs
   const resolved: TeamApp['resolved'] = []
   const resolver: EngineResolver = async (params) => {
     const spawn = await realEngineResolver(params)
-    resolved.push({ params, launch: launchOf(spawn.stdin) })
+    resolved.push({ params, launch: launchOf(spawn.stdin), env: spawn.env })
     return spawn
   }
   const app = await createApp({ team: { plugin: fake.deps, clock: () => clock.now }, resolver, ...(options.attention === undefined ? {} : { attention: options.attention }), ...(options.fetch === undefined ? {} : { fetch: options.fetch }), ...(options.apps === undefined ? {} : { apps: options.apps }) })

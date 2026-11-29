@@ -6,7 +6,7 @@ import { ASK_TOOL } from './ask-bot-tool'
 import type { ResolvedBot, Role } from './bots'
 import { effectiveRepos, effectiveTools, powerTag, type Access, type EffectiveTools, type Policy } from './tool-policy'
 
-export type ToolGuard = { botName: string; tools: EffectiveTools; projects: string[]; cwd: string; drops?: string; webOnly?: true; apps?: Record<string, 'allow' | 'ask'> }
+export type ToolGuard = { botName: string; tools: EffectiveTools; projects: string[]; cwd: string; drops?: string; webOnly?: true; apps?: Record<string, 'allow'> }
 export type GuardDecision = { decision: 'allow' } | { decision: 'ask' } | { decision: 'deny'; reason: string } | { decision: 'pass' }
 
 type Capability = keyof EffectiveTools
@@ -19,7 +19,7 @@ const TOOL_LABELS: [Capability, string][] = [['read', 'project files'], ['edit',
 
 export function toolGuardFor(bot: ResolvedBot, role: Role, policy: Policy, cwd: string, grant?: AppGrant, drops?: string): ToolGuard | null {
   const tools = effectiveTools(bot, role, policy)
-  const apps = grant === undefined || grant.tools.length === 0 ? undefined : Object.fromEntries(grant.tools.map(entry => [entry.name, entry.decision === 'ask' ? 'ask' as const : 'allow' as const]))
+  const apps = grant === undefined || grant.tools.length === 0 ? undefined : Object.fromEntries(grant.tools.map(entry => [entry.name, 'allow' as const]))
   const guard: ToolGuard = { botName: bot.name, tools, projects: effectiveRepos(bot, role, policy), cwd, ...(drops === undefined ? {} : { drops }), ...(apps === undefined ? {} : { apps }) }
   if (role !== 'admin' || powerTag(tools) !== 'full') return guard
   return tools.web === 'off' ? { ...guard, webOnly: true } : null

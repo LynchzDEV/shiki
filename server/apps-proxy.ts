@@ -11,9 +11,11 @@ const POLL_MS = 1500
 const MAX_POLLS = 420
 
 export type BridgeAppTool = { short: string; title: string; description: string; inputSchema: Record<string, unknown>; write: boolean; decision: 'allow' | 'ask' | 'approve' }
-export type BridgeApps = { url: string; token: string; test: boolean; tools: BridgeAppTool[] }
+export type BridgeApps = { url: string; token: string; key: string; test: boolean; tools: BridgeAppTool[] }
 export type AppResult = { text: string; isError: boolean }
-export type AppsDeps = { fetch: typeof fetch; waitMs: (ms: number) => Promise<void>; emit: (line: object) => void }
+export type AppsDeps = { fetch: typeof fetch; waitMs: (ms: number) => Promise<void>; emit: (line: object) => void; ask: (name: string, input: Record<string, unknown>) => Promise<string | null> }
+
+export const APPS_KEY_HEADER = 'x-skd-apps'
 
 type Opened = { id: string; app: string; title: string; target: string; text: string; editable: boolean; editFields: string[]; fields: Record<string, string> }
 type Outcome = { state: string; text?: string; fields?: Record<string, string>; result?: string; error?: string }
@@ -47,7 +49,7 @@ async function waitForPerson(apps: BridgeApps, opened: Opened, deps: AppsDeps): 
   }
   for (let poll = 0; poll < MAX_POLLS; poll += 1) {
     await deps.waitMs(POLL_MS)
-    const response = await deps.fetch(`${apps.url}/api/apps/approvals/${encodeURIComponent(opened.id)}`, { headers: { authorization: `Bearer ${apps.token}` } }).catch(() => null)
+    const response = await deps.fetch(`${apps.url}/api/apps/approvals/${encodeURIComponent(opened.id)}`, { headers: { authorization: `Bearer ${apps.token}`, [APPS_KEY_HEADER]: apps.key } }).catch(() => null)
     if (response?.status === 404) return done('expired', {}, { text: RESTARTED, isError: false })
     if (response === null || !response.ok) continue
     const outcome = await response.json().catch(() => null) as Outcome | null
@@ -60,7 +62,7 @@ async function waitForPerson(apps: BridgeApps, opened: Opened, deps: AppsDeps): 
 export async function appsCall(apps: BridgeApps, short: string, input: Record<string, unknown>, deps: AppsDeps): Promise<AppResult> {
   const response = await deps.fetch(`${apps.url}/api/apps/call`, {
     method: 'POST',
-    headers: { authorization: `Bearer ${apps.token}`, 'content-type': 'application/json' },
+    headers: { authorization: `Bearer ${apps.token}`, [APPS_KEY_HEADER]: apps.key, 'content-type': 'application/json' },
     body: JSON.stringify({ tool: short, input }),
   }).catch(() => null)
   if (response === null) return { text: NOT_SENT, isError: true }
@@ -69,6 +71,14 @@ export async function appsCall(apps: BridgeApps, short: string, input: Record<st
   if (response.status === 202 && isRecord(body) && isRecord(body.approval)) return await waitForPerson(apps, body.approval as Opened, deps)
   if (isRecord(body) && typeof body.text === 'string') return { text: body.text, isError: body.isError === true }
   return { text: 'Shikidan sent an answer this tool can’t read.', isError: true }
+}
+
+export async function runAppTool(apps: BridgeApps, short: string, input: Record<string, unknown>, deps: AppsDeps): Promise<AppResult> {
+  if (apps.tools.find(tool => tool.short === short)?.decision === 'ask') {
+    const refused = await deps.ask(`${APP_TOOL_PREFIX}${short}`, input)
+    if (refused !== null) return { text: refused, isError: true }
+  }
+  return await appsCall(apps, short, input, deps)
 }
 
 const listed = (tool: BridgeAppTool): Tool => ({
@@ -84,11 +94,10 @@ export function appsServer(apps: BridgeApps, deps: AppsDeps): McpSdkServerConfig
   const instance = new McpServer({ name: APPS_SERVER, version: '1.0.0' }, { capabilities: { tools: {} } })
   instance.server.setRequestHandler(ListToolsRequestSchema, async () => ({ tools: apps.tools.map(listed) }))
   instance.server.setRequestHandler(CallToolRequestSchema, async (request) => {
-    const result = await appsCall(apps, request.params.name, request.params.arguments ?? {}, deps)
+    const result = await runAppTool(apps, request.params.name, request.params.arguments ?? {}, deps)
     return { content: [{ type: 'text', text: result.text }], isError: result.isError }
   })
   return { type: 'sdk', name: APPS_SERVER, timeout: APPS_TIMEOUT_MS, instance }
 }
 
-export const preAllowedApps = (apps: BridgeApps | null): string[] =>
-  apps?.tools.filter(tool => tool.decision !== 'ask').map(tool => `${APP_TOOL_PREFIX}${tool.short}`) ?? []
+export const preAllowedApps = (apps: BridgeApps | null): string[] => apps?.tools.map(tool => `${APP_TOOL_PREFIX}${tool.short}`) ?? []

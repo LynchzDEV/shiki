@@ -2,7 +2,7 @@ import { Elysia } from 'elysia'
 import { z } from 'zod'
 
 import type { Approval, Approvals } from '../app-approvals'
-import { APP_TOOL_PREFIX } from '../apps-proxy'
+import { APPS_KEY_HEADER, APP_TOOL_PREFIX } from '../apps-proxy'
 import { attentionKey, type AttentionStore } from '../attention'
 import { SHIKIDAN_BOT, createBotStore } from '../bots'
 import { actionOf, actionTitle, channelName, taskIdOf } from '../connectors/catalog'
@@ -12,7 +12,8 @@ import type { GroupStore } from '../groups'
 import type { JobManager, JobRecord } from '../jobs'
 import { canWriteChat, firstAdminNow, firstNameOf, ownerOf } from '../ownership'
 import { groupAsker, groupRootOf, threadRootOf } from '../threads'
-import { turnPrincipal } from '../turn-tokens'
+import { appsKeyMatches, turnPrincipal } from '../turn-tokens'
+import { readApiToken } from '../secrets'
 
 export type AppsDeps = {
   manager: Pick<JobManager, 'getJob'>
@@ -28,6 +29,7 @@ type Status = { status?: number | string }
 
 const NO_LONGER_VALID = 'This turn token is no longer valid.'
 const TURNS_ONLY = 'App tools run only inside a bot turn.'
+const BRIDGE_ONLY = 'App tools run only through the chat bridge.'
 const NOT_GRANTED = 'This bot can’t use that tool.'
 const OWN_REQUEST = 'A bot can’t answer its own request.'
 const TOO_MANY = 'Too many posts are waiting for an OK.'
@@ -90,6 +92,7 @@ export function appsRoutes(deps: AppsDeps) {
       const turn = await turnPrincipal(request, manager.getJob)
       if (turn === 'invalid') return failed(set, 401, NO_LONGER_VALID)
       if (turn === null) return failed(set, 403, TURNS_ONLY)
+      if (!appsKeyMatches(turn.turn, request.headers.get(APPS_KEY_HEADER), await readApiToken())) return failed(set, 403, BRIDGE_ONLY)
       const job = manager.getJob(turn.turn)!
       const parsed = callBody.safeParse(body)
       if (!parsed.success) return failed(set, 400, parsed.error.issues[0]?.message ?? 'tool and input are required')

@@ -6,19 +6,21 @@ import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js'
 import type { Options, SDKMessage } from '@anthropic-ai/claude-agent-sdk'
 import { z } from 'zod'
 
-import { appsCall, appsServer, type AppsDeps, type BridgeApps } from '../server/apps-proxy'
+import { appsCall, appsServer, runAppTool, type AppsDeps, type BridgeApps } from '../server/apps-proxy'
 import { createBotStore, type Bot } from '../server/bots'
 import { runBridge, type BridgeLaunch, type BridgeQuery } from '../server/chat-bridge-core'
 import { ACTIONS, externalText } from '../server/connectors/catalog'
 import { writeConnector } from '../server/connectors/token-store'
 import type { JobRecord } from '../server/jobs'
 import type { ToolGuard } from '../server/tool-guard'
+import { appsKey } from '../server/turn-tokens'
 import { closeTeamApps, teamApp } from './support/team-app'
 
 const channel = { type: 'object', properties: { channel: { type: 'string' } }, required: ['channel'] }
 const APPS: BridgeApps = {
   url: 'http://127.0.0.1:7812',
   token: 'skt_turn',
+  key: 'bridge-key',
   test: false,
   tools: [
     { short: 'slack_read_channel', title: 'Slack', description: 'Read a channel', inputSchema: channel, write: false, decision: 'allow' },
@@ -29,7 +31,7 @@ const APPS: BridgeApps = {
 const FIELDS = { channel: 'sales', text: 'hi' }
 const APPROVAL = { approval: { id: 'ap-1', app: 'slack', title: 'Post to #sales in Slack', target: '#sales', text: 'hi', editable: true, editFields: ['text'], fields: FIELDS } }
 
-type Seen = { method: string; url: string; auth: string | null; body: unknown }
+type Seen = { method: string; url: string; auth: string | null; key: string | null; body: unknown }
 
 function fakeDeps(answers: Array<Response | Error>) {
   const seen: Seen[] = []
@@ -37,13 +39,14 @@ function fakeDeps(answers: Array<Response | Error>) {
   const lines: Array<Record<string, unknown>> = []
   const deps: AppsDeps = {
     fetch: (async (url: string, init: RequestInit = {}) => {
-      seen.push({ method: init.method ?? 'GET', url, auth: new Headers(init.headers).get('authorization'), body: init.body === undefined ? undefined : JSON.parse(String(init.body)) })
+      seen.push({ method: init.method ?? 'GET', url, auth: new Headers(init.headers).get('authorization'), key: new Headers(init.headers).get('x-skd-apps'), body: init.body === undefined ? undefined : JSON.parse(String(init.body)) })
       const next = answers.length > 1 ? answers.shift()! : answers[0]!
       if (next instanceof Error) throw next
       return next.clone()
     }) as unknown as typeof fetch,
     waitMs: async (ms) => { waits.push(ms) },
     emit: (line) => { lines.push(line as Record<string, unknown>) },
+    ask: async () => null,
   }
   return { deps, seen, waits, lines }
 }
@@ -55,7 +58,7 @@ describe('appsCall', () => {
   test('a read returns the server text with the turn token and the short name', async () => {
     const fake = fakeDeps([json({ text: 'x', isError: false })])
     expect(await appsCall(APPS, 'slack_read_channel', { channel: 'sales' }, fake.deps)).toEqual({ text: 'x', isError: false })
-    expect(fake.seen).toEqual([{ method: 'POST', url: 'http://127.0.0.1:7812/api/apps/call', auth: 'Bearer skt_turn', body: { tool: 'slack_read_channel', input: { channel: 'sales' } } }])
+    expect(fake.seen).toEqual([{ method: 'POST', url: 'http://127.0.0.1:7812/api/apps/call', auth: 'Bearer skt_turn', key: 'bridge-key', body: { tool: 'slack_read_channel', input: { channel: 'sales' } } }])
     expect(fake.lines).toEqual([])
   })
 
@@ -76,7 +79,7 @@ describe('appsCall', () => {
       { type: 'skd_app_approval_done', skd: true, approvalId: 'ap-1', state: 'posted', text: 'hi there', fields: { channel: 'sales', text: 'hi there' } },
     ])
     expect(fake.waits).toEqual([1500, 1500, 1500])
-    expect(fake.seen.slice(1).map(entry => [entry.method, entry.url, entry.auth])).toEqual(Array(3).fill(['GET', 'http://127.0.0.1:7812/api/apps/approvals/ap-1', 'Bearer skt_turn']))
+    expect(fake.seen.slice(1).map(entry => [entry.method, entry.url, entry.auth, entry.key])).toEqual(Array(3).fill(['GET', 'http://127.0.0.1:7812/api/apps/approvals/ap-1', 'Bearer skt_turn', 'bridge-key']))
   })
 
   test.each([
@@ -108,6 +111,26 @@ describe('appsCall', () => {
     expect(fake.waits).toHaveLength(420)
     expect(fake.seen).toHaveLength(421)
     expect(fake.lines.at(-1)).toMatchObject({ state: 'expired' })
+  })
+})
+
+describe('runAppTool', () => {
+  test('an ask tool runs only after the person allows it, through the bridge’s own prompt', async () => {
+    const asked: Array<[string, unknown]> = []
+    const refused = fakeDeps([json({ text: 'found', isError: false })])
+    refused.deps.ask = async (name, input) => { asked.push([name, input]); return 'The person said no.' }
+    expect(await runAppTool(APPS, 'drive_search', { query: 'q' }, refused.deps)).toEqual({ text: 'The person said no.', isError: true })
+    expect(refused.seen).toEqual([])
+    const allowed = fakeDeps([json({ text: 'found', isError: false })])
+    allowed.deps.ask = async (name, input) => { asked.push([name, input]); return null }
+    expect(await runAppTool(APPS, 'drive_search', { query: 'q' }, allowed.deps)).toEqual({ text: 'found', isError: false })
+    expect(asked).toEqual([['mcp__shiki_apps__drive_search', { query: 'q' }], ['mcp__shiki_apps__drive_search', { query: 'q' }]])
+  })
+
+  test('allow and approve tools never ask', async () => {
+    const fake = fakeDeps([json({ text: 'x', isError: false })])
+    fake.deps.ask = async () => { throw new Error('asked') }
+    expect(await runAppTool(APPS, 'slack_read_channel', { channel: 'sales' }, fake.deps)).toEqual({ text: 'x', isError: false })
   })
 })
 
@@ -195,17 +218,16 @@ describe('launchOptions', () => {
     expect(options.mcpServers).toBeUndefined()
   })
 
-  test('unguarded turns pre-allow reads and writes but not asks', async () => {
+  test('unguarded turns pre-allow every app tool, since the bridge asks for ask tools itself', async () => {
     const options = await optionsFor({ apps: APPS, allowedTools: ['Bash(ls)'] })
     expect(options.strictMcpConfig).toBeUndefined()
-    expect(options.allowedTools).toEqual(['Bash(ls)', FULL('slack_read_channel'), FULL('slack_post_message')])
+    expect(options.allowedTools).toEqual(['Bash(ls)', FULL('slack_read_channel'), FULL('slack_post_message'), FULL('drive_search')])
   })
 
   test('a web-only guard counts as unguarded', async () => {
     const options = await optionsFor({ toolGuard: guard({ webOnly: true }), apps: APPS })
     expect(options.strictMcpConfig).toBeUndefined()
     expect(options.allowedTools).toContain(FULL('slack_post_message'))
-    expect(options.allowedTools).not.toContain(FULL('drive_search'))
   })
 })
 
@@ -240,6 +262,9 @@ describe('a chat turn that holds apps', () => {
       expect(resolved.params.apps?.test).toBe(false)
       expect((resolved.launch?.apps as BridgeApps).tools.map(entry => entry.short)).toEqual(chat.appGrant!.map(entry => entry.name.replace('mcp__shiki_apps__', '')))
       expect(JSON.stringify(resolved.launch)).not.toContain('xoxb-')
+      const key = appsKey(chat.id, team.bearer)
+      expect((resolved.launch?.apps as BridgeApps).key).toBe(key)
+      expect(JSON.stringify(resolved.env)).not.toContain(key)
 
       const logLine = async (type: string) => {
         const deadline = Date.now() + 10_000
@@ -259,6 +284,7 @@ describe('a chat turn that holds apps', () => {
       expect(await logLine('skd_app_approval_done')).toMatchObject({ approvalId: opened.approvalId, state: 'posted' })
       const log = await Bun.file(join(team.dir, 'logs', `${chat.id}.log`)).text()
       expect(log).toContain('Posted to #sales in Slack: https://x')
+      expect(log).not.toContain(key)
       expect(calls).toEqual([{ app: 'slack', action: 'slack_post_message', input: { channel: 'sales', text: 'hi' } }])
     } finally {
       if (chatId !== null) await team.call('POST', `/api/jobs/${chatId}/kill`, { bearer: team.bearer })

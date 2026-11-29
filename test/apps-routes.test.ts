@@ -17,7 +17,7 @@ import type { JobRecord } from '../server/jobs'
 import { createMcpStore } from '../server/mcp-store'
 import { attentionFor } from '../server/ownership'
 import { setAccess } from '../server/tool-policy'
-import { turnToken } from '../server/turn-tokens'
+import { appsKey, turnToken } from '../server/turn-tokens'
 import { GROUP_SEED, closeTeamApps, teamApp, type TeamApp } from './support/team-app'
 
 afterEach(closeTeamApps)
@@ -82,6 +82,8 @@ async function pendingRequest(team: TeamApp, id: string): Promise<string> {
   }
 }
 
+const viaBridge = (team: TeamApp, jobId: string) => ({ bearer: turnToken(jobId, team.bearer), headers: { 'x-skd-apps': appsKey(jobId, team.bearer) } })
+
 async function stopped(team: TeamApp, id: string): Promise<void> {
   await team.call('POST', `/api/jobs/${id}/kill`, { bearer: team.bearer })
   const deadline = Date.now() + 8000
@@ -98,7 +100,7 @@ async function setupAiko(options: Parameters<typeof fakes>[0] = {}, on = true) {
   const aiko = on ? await team.signIn('aiko@kumo.co', 'long-password-1') : undefined
   const chat = await startChat(team, aiko)
   const bearer = turnToken(chat.id, team.bearer)
-  const call = (body: unknown, auth: { bearer?: string; cookie?: string } = { bearer }) => team.call('POST', '/api/apps/call', { ...auth, body })
+  const call = (body: unknown, auth: { bearer?: string; cookie?: string; headers?: Record<string, string> } = viaBridge(team, chat.id)) => team.call('POST', '/api/apps/call', { ...auth, body })
   return { team, fake, aiko, chat, bearer, call }
 }
 
@@ -129,7 +131,7 @@ describe('app calls', () => {
     await createBotStore().save({ ...researchBot(['admin']), apps: ['mcp:army-db'] } as Bot)
     const chat = await startChat(team, await team.signIn('aiko@kumo.co', 'long-password-1'))
     expect(chat.appGrant).toContainEqual({ name: 'mcp__shiki_apps__m_army-db__insert', app: 'mcp:army-db', action: 'insert', kind: 'write', decision: 'allow' })
-    const call = (tool: string) => team.call('POST', '/api/apps/call', { bearer: turnToken(chat.id, team.bearer), body: { tool, input: { sql: 'x' } } })
+    const call = (tool: string) => team.call('POST', '/api/apps/call', { ...viaBridge(team, chat.id), body: { tool, input: { sql: 'x' } } })
     const inserted = await call('m_army-db__insert')
     expect(inserted.status).toBe(200)
     expect(await body(inserted)).toEqual({ text: externalText('mcp:army-db', 'insert', 'inserted 1 row'), isError: false })
@@ -138,12 +140,16 @@ describe('app calls', () => {
     await stopped(team, chat.id)
   })
 
-  test('a tool outside the grant, a bad input, the API token and a finished turn are refused', async () => {
+  test('a tool outside the grant, a bad input, a turn token without the bridge key, the API token and a finished turn are refused', async () => {
     const { call, team, chat, fake } = await setupAiko()
     const outside = await call({ tool: 'github_comment', input: { repo: 'a/b', number: 1, body: 'x' } })
     expect(outside.status).toBe(403)
     expect(await body(outside)).toEqual({ error: 'This bot can’t use that tool.' })
     expect((await call({ tool: 'slack_read_channel', input: {} })).status).toBe(400)
+    const shell = await call(read, { bearer: turnToken(chat.id, team.bearer) })
+    expect({ status: shell.status, body: await body(shell) }).toEqual({ status: 403, body: { error: 'App tools run only through the chat bridge.' } })
+    const otherKey = await call(read, { bearer: turnToken(chat.id, team.bearer), headers: { 'x-skd-apps': appsKey(crypto.randomUUID(), team.bearer) } })
+    expect(otherKey.status).toBe(403)
     const api = await call(read, { bearer: team.bearer })
     expect(api.status).toBe(403)
     expect(await body(api)).toEqual({ error: 'App tools run only inside a bot turn.' })
@@ -191,7 +197,7 @@ describe('app calls', () => {
     const chat = await startChat(team, await team.signIn('aiko@kumo.co', 'long-password-1'))
     expect(chat.appGrant?.map(entry => entry.name)).toEqual(names.map(name => `mcp__shiki_apps__m_army__${name}`))
     for (const name of names) {
-      const response = await team.call('POST', '/api/apps/call', { bearer: turnToken(chat.id, team.bearer), body: { tool: `m_army__${name}`, input: {} } })
+      const response = await team.call('POST', '/api/apps/call', { ...viaBridge(team, chat.id), body: { tool: `m_army__${name}`, input: {} } })
       expect({ status: response.status, body: await body(response) }).toEqual({ status: 200, body: { text: `ran ${name}`, isError: false } })
     }
     expect(fake.calls.map(entry => entry.action)).toEqual(names)
@@ -203,7 +209,7 @@ describe('app calls', () => {
     const team = await teamApp({ apps: { ...fake.apps, run: async () => { throw new Error('Slack is signed out') } } })
     await slackReady()
     const chat = await startChat(team, await team.signIn('aiko@kumo.co', 'long-password-1'))
-    const response = await team.call('POST', '/api/apps/call', { bearer: turnToken(chat.id, team.bearer), body: read })
+    const response = await team.call('POST', '/api/apps/call', { ...viaBridge(team, chat.id), body: read })
     expect(await body(response)).toEqual({ text: 'Slack is signed out', isError: true })
   })
 })
@@ -233,7 +239,7 @@ describe('answering approvals', () => {
     await setAccess('biz', 'slack-post', 'ask')
     const openFor = async (cookie: string) => {
       const chat = await startChat(team, cookie)
-      const { approval } = await body(await team.call('POST', '/api/apps/call', { bearer: turnToken(chat.id, team.bearer), body: post() }))
+      const { approval } = await body(await team.call('POST', '/api/apps/call', { ...viaBridge(team, chat.id), body: post() }))
       return { chat, approval }
     }
     const aikos = await openFor(await team.signIn('aiko@kumo.co', 'long-password-1'))
@@ -314,7 +320,7 @@ describe('answering approvals', () => {
     expect(started.status).toBe(200)
     const jobId = (await body(started)).id as string
     expect(team.team.getJob(jobId)?.ephemeral).toBe(true)
-    const opened = await team.call('POST', '/api/apps/call', { bearer: turnToken(jobId, team.bearer), body: post() })
+    const opened = await team.call('POST', '/api/apps/call', { ...viaBridge(team, jobId), body: post() })
     expect(opened.status).toBe(202)
     const { approval } = await body(opened)
     expect(await body(await team.call('POST', `/api/apps/approvals/${approval.id}`, { cookie: aiko, body: { decision: 'post' } }))).toEqual({ state: 'test' })
@@ -365,7 +371,7 @@ describe('approvals in groups', () => {
     const chatId = (await body(started)).chat as string
     const turn = await runningTurn(team, chatId, 'research')
     expect(turn.said?.by).toBe('u-4')
-    const opened = await team.call('POST', '/api/apps/call', { bearer: turnToken(turn.id, team.bearer), body: post() })
+    const opened = await team.call('POST', '/api/apps/call', { ...viaBridge(team, turn.id), body: post() })
     expect(opened.status).toBe(202)
     const { approval } = await body(opened)
     const answer = (cookie: string) => team.call('POST', `/api/apps/approvals/${approval.id}`, { cookie, body: { decision: 'post' } })
@@ -452,7 +458,7 @@ describe('what an approval shows', () => {
     const aiko = await team.signIn('aiko@kumo.co', 'long-password-1')
     const chat = await startChat(team, aiko)
     const bearer = turnToken(chat.id, team.bearer)
-    const opened = await team.call('POST', '/api/apps/call', { bearer, body: { tool: 'github_create_issue', input: SAMPLES.github_create_issue } })
+    const opened = await team.call('POST', '/api/apps/call', { ...viaBridge(team, chat.id), body: { tool: 'github_create_issue', input: SAMPLES.github_create_issue } })
     expect(opened.status).toBe(202)
     const { approval } = await body(opened)
     expect(approval).toMatchObject({ fields: { repo: 'kumo-co/site', title: 'Typo on pricing', body: 'Small typo on the pricing page.' }, editFields: ['body', 'title'], text: 'Small typo on the pricing page.' })

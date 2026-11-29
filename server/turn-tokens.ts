@@ -30,6 +30,16 @@ export function turnToken(jobId: string, apiToken: string): string {
   return `skt_${jobId}_${mac(jobId, apiToken)}`
 }
 
+const appsMac = (jobId: string, apiToken: string): string => createHmac('sha256', apiToken).update(`shikidan-apps:${jobId}`).digest('hex')
+
+export const appsKey = (jobId: string, apiToken: string): string => appsMac(jobId, apiToken)
+
+export function appsKeyMatches(jobId: string, sent: string | null, apiToken: string): boolean {
+  const expected = Buffer.from(appsMac(jobId, apiToken))
+  const given = Buffer.from(sent ?? '')
+  return given.length === expected.length && timingSafeEqual(given, expected)
+}
+
 export function turnOf(authorization: string | null, apiToken: string): string | 'invalid' | null {
   if (authorization === null || !authorization.startsWith('Bearer skt_')) return null
   const match = TURN_HEADER.exec(authorization)

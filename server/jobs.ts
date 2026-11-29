@@ -24,7 +24,7 @@ import { firstAdminNow, recentsKey } from './ownership'
 import type { AppsAvailable, GrantedUse } from './app-grant'
 import { BOT_UNAVAILABLE, askRules, botRules, groupRules, resolveBotTurn, type BotTurn, type ChatPerson } from './bot-turn'
 import { isLogEvent, mentionsLogEvent } from './log-events'
-import { turnToken } from './turn-tokens'
+import { appsKey, turnToken } from './turn-tokens'
 import { askableBots } from './bot-asks'
 import type { BridgeAsk } from './ask-bot-tool'
 import type { BridgeApps } from './apps-proxy'
@@ -802,7 +802,8 @@ export function createJobManager(options: JobManagerOptions = {}): JobManager {
     if (params.purpose !== 'chat' || turn === null || turn.grant.tools.length === 0) return {}
     const root = params.threadRoot === undefined ? undefined : jobs.get(params.threadRoot)
     const tools = turn.grant.tools.map(({ short, title, description, inputSchema, kind, decision }) => ({ short, title, description, inputSchema, write: kind === 'write', decision }))
-    return { apps: { url: `http://127.0.0.1:${listenTarget().port}`, token: turnToken(id, await readApiToken()), test: params.ephemeral === true || root?.ephemeral === true, tools } }
+    const apiToken = await readApiToken()
+    return { apps: { url: `http://127.0.0.1:${listenTarget().port}`, token: turnToken(id, apiToken), key: appsKey(id, apiToken), test: params.ephemeral === true || root?.ephemeral === true, tools } }
   }
 
   function chatCoreRules(params: CreateJobParams, id: string, chatHomePath: string, turn: BotTurn | null, askable: BridgeAsk['bots'], person: ChatPerson | null, speaking: boolean, edit: boolean, project: string | null): string {

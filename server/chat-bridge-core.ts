@@ -19,7 +19,7 @@ import type {
 } from '@anthropic-ai/claude-agent-sdk'
 import { createSdkMcpServer, tool } from '@anthropic-ai/claude-agent-sdk'
 import { z } from 'zod'
-import { APPS_SERVER, APP_TOOL_PREFIX, appsCall, appsServer, preAllowedApps, type BridgeApps } from './apps-proxy'
+import { APPS_SERVER, APP_TOOL_PREFIX, appsServer, preAllowedApps, runAppTool, type BridgeApps } from './apps-proxy'
 import { ASK_SERVER, ASK_TOOL, ASK_TOOL_NAME, ASK_TOOL_TIMEOUT_MS, askBotCall, askToolDescription, type BridgeAsk, type BridgeTools } from './ask-bot-tool'
 import { logEvent } from './log-events'
 import { decideTool, type ToolGuard } from './tool-guard'
@@ -354,10 +354,15 @@ export async function runBridge(launch: BridgeLaunch, deps: BridgeDeps): Promise
   const canUseTool = createPermissionHandler(write, hub, waitMs, launch.neverAlways === true || (launch.toolGuard !== null && !launch.toolGuard.webOnly), launch.botName ?? null)
   const ask = launch.ask
   const apps = launch.apps
-  const appsDeps = { fetch, waitMs, emit: write }
+  const askPerson = async (name: string, input: Record<string, unknown>): Promise<string | null> => {
+    const answer = await canUseTool(name, input, { signal: abortController.signal, toolUseID: '', requestId: crypto.randomUUID(), suppressAlwaysAllowRule: true })
+    if (answer?.behavior === 'allow') return null
+    return answer?.behavior === 'deny' ? answer.message : DENY_MESSAGES.declined
+  }
+  const appsDeps = { fetch, waitMs, emit: write, ask: askPerson }
   const tools: BridgeTools = deps.tools ?? {
     ...(ask === null ? {} : { ask_bot: (args) => askBotCall(ask, args, { fetch, waitMs }) }),
-    ...(apps === null ? {} : { apps: (short, input) => appsCall(apps, short, input, appsDeps) }),
+    ...(apps === null ? {} : { apps: (short, input) => runAppTool(apps, short, input, appsDeps) }),
   }
   const appsMcp = apps === null ? null : appsServer(apps, appsDeps)
   let exitCode = 1
