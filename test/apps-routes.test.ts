@@ -94,6 +94,18 @@ async function stopped(team: TeamApp, id: string): Promise<void> {
   }
 }
 
+const whileFrozen = async (team: TeamApp, turnId: string, check: () => Promise<void>) => {
+  const pid = team.team.getJob(turnId)!.pid
+  process.kill(pid, 'SIGSTOP')
+  try {
+    await check()
+  } finally {
+    process.kill(pid, 'SIGCONT')
+    const deadline = Date.now() + 8000
+    while (team.team.getJob(turnId)?.status === 'running' && Date.now() < deadline) await Bun.sleep(20)
+  }
+}
+
 async function setupAiko(options: Parameters<typeof fakes>[0] = {}, on = true) {
   const fake = fakes(options)
   const team = await teamApp({ on, apps: fake.apps })
@@ -433,6 +445,18 @@ describe('answering approvals', () => {
     expect(fake.calls).toEqual([])
   })
 
+  test('a turn that is being stopped can’t open a new approval', async () => {
+    const { team, chat, call, fake } = await opened()
+    await whileFrozen(team, chat.id, async () => {
+      expect((await team.call('POST', `/api/jobs/${chat.id}/kill`, { bearer: team.bearer })).status).toBe(200)
+      expect(team.team.getJob(chat.id)?.status).toBe('running')
+      const late = await call(post({ channel: 'sales', text: 'one more' }))
+      expect(late.status).toBe(409)
+      expect(await body(late)).toEqual({ error: 'This turn was stopped.' })
+    })
+    expect(fake.calls).toEqual([])
+  })
+
   test('test chats never post', async () => {
     const fake = fakes()
     const team = await teamApp({ apps: fake.apps })
@@ -502,18 +526,6 @@ describe('approvals in groups', () => {
     const historyItem = async (cookie: string) => ((await body(await team.call('GET', '/api/history', { cookie }))).items as Array<{ id: string; waiting?: boolean; waitingFor?: string }>).find(item => item.id === chatId)
     const waiting = async (cookie: string) => (await historyItem(cookie))?.waiting
     return { fake, team, mai, ken, group, chatId, turn, approval, answer, waiting, historyItem }
-  }
-
-  const whileFrozen = async (team: TeamApp, turnId: string, check: () => Promise<void>) => {
-    const pid = team.team.getJob(turnId)!.pid
-    process.kill(pid, 'SIGSTOP')
-    try {
-      await check()
-    } finally {
-      process.kill(pid, 'SIGCONT')
-      const deadline = Date.now() + 8000
-      while (team.team.getJob(turnId)?.status === 'running' && Date.now() < deadline) await Bun.sleep(20)
-    }
   }
 
   for (const [path, kill] of [

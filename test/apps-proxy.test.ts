@@ -75,6 +75,13 @@ describe('appsCall', () => {
     expect(lost.waits).toEqual([])
   })
 
+  test('a turn that is being stopped can’t open an approval, and the model is told the call wasn’t made', async () => {
+    const stopping = fakeDeps([json({ error: 'This turn was stopped.' }, 409)])
+    expect(await post(stopping.deps)).toEqual({ text: 'This turn was stopped. The call wasn’t made.', isError: true })
+    expect(stopping.lines).toEqual([])
+    expect(stopping.waits).toEqual([])
+  })
+
   test('a write prints both approval lines and waits for the person', async () => {
     const fake = fakeDeps([json(APPROVAL, 202), json({ state: 'pending', text: 'hi' }), json({ state: 'pending', text: 'hi' }), json({ state: 'posted', text: 'hi there', fields: { channel: 'sales', text: 'hi there' }, result: 'Posted to #sales in Slack: https://x' })])
     expect(await post(fake.deps)).toEqual({ text: 'Posted to #sales in Slack: https://x', isError: false })

@@ -77,6 +77,7 @@ export async function appsCall(apps: BridgeApps, short: string, input: Record<st
     body: JSON.stringify({ tool: short, input }),
   }).catch(() => null)
   if (response === null) return { text: NOT_SENT, isError: true }
+  if (response.status === 409) return { text: `${await errorText(response)} The call wasn’t made.`, isError: true }
   if (response.status !== 200 && response.status !== 202) return { text: await errorText(response), isError: true }
   const body = await response.json().catch(() => null) as unknown
   if (response.status === 202 && isRecord(body) && isRecord(body.approval)) return await waitForPerson(apps, body.approval as Opened, { tool: `${APP_TOOL_PREFIX}${short}`, input }, deps)

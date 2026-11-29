@@ -1,7 +1,7 @@
 import { Elysia } from 'elysia'
 import { z } from 'zod'
 
-import type { Approval, Approvals } from '../app-approvals'
+import { TURN_STOPPED, type Approval, type Approvals } from '../app-approvals'
 import { APPS_KEY_HEADER, APP_TOOL_PREFIX } from '../apps-proxy'
 import { attentionKey, type AttentionStore } from '../attention'
 import { SHIKIDAN_BOT, createBotStore } from '../bots'
@@ -71,9 +71,10 @@ export function appsRoutes(deps: AppsDeps) {
     return deps.teamOn() ? ownerOf(root, firstAdminNow()) : null
   }
 
-  async function openApproval(turn: JobRecord, app: string, action: string, input: Record<string, unknown>) {
+  async function openApproval(turn: JobRecord, app: string, action: string, input: Record<string, unknown>, set: Status) {
     const checked = await deps.preCheck(app, action, input)
     if ('error' in checked) return { text: checked.error, isError: true }
+    if (manager.getJob(turn.id)?.stoppedAt !== undefined) return failed(set, 409, TURN_STOPPED)
     const root = groupRootOf(turn, manager.getJob) ?? manager.getJob(threadRootOf(turn)) ?? turn
     const title = actionTitle(app, action, checked.input, checked.extra)
     const approval = approvals.open({
@@ -104,7 +105,7 @@ export function appsRoutes(deps: AppsDeps) {
       if (shape !== undefined && !shape.success) return failed(set, 400, shape.error.issues[0]?.message ?? 'That input doesn’t fit this tool.')
       const input = shape === undefined ? parsed.data.input : shape.data as Record<string, unknown>
       if (granted.decision === 'approve') {
-        const opened = await openApproval(job, granted.app, granted.action, input)
+        const opened = await openApproval(job, granted.app, granted.action, input, set)
         if ('approval' in opened) set.status = 202
         return opened
       }
