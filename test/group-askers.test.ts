@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, test } from 'bun:test'
-import { mkdtemp, rm } from 'node:fs/promises'
+import { mkdir, mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
@@ -12,6 +12,7 @@ import { gate, principalOf, type Principal } from '../server/gate'
 import type { JobRecord } from '../server/jobs'
 import { readApiToken } from '../server/secrets'
 import { setAccess } from '../server/tool-policy'
+import { groupAsker, groupRootOf } from '../server/threads'
 import { turnToken } from '../server/turn-tokens'
 import { closeTeamApps, GROUP_SEED, teamApp, type TeamApp } from './support/team-app'
 
@@ -255,6 +256,42 @@ describe('member job lists', () => {
     expect(reads(person('u-5', 'dev'))).toEqual([false, false, false])
     expect(reads(person('u-3', 'biz'))).toEqual([false, false, false])
     expect(reads(person('u-5', 'biz'), () => null)).toEqual([false, false, false])
+  })
+
+  test('an agent attached to a group chat belongs to the group: members never see it, and its asker is the turn that started it', async () => {
+    const t = await setup()
+    const group = (await createGroupStore().get(t.group))!
+    const record = (fields: Partial<JobRecord>) => ({ status: 'running', ...fields }) as JobRecord
+    const root = record({ id: 'r', purpose: 'chat', threadRoot: 'r', owner: 'u-2', group: t.group, said: { by: 'u-2', text: 'a' }, groupAsk: { by: 'u-5', text: 'b', at: 1 } })
+    const kens = record({ id: 'k', purpose: 'chat', threadRoot: 'r', said: { by: 'u-4', text: 'c' } })
+    const aikos = record({ id: 'a', purpose: 'chat', threadRoot: 'r', said: { by: 'u-1', text: 'd' } })
+    const elsewhere = record({ id: 'o', purpose: 'chat', threadRoot: 'o', owner: 'u-4' })
+    const agent = record({ id: 'g', threadRoot: 'g', chatId: 'r', chatTurn: 'k' })
+    const reply = record({ id: 'g2', threadRoot: 'g', chatId: 'r', chatTurn: 'k' })
+    const aikosAgent = record({ id: 'h', threadRoot: 'h', chatId: 'r', chatTurn: 'a' })
+    const stray = record({ id: 'x', threadRoot: 'x', chatId: 'r', chatTurn: 'o' })
+    const jobs = [root, kens, aikos, elsewhere, agent, reply, aikosAgent, stray]
+    const getJob = (id: string) => jobs.find(job => job.id === id)
+    expect([agent, reply, stray].map(job => groupRootOf(job, getJob)?.id)).toEqual(['r', 'r', 'r'])
+    expect([agent, reply, aikosAgent, stray].map(job => groupAsker(job, root, getJob))).toEqual(['u-4', 'u-4', 'u-1', null])
+    const ken = { via: 'session', userId: 'u-4', role: 'biz', sessionId: 's' } as Principal
+    expect([kens, agent, reply].map(job => memberReadsJob(ken, job, getJob, () => group))).toEqual([true, false, false])
+    expect([agent, aikosAgent].map(job => pingsServerOwner(job, getJob))).toEqual([false, true])
+  })
+
+  test("an agent attached to a group chat answers to the group: members get 404, and an admin outside it can't reply", async () => {
+    const t = await setup()
+    const chat = await startGroupChat(t, 'mai', '@Market research hi')
+    const repo = join(t.home, 'agent-repo')
+    await mkdir(repo, { recursive: true })
+    Bun.spawnSync(['git', 'init', '-q', repo])
+    const started = await t.call('POST', '/api/jobs', { bearer: t.bearer, body: { engine: 'claude', cwd: repo, prompt: 'look around', label: 'Agent' } })
+    const agent = (await started.json()) as JobRecord
+    // the API refuses agents in group chats, so the record is attached by hand
+    Object.assign(t.team.getJob(agent.id)!, { chatId: chat })
+    expect((await t.call('GET', `/api/jobs/${agent.id}/log`, { cookie: await t.as('ken') })).status).toBe(404)
+    const aikos = await t.call('POST', `/api/jobs/${agent.id}/reply`, { cookie: await t.as('aiko'), body: { message: 'go on' } })
+    expect({ status: aikos.status, body: await aikos.json() }).toEqual({ status: 403, body: { error: 'Only people in this group can write here.' } })
   })
 })
 

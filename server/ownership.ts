@@ -68,10 +68,10 @@ export function canWriteChat(principal: Principal, root: JobRecord, group: Group
 }
 
 export function memberReadsJob(principal: Principal, job: JobRecord, getJob: GetJob, groupOf: (id: string) => Group | null, firstAdmin = firstAdminNow()): boolean {
-  const head = groupRootOf(job, getJob)
-  if (head !== undefined) return canReadChat(principal, head, groupOf(head.group!))
   const { isChat, owner } = jobOwnership(getJob, job, firstAdmin)
-  return isChat && owner === principal.userId
+  if (!isChat) return false
+  const head = groupRootOf(job, getJob)
+  return head === undefined ? owner === principal.userId : canReadChat(principal, head, groupOf(head.group!))
 }
 
 export function canStopGroupChat(principal: Principal, group: Group): boolean {

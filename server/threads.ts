@@ -47,11 +47,17 @@ type GetJob = (id: string) => JobRecord | undefined
 export function groupRootOf(job: JobRecord, getJob: GetJob): JobRecord | undefined {
   const head = getJob(threadRootOf(job)) ?? job
   if (head.group !== undefined) return head
-  const asked = head.askChat === undefined ? undefined : getJob(head.askChat)
-  return asked?.group === undefined ? undefined : asked
+  const linkedId = head.askChat ?? (head.purpose === 'chat' ? undefined : head.chatId)
+  const linked = linkedId === undefined ? undefined : getJob(linkedId)
+  const chat = linked === undefined ? undefined : getJob(threadRootOf(linked)) ?? linked
+  return chat?.group === undefined ? undefined : chat
 }
 
 export function groupAsker(turn: JobRecord, root: JobRecord, getJob: GetJob): string | null {
+  if (turn.purpose !== 'chat') {
+    const starter = turn.chatTurn === undefined ? undefined : getJob(turn.chatTurn)
+    return starter?.purpose === 'chat' && groupRootOf(starter, getJob)?.id === root.id ? groupAsker(starter, root, getJob) : null
+  }
   if (turn.askChat === undefined) return turn.said?.by ?? root.groupAsk?.by ?? null
   const asking = turn.askTurn === undefined ? undefined : getJob(turn.askTurn)
   return asking === undefined || asking.askChat !== undefined ? null : groupAsker(asking, root, getJob)

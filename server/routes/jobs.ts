@@ -501,9 +501,9 @@ function chatAccess(manager: JobManager, groups: GroupStore) {
     const principal = principalOf(request)
     if (job === undefined) return
     const head = groupRootOf(job, manager.getJob)
-    if (head !== undefined) return groupAccess(principal, job, head, await groups.getAny(head.group!), `${request.method} ${route}`, body, set, manager.getJob)
-    if (principal.via === 'open') return
     const { isChat, inChat, owner } = chatOwnership(manager, job)
+    if (head !== undefined && (isChat || !isMember(principal))) return groupAccess(principal, job, head, await groups.getAny(head.group!), `${request.method} ${route}`, body, set, manager.getJob)
+    if (principal.via === 'open') return
     if (isMember(principal) && (!isChat || !canRead(principal, owner))) {
       set.status = 404
       return { error: 'job not found' }
