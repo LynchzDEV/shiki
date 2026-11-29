@@ -242,8 +242,8 @@ ${SYMBOLS}
         <button type="button" class="chip bot-chip" id="bot-chip" data-kind="pending"></button>
         <textarea id="message" rows="1" placeholder="Write a message here…" aria-label="Message" required></textarea>
         <span class="ctx-meter" id="ctx-meter" hidden title="Excludes stopped replies"><svg viewBox="0 0 20 20" aria-hidden="true"><circle class="track" cx="10" cy="10" r="7.5"></circle><circle class="fill" cx="10" cy="10" r="7.5"></circle></svg><span id="ctx-text"></span></span>
-        <button type="button" id="attach-files" class="round touch-only" aria-label="Attach files" title="Attach files"><svg><use href="#clip-icon"/></svg></button><input type="file" multiple id="attach-input" hidden>
-        <button type="submit" class="round send" aria-label="Send message" title="Send message"><svg><use href="#arrow-icon"/></svg></button>
+        <span class="composer-actions"><button type="button" id="attach-files" class="round touch-only" aria-label="Attach files" title="Attach files"><svg><use href="#clip-icon"/></svg></button><input type="file" multiple id="attach-input" hidden>
+        <button type="submit" class="round send" aria-label="Send message" title="Send message"><svg><use href="#arrow-icon"/></svg></button></span>
       </form>
       <div class="chat-notice" id="chat-notice" role="status" hidden><span class="chat-notice-spirit" id="chat-notice-spirit"></span><span class="chat-notice-text"><strong>This bot is no longer available</strong><span>Its preset was removed or is no longer shared with your role. You can read this chat but not continue it.</span></span><button type="button" class="chat-notice-new" id="chat-notice-new"><svg><use href="#plus-icon"/></svg>New chat</button></div>
     </div>

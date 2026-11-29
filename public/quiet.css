@@ -148,6 +148,7 @@ h1, h2, p { margin-top: 0; }
 .composer .round { width: 34px; min-height: 34px; flex-basis: 34px; }
 .composer textarea { resize: none; border: 0; outline: none; padding: 8px 0; flex: 1; min-width: 0; max-height: 138px; font-size: 16px; line-height: 1.5; background: transparent; }
 .composer textarea::placeholder { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.composer-actions { flex: none; display: flex; align-items: center; gap: inherit; margin-left: auto; }
 textarea::placeholder { color: var(--muted); }
 .send { color: var(--accent); }
 .muted, time { color: var(--muted); }
@@ -256,7 +257,7 @@ code { font-family: Menlo, monospace; font-size: 11px; }
   .composer { gap: 7px; padding: 8px; min-height: 56px; }
   .composer .round { width: 30px; flex-basis: 30px; min-height: 30px; }
   .composer svg { width: 17px; height: 17px; }
-  .composer textarea { font-size: 16px; min-width: min(9em, 100%); }
+  .composer textarea { font-size: 16px; min-width: min(6.5em, 100%); }
   .history { padding-top: 24px; }
   .history-heading { flex-wrap: wrap; gap: 16px; }
   .search-field { width: 100%; max-width: none; }
@@ -881,7 +882,7 @@ a.pill:hover { color: var(--accent); }
   .bot-line { margin-top: 1px; font-size: 11.5px; }
   .bot-check, .bot-card { display: none; }
   .bot-foot { min-height: 44px; padding: 6px 10px; font-size: 14px; }
-  .chip.bot-chip { max-width: 170px; }
+  .chip.bot-chip { max-width: min(170px, 40%); }
 }
 .flat { box-shadow: 0 24px 60px var(--flat-shadow, #737ea32e); }
 .flat .field-stack label { gap: 6px; font-size: 12px; color: var(--muted); margin-bottom: 16px; }

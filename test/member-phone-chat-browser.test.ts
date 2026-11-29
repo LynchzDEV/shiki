@@ -47,6 +47,45 @@ describe.skipIf(chromiumPath === undefined)('member phone chat header in Chromiu
     expect(await header(AIKO)).toEqual({ '.chat-head': true, '#phone-sessions': false, '.phone-logo': false, '#screen-actions': false })
   })
 
+  test('a member’s phone composer keeps the bot chip, message box, paperclip and send on one row, as 6B draws it', async () => {
+    const page = await browser.newPage({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true })
+    await page.setContent(staticShell(MAI))
+    await page.evaluate(openConversation)
+    for (const [name, kind] of [['Mai scribe', 'locked'], ['Biz grill bot', 'locked'], ['Biz grill bot', 'bot'], ['Quarterly pricing research helper', 'bot']]) {
+      const { rows, cut } = await page.evaluate(([botName, chipKind]) => {
+        const chip = document.getElementById('bot-chip')!
+        chip.dataset.kind = chipKind
+        chip.innerHTML = `<shiki-spirit style="display:inline-block;width:20px;height:20px"></shiki-spirit><span class="bot-chip-name"></span><svg class="bot-power"><use href="#chat-icon"/></svg>${chipKind === 'bot' ? '<svg class="caret-sm"><use href="#chevron-icon"/></svg>' : ''}`
+        const label = chip.querySelector<HTMLElement>('.bot-chip-name')!
+        label.textContent = botName
+        const parts = [chip, document.getElementById('message')!, document.getElementById('attach-files')!, document.querySelector('#composer .send')!]
+        return { rows: parts.map(part => { const box = part.getBoundingClientRect(); return Math.round(box.top + box.height / 2) }), cut: label.scrollWidth > label.clientWidth }
+      }, [name, kind])
+      expect(new Set(rows).size, `${name} ${kind}`).toBe(1)
+      if (name === 'Biz grill bot') expect(cut, `${name} ${kind} shows in full, as the frames draw it`).toBe(false)
+    }
+    await page.close()
+  })
+
+  test('on narrow phones the paperclip and send stay together, so send never sits alone on a second row', async () => {
+    for (const width of [320, 360, 375]) {
+      const page = await browser.newPage({ viewport: { width, height: 800 }, hasTouch: true, isMobile: true })
+      await page.setContent(staticShell(MAI))
+      await page.evaluate(openConversation)
+      for (const name of ['Shiki', 'Mai scribe', 'Quarterly pricing research helper']) {
+        const [clip, send] = await page.evaluate((botName) => {
+          const chip = document.getElementById('bot-chip')!
+          chip.dataset.kind = 'bot'
+          chip.innerHTML = '<shiki-spirit style="display:inline-block;width:20px;height:20px"></shiki-spirit><span class="bot-chip-name"></span><svg class="bot-power"><use href="#chat-icon"/></svg><svg class="caret-sm"><use href="#chevron-icon"/></svg>'
+          chip.querySelector('.bot-chip-name')!.textContent = botName
+          return [document.getElementById('attach-files')!, document.querySelector('#composer .send')!].map(part => { const box = part.getBoundingClientRect(); return Math.round(box.top + box.height / 2) })
+        }, name)
+        expect(clip, `${name} at ${width}`).toBe(send)
+      }
+      await page.close()
+    }
+  })
+
   test('a toast shows above the open phone sidebar, so a member bounced from an admin link reads why', async () => {
     const page = await browser.newPage({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true })
     await page.setContent(staticShell(MAI))
