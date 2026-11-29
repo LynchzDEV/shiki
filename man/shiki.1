@@ -797,7 +797,7 @@ List people: name, email, role, chats and last active, marking a temporary passw
 Add a person and print their temporary password once, or use the password read from standard input. Shikidan sends no email.
 .TP
 .BI "shiki users role " "user role"
-Change a person's role. The owner stays admin and the last admin can't be demoted. The change reaches the person's browser and new chats at once; a chat turn that is already running keeps the tools of the role it started with until it ends.
+Change a person's role. The owner stays admin and the last admin can't be demoted. The change reaches the person's browser and new chats at once, and their running chat turns and bot asks are stopped, because they carry the old role's tools. They stay signed in.
 .TP
 .BI "shiki users impact " "user role"
 Show what changing a person's role would do before you change it: which of their own bots stop working because their preset isn't shared with the new role, and how many chats they keep. Changes nothing.

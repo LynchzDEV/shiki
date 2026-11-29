@@ -173,9 +173,8 @@ PO or Dev. It stays off until the owner turns it on (`shiki auth on`).
   server owner's for chats from before team mode) and that person's role as it is now. An Admin
   owner's turn gets the API token's reach, less the bot locks above; a member owner's turn gets only
   the ask routes for its own chat. No turn can add, change or remove people or switch team mode (403
-  `PEOPLE_LOCKED`). A running turn keeps the tool guard of the role it started with: a role change
-  narrows its token at once and reaches its tools only in phase 4 (Task 5b). Member turns load no
-  settings files.
+  `PEOPLE_LOCKED`). A role change stops the person's running turns and bot asks, since they carry
+  the old role's tool guard, and keeps their sessions. Member turns load no settings files.
 - **Fail closed.** With team mode on, an unreadable `auth.json` reads as on and broken, and a turned
   off, removed, crashed or silent plugin shuts the browser out with 503. The CLI token keeps working,
   and `shiki auth off --yes` sets a broken file aside and turns team mode off. `POST
@@ -682,7 +681,8 @@ mode is off the users routes work once the plugin is installed and on, else 409 
 the sign-in plugin first.`. Once core's own checks pass, access is revoked before the plugin is
 asked, so a change the plugin refuses only makes the person sign in again: a removal signs the person
 out, closes their streams and sockets, ends their terminals and kills their running turns; a reset
-signs them out; a role change closes their streams and applies the new role's terminal rule. A write
+signs them out; a role change closes their streams, stops their running turns and asks, and applies
+the new role's terminal rule. A write
 the plugin may have applied without answering, or couldn't be sent because the plugin is down or
 hung, gets 503 `The change may still have gone through. Check the list.`. An unconfirmed removal keeps
 them in `users` with `removalUnconfirmed: true` (built from their `users-removed.json` entry if the

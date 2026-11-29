@@ -58,19 +58,22 @@ export function usersRoutes(team: Team, deps: UsersDeps) {
     await audit({ actor, action: 'sessions.revoked', target: userId, result: 'ok', detail: { count, why } })
   }
 
+  const stopTurnsOf = (userId: string) => Promise.all(deps.manager.listJobs()
+    .filter(job => job.status === 'running' && jobOwnership(deps.manager.getJob, job, firstAdmin()).owner === userId)
+    .map(job => deps.manager.killJob(job.id)))
+
   async function afterRoleChange(userId: string, role: Role): Promise<void> {
     team.users.drop(userId)
     closeUser(userId)
     if (!mayOpenTerminal(role, await readPolicy())) endTerminalsOf(userId)
+    await stopTurnsOf(userId).catch((error: unknown) => console.error(`Stopping ${userId}'s turns failed`, error))
   }
 
   async function revokeAccessOf(userId: string, actor: string): Promise<void> {
     const steps = [
       () => signOutEverywhere(userId, 'removed', actor),
       async () => endTerminalsOf(userId),
-      () => Promise.all(deps.manager.listJobs()
-        .filter(job => job.status === 'running' && jobOwnership(deps.manager.getJob, job, firstAdmin()).owner === userId)
-        .map(job => deps.manager.killJob(job.id))),
+      () => stopTurnsOf(userId),
     ]
     for (const step of steps) await step().catch((error: unknown) => console.error(`Ending ${userId}'s access failed`, error))
   }

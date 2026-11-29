@@ -679,6 +679,32 @@ describe('removal and role changes end live access', () => {
     expect(await ending).toBe(true)
   })
 
+  test("a role change stops the person's running turns and asks but keeps them signed in", async () => {
+    const team = await teamApp()
+    const target = await makeBot(team, { bearer: team.bearer }, 'Asked', { kind: 'general', roles: ['admin', 'biz', 'po'] })
+    const mai = await signInAs(team, 'mai')
+    const chat = await startChat(team, { cookie: mai }, 'fixture:hold')
+    const asked = await team.call('POST', '/api/bots/ask', { bearer: turnToken(chat.id, team.bearer), body: { bot: target, question: 'fixture:hold' } })
+    expect(asked.status).toBe(200)
+    const { turn } = await asked.json() as { turn: string }
+    expect((await team.call('PUT', '/api/users/u-2/role', { bearer: team.bearer, body: { role: 'po' } })).status).toBe(200)
+    expect(await stops(team, chat.id)).toBe(true)
+    expect(await stops(team, turn)).toBe(true)
+    expect((await team.call('GET', '/api/auth/me', { cookie: mai })).status).toBe(200)
+  }, 15_000)
+
+  test('a role change while the plugin hangs stops running turns before asking it', async () => {
+    const team = await teamApp()
+    const mai = await signInAs(team, 'mai')
+    const chat = await startChat(team, { cookie: mai }, 'fixture:hold')
+    team.fake.hang(true)
+    const from = team.fake.calls.length
+    const changing = team.call('PUT', '/api/users/u-2/role', { bearer: team.bearer, body: { role: 'po' } })
+    await asked(team, from, 'users.get')
+    expect(await stops(team, chat.id)).toBe(true)
+    expect((await changing).status).toBe(503)
+  }, 15_000)
+
   test('a role change away from Dev ends their terminals', async () => {
     const team = await teamApp()
     const { listening, terminal, socket } = await raviWithTerminal(team)
