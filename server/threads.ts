@@ -45,6 +45,20 @@ export function threadRootOf(job: JobRecord): string {
 
 type GetJob = (id: string) => JobRecord | undefined
 
+export function previewStrict(root: Pick<JobRecord, 'strictPreview' | 'group'> | undefined, turn: Pick<JobRecord, 'appGrant'> | undefined): boolean {
+  return root?.strictPreview === true || root?.group !== undefined || (turn?.appGrant?.length ?? 0) > 0
+}
+
+export function endedNormally(job: Pick<JobRecord, 'status' | 'stoppedAt'>): boolean {
+  return job.status === 'done' && job.stoppedAt === undefined
+}
+
+export function indexable(job: JobRecord, getJob: GetJob): boolean {
+  if (job.purpose !== 'chat' || job.status === 'running' || job.deletedAt !== undefined) return false
+  const root = getJob(threadRootOf(job))
+  return root !== undefined && root.purpose === 'chat' && root.deletedAt === undefined && !hiddenThread(root)
+}
+
 export function groupRootOf(job: JobRecord, getJob: GetJob): JobRecord | undefined {
   const head = getJob(threadRootOf(job)) ?? job
   if (head.group !== undefined) return head
@@ -134,6 +148,10 @@ export function jobMessages(job: JobRecord, log: string): ThreadMessage[] {
     if (message.kind === 'tool' && message.toolUseId !== '' && (job.undone ?? []).includes(message.toolUseId)) return { ...message, undone: true }
     return message
   })
+}
+
+export function turnText(job: JobRecord, log: string): string {
+  return jobMessages(job, log).flatMap((message) => message.kind === 'text' ? [message.text] : []).join('\n\n')
 }
 
 export async function assembleThread(

@@ -38,7 +38,7 @@ import { BOT_UNAVAILABLE } from '../bot-turn'
 import { NOT_SHARED_ROLE, isFailure as botInputFailed, testRoleOf, validateBotInput } from '../bot-validation'
 import { NO_CHAT_HOME, botStartFolder } from '../tool-policy'
 import { chatHome, realHome } from '../chat-home'
-import { assembleThread, groupAsker, groupRootOf, replySessionId, threadChain, threadIsRunning, threadRootOf } from '../threads'
+import { assembleThread, groupAsker, groupRootOf, previewStrict, replySessionId, threadChain, threadIsRunning, threadRootOf } from '../threads'
 import { buildTurnTree, forkPointUuid, nearestSessionId, newestLeaf, type TurnTree } from '../thread-tree'
 import { isLogEvent, mentionsLogEvent } from '../log-events'
 import type { BotAsks } from '../bot-asks'
@@ -760,8 +760,7 @@ export function jobsRoutes(manager: JobManager, resolver: EngineResolver, option
       const logSize = (await stat(manager.logPath(job.id)).catch(() => null))?.size ?? 0
       const snapshot = isChat && chatUsesBridge(job.engine, 'chat') ? await liveSnapshot(chain, manager, readLogBytes) : null
       const assembled = await assembleThread(chain, (jobId) => (snapshot !== null && jobId === snapshot.live.jobId ? Promise.resolve(snapshot.log) : readRedactedLog(manager.logPath(jobId))))
-      const heldApps = (jobId: string) => (manager.getJob(jobId)?.appGrant?.length ?? 0) > 0
-      const strictPreview = (jobId: string) => threadHead?.strictPreview === true || threadHead?.group !== undefined || heldApps(jobId)
+      const strictPreview = (jobId: string) => previewStrict(threadHead, manager.getJob(jobId))
       const approvers = [...new Set(assembled.flatMap(message => message.kind === 'approval' && message.approver !== null ? [message.approver] : []))]
       const approverNames = new Map(await Promise.all(approvers.map(async id => [id, await firstNameOf(id) ?? 'the person who asked'] as const)))
       const named = assembled.map(message => message.kind === 'approval' && message.approver !== null ? { ...message, approverName: approverNames.get(message.approver)! } : message)

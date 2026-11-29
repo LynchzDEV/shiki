@@ -11,14 +11,19 @@ import {
 } from '../server/activity'
 import type { JobRecord } from '../server/jobs'
 import { engineArgs, engineSupportsResume } from '../server/jobs-engine-iface'
+import type { GrantedUse } from '../server/app-grant'
 import {
   assembleThread,
+  endedNormally,
   eventToMessage,
+  indexable,
   jobMessages,
+  previewStrict,
   replySessionId,
   threadChain,
   threadIsRunning,
   threadRootOf,
+  turnText,
 } from '../server/threads'
 
 const CLAUDE_THREAD = join(import.meta.dir, 'fixtures', 'activity', 'claude-thread.jsonl')
@@ -411,5 +416,65 @@ describe('permission messages', () => {
     expect(parseThread(edit)[0]).toMatchObject({ kind: 'permission', target: '/Users/a/x.ts', command: null })
     const plan = request('r3', { plan: 'step one' }, 'ExitPlanMode')
     expect(parseThread(plan)[0]).toMatchObject({ kind: 'permission', plan: 'step one' })
+  })
+})
+
+describe('previewStrict', () => {
+  const GRANT: GrantedUse = { name: 'mcp__shiki_apps__slack_read_channel', app: 'slack', action: 'read_channel', kind: 'read', decision: 'allow' }
+
+  test('a strict root, a group root or a turn holding app tools is strict', () => {
+    expect(previewStrict({ strictPreview: true }, {})).toBe(true)
+    expect(previewStrict({ group: 'g-1' }, {})).toBe(true)
+    expect(previewStrict({}, { appGrant: [GRANT] })).toBe(true)
+  })
+
+  test('anything else is not', () => {
+    expect(previewStrict({}, { appGrant: [] })).toBe(false)
+    expect(previewStrict(undefined, undefined)).toBe(false)
+  })
+})
+
+describe('turnText', () => {
+  const said = (text: string) => JSON.stringify({ type: 'assistant', message: { role: 'assistant', content: [{ type: 'text', text }] } })
+  const tool = JSON.stringify({ type: 'assistant', message: { role: 'assistant', content: [{ type: 'tool_use', id: 'tu-1', name: 'Bash', input: { command: 'ls' } }] } })
+
+  test('joins the text messages of a turn the way chat does', () => {
+    expect(turnText(job({ purpose: 'chat' }), [said('First'), tool, said('Second')].join('\n'))).toBe('First\n\nSecond')
+  })
+
+  test('a log with no text is empty', () => {
+    expect(turnText(job({ purpose: 'chat' }), tool)).toBe('')
+  })
+})
+
+describe('indexable', () => {
+  const root = (overrides: Partial<JobRecord> = {}) => job({ id: 'c1', threadRoot: 'c1', purpose: 'chat', ...overrides })
+  const turn = (overrides: Partial<JobRecord> = {}) => job({ id: 't2', threadRoot: 'c1', purpose: 'chat', status: 'done', ...overrides })
+  const lookup = (...jobs: JobRecord[]) => (id: string) => jobs.find((candidate) => candidate.id === id)
+
+  test('a finished turn of a visible chat can hold pages', () => {
+    expect(indexable(turn(), lookup(root()))).toBe(true)
+  })
+
+  test('running, non-chat and deleted turns cannot', () => {
+    expect(indexable(turn({ status: 'running' }), lookup(root()))).toBe(false)
+    expect(indexable(turn({ purpose: undefined }), lookup(root()))).toBe(false)
+    expect(indexable(turn({ deletedAt: 5 }), lookup(root()))).toBe(false)
+  })
+
+  test('turns of test chats, ask threads, deleted chats and missing roots cannot', () => {
+    expect(indexable(turn(), lookup(root({ ephemeral: true })))).toBe(false)
+    expect(indexable(turn(), lookup(root({ askChat: 'c0' })))).toBe(false)
+    expect(indexable(turn(), lookup(root({ deletedAt: 5 })))).toBe(false)
+    expect(indexable(turn(), lookup())).toBe(false)
+  })
+})
+
+describe('endedNormally', () => {
+  test('only a done turn nobody stopped ended normally', () => {
+    expect(endedNormally({ status: 'done' })).toBe(true)
+    expect(endedNormally({ status: 'done', stoppedAt: 5 })).toBe(false)
+    expect(endedNormally({ status: 'failed' })).toBe(false)
+    expect(endedNormally({ status: 'running' })).toBe(false)
   })
 })
