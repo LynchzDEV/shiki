@@ -269,6 +269,15 @@ if (VIEWER !== 'admin') {
       await flush()
     })
 
+    test('the phone ⋯ on someone else’s chat keeps Export only, as the server refuses their delete', async () => {
+      dispatchEvent(new window.CustomEvent('quiet:screen', { detail: 'conversation' }))
+      doc.querySelector<HTMLElement>('[data-screen-actions]')!.click()
+      await flush()
+      expect([...doc.querySelectorAll('.row-menu [role="menuitem"]')].map(entry => entry.textContent)).toEqual(['Export as Markdown'])
+      doc.body.click()
+      await flush()
+    })
+
     test('a new chat leaves the read-only notice behind', async () => {
       dispatchEvent(new window.Event('quiet:new-chat'))
       await flush()

@@ -92,7 +92,8 @@ function openChatMenu(anchor: HTMLElement): void {
   remove.classList.add('danger')
   remove.onclick = null
   const exported = actionRow('Export as Markdown', 'export-icon', () => { window.location.href = chatExportUrl(id) })
-  openMenu(anchor, document.body.hasAttribute('data-chat-no-delete') ? [exported] : [exported, Object.assign(document.createElement('div'), { className: 'divider' }), remove])
+  const refused = document.body.hasAttribute('data-chat-others') || document.body.hasAttribute('data-chat-no-delete')
+  openMenu(anchor, refused ? [exported] : [exported, Object.assign(document.createElement('div'), { className: 'divider' }), remove])
   confirmButton(remove, 'Delete chat', () => { closeMenu(); void deleteChat(id) })
 }
 
