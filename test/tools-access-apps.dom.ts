@@ -54,6 +54,7 @@ let servers: Json[] = START_SERVERS()
 let mcpTest: (line: string) => Response = () => Response.json({ ok: true, tools: ['list_issues', 'get_issue', 'search', 'list_projects', 'resolve_issue'].map(tool) })
 let slackReply: (payload: Json) => Response = () => Response.json({ connector: connectors[0] })
 let sentryLog: string[] = []
+let restartReply = (): Response => Response.json({ status: 'Running' })
 let connectorReads = 0
 const opened: string[] = []
 const sent: Sent[] = []
@@ -126,7 +127,7 @@ beforeAll(async () => {
     if (url === '/api/mcp') return method === 'POST' ? Response.json({ server: server(String(payload.name), String(payload.line), ['list_issues']) }, { status: 201 }) : Response.json({ servers })
     if (url === '/api/mcp/test') return mcpTest(String(payload.line))
     if (url === '/api/mcp/sentry/log') return Response.json({ lines: sentryLog })
-    if (url === '/api/mcp/sentry/restart') return Response.json({ status: 'Running' })
+    if (url === '/api/mcp/sentry/restart') return restartReply()
     if (url.startsWith('/api/mcp/')) return Response.json({ server: servers[0] })
     if (url === '/api/bots') return Response.json({ bots: BOTS, recent: [], lastBotId: null, removed: [] })
     if (url === '/api/projects') return Response.json({ projects: [] })
@@ -150,6 +151,7 @@ beforeEach(async () => {
   mcpTest = () => Response.json({ ok: true, tools: ['list_issues', 'get_issue', 'search', 'list_projects', 'resolve_issue'].map(tool) })
   slackReply = () => Response.json({ connector: connectors[0] })
   sentryLog = Array.from({ length: 30 }, (_, index) => `line ${index + 1}`)
+  restartReply = () => Response.json({ status: 'Running' })
   seenDrive()
   for (const id of ['ta-confirm', 'ta-dialog']) if (byId<HTMLDialogElement>(id).open) byId<HTMLDialogElement>(id).close()
   if (menu()) menu()!.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))
@@ -347,10 +349,23 @@ test('a failing server opens the not-responding dialog', async () => {
   expect(dialog().querySelector('.ta-result')).toBeNull()
   expect(dialog().querySelector('pre.ta-log')?.textContent?.split('\n')).toHaveLength(12)
   expect(dialog().querySelector('pre.ta-log')?.textContent?.split('\n').at(-1)).toBe('line 30')
-  dialogButton('Restart').click()
+  const restart = dialogButton('Restart')
+  restart.click()
+  expect(restart.disabled).toBe(true)
+  restart.click()
   await flush()
   expect(posts('/api/mcp/sentry/restart')).toEqual([{}])
   expect(dialog().open).toBe(false)
+})
+
+test('a failed Restart shows why and can be tried again', async () => {
+  restartReply = () => Response.json({ error: 'sentry won’t start: npx not found' }, { status: 500 })
+  tab('Connectors').click()
+  mcpRow('sentry').click()
+  dialogButton('Restart').click()
+  await flush()
+  expect(dialogText('.ta-result')).toBe('sentry won’t start: npx not found')
+  expect(dialogButton('Restart').disabled).toBe(false)
 })
 
 test('an empty log says so instead of showing a blank box', async () => {

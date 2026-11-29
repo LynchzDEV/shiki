@@ -61,8 +61,11 @@ export function openFailingDialog(server: McpServer, tile: DialogTile, role: str
     const lines = Array.isArray(result.data.lines) ? result.data.lines.map(String) : []
     slot.replaceChildren(!result.ok ? resultLine('danger', failureText(result)) : lines.length === 0 ? el('p', 'ta-log-empty', 'Nothing in the log yet.') : el('pre', 'ta-log', lines.slice(-LOG_LINES).join('\n')))
   }
+  const restartButton = dialogButton('Restart', 'primary', () => void restart())
   const restart = async (): Promise<void> => {
+    restartButton.disabled = true
     const result = await postJson(path(server, '/restart'), {})
+    restartButton.disabled = false
     if (!result.ok) return void slot.replaceChildren(resultLine('danger', failureText(result)))
     closeTaDialog()
     done()
@@ -72,6 +75,6 @@ export function openFailingDialog(server: McpServer, tile: DialogTile, role: str
     head: `${server.name} isn’t responding`,
     body: `It started, then stopped: “${server.lastError ?? ''}”. ${role} bots that use it answer without ${server.name} data until it’s fixed.`,
     content: [slot],
-    actions: [dialogButton('View log', 'plain', () => void viewLog()), dialogButton('Restart', 'primary', () => void restart())],
+    actions: [dialogButton('View log', 'plain', () => void viewLog()), restartButton],
   })
 }
