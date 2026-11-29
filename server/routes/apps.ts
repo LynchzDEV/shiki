@@ -50,8 +50,8 @@ function target(action: string, input: Record<string, unknown>, extra: Record<st
   return `${text('repo')}#${text('number')}`
 }
 
-const outcome = (approval: Approval) => ({
-  state: approval.state === 'running' ? 'pending' : approval.state,
+export const approvalOutcome = (approval: Approval) => ({
+  state: approval.state,
   text: approval.text,
   fields: approval.fields,
   ...(approval.result === undefined ? {} : { result: approval.result }),
@@ -117,7 +117,7 @@ export function appsRoutes(deps: AppsDeps) {
       if (turn === 'invalid') return failed(set, 401, NO_LONGER_VALID)
       const approval = approvals.get(params.id)
       if (turn === null || approval === null || approval.jobId !== turn.turn) return failed(set, 404, 'There’s no request with that id.')
-      return outcome(approval)
+      return approvalOutcome(approval)
     })
     .post('/api/apps/approvals/:id', async ({ params, body, request, set }) => {
       if ((await turnPrincipal(request, manager.getJob)) !== null) return failed(set, 403, OWN_REQUEST)

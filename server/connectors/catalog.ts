@@ -92,6 +92,25 @@ export function actionTitle(action: string, input: Record<string, unknown>, extr
   }
 }
 
+export const CONNECTOR_CALL_MS = 60_000
+
+export class NoAnswerError extends Error {}
+
+const hostOf = (input: RequestInfo | URL): string => {
+  try { return new URL(input instanceof Request ? input.url : String(input)).host } catch { return 'The app' }
+}
+
+export function deadlineFetch(inner: typeof fetch, ms = CONNECTOR_CALL_MS): typeof fetch {
+  return (async (input: RequestInfo | URL, init: RequestInit = {}) => {
+    const deadline = AbortSignal.timeout(ms)
+    try {
+      return await inner(input, { ...init, signal: init.signal == null ? deadline : AbortSignal.any([init.signal, deadline]) })
+    } catch (error) {
+      throw new NoAnswerError(`${hostOf(input)} didn’t answer.`, { cause: error })
+    }
+  }) as typeof fetch
+}
+
 export function throwIfRateLimited(service: string, response: Response): void {
   if (response.status !== 429) return
   const wait = Number(response.headers.get('retry-after'))

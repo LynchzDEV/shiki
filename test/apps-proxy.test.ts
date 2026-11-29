@@ -6,11 +6,13 @@ import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js'
 import type { Options, SDKMessage } from '@anthropic-ai/claude-agent-sdk'
 import { z } from 'zod'
 
-import { APPS_TIMEOUT_MS, appsCall, appsServer, runAppTool, type AppsDeps, type BridgeApps } from '../server/apps-proxy'
+import { APPS_TIMEOUT_MS, BRIDGE_WAIT_MS, SENDING_WAIT_MS, SEND_TIMEOUT_MS, appsCall, appsServer, runAppTool, type AppsDeps, type BridgeApps } from '../server/apps-proxy'
+import { createApprovals } from '../server/app-approvals'
+import { approvalOutcome } from '../server/routes/apps'
 import { MCP_CALL_MS, MCP_START_MS } from '../server/mcp-pool'
 import { createBotStore, type Bot } from '../server/bots'
 import { PERMISSION_WAIT_MS, runBridge, type BridgeLaunch, type BridgeQuery } from '../server/chat-bridge-core'
-import { ACTIONS, externalText } from '../server/connectors/catalog'
+import { ACTIONS, CONNECTOR_CALL_MS, externalText } from '../server/connectors/catalog'
 import { writeConnector } from '../server/connectors/token-store'
 import type { JobRecord } from '../server/jobs'
 import type { ToolGuard } from '../server/tool-guard'
@@ -30,6 +32,7 @@ const APPS: BridgeApps = {
   ],
 }
 const FIELDS = { channel: 'sales', text: 'hi' }
+const MAY_HAVE_POSTED = 'It may have been posted. Check before posting again.'
 const APPROVAL = { approval: { id: 'ap-1', app: 'slack', title: 'Post to #sales in Slack', target: '#sales', text: 'hi', editable: true, editFields: ['text'], fields: FIELDS } }
 
 type Seen = { method: string; url: string; auth: string | null; key: string | null; body: unknown }
@@ -67,7 +70,7 @@ describe('appsCall', () => {
     const refused = fakeDeps([json({ error: 'This bot can’t use that tool.' }, 403)])
     expect(await post(refused.deps)).toEqual({ text: 'This bot can’t use that tool.', isError: true })
     const lost = fakeDeps([new TypeError('fetch failed')])
-    expect(await post(lost.deps)).toEqual({ text: 'Shikidan didn’t answer, so nothing was sent. Try again in a moment.', isError: true })
+    expect(await post(lost.deps)).toEqual({ text: 'Shikidan didn’t answer, so this may or may not have run. Check before trying again.', isError: true })
     expect(lost.seen).toHaveLength(1)
     expect(lost.waits).toEqual([])
   })
@@ -88,6 +91,7 @@ describe('appsCall', () => {
     ['failed', { state: 'failed', text: 'hi', error: 'Slack is signed out.' }, { text: 'Sending failed: Slack is signed out.', isError: true }],
     ['expired', { state: 'expired', text: 'hi' }, { text: 'Nobody answered within 10 minutes, so nothing was sent.', isError: false }],
     ['test', { state: 'test', text: 'hi' }, { text: 'Test chat: nothing was sent.', isError: false }],
+    ['unknown', { state: 'unknown', text: 'hi', error: 'Slack didn’t answer.' }, { text: MAY_HAVE_POSTED, isError: true }],
   ])('a %s answer gives the C20 tool result', async (_state, answer, result) => {
     const fake = fakeDeps([json(APPROVAL, 202), json(answer)])
     expect(await post(fake.deps)).toEqual(result)
@@ -106,12 +110,89 @@ describe('appsCall', () => {
     expect(fake.waits).toEqual([1500, 1500, 1500])
   })
 
+  test('polls while the post is sending don’t count toward the 10-minute wait', async () => {
+    const fake = fakeDeps([json(APPROVAL, 202), ...Array(419).fill(json({ state: 'pending', text: 'hi' })), ...Array(40).fill(json({ state: 'sending', text: 'hi' })), json({ state: 'posted', text: 'hi', result: 'Posted to #sales in Slack: https://x' })])
+    expect(await post(fake.deps)).toEqual({ text: 'Posted to #sales in Slack: https://x', isError: false })
+    expect(fake.waits).toHaveLength(460)
+  })
+
+  test('a send that never settles, or a Shikidan that vanishes mid-send, is reported as maybe posted, never as nothing sent', async () => {
+    const stuck = fakeDeps([json(APPROVAL, 202), json({ state: 'sending', text: 'hi' })])
+    expect(await post(stuck.deps)).toEqual({ text: MAY_HAVE_POSTED, isError: true })
+    expect(stuck.waits.length * 1500).toBe(SENDING_WAIT_MS)
+    expect(stuck.lines.at(-1)).toMatchObject({ type: 'skd_app_approval_done', state: 'unknown' })
+    for (const lost of [json({ error: 'There’s no request with that id.' }, 404), new TypeError('fetch failed')]) {
+      const fake = fakeDeps([json(APPROVAL, 202), json({ state: 'sending', text: 'hi' }), lost])
+      expect(await post(fake.deps)).toEqual({ text: MAY_HAVE_POSTED, isError: true })
+      expect(fake.lines.at(-1)).toMatchObject({ state: 'unknown' })
+    }
+  })
+
   test('waiting stops after 10 minutes 30 seconds', async () => {
     const fake = fakeDeps([json(APPROVAL, 202), json({ state: 'pending', text: 'hi' })])
     expect(await post(fake.deps)).toEqual({ text: 'Nobody answered within 10 minutes, so nothing was sent.', isError: false })
     expect(fake.waits).toHaveLength(420)
     expect(fake.seen).toHaveLength(421)
     expect(fake.lines.at(-1)).toMatchObject({ state: 'expired' })
+  })
+})
+
+describe('a Post clicked late in the 10-minute window', () => {
+  function lateClick(sendSeconds: number | null) {
+    let now = 0
+    const timers: Array<{ at: number; resolve: () => void }> = []
+    let release: ((text: string) => void) | null = null
+    const sent: Array<Record<string, unknown>> = []
+    const approvals = createApprovals({
+      run: async (_app, _action, input) => { sent.push(input); return await new Promise<string>(resolve => { release = resolve }) },
+      connected: async () => true,
+      clock: () => now,
+      timer: ms => new Promise(resolve => timers.push({ at: now + ms, resolve })),
+    })
+    let id = ''
+    let clicked: Promise<unknown> | null = null
+    const lines: Array<Record<string, unknown>> = []
+    const deps: AppsDeps = {
+      fetch: (async (_url: string, init: RequestInit = {}) => {
+        if ((init.method ?? 'GET') === 'POST') {
+          const approval = approvals.open({ jobId: 'turn', chatId: 'chat', app: 'slack', action: 'slack_post_message', input: { channel: 'sales', text: 'hi' }, extra: {}, title: 'Post to #sales in Slack', target: '#sales', approver: null, test: false })!
+          id = approval.id
+          return json({ approval: { id, app: 'slack', title: approval.title, target: '#sales', text: 'hi', editable: true, editFields: ['text'], fields: approval.fields } }, 202)
+        }
+        const approval = approvals.get(id)
+        return approval === null ? json({ error: 'gone' }, 404) : json(approvalOutcome(approval))
+      }) as unknown as typeof fetch,
+      waitMs: async (ms) => {
+        now += ms
+        if (clicked === null && now >= 595_000) clicked = approvals.decide(id, 'post')
+        if (sendSeconds !== null && now >= (595 + sendSeconds) * 1000) release?.('Posted to #sales in Slack: https://slack.test/p1')
+        for (const timer of timers.filter(entry => entry.at <= now)) timer.resolve()
+        await Bun.sleep(0)
+      },
+      emit: line => { lines.push(line as Record<string, unknown>) },
+      ask: async () => null,
+    }
+    return { run: () => appsCall(APPS, 'slack_post_message', { channel: 'sales', text: 'hi' }, deps), lines, sent, clicked: () => clicked, now: () => now }
+  }
+
+  test('a slow provider that answers within the send minute is reported as posted', async () => {
+    const late = lateClick(45)
+    expect(await late.run()).toEqual({ text: 'Posted to #sales in Slack: https://slack.test/p1', isError: false })
+    expect(late.lines.at(-1)).toMatchObject({ state: 'posted' })
+    expect(late.sent).toHaveLength(1)
+  })
+
+  test('a provider that never answers is reported as maybe posted after the send minute, and nothing is retried', async () => {
+    const late = lateClick(null)
+    expect(await late.run()).toEqual({ text: MAY_HAVE_POSTED, isError: true })
+    expect(((await late.clicked()) as { state: string }).state).toBe('unknown')
+    expect(late.now()).toBeLessThan(APPS_TIMEOUT_MS)
+    expect(late.sent).toHaveLength(1)
+  })
+
+  test('the tool outlives the preCheck call, the 10-minute card and the send minute', () => {
+    expect(SENDING_WAIT_MS).toBeGreaterThan(SEND_TIMEOUT_MS)
+    expect(APPS_TIMEOUT_MS).toBeGreaterThan(CONNECTOR_CALL_MS + BRIDGE_WAIT_MS)
   })
 })
 

@@ -1,7 +1,7 @@
 import { z } from 'zod'
 import type { SourceDeps } from '../queue-source'
 import { configDir } from '../secrets'
-import { ConnectorSignedOut, INPUTS, externalText, taskIdOf } from './catalog'
+import { ConnectorSignedOut, INPUTS, NoAnswerError, externalText, taskIdOf } from './catalog'
 import { clearFailure, markFailure, readConnectorTokens, type ClickUpStatus } from './token-store'
 
 export type PluginCaller = { installed(id: string): boolean; enabled(id: string): boolean; call(id: string, method: string, params: unknown): Promise<unknown> }
@@ -45,7 +45,7 @@ export async function clickupCaller(deps: SourceDeps): Promise<PluginCaller> {
       const runtime = await (await deps.runtimes()).getRuntime(plugin!)
       if (!runtime.ok) throw new Error(runtime.error)
       const outcome = await runtime.runtime.call(method, params)
-      if (!outcome.ok) throw new Error(outcome.error)
+      if (!outcome.ok) throw outcome.status === 504 ? new NoAnswerError(outcome.error) : new Error(outcome.error)
       return outcome.result
     },
   }

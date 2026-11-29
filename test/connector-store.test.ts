@@ -3,7 +3,8 @@ import { mkdtemp, rm, stat, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { z } from 'zod'
-import { ACTIONS, CATALOG, actionTitle, externalText, taskIdOf } from '../server/connectors/catalog'
+import { ACTIONS, CATALOG, NoAnswerError, actionTitle, deadlineFetch, externalText, taskIdOf } from '../server/connectors/catalog'
+import { CLICKUP_PLUGIN, clickupCaller } from '../server/connectors/clickup'
 import { clearConnector, clearFailure, connectorViews, markFailure, readConnectorTokens, secretValues, updateConnector, writeConnector, type ClickUpStatus } from '../server/connectors/token-store'
 import { logSecrets } from '../server/log-redaction'
 
@@ -178,5 +179,42 @@ describe('the token store', () => {
     await expect(writeConnector('slack', slack, dir)).rejects.toThrow('connector-tokens.json is unreadable')
     process.env.SKD_CONFIG_DIR = dir
     expect(await logSecrets()).toEqual([null, null, null])
+  })
+})
+
+describe('connector calls that never answer', () => {
+  const hangs = (async (_input: RequestInfo | URL, init: RequestInit = {}) => await new Promise<Response>((_resolve, reject) => {
+    init.signal?.addEventListener('abort', () => reject(init.signal!.reason), { once: true })
+  })) as unknown as typeof fetch
+
+  test('a call that outlasts its deadline fails as no answer, and an answer passes through', async () => {
+    const started = Date.now()
+    const failed = await deadlineFetch(hangs, 20)('https://slack.com/api/chat.postMessage').catch((error: unknown) => error)
+    expect(failed).toBeInstanceOf(NoAnswerError)
+    expect((failed as Error).message).toBe('slack.com didn’t answer.')
+    expect(Date.now() - started).toBeLessThan(2000)
+    const answered = await deadlineFetch((async () => Response.json({ ok: true })) as unknown as typeof fetch, 20)('https://slack.com/api/auth.test')
+    expect(await answered.json()).toEqual({ ok: true })
+  })
+
+  test('a dropped connection and the caller’s own abort both fail as no answer', async () => {
+    const dropped = deadlineFetch((async () => { throw new TypeError('fetch failed') }) as unknown as typeof fetch)('https://api.github.com/repos/a/b/issues')
+    expect(await dropped.catch((error: unknown) => error)).toBeInstanceOf(NoAnswerError)
+    const controller = new AbortController()
+    const aborted = deadlineFetch(hangs)('https://slack.com/api/x', { signal: controller.signal })
+    controller.abort()
+    expect(await aborted.catch((error: unknown) => error)).toBeInstanceOf(NoAnswerError)
+  })
+
+  test('a ClickUp plugin call that times out fails as no answer; any other plugin error stays an error', async () => {
+    const caller = (outcome: { ok: false; status: number; error: string }) => clickupCaller({
+      installed: async () => ({ id: CLICKUP_PLUGIN, enabled: true }) as never,
+      runtimes: async () => ({ getRuntime: async () => ({ ok: true, runtime: { call: async () => outcome } }) }) as never,
+    })
+    const timedOut = await (await caller({ ok: false, status: 504, error: 'The plugin did not answer' })).call(CLICKUP_PLUGIN, 'comment', {}).catch((error: unknown) => error)
+    expect(timedOut).toBeInstanceOf(NoAnswerError)
+    const refused = await (await caller({ ok: false, status: 500, error: 'Task not found' })).call(CLICKUP_PLUGIN, 'comment', {}).catch((error: unknown) => error)
+    expect(refused).not.toBeInstanceOf(NoAnswerError)
+    expect((refused as Error).message).toBe('Task not found')
   })
 })

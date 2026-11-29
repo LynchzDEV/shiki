@@ -2,8 +2,10 @@ import { randomBytes } from 'node:crypto'
 
 import { CATALOG, actionOf, actionTitle } from './connectors/catalog'
 import { toolErrorText, type RunAction } from './connectors/run'
+import { NoAnswerError } from './connectors/catalog'
+import { SEND_TIMEOUT_MS } from './apps-proxy'
 
-export type ApprovalState = 'pending' | 'running' | 'posted' | 'skipped' | 'failed' | 'expired' | 'test'
+export type ApprovalState = 'pending' | 'sending' | 'posted' | 'skipped' | 'failed' | 'unknown' | 'expired' | 'test'
 
 export type Approval = {
   id: string
@@ -43,6 +45,7 @@ export type ApprovalOptions = {
   connected: (app: string) => Promise<boolean>
   clock?: () => number
   ttlMs?: number
+  timer?: (ms: number) => Promise<void>
   onLeave?: (approval: Approval) => void
 }
 
@@ -51,11 +54,15 @@ export const ALREADY_ANSWERED = 'This request was already answered.'
 const TTL_MS = 10 * 60_000
 
 const appName = (app: string) => CATALOG.find(entry => entry.id === app)?.name ?? app
+const realTimer = (ms: number) => new Promise<void>(resolve => { setTimeout(resolve, ms).unref() })
+const noAnswer = (error: unknown) => error instanceof NoAnswerError || (error instanceof Error && (error.name === 'TimeoutError' || error.name === 'AbortError'))
+type Settled = { state: ApprovalState; result?: string; error?: string }
 const publishedFields = (input: Record<string, unknown>): Record<string, string> =>
   Object.fromEntries(Object.entries(input).filter(([, value]) => value !== undefined).map(([key, value]) => [key, String(value)]))
 
 export function createApprovals(options: ApprovalOptions): Approvals {
   const clock = options.clock ?? Date.now
+  const timer = options.timer ?? realTimer
   const ttlMs = options.ttlMs ?? TTL_MS
   const all = new Map<string, Approval>()
 
@@ -85,12 +92,15 @@ export function createApprovals(options: ApprovalOptions): Approvals {
     const sent = parsed === undefined ? input : parsed.data as Record<string, unknown>
     Object.assign(approval, { fields: publishedFields(sent), text: main === undefined ? '' : String(sent[main] ?? ''), title: actionTitle(approval.action, sent, approval.extra) })
     if (approval.test) return leave(approval, 'test')
-    if (!(await options.connected(approval.app))) return leave(approval, 'failed', { error: `${appName(approval.app)} is signed out.` })
-    try {
-      return leave(approval, 'posted', { result: await options.run(approval.app, approval.action, sent) })
-    } catch (error) {
-      return leave(approval, 'failed', { error: toolErrorText(error) })
-    }
+    const send = async (): Promise<Settled> => (await options.connected(approval.app))
+      ? { state: 'posted', result: await options.run(approval.app, approval.action, sent) }
+      : { state: 'failed', error: `${appName(approval.app)} is signed out.` }
+    const settled = await Promise.race([
+      send().catch((error: unknown): Settled => ({ state: noAnswer(error) ? 'unknown' : 'failed', error: toolErrorText(error) })),
+      timer(SEND_TIMEOUT_MS).then((): Settled => ({ state: 'unknown', error: `${appName(approval.app)} didn’t answer within a minute.` })),
+    ])
+    const { state, ...extra } = settled
+    return leave(approval, state, extra)
   }
 
   return {
@@ -112,7 +122,7 @@ export function createApprovals(options: ApprovalOptions): Approvals {
       const approval = all.get(id)
       if (approval === undefined) return { refused: 404, error: 'There’s no request with that id.' }
       if (approval.state !== 'pending') return { refused: 409, error: ALREADY_ANSWERED }
-      approval.state = 'running'
+      approval.state = 'sending'
       if (decision === 'skip') return leave(approval, 'skipped')
       return post(approval, edit)
     },

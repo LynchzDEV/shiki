@@ -8,7 +8,8 @@ import { createApprovals } from '../server/app-approvals'
 import { createAttentionStore } from '../server/attention'
 
 import { createBotStore, type Bot } from '../server/bots'
-import { ACTIONS, actionOf, externalText } from '../server/connectors/catalog'
+import { ACTIONS, NoAnswerError, actionOf, externalText } from '../server/connectors/catalog'
+import { approvalOutcome } from '../server/routes/apps'
 import { FencedError } from '../server/connectors/run'
 import { writeConnector } from '../server/connectors/token-store'
 import { allowMember, allowMemberTurn } from '../server/gate'
@@ -227,6 +228,22 @@ describe('app calls', () => {
     expect(askTurn.appGrant?.some(entry => entry.kind === 'write')).toBe(false)
     expect((await team.call('POST', '/api/apps/call', { ...viaBridge(team, askTurn.id), body: post() })).status).toBe(403)
     await stopped(team, askTurn.id)
+    await stopped(team, chat.id)
+  })
+
+  test('Slack’s channel check before a card runs under the connector call deadline', async () => {
+    const signals: Array<AbortSignal | null | undefined> = []
+    const fake = fakes()
+    const team = await teamApp({ apps: { run: fake.apps.run, connected: fake.apps.connected }, fetch: (async (_url: string, init: RequestInit = {}) => {
+      signals.push(init.signal)
+      return Response.json({ ok: true, channels: [{ id: 'C1', name: 'sales' }] })
+    }) as unknown as typeof fetch })
+    await slackReady()
+    const aiko = await team.signIn('aiko@kumo.co', 'long-password-1')
+    const chat = await startChat(team, aiko)
+    expect((await team.call('POST', '/api/apps/call', { ...viaBridge(team, chat.id), body: post() })).status).toBe(202)
+    expect(signals.length).toBeGreaterThan(0)
+    expect(signals.every(signal => signal instanceof AbortSignal)).toBe(true)
     await stopped(team, chat.id)
   })
 
@@ -545,6 +562,33 @@ describe('approvals in groups', () => {
     expect([...approvals.pendingChats('u-4', () => true)].sort()).toEqual(['c1', 'c2'])
     expect([...approvals.pendingChats('u-4', chatId => chatId !== 'c1')]).toEqual(['c2'])
     expect([...approvals.pendingChats('u-2', () => true)]).toEqual(['c2'])
+  })
+})
+
+describe('sending', () => {
+  const opened = (run: () => Promise<string>) => {
+    const approvals = createApprovals({ run, connected: async () => true })
+    const approval = approvals.open({ jobId: 'j1', chatId: 'c1', app: 'slack', action: 'slack_post_message', input: { channel: 'sales', text: 'hi' }, title: 'Post', target: '#sales', approver: null, test: false, extra: {} })!
+    return { approvals, approval }
+  }
+
+  test('a post in flight reads as sending, and a second click is refused', async () => {
+    let release!: (text: string) => void
+    const { approvals, approval } = opened(() => new Promise(resolve => { release = resolve }))
+    const clicked = approvals.decide(approval.id, 'post')
+    expect(approvalOutcome(approvals.get(approval.id)!).state).toBe('sending')
+    expect(await approvals.decide(approval.id, 'post')).toEqual({ refused: 409, error: 'This request was already answered.' })
+    release(POSTED)
+    expect(await clicked).toMatchObject({ state: 'posted', result: POSTED })
+  })
+
+  test.each([
+    ['no answer from the provider', new NoAnswerError('slack.com didn’t answer.'), 'unknown'],
+    ['a body that timed out mid-read', new DOMException('The operation timed out.', 'TimeoutError'), 'unknown'],
+    ['a provider refusal', new Error('Slack said channel_not_found.'), 'failed'],
+  ])('%s ends as %s', async (_what, error, state) => {
+    const { approvals, approval } = opened(async () => { throw error })
+    expect(await approvals.decide(approval.id, 'post')).toMatchObject({ state })
   })
 })
 

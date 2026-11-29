@@ -98,6 +98,7 @@ import { mcpRoutes } from './routes/mcp'
 import { appsRoutes } from './routes/apps'
 import { createApprovals } from './app-approvals'
 import { createConnected, createPreCheck, createRunAction, type PreCheck, type RunAction } from './connectors/run'
+import { deadlineFetch } from './connectors/catalog'
 
 const ROOT = resolve(import.meta.dir, '..')
 const CLIENT_DIR = join(ROOT, 'client')
@@ -250,7 +251,7 @@ export async function createApp(options: AppOptions = {}): Promise<Elysia> {
   const plugins = () => clickupCaller({ installed: getInstalled, runtimes: defaultRuntimes })
   const clickupStatusCache = createClickupStatusCache()
   const appsAvailable = async () => ({ connectors: await connectorViews(undefined, await clickupQuickStatus(await plugins())), mcp: await mcpStore.list() })
-  const runDeps = { fetch: connectorFetch, plugins, pool: mcpPool }
+  const runDeps = { fetch: deadlineFetch(connectorFetch), plugins, pool: mcpPool }
   const runApp = options.apps?.run ?? createRunAction(runDeps)
   const approvals = createApprovals({
     run: runApp,

@@ -165,6 +165,7 @@ function answerText(answer: unknown): string {
     case 'posted': return `${fencedBody(String(result.result ?? 'Posted.'))}\n`
     case 'skipped': return 'Not posted.\n'
     case 'test': return 'Test chat: nothing was sent.\n'
+    case 'unknown': throw new Error('It may have been posted. Check before posting again.')
     default: throw new Error(`Sending failed: ${String(result.error ?? result.state)}`)
   }
 }
