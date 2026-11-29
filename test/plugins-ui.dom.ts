@@ -105,7 +105,7 @@ let settingsPutReply: { status: number; body: Record<string, unknown> } = { stat
 const providers = { providers: [{ id: 'claude', name: 'Claude', models: ['opus', 'sonnet'] }, { id: 'glm', name: 'GLM', models: ['glm-5.3'] }] }
 let catalogName = 'KlangTech marketplace'
 let addLinkReply: { status: number; body: Record<string, unknown> } = { status: 200, body: { kind: 'marketplace' } }
-let brokenMarketplace: { marketplace: string; error: string } | null = null
+let brokenMarketplace: { marketplace: string; error: string; syncing?: true } | null = null
 const catalogBody = () => ({ entries: [...(brokenMarketplace ? [brokenMarketplace] : []), { marketplace: 'https://github.com/LynchzDEV/mc-marketplace', name: catalogName, plugins: [{ id: 'hello-board', repo: 'https://github.com/LynchzDEV/mc-plugin-template', ref: 'v2.0.0', name: 'Hello board', description: 'Template: a trusted plugin', runtime: 'trusted' }], skipped: [] }] })
 
 const reply = (request: Sent): Response => {
@@ -393,6 +393,19 @@ test('a marketplace that fails to load can be synced, and a failed sync keeps th
   await flush(4)
   expect(byId('toast').textContent).toBe('Marketplace synced')
   expect(brokenRow()).toBeNull()
+})
+
+test('a marketplace on its first sync shows Syncing… without actions and refreshes once the sync lands', async () => {
+  const url = 'https://github.com/LynchzDEV/mc-plugin-clickup'
+  brokenMarketplace = { marketplace: url, error: 'Syncing…', syncing: true }
+  dispatchEvent(new CustomEvent('quiet:show', { detail: 'marketplace' }))
+  await flush(4)
+  const row = byId('marketplace').querySelector(`.mk-market-broken[data-marketplace="${url}"]`) as HTMLElement
+  expect(row.textContent).toContain('Syncing…')
+  expect(row.querySelectorAll('button')).toHaveLength(0)
+  brokenMarketplace = null
+  for (let i = 0; i < 100 && byId('marketplace').querySelector('.mk-market-broken'); i++) await Bun.sleep(20)
+  expect(byId('marketplace').querySelector('.mk-market-broken')).toBeNull()
 })
 
 test('a marketplace name from the catalog renders as text, never as markup', async () => {

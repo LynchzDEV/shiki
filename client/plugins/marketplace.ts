@@ -290,11 +290,17 @@ async function loadInstalled(): Promise<void> {
   installedList = Array.isArray(plugins) ? plugins.filter(entry => typeof entry?.id === 'string' && typeof entry?.name === 'string') : []
 }
 
+const SYNC_POLL_MS = 1000
+let syncPoll: ReturnType<typeof setTimeout> | null = null
+
 async function loadCatalog(): Promise<void> {
   const result = await getJson('/api/plugins/catalog')
   if (!result.ok) return
   const entries = result.data.entries
   catalogEntries = Array.isArray(entries) ? entries as CatalogEntry[] : []
+  if (syncPoll === null && catalogEntries.some(entry => 'error' in entry && entry.syncing)) {
+    syncPoll = setTimeout(() => { syncPoll = null; void loadCatalog().then(render) }, SYNC_POLL_MS)
+  }
 }
 
 function listings(): Listing[] {
@@ -331,12 +337,13 @@ function choiceRow(options: { id: string; name: string; note: string; icon?: str
   return row
 }
 
-function brokenMarketplaceRow(url: string, error: string): HTMLElement {
+function brokenMarketplaceRow(url: string, error: string, syncing: boolean): HTMLElement {
   const row = document.createElement('div')
   row.className = 'mk-market-broken'
   row.dataset.marketplace = url
   row.append(Object.assign(document.createElement('strong'), { textContent: url }))
   row.append(Object.assign(document.createElement('small'), { textContent: error }))
+  if (syncing) return row
   const actions = document.createElement('div')
   actions.className = 'mk-market-broken-actions'
   row.append(actions)
@@ -404,7 +411,7 @@ function listPane(): HTMLElement {
     }))
   }
   for (const entry of catalogEntries) {
-    if ('error' in entry) pane.append(brokenMarketplaceRow(entry.marketplace, entry.error))
+    if ('error' in entry) pane.append(brokenMarketplaceRow(entry.marketplace, entry.error, entry.syncing === true))
   }
   const addLink = button('Add from a link', 'connection-add', () => { addingMarketplace = !addingMarketplace; render() })
   addLink.insertAdjacentHTML('afterbegin', icon('plus-icon'))

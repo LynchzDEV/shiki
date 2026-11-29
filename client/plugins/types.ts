@@ -74,4 +74,4 @@ export type CatalogPlugin = { id: string; repo: string; ref: string; name: strin
 
 export type CatalogEntry =
   | { marketplace: string; name: string | null; plugins: CatalogPlugin[]; skipped: Array<{ id: string | null; reason: string }> }
-  | { marketplace: string; error: string }
+  | { marketplace: string; error: string; syncing?: true }

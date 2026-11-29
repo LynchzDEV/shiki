@@ -142,14 +142,14 @@ export function createInstaller(overrides: Partial<InstallerDeps> = {}) {
 
   async function cloneAt(repo: string, ref: string, dest: string): Promise<StepFailure | null> {
     try {
-      await deps.git(configDir(), ['clone', '--depth', '1', '--branch', ref, repo, dest])
+      await deps.git(configDir(), ['clone', '--depth', '1', '--branch', ref, '--', repo, dest])
       return null
     } catch {
       await rm(dest, { recursive: true, force: true })
     }
     try {
-      await deps.git(configDir(), ['clone', repo, dest])
-      await deps.git(dest, ['checkout', ref])
+      await deps.git(configDir(), ['clone', '--', repo, dest])
+      await deps.git(dest, ['checkout', '--end-of-options', ref])
       return null
     } catch (error) {
       return { ok: false, status: 400, error: errorMessage(error), step: 'clone' }

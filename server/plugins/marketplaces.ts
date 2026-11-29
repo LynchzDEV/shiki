@@ -20,7 +20,7 @@ export type CatalogPlugin = {
 
 export type CatalogEntry =
   | { marketplace: string; name: string | null; plugins: CatalogPlugin[]; skipped: Array<{ id: string | null; reason: string }> }
-  | { marketplace: string; error: string }
+  | { marketplace: string; error: string; syncing?: true }
 
 export type MarketplaceResult = { ok: true } | { ok: false; status: number; error: string }
 
@@ -51,7 +51,7 @@ export async function syncMarketplace(url: string): Promise<void> {
     await ensureConfigDir()
     const fresh = `${dir}.clone-${crypto.randomUUID()}`
     try {
-      await gitTimed(configDir(), GIT_TIMEOUT, ['clone', '--depth', '1', url, fresh])
+      await gitTimed(configDir(), GIT_TIMEOUT, ['clone', '--depth', '1', '--', url, fresh])
       await rm(dir, { recursive: true, force: true })
       await rename(fresh, dir)
     } finally {
@@ -114,23 +114,22 @@ function catalogPlugin(entry: unknown): { plugin: CatalogPlugin } | { skip: { id
   }
 }
 
-const firstSyncs = new Map<string, Promise<void>>()
+const firstSyncs = new Set<string>()
+const syncing = new Set<string>()
 
-async function readListing(url: string): Promise<string | null> {
-  return readFile(join(marketplaceDir(url), 'marketplace.json'), 'utf8').catch(() => null)
-}
-
-async function listingOrFirstSync(url: string): Promise<string | null> {
-  const raw = await readListing(url)
-  if (raw !== null) return raw
-  if (!firstSyncs.has(url)) firstSyncs.set(url, syncMarketplace(url).catch(() => {}))
-  await firstSyncs.get(url)
-  return readListing(url)
+function startFirstSync(url: string): void {
+  if (firstSyncs.has(url) || !isAllowedRepoUrl(url)) return
+  firstSyncs.add(url)
+  syncing.add(url)
+  void syncMarketplace(url).catch(() => {}).finally(() => syncing.delete(url))
 }
 
 async function catalogEntry(url: string): Promise<CatalogEntry> {
-  const raw = await listingOrFirstSync(url)
-  if (raw === null) return { marketplace: url, error: 'marketplace.json is missing — sync this marketplace first' }
+  const raw = await readFile(join(marketplaceDir(url), 'marketplace.json'), 'utf8').catch(() => null)
+  if (raw === null) {
+    startFirstSync(url)
+    return syncing.has(url) ? { marketplace: url, error: 'Syncing…', syncing: true } : { marketplace: url, error: 'marketplace.json is missing — sync this marketplace first' }
+  }
   let parsed: unknown
   try {
     parsed = JSON.parse(raw)

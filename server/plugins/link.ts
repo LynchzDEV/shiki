@@ -29,7 +29,7 @@ export function pickRef(lsRemote: string): string | null {
 
 async function defaultRef(url: string): Promise<string | null> {
   try {
-    return pickRef(await gitTimed(configDir(), GIT_TIMEOUT, ['ls-remote', '--symref', url, 'HEAD', 'refs/tags/*']))
+    return pickRef(await gitTimed(configDir(), GIT_TIMEOUT, ['ls-remote', '--symref', '--', url, 'HEAD', 'refs/tags/*']))
   } catch {
     return null
   }

@@ -1,15 +1,16 @@
-import { afterEach, beforeEach, describe, expect, test } from 'bun:test'
+import { afterEach, beforeEach, describe, expect, spyOn, test } from 'bun:test'
 import { mkdir, mkdtemp, readdir, readFile, rename as fsRename, rm, stat, symlink, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
-import { addMarketplace, syncMarketplace, type CatalogPlugin } from '../server/plugins/marketplaces'
+import { addMarketplace, syncMarketplace, type CatalogEntry, type CatalogPlugin } from '../server/plugins/marketplaces'
+import * as jobWorktrees from '../server/job-worktrees'
 
 import { createInstaller } from '../server/plugins/installer'
 import type { RequirementStep } from '../server/plugins/requirements'
 import { catalog } from '../server/plugins/marketplaces'
 import { getSetting, setSetting, settingsView } from '../server/plugins/settings'
-import { configPath } from '../server/secrets'
+import { configPath, writeConfig } from '../server/secrets'
 import { getInstalled, listInstalled, pluginFolder, saveInstalled } from '../server/plugins/store'
 import { marketplaceSlug } from '../server/plugins/repo-url'
 import { commitFixture, createPluginRepo, fileUrl, fixtureSha, isolatedManifest, linkFixture, TRIVIAL_SCREEN, trustedManifest } from './support/plugin-fixtures'
@@ -187,6 +188,13 @@ describe('install failures leave nothing behind', () => {
     expect(result.ok).toBe(false)
     if (!result.ok) expect(result.step).toBe('clone')
     await assertNothingInstalled('fixture-plugin')
+  })
+
+  test('clone: a ref that looks like a git option is looked up as a ref', async () => {
+    const source = await repo('isolated', isolatedManifest(), { 'src/screen.ts': TRIVIAL_SCREEN })
+    const result = await installer().preview({ repo: fileUrl(source), ref: '--orphan=loose' })
+    expect(result.ok).toBe(false)
+    if (!result.ok) expect(result.step).toBe('clone')
   })
 
   test('manifest: mc-plugin.json is missing', async () => {
@@ -650,25 +658,69 @@ describe('marketplaces', () => {
     expect((await catalog()).map(entry => 'name' in entry && entry.name)).toEqual(['One', 'Two'])
   })
 
-  test('a marketplace with no local copy is synced once on its own when listed', async () => {
+  const MISSING = 'marketplace.json is missing — sync this marketplace first'
+  async function listedOnceSynced(): Promise<CatalogEntry[]> {
+    for (let i = 0; i < 200; i++) {
+      const entries = await catalog()
+      if (!entries.some(entry => 'syncing' in entry)) return entries
+      await Bun.sleep(20)
+    }
+    throw new Error('The first sync never finished')
+  }
+
+  test('a marketplace with no local copy shows as syncing at once and lists once its first sync lands', async () => {
     const source = await createPluginRepo(join(fixtureRoot, 'lost-market'), { name: 'Lost', plugins: [] }, { manifestName: 'marketplace.json' })
     const url = fileUrl(source)
     expect((await addMarketplace(url)).ok).toBe(true)
     await rm(join(configDir, 'marketplaces', marketplaceSlug(url)), { recursive: true, force: true })
-    expect((await catalog())[0]).toMatchObject({ marketplace: url, name: 'Lost' })
+    expect(await catalog()).toEqual([{ marketplace: url, error: 'Syncing…', syncing: true }])
+    expect((await listedOnceSynced())[0]).toMatchObject({ marketplace: url, name: 'Lost' })
   })
 
   test('a marketplace whose sync fails keeps its error, and a second listing does not sync again', async () => {
     const source = await createPluginRepo(join(fixtureRoot, 'gone-market'), { name: 'Gone', plugins: [] }, { manifestName: 'marketplace.json' })
     const url = fileUrl(source)
     expect((await addMarketplace(url)).ok).toBe(true)
-    const checkout = join(configDir, 'marketplaces', marketplaceSlug(url))
-    await rm(join(checkout, 'marketplace.json'))
+    await rm(join(configDir, 'marketplaces', marketplaceSlug(url), 'marketplace.json'))
     await fsRename(source, `${source}-moved`)
-    const missing = { marketplace: url, error: 'marketplace.json is missing — sync this marketplace first' }
-    expect(await catalog()).toEqual([missing])
+    expect(await listedOnceSynced()).toEqual([{ marketplace: url, error: MISSING }])
     await fsRename(`${source}-moved`, source)
-    expect(await catalog()).toEqual([missing])
+    expect(await catalog()).toEqual([{ marketplace: url, error: MISSING }])
+  })
+
+  test('a slow first sync does not hold up the listing', async () => {
+    const source = await createPluginRepo(join(fixtureRoot, 'slow-market'), { name: 'Slow', plugins: [] }, { manifestName: 'marketplace.json' })
+    const url = fileUrl(source)
+    expect((await addMarketplace(url)).ok).toBe(true)
+    await rm(join(configDir, 'marketplaces', marketplaceSlug(url)), { recursive: true, force: true })
+    const git = jobWorktrees.gitTimed
+    const slow = spyOn(jobWorktrees, 'gitTimed').mockImplementation(async (cwd, timeoutMs, args, env) => {
+      if (args[0] === 'clone') await Bun.sleep(1500)
+      return git(cwd, timeoutMs, args, env)
+    })
+    try {
+      const started = performance.now()
+      expect(await catalog()).toEqual([{ marketplace: url, error: 'Syncing…', syncing: true }])
+      expect(performance.now() - started).toBeLessThan(500)
+      expect((await listedOnceSynced())[0]).toMatchObject({ name: 'Slow' })
+    } finally { slow.mockRestore() }
+  })
+
+  test('a marketplace link that is not allowed is listed with its error and never synced', async () => {
+    const plain = await createPluginRepo(join(fixtureRoot, 'plain-market'), { name: 'Plain', plugins: [] }, { manifestName: 'marketplace.json' })
+    await createPluginRepo(join(configDir, '-dash-market'), { name: 'Dash', plugins: [] }, { manifestName: 'marketplace.json' })
+    await writeConfig({ marketplaces: [{ url: plain }, { url: '-dash-market' }] })
+    const git = spyOn(jobWorktrees, 'gitTimed')
+    try {
+      expect(await catalog()).toEqual([{ marketplace: plain, error: MISSING }, { marketplace: '-dash-market', error: MISSING }])
+      expect(git).not.toHaveBeenCalled()
+    } finally { git.mockRestore() }
+  })
+
+  test('a marketplace link starting with a dash is cloned as a repository, never read as a git option', async () => {
+    await createPluginRepo(join(configDir, '-dash-market'), { name: 'Dash', plugins: [] }, { manifestName: 'marketplace.json' })
+    await syncMarketplace('-dash-market')
+    expect(await pathExists(join(configDir, 'marketplaces', marketplaceSlug('-dash-market'), 'marketplace.json'))).toBe(true)
   })
 
   test('an unreachable marketplace is refused', async () => {

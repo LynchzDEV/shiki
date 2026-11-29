@@ -536,7 +536,8 @@ Installed plugins: id, version, runtime, state and name.
 .TP
 .B shiki plugin catalog \fR[\fB\-\-refresh\fR]
 Plugins your marketplaces offer, and any marketplace that failed to load.
-A marketplace with no local copy is fetched once on its own per server start.
+A marketplace with no local copy is fetched once on its own per server start,
+in the background; it lists as Syncing… until that finishes.
 .B \-\-refresh
 fetches every marketplace first, which also retries one that failed to load.
 .TP
