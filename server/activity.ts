@@ -1,6 +1,10 @@
+import { showHiddenChars } from './hidden-chars'
 import { isLogEvent } from './log-events'
 
-export type ActivityKind = 'tool' | 'text' | 'thinking' | 'result' | 'error' | 'permission'
+export type ActivityKind = 'tool' | 'text' | 'thinking' | 'result' | 'error' | 'permission' | 'approval'
+
+export type ApprovalState = 'pending' | 'posted' | 'skipped' | 'failed' | 'unknown' | 'expired' | 'test'
+export type ApprovalDetail = { approvalId: string; app: string; title: string; target: string; text: string; editable: boolean; editFields: string[]; fields: Record<string, string>; hasHidden: Record<string, true>; approver: string | null; test: boolean; state: ApprovalState; error?: string }
 
 export type PermissionState = 'pending' | 'allow_once' | 'allow_always' | 'deny' | 'cancelled'
 
@@ -22,6 +26,7 @@ export type ActivityEvent = {
   plan?: string | null
   suppressAlways?: boolean
   state?: PermissionState
+  approval?: ApprovalDetail
 }
 
 export const DEFAULT_ACTIVITY_MAX = 50
@@ -245,6 +250,30 @@ export function permissionRequestEvent(raw: Record<string, unknown>): ActivityEv
   }
 }
 
+const APPROVAL_STATES: ApprovalState[] = ['posted', 'skipped', 'failed', 'unknown', 'expired', 'test']
+const stringMap = (value: unknown): Record<string, string> => isRecord(value) ? Object.fromEntries(Object.entries(value).filter((entry): entry is [string, string] => typeof entry[1] === 'string')) : {}
+
+export function approvalEvent(raw: Record<string, unknown>): ActivityEvent | null {
+  const approvalId = asString(raw.approvalId)
+  if (approvalId === '') return null
+  const title = asString(raw.title)
+  const hasHidden = Object.fromEntries(Object.keys(isRecord(raw.hasHidden) ? raw.hasHidden : {}).map(key => [key, true as const]))
+  const approval: ApprovalDetail = { approvalId, app: asString(raw.app), title, target: asString(raw.target), text: asString(raw.text), editable: raw.editable === true, editFields: Array.isArray(raw.editFields) ? raw.editFields.filter((field): field is string => typeof field === 'string') : [], fields: stringMap(raw.fields), hasHidden, approver: typeof raw.approver === 'string' ? raw.approver : null, test: raw.test === true, state: 'pending' }
+  return { kind: 'approval', title: showHiddenChars(title), detail: showHiddenChars(approval.text), approval }
+}
+
+export function resolveApprovalEvent(events: ActivityEvent[], raw: Record<string, unknown>): void {
+  const approvalId = asString(raw.approvalId)
+  const state = asString(raw.state) as ApprovalState
+  if (approvalId === '' || !APPROVAL_STATES.includes(state)) return
+  const index = events.findLastIndex(event => event.approval?.approvalId === approvalId)
+  if (index < 0) return
+  const before = events[index]!.approval!
+  const fields = isRecord(raw.fields) ? stringMap(raw.fields) : before.fields
+  const text = typeof raw.text === 'string' ? raw.text : before.text
+  events[index] = { ...events[index]!, detail: showHiddenChars(text), approval: { ...before, state, text, fields, ...(typeof raw.error === 'string' ? { error: raw.error } : {}) } }
+}
+
 export function resolvePermissionEvent(events: ActivityEvent[], raw: Record<string, unknown>): void {
   const requestId = asString(raw.requestId)
   const decision = asString(raw.decision) as PermissionState
@@ -346,6 +375,15 @@ function parseStream(logText: string, max: number, limits: Limits): ActivityEven
     }
     if (isLogEvent(asString(parsed.type), 'permission_resolved')) {
       resolvePermissionEvent(events, parsed)
+      continue
+    }
+    if (isLogEvent(asString(parsed.type), 'app_approval')) {
+      const approval = approvalEvent(parsed)
+      if (approval !== null) events.push(withTs(approval, readTimestamp(parsed)))
+      continue
+    }
+    if (isLogEvent(asString(parsed.type), 'app_approval_done')) {
+      resolveApprovalEvent(events, parsed)
       continue
     }
     if (limits.full && asString(parsed.type) === 'assistant') pending = NO_PENDING

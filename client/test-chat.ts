@@ -1,3 +1,4 @@
+import { approvalCard } from './approval-card'
 import { ROLE_NAMES, listed, plural, withSlash } from './bot-fields'
 import { icon, spirit, tag, type BotLook } from './bot-picker'
 import { turnStatus, turnsFrom, waitsForOk, WAITING_FOR_OK, type PermissionView, type ThreadMessage, type Turn, type TurnJob } from './chat-view'
@@ -262,6 +263,7 @@ export function createTestChat(host: HTMLElement): TestChat {
       ...events(turn.cards).map(eventElement),
       ...turn.cards.filter(card => card.blocked !== null).map(blockedCard),
       ...turn.permissions.filter(permission => permission.state === 'pending').map(permission => permissionCard(turn.id, permission)),
+      ...turn.approvals.map(approval => approvalCard(approval, { viewerId: approval.approver, readOnlyBy: null, onAnswered: () => void refresh() })),
       ...(failed ? [errorCard(`Couldn’t reach ${view!.engineName}`, turn.error, () => void sendMessage(turn.prompt))] : []),
       ...text.split(/\n{2,}/).filter(paragraph => paragraph.trim() !== '').map(paragraph => tag('p', 'tc-text', paragraph)),
     ]
@@ -286,7 +288,7 @@ export function createTestChat(host: HTMLElement): TestChat {
 
   function paintTurns(force = false): void {
     if (view === null) return
-    const key = JSON.stringify([view.look, view.name, view.starters, view.engineName, turns, failedSend, root, running ? Math.floor(Date.now() / 1000) : 0])
+    const key = JSON.stringify([view.look, view.name, view.starters, view.engineName, turns, failedSend, root, running && !turns.some(waitsForOk) ? Math.floor(Date.now() / 1000) : 0])
     if (!force && key === turnsKey) return
     turnsKey = key
     const stick = list.scrollHeight - list.scrollTop - list.clientHeight < 40

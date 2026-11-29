@@ -33,7 +33,7 @@ const APPS: BridgeApps = {
 }
 const FIELDS = { channel: 'sales', text: 'hi' }
 const MAY_HAVE_POSTED = 'It may have been posted. Check before posting again.'
-const APPROVAL = { approval: { id: 'ap-1', app: 'slack', title: 'Post to #sales in Slack', target: '#sales', text: 'hi', editable: true, editFields: ['text'], fields: FIELDS, hasHidden: {} } }
+const APPROVAL = { approval: { id: 'ap-1', app: 'slack', title: 'Post to #sales in Slack', target: '#sales', text: 'hi', editable: true, editFields: ['text'], fields: FIELDS, hasHidden: {}, approver: 'u-2' } }
 
 type Seen = { method: string; url: string; auth: string | null; key: string | null; body: unknown }
 
@@ -79,7 +79,7 @@ describe('appsCall', () => {
     const fake = fakeDeps([json(APPROVAL, 202), json({ state: 'pending', text: 'hi' }), json({ state: 'pending', text: 'hi' }), json({ state: 'posted', text: 'hi there', fields: { channel: 'sales', text: 'hi there' }, result: 'Posted to #sales in Slack: https://x' })])
     expect(await post(fake.deps)).toEqual({ text: 'Posted to #sales in Slack: https://x', isError: false })
     expect(fake.lines).toEqual([
-      { type: 'skd_app_approval', skd: true, approvalId: 'ap-1', app: 'slack', title: 'Post to #sales in Slack', target: '#sales', text: 'hi', editable: true, editFields: ['text'], fields: FIELDS, hasHidden: {}, test: false },
+      { type: 'skd_app_approval', skd: true, approvalId: 'ap-1', app: 'slack', title: 'Post to #sales in Slack', target: '#sales', text: 'hi', editable: true, editFields: ['text'], fields: FIELDS, hasHidden: {}, approver: 'u-2', test: false },
       { type: 'skd_app_approval_done', skd: true, approvalId: 'ap-1', state: 'posted', text: 'hi there', fields: { channel: 'sales', text: 'hi there' } },
     ])
     expect(fake.waits).toEqual([1500, 1500, 1500])
@@ -95,7 +95,7 @@ describe('appsCall', () => {
   ])('a %s answer gives the C20 tool result', async (_state, answer, result) => {
     const fake = fakeDeps([json(APPROVAL, 202), json(answer)])
     expect(await post(fake.deps)).toEqual(result)
-    expect(fake.lines.at(-1)).toMatchObject({ type: 'skd_app_approval_done', state: answer.state })
+    expect(fake.lines.at(-1)).toMatchObject({ type: 'skd_app_approval_done', state: answer.state, ...('error' in answer ? { error: answer.error } : {}) })
   })
 
   test('a 404 while waiting means Shikidan restarted', async () => {

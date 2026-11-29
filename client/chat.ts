@@ -4,7 +4,7 @@ import { PHONE_QUERY, copyButton, enterIntent, errorText, getJson, openChatHome,
 import { type LaunchProvider } from './shell-launch'
 import { POWER, botCardParts, readFeed, type BotAsk, type BotLook, type BotsFeed } from './bot-picker'
 import { createOutcomeStrip } from './outcome-strip'
-import { BOT_GONE, SHIKIDAN_BOT_ID, chatBot, foldLine, toolFold, turnStatus, type ChatBot, chatModeChoice, chatSignal, costText, filterSlashCommands, headStatus, historyAction, historyDay, historyLabel, historyOpen, mentionMarks, mentionToken, parseAgentReport, runningLabel, slashQuery, teamRows, titleFrom, turnTime, turnsFrom, type AgentJob, type ChatCommand, type HistoryItem, type PermissionView, type TeamRow, type ThreadMessage, type Turn, type TurnJob } from './chat-view'
+import { BOT_GONE, SHIKIDAN_BOT_ID, chatBot, foldLine, toolFold, turnStatus, type ChatBot, chatModeChoice, chatSignal, costText, filterSlashCommands, headStatus, historyAction, historyDay, historyLabel, historyOpen, mentionMarks, mentionToken, parseAgentReport, runningLabel, WAITING_FOR_OK, slashQuery, teamRows, titleFrom, turnTime, turnsFrom, type AgentJob, type ChatCommand, type HistoryItem, type PermissionView, type TeamRow, type ThreadMessage, type Turn, type TurnJob } from './chat-view'
 import { ansiHtml, capOutput, type ToolCard, type ToolCardKind } from './tool-cards'
 import { collectRowStates, rowScrollOf, setRowScroll, trackRowScroll, type RowState } from './tool-row-scroll'
 import { createLiveFeed, steadyLiveText, type LiveFeed } from './live-text'
@@ -12,6 +12,7 @@ import { isBadApple, playBadApple } from './badapple'
 import { askCardBot, askGroups, runningAsk, type AskTurnView } from './ask-groups'
 import { askCard, askerRow, type AskCardActions } from './bot-asks'
 import { isAdmin } from './viewer'
+import { approvalCard, mayAnswer, type ApprovalDeps } from './approval-card'
 import { firstName } from './names'
 import { UNKNOWN_PERSON, me, people, seesEveryone, type Me, type Person } from './people'
 import { shownDropName } from '../server/drop-name'
@@ -99,6 +100,10 @@ const shownBot = (): ChatBot | null => {
 }
 const askThread = (): { by: { id: string; name: string }; in: { id: string; title: string } } | null => (askedBy === null || askedIn === null ? null : { by: askedBy, in: askedIn })
 const chatOwner = (): string | null => rootOwner ?? botChats.find(chat => chat.id === root)?.owner ?? null
+const APP_TOOL_PREFIX = 'mcp__shiki_apps__'
+const approvalViewer = (): Pick<ApprovalDeps, 'viewerId' | 'readOnlyBy'> => ({ viewerId: viewer.userId, readOnlyBy: othersChat()?.name ?? null })
+const awaitsMyOk = (turn: Turn): boolean => turn.running && turn.approvals.some(approval => approval.state === 'pending' && mayAnswer(approval, approvalViewer()))
+const liveLabel = (turn: Turn, now: number): string => awaitsMyOk(turn) ? WAITING_FOR_OK : runningLabel(turn, now, askingName(turn))
 const othersChat = (): Person | null => {
   if (shownGroup() !== null) return null
   const owner = chatOwner()
@@ -238,7 +243,8 @@ function paintBotHead(): void {
   clearGroupHead()
   const bot = shownBot()
   const live = shownTurns.some(turn => turn.running)
-  const heading = headStatus(shownTurns, Date.now(), askingName([...shownTurns].reverse().find(turn => turn.running)), asks.some(ask => ask.status === 'running' && ask.permissions.some(permission => permission.state === 'pending') && shownTurns.some(turn => turn.running && turn.id === ask.askedIn)))
+  const answering = approvalViewer()
+  const heading = headStatus(shownTurns.map(turn => ({ ...turn, approvals: turn.approvals.filter(approval => mayAnswer(approval, answering)) })), Date.now(), askingName([...shownTurns].reverse().find(turn => turn.running)), asks.some(ask => ask.status === 'running' && ask.permissions.some(permission => permission.state === 'pending') && shownTurns.some(turn => turn.running && turn.id === ask.askedIn)))
   const asked = askThread()
   const status = bot?.unavailable ? 'No longer available' : asked !== null ? `Asked by ${asked.by.name} in “${asked.in.title}”` : heading.text
   const owner = chatOwner()
@@ -942,7 +948,7 @@ function permissionCard(turnId: string, permission: PermissionView, cwd: string 
   footer.append(reason)
   const answers = owner === null && waitingFor === null
   if (answers) footer.append(permissionButton(turnId, permission, 'Deny', 'text-button', 'deny'), permissionButton(turnId, permission, 'Allow once', 'pill', 'allow_once'))
-  if (answers && !permission.suppressAlways) footer.append(permissionButton(turnId, permission, 'Always allow in this chat', 'pill chat-primary', 'allow_always'))
+  if (answers && !permission.suppressAlways && !permission.toolName.startsWith(APP_TOOL_PREFIX)) footer.append(permissionButton(turnId, permission, 'Always allow in this chat', 'pill chat-primary', 'allow_always'))
   card.append(footer)
   return card
 }
@@ -1063,8 +1069,9 @@ function turnErrorNode(turn: Turn): HTMLElement {
 function activityNode(turn: Turn): HTMLElement {
   const line = document.createElement('p')
   line.className = 'activity-line'
-  line.dataset.running = String(turn.running)
-  line.textContent = turnStatus(turn, Date.now(), askingName(turn))
+  line.dataset.running = String(turn.running && !awaitsMyOk(turn))
+  line.toggleAttribute('data-waiting', awaitsMyOk(turn))
+  line.textContent = awaitsMyOk(turn) ? WAITING_FOR_OK : turnStatus(turn, Date.now(), askingName(turn))
   if (turn.failed) {
     const pill = document.createElement('span'); pill.className = 'outcome-pill'; pill.dataset.tone = 'failed'; pill.textContent = 'Failed'
     line.append(pill)
@@ -1112,7 +1119,7 @@ function growText(md: Element, text: string): void {
 }
 
 function patchReply(reply: HTMLElement, turn: Turn): boolean {
-  if (turn.running) reply.querySelector('.activity-line')!.textContent = runningLabel(turn, Date.now(), askingName(turn))
+  if (turn.running) reply.querySelector('.activity-line')!.textContent = liveLabel(turn, Date.now())
   const tick = reply.querySelector<HTMLElement>('.step-tick')
   const step = turn.steps.at(-1)
   if (tick && step) fadeStep(tick, step)
@@ -1129,7 +1136,7 @@ function tickRunning(): void {
   for (const turn of shownTurns) {
     if (!turn.running) continue
     const line = messages.querySelector(`[data-turn="${CSS.escape(turn.id)}"][data-part="reply"] .activity-line`)
-    if (line) line.textContent = runningLabel(turn, now, askingName(turn))
+    if (line) line.textContent = liveLabel(turn, now)
   }
 }
 
@@ -1172,6 +1179,7 @@ function assistantRow(turn: Turn, rows: TeamRow[], project: string | null): HTML
   for (const permission of turn.permissions) {
     if (permission.state === 'pending') body.append(permissionCard(turn.id, permission, rootCwd, senderOf(turn.by, shownGroup(), viewer.userId)))
   }
+  for (const approval of turn.approvals) body.append(approvalCard(approval, { ...approvalViewer(), onAnswered: () => void refresh() }))
   if (rows.length) body.append(teamCard(rows, project))
   return row
 }
@@ -1183,7 +1191,7 @@ function askSignature(turn: Turn): unknown[] {
 }
 
 function signature(turn: Turn, rows: TeamRow[], botKey: string): string {
-  return JSON.stringify([botKey, askSignature(turn), askingName(turn), turn.running ? 0 : turn.tools, turn.running, turn.edits.length, turn.failed, turn.stopped, turn.error, turn.permissions.map(permission => [permission.requestId, permission.state]), rows.map(row => [row.id, row.state, row.activity])])
+  return JSON.stringify([botKey, askSignature(turn), askingName(turn), turn.running ? 0 : turn.tools, turn.running, turn.edits.length, turn.failed, turn.stopped, turn.error, turn.permissions.map(permission => [permission.requestId, permission.state]), turn.approvals.map(approval => [approval.approvalId, approval.state, approval.text]), rows.map(row => [row.id, row.state, row.activity])])
 }
 
 function paint(turns: Turn[], project: string | null): void {
@@ -1470,7 +1478,7 @@ function restoreComposer(text: string, images: string[]): void {
 }
 
 function draftTurn(prompt: string, images: string[]): Turn {
-  return { id: 'pending', source: 'user', prompt, text: '', tools: 0, edits: [], steps: [], cards: [], permissions: [], images, thinking: false, started: Date.now(), ended: null, running: true, failed: false, stopped: false, error: '', errorDetail: '', versionOf: null, branchFrom: null, web: false }
+  return { id: 'pending', source: 'user', prompt, text: '', tools: 0, edits: [], steps: [], cards: [], permissions: [], approvals: [], images, thinking: false, started: Date.now(), ended: null, running: true, failed: false, stopped: false, error: '', errorDetail: '', versionOf: null, branchFrom: null, web: false }
 }
 
 function pendingRow(prompt: string, images: string[]): HTMLElement {

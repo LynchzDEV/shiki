@@ -46,6 +46,7 @@ let bots: Json[] = BOTS
 let saveReply: (sent: Json) => Response = (sent) => Response.json({ bot: { ...sent, id: 'saved', power: 'talk', usable: true, unavailable: null } })
 let testRunning = true
 let testAsks = false
+let testApproval = false
 let hold: Promise<void> | null = null
 let botReply: (() => Response) | null = null
 const sent: Sent[] = []
@@ -111,7 +112,7 @@ beforeAll(async () => {
     if (url === '/api/jobs/test-1/reply') { await hold; return Response.json({ id: 'test-2' }) }
     if (url === '/api/jobs/test-1' && method === 'PATCH') return Response.json({ id: 'test-1' })
     if (url.endsWith('/kill')) return Response.json({ ok: true })
-    if (url === '/api/jobs/test-1/thread') return Response.json({ running: testRunning, messages: [{ role: 'user', kind: 'prompt', jobId: 'test-1', ts: 1, text: 'hello' }, ...(testAsks ? [{ role: 'assistant', kind: 'permission', jobId: 'test-1', requestId: 'r1', toolName: 'WebSearch', title: 'Biz research wants to search the web', description: '', command: null, target: null, plan: null, suppressAlways: false, state: 'pending' }] : []), ...(testRunning ? [] : [{ role: 'assistant', kind: 'text', jobId: 'test-1', text: 'Hi there.' }])] })
+    if (url === '/api/jobs/test-1/thread') return Response.json({ running: testRunning, messages: [{ role: 'user', kind: 'prompt', jobId: 'test-1', ts: 1, text: 'hello' }, ...(testAsks ? [{ role: 'assistant', kind: 'permission', jobId: 'test-1', requestId: 'r1', toolName: 'WebSearch', title: 'Biz research wants to search the web', description: '', command: null, target: null, plan: null, suppressAlways: false, state: 'pending' }] : []), ...(testApproval ? [{ role: 'assistant', kind: 'approval', jobId: 'test-1', approvalId: 'ap-t1', app: 'slack', title: 'Post to #sales in Slack', target: '#sales', text: 'hi', editable: true, editFields: ['text'], fields: { channel: 'sales', text: 'hi' }, hasHidden: {}, approver: 'u-1', test: true, state: 'pending' }] : []), ...(testRunning ? [] : [{ role: 'assistant', kind: 'text', jobId: 'test-1', text: 'Hi there.' }])] })
     if (url === '/api/jobs?chat=test-1') return Response.json({ jobs: [{ id: 'test-1', threadRoot: 'test-1', status: testRunning ? 'running' : 'done', startedAt: 1, endedAt: testRunning ? null : 2 }] })
     if (url === '/api/bots') return Response.json({ bots, recent: [], lastBotId: null, removed: [] })
     if (url.startsWith('/api/bots/') && botReply) return botReply()
@@ -239,6 +240,27 @@ test('editing marks the section unsaved and Discard restores', async () => {
   type(byId<HTMLTextAreaElement>('cfg-instructions'), 'A newer edit.')
   expect(byId('cfg-toast').hidden).toBe(true)
   expect(sent).toEqual([])
+})
+
+test('a test chat waiting on an approval card leaves an open edit alone between polls', async () => {
+  testApproval = true
+  await open({ id: 'biz-preset' })
+  const chat = byId('test-chat')
+  type(byId<HTMLTextAreaElement>('tc-input'), 'hello')
+  chat.querySelector<HTMLFormElement>('.tc-composer')!.requestSubmit()
+  await flush()
+  expect(chat.querySelector('.tc-status')?.textContent).toBe('Waiting for your OK')
+  const reply = chat.querySelector('.tc-bot')
+  ;[...chat.querySelectorAll<HTMLButtonElement>('.approve-actions button')].find(entry => entry.textContent === 'Edit')!.click()
+  const area = chat.querySelector<HTMLTextAreaElement>('.approve textarea')!
+  expect(doc.activeElement).toBe(area)
+  await new Promise(resolve => setTimeout(resolve, 1800))
+  await flush()
+  expect(chat.querySelector('.tc-bot')).toBe(reply)
+  expect(doc.activeElement).toBe(area)
+  testApproval = false
+  chat.querySelector<HTMLButtonElement>('.tc-restart')!.click()
+  await flush()
 })
 
 test('Test chat turn status reads Waiting for your OK while a permission request is pending, then goes back to Thinking', async () => {

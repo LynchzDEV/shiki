@@ -84,7 +84,7 @@ export function appsRoutes(deps: AppsDeps) {
       key: attentionKey.approval(turn.id, approval.id), kind: 'approval', title: `${await botNameOf(turn)} wants to: ${title}`, detail: approval.text,
       command: `shiki apps approve ${approval.id}`, chatId: root.id, jobId: turn.id, requestId: approval.id, fields: approval.fields,
     })
-    return { approval: { id: approval.id, app, title, target: approval.target, text: approval.text, editable: approval.editFields.length > 0, editFields: approval.editFields, fields: approval.fields, hasHidden: approval.hasHidden } }
+    return { approval: { id: approval.id, app, title, target: approval.target, text: approval.text, editable: approval.editFields.length > 0, editFields: approval.editFields, fields: approval.fields, hasHidden: approval.hasHidden, approver: approval.approver } }
   }
 
   return new Elysia()

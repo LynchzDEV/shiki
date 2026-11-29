@@ -643,7 +643,7 @@ describe('what an approval shows', () => {
     const opened = await team.call('POST', '/api/apps/call', { ...viaBridge(team, chat.id), body: { tool: 'github_create_issue', input: SAMPLES.github_create_issue } })
     expect(opened.status).toBe(202)
     const { approval } = await body(opened)
-    expect(approval).toMatchObject({ fields: { repo: 'kumo-co/site', title: 'Typo on pricing', body: 'Small typo on the pricing page.' }, editFields: ['body', 'title'], text: 'Small typo on the pricing page.' })
+    expect(approval).toMatchObject({ fields: { repo: 'kumo-co/site', title: 'Typo on pricing', body: 'Small typo on the pricing page.' }, editFields: ['body', 'title'], text: 'Small typo on the pricing page.', approver: 'u-1' })
     expect(await body(await team.call('GET', `/api/apps/approvals/${approval.id}`, { bearer }))).toMatchObject({ state: 'pending', fields: approval.fields })
     const repo = await team.call('POST', `/api/apps/approvals/${approval.id}`, { cookie: aiko, body: { decision: 'post', fields: { repo: 'kumo-co/secret' } } })
     expect({ status: repo.status, body: await body(repo) }).toEqual({ status: 400, body: { error: 'repo can’t be edited.' } })

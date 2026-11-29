@@ -1,4 +1,6 @@
 import { afterEach, describe, expect, test } from 'bun:test'
+import { appendFile } from 'node:fs/promises'
+import { join } from 'node:path'
 import { APPS_RULE, appGrantFor, mcpToolName, mcpToolNames, type AppGrant } from '../server/app-grant'
 import { askRules, botRules, groupRules, type BotTurn } from '../server/bot-turn'
 import { permissionTitle } from '../server/chat-bridge-core'
@@ -224,6 +226,9 @@ describe('turns that hold apps', () => {
     expect(held.assistant.length).toBeGreaterThan(0)
     expect(held.assistant.every(message => message.strictPreview === true)).toBe(true)
     expect(team.team.getJob(held.job.id)?.strictPreview).toBe(true)
+    await appendFile(join(team.dir, 'logs', `${held.job.id}.log`), `${JSON.stringify({ type: 'skd_app_approval', skd: true, approvalId: 'ap-1', app: 'slack', title: 'Post to #sales in Slack', target: '#sales', text: 'hi', editable: true, editFields: ['text'], fields: { channel: 'sales', text: 'hi' }, hasHidden: {}, approver: 'u-1', test: false })}\n`)
+    const withCard = await (await team.call('GET', `/api/jobs/${held.job.id}/thread`, { cookie: aiko })).json() as { messages: Array<{ kind: string; approverName?: string; state?: string }> }
+    expect(withCard.messages.filter(message => message.kind === 'approval')).toEqual([expect.objectContaining({ approverName: 'Aiko', state: 'expired', strictPreview: true })])
     await store.save({ ...bot([]), id: 'research', engine: 'claude', ownerId: 'u-1', roles: ['admin'] } as unknown as Bot)
     const reply = await team.call('POST', `/api/jobs/${held.job.id}/reply`, { cookie: aiko, body: { message: 'and now?' } })
     expect(reply.status).toBe(200)

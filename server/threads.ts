@@ -1,4 +1,4 @@
-import { parseThread, type ActivityEvent, type PermissionState } from './activity'
+import { parseThread, type ActivityEvent, type ApprovalDetail, type PermissionState } from './activity'
 import { shownDropName } from './drop-name'
 import type { JobRecord } from './jobs'
 
@@ -32,6 +32,7 @@ export type ThreadMessage =
       undone: boolean
     }
   | { role: 'assistant'; kind: 'permission'; jobId: string } & ThreadMessagePermission
+  | { role: 'assistant'; kind: 'approval'; jobId: string; approverName?: string } & ApprovalDetail
   | { role: 'result'; kind: 'result'; jobId: string; text: string; isError: boolean }
 
 export function hiddenThread(job: Pick<JobRecord, 'ephemeral' | 'askChat'>): boolean {
@@ -102,6 +103,7 @@ export function eventToMessage(event: ActivityEvent, jobId: string): ThreadMessa
       state: event.state ?? 'pending',
     }
   }
+  if (event.kind === 'approval' && event.approval !== undefined) return { role: 'assistant', kind: 'approval', jobId, ...event.approval }
   if (event.kind === 'thinking') return { role: 'assistant', kind: 'thinking', jobId, text: event.detail, ...(event.partial ? { partial: true } : {}) }
   if (event.kind === 'text') return { role: 'assistant', kind: 'text', jobId, text: event.detail, ...(event.partial ? { partial: true } : {}) }
   if (event.kind === 'result') {
@@ -128,6 +130,7 @@ export function jobMessages(job: JobRecord, log: string): ThreadMessage[] {
   if (job.status === 'running') return turn
   return turn.map((message) => {
     if (message.kind === 'permission' && message.state === 'pending') return { ...message, state: 'cancelled' as const }
+    if (message.kind === 'approval' && message.state === 'pending') return { ...message, state: 'expired' as const }
     if (message.kind === 'tool' && message.toolUseId !== '' && (job.undone ?? []).includes(message.toolUseId)) return { ...message, undone: true }
     return message
   })

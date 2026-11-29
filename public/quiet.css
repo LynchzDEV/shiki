@@ -244,6 +244,7 @@ code { font-family: Menlo, monospace; font-size: 11px; }
   .composer-area { width: calc(100% - 72px); padding-bottom: 48px; }
 }
 @media (max-width: 899px) {
+  .approve:not([data-test]) .approve-actions button { min-height: 44px; }
   .toolbar { padding: 14px; gap: 8px; }
   .toolbar nav { gap: 6px; }
   .toolbar .pill { padding: 0 10px; font-size: 12px; gap: 5px; min-height: 36px; }
@@ -739,6 +740,7 @@ body[data-chat-group] #attach-files { display: none; }
 .chat .activity-line { display: flex; align-items: center; margin: 0; font-size: 12.5px; line-height: normal; }
 .chat .msg-meta + .activity-line { margin-top: -8px; }
 .chat .activity-line[data-running="true"] { color: var(--accent); }
+.chat .activity-line[data-waiting] { color: var(--text-soft); }
 .chat .activity-line[data-running="true"]::before { margin-right: 6px; vertical-align: 0; }
 .chat .step-tick { margin: -6px 0 0; }
 .chat .md { font-size: 15.5px; }
@@ -1497,6 +1499,40 @@ body:has(#welcome:not([hidden])) :is(.phone-logo, .sb-strip-logo) { display: non
 .chat-resolved svg { color: var(--muted); }
 .chat-resolved small { padding: 1px 7px; border-radius: 999px; background: var(--green-bg); color: var(--green-ink); }
 
+.approve { display: grid; gap: 10px; padding: 12px 14px; border: 1px solid color-mix(in srgb, var(--tone-sakura) 45%, transparent); border-radius: 14px; corner-shape: var(--corner); background: color-mix(in srgb, var(--tone-sakura) 18%, var(--paper)); }
+.approve-head { display: flex; align-items: center; gap: 9px; font-size: 13px; color: var(--text-strong); }
+.approve-tile { display: grid; place-items: center; flex: none; width: 24px; height: 24px; border-radius: 7px; corner-shape: var(--corner); background: color-mix(in srgb, var(--tone) 50%, var(--paper)); font-size: 11px; font-weight: 600; }
+.approve-title { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.approve-pill { flex: none; padding: 0 7px; border-radius: 6px; corner-shape: var(--corner); background: var(--paper); font-size: 11px; line-height: 18px; white-space: nowrap; }
+.approve-fields { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 4px 12px; margin: 0; font-size: 12px; }
+.approve-fields dt { color: var(--muted); }
+.approve-fields dd { margin: 0; color: var(--text); overflow-wrap: anywhere; }
+.approve-box { padding: 10px 12px; border-radius: 10px; corner-shape: var(--corner); background: var(--paper); font-size: 13px; line-height: 1.55; color: var(--text); white-space: pre-wrap; overflow-wrap: anywhere; }
+.approve-edit { width: 100%; padding: 0; border: 0; background: transparent; font: inherit; line-height: inherit; color: inherit; }
+textarea.approve-edit { min-height: 96px; resize: vertical; outline: none; }
+.approve-fields input.approve-edit { padding: 4px 8px; border-radius: var(--r-sm); background: var(--paper); box-shadow: var(--inset); }
+.approve-hidden, .approve-note { font-size: 12px; color: var(--muted); }
+.approve-fields .approve-hidden { display: block; }
+.approve-note:empty { display: none; }
+.approve-note[data-tone="danger"] { color: var(--danger); }
+.approve-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.approve-actions button { display: inline-flex; align-items: center; min-height: 30px; padding: 0 12px; border: 0; border-radius: 9px; corner-shape: var(--corner); background: transparent; font-size: 12.5px; color: var(--text-soft); }
+.approve-actions .approve-post { padding: 0 14px; background: var(--accent); box-shadow: var(--raised); font-weight: 500; color: var(--paper); }
+.approve-actions .approve-raised { background: var(--paper); box-shadow: var(--raised); color: var(--text); }
+.approve-actions button:disabled { opacity: .5; }
+.approve-test { margin-left: auto; font-size: 10.5px; color: var(--muted); }
+.approve[data-test] { gap: 8px; padding: 10px 12px; border-radius: 12px; }
+.approve[data-test] .approve-head { gap: 8px; font-size: 12px; }
+.approve[data-test] .approve-tile { width: 20px; height: 20px; border-radius: 6px; font-size: 10px; }
+.approve[data-test] .approve-pill { font-size: 10.5px; }
+.approve[data-test] .approve-box { padding: 8px 10px; border-radius: 8px; font-size: 12px; line-height: 1.5; }
+.approve[data-test] .approve-actions { gap: 6px; }
+.approve[data-test] .approve-actions button { min-height: 0; padding: 5px 10px; border-radius: 8px; background: transparent; box-shadow: none; font-size: 12px; color: var(--text-soft); }
+.approve[data-test] .approve-actions .approve-post { padding: 5px 12px; background: color-mix(in srgb, var(--accent) 12%, var(--paper)); box-shadow: var(--raised); font-weight: 500; color: var(--accent); }
+.approve:is([data-state="posted"], [data-state="skipped"], [data-state="expired"], [data-state="test"], [data-state="failed"], [data-state="unknown"]) { display: flex; flex-wrap: wrap; gap: 4px 6px; padding: 8px 12px; border-color: var(--line); background: color-mix(in srgb, var(--tone-sakura) 7%, var(--paper)); font-size: 12.5px; color: var(--muted); }
+.approve-done-title { color: var(--text-soft); }
+.approve-done::before { content: '·'; margin-right: 6px; }
+.approve:is([data-state="failed"], [data-state="unknown"]) .approve-done { color: var(--danger); }
 .chat-perm { display: grid; gap: 10px; padding: 14px 16px; border-radius: var(--r-md); corner-shape: var(--corner); background: var(--paper); box-shadow: var(--raised); }
 .chat-perm-head { display: flex; align-items: center; gap: 10px; }
 .chat-perm-head strong { flex: 1; font-size: 14px; color: var(--text-strong); }

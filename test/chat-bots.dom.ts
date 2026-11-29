@@ -45,6 +45,12 @@ const blockedTool = (jobId: string) => ({ role: 'assistant', kind: 'tool', jobId
 threads['c-fold'] = [prompt('c-fold', 'Read my notes.'), ...[1, 2, 3, 4, 5].map(index => ranTool('c-fold', index)), blockedTool('c-fold'), { role: 'assistant', kind: 'text', jobId: 'c-fold', text: 'Read them all.' }]
 roots['c-wait'] = { ...root('c-wait', 'grill'), status: 'running', endedAt: null }
 threads['c-wait'] = [prompt('c-wait', 'Search the web for rival pricing.'), { role: 'assistant', kind: 'permission', jobId: 'c-wait', requestId: 'r1', toolName: 'WebSearch', title: 'Biz grill bot wants to search the web', description: '', command: null, target: null, plan: null, suppressAlways: false, state: 'pending' }]
+roots['c-app-perm'] = { ...root('c-app-perm', 'grill'), status: 'running', endedAt: null }
+threads['c-app-perm'] = [prompt('c-app-perm', 'Find the Q3 deck.'), { role: 'assistant', kind: 'permission', jobId: 'c-app-perm', requestId: 'r2', toolName: 'mcp__shiki_apps__drive_search', title: 'Biz grill bot wants to search Drive', description: '', command: null, target: null, plan: null, suppressAlways: false, state: 'pending' }]
+roots['c-approve'] = { ...root('c-approve', 'grill'), status: 'running', endedAt: null }
+threads['c-approve'] = [prompt('c-approve', 'Post the summary to #sales.'), { role: 'assistant', kind: 'approval', jobId: 'c-approve', approvalId: 'ap-1', app: 'slack', title: 'Post to #sales in Slack', target: '#sales', text: 'Acme is at 38 seats (+6)…', editable: true, editFields: ['text'], fields: { channel: 'sales', text: 'Acme is at 38 seats (+6)…' }, hasHidden: {}, approver: null, test: false, state: 'pending', strictPreview: true }]
+roots['c-approve-other'] = { ...root('c-approve-other', 'grill'), status: 'running', endedAt: null }
+threads['c-approve-other'] = [prompt('c-approve-other', 'Post it.'), { ...(threads['c-approve']![1] as Record<string, unknown>), jobId: 'c-approve-other', approvalId: 'ap-2', approver: 'u-9', approverName: 'Ken' }]
 threads['c-three'] = [prompt('c-three', 'Read three notes.'), ...[1, 2, 3].map(index => ranTool('c-three', index)), blockedTool('c-three'), { role: 'assistant', kind: 'text', jobId: 'c-three', text: 'Done.' }]
 const chatItem = (id: string, title: string, botId: string, updatedAt: number) => ({ kind: 'chat', id, title, updatedAt, project: null, bot: botId, running: false, agents: [] })
 const historyItems = [chatItem('c-grill', 'Pricing page objections', 'grill', Date.now() - 60_000), chatItem('c-grill-2', 'Grill the Q3 pitch', 'grill', Date.now() - 3_600_000), chatItem('c-old', 'Old chat', 'shikidan', Date.now() - 7_200_000), chatItem('c-churn', 'Churn reasons', 'churn', Date.now() - 9_000_000)]
@@ -81,6 +87,7 @@ beforeAll(async () => {
     if (method !== 'GET') {
       requests.push({ url, method, body: JSON.parse(String(init?.body ?? '{}')) as Record<string, unknown> })
       if (url === '/api/jobs/c-flip/reply') return Response.json({ error: GONE }, { status: 409 })
+      if (url.startsWith('/api/apps/approvals/')) return Response.json({ state: 'posted' })
       return Response.json({ ok: true, id: 'turn-2' })
     }
     if (url === '/api/bots') return Response.json(feed)
@@ -386,6 +393,34 @@ test('a pending permission makes the header wait for your OK in the soft tone', 
   await openChat('c-wait')
   expect(byId('chat-head-status').textContent).toBe('Waiting for your OK')
   expect(byId('chat-head-status').dataset.tone).toBe('waiting')
+})
+
+test('a connector tool’s permission card has no Always allow', async () => {
+  await openChat('c-app-perm')
+  expect([...doc.querySelectorAll<HTMLButtonElement>('.chat-perm-actions button')].map(entry => entry.textContent)).toEqual(['Deny', 'Allow once'])
+  await openChat('c-wait')
+  expect([...doc.querySelectorAll<HTMLButtonElement>('.chat-perm-actions button')].map(entry => entry.textContent)).toContain('Always allow in this chat')
+})
+
+test('a pending approval shows the pink card and makes the header wait for your OK', async () => {
+  await openChat('c-approve')
+  expect(byId('chat-head-status').textContent).toBe('Waiting for your OK')
+  expect(doc.querySelector('#messages [data-part="reply"] .activity-line')?.textContent).toBe('Waiting for your OK')
+  const card = doc.querySelector<HTMLElement>('#messages .approve')!
+  expect(card.querySelector('.approve-title')?.textContent).toBe('Post to #sales in Slack')
+  requests.length = 0
+  card.querySelector<HTMLButtonElement>('.approve-post')!.click()
+  await flush()
+  expect(requests).toEqual([{ url: '/api/apps/approvals/ap-1', method: 'POST', body: { decision: 'post' } }])
+  expect(doc.querySelector('#messages .approve .approve-done')?.textContent).toBe('Posted.')
+})
+
+test('an approval someone else answers is read-only and doesn’t make the header wait', async () => {
+  await openChat('c-approve-other')
+  expect(byId('chat-head-status').textContent).not.toBe('Waiting for your OK')
+  expect(doc.querySelector('#messages .approve .approve-actions')).toBeNull()
+  expect(doc.querySelector('#messages [data-part="reply"] .activity-line')?.textContent).not.toBe('Waiting for your OK')
+  expect(doc.querySelector('#messages .approve .approve-note')?.textContent).toBe('Waiting for Ken')
 })
 
 test('moving from one row menu to another keeps the deferred repaint waiting', async () => {
