@@ -352,6 +352,9 @@ export function createWorkflowRunner(deps: { manager: JobManager; resolver: Engi
   async function block(run: WorkflowRun, error: string): Promise<void> {
     await finish(run, 'blocked', error)
   }
+  function blockOrLog(run: WorkflowRun, error: unknown): Promise<void> {
+    return block(run, String(error)).catch(failure => console.error(`Run ${run.id} could not be blocked: ${failure instanceof Error ? failure.message : String(failure)}`))
+  }
   function workspaceBusy(cwd: string, except?: string): boolean {
     return [...runs.values()].some(run => run.id !== except && run.cwd === cwd && LIVE_STATUSES.has(run.status)) || deps.manager.listJobs().some(job => job.cwd === cwd && job.status === 'running' && job.purpose !== 'chat' && job.workflowRunId !== except)
   }
@@ -611,7 +614,7 @@ export function createWorkflowRunner(deps: { manager: JobManager; resolver: Engi
   }
   function settleIfFinished(run: WorkflowRun, id: string): void {
     const job = deps.manager.getJob(id)
-    if (job && job.status !== 'running') queueMicrotask(() => { void onJobSettled(job).catch(error => block(run, String(error))) })
+    if (job && job.status !== 'running') queueMicrotask(() => { void onJobSettled(job).catch(error => blockOrLog(run, error)) })
   }
   async function nudge(run: WorkflowRun, attempt: WorkflowAttempt, token: WorkflowToken, record: JobRecord, sessionId: string): Promise<Checking | null> {
     attempt.nudgedFrom = record.id
@@ -1341,7 +1344,8 @@ export function createWorkflowRunner(deps: { manager: JobManager; resolver: Engi
       await advance(run)
       return structuredClone(run)
     })
-    for (const job of heldJobs(mustGet(id))) void onJobSettled(job).catch(error => block(mustGet(id), String(error)))
+    const run = mustGet(id)
+    for (const job of heldJobs(run)) void onJobSettled(job).catch(error => blockOrLog(run, error))
     return resumed
   }
   async function dismiss(id: string): Promise<WorkflowRun> {

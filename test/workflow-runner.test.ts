@@ -5,6 +5,7 @@ import { join } from 'node:path'
 import { createJobManager, type JobManager } from '../server/jobs'
 import type { EngineResolver } from '../server/jobs-engine-iface'
 import { createWorkflowStore, defaultWorkflow, draftRevision, type Workflow } from '../server/workflows'
+import * as workflows from '../server/workflows'
 import { changeSize, checkTail, covers, createWorkflowRunner, lineage, recheckNotes, RunActionError, type ResolvedAgent, type WorkflowAttempt, type WorkflowRun, type WorkflowRunner } from '../server/workflow-runner'
 import * as worktrees from '../server/job-worktrees'
 import { initScratchGitRepo } from './support/scratch-git-repo'
@@ -1018,6 +1019,36 @@ test('a run paused between steps survives a restart still paused', async () => {
   expect(runner.get(started.id)!.status).toBe('paused')
   await runner.resume(started.id)
   expect((await finished(started.id)).status).toBe('done')
+})
+
+test('a held job settled on resume whose blocked run cannot be saved logs one line instead of an unhandled rejection', async () => {
+  manager = createJobManager()
+  runner = createWorkflowRunner({ manager, resolver: () => ({ cmd: '/bin/sh', args: ['-c', `sleep 0.3; echo '${report()}'`], env: {} }), store: createWorkflowStore(dir), base: dir, requireApproval: async () => false })
+  const run = await runner.start({ cwd: repo, request: 'Implement', label: 'held', graph: withoutSession() }, { startedByUser: true })
+  const jobId = (await until(run.id, current => current.attempts[0]?.status === 'running' && !!current.attempts[0]?.jobId)).attempts[0]!.jobId!
+  await runner.pause(run.id)
+  for (let i = 0; i < 200 && manager.getJob(jobId)?.status === 'running'; i++) await Bun.sleep(20)
+  const save = workflows.atomicJson
+  const saves = spyOn(workflows, 'atomicJson').mockImplementation(async (path, value) => {
+    const saving = value as WorkflowRun
+    if (saving.status === 'blocked' || saving.attempts?.[0]?.status === 'settled') throw new Error('disk full')
+    return save(path, value)
+  })
+  const logged = spyOn(console, 'error').mockImplementation(() => undefined)
+  const unhandled: unknown[] = []
+  const onUnhandled = (reason: unknown) => { unhandled.push(reason) }
+  process.on('unhandledRejection', onUnhandled)
+  try {
+    await runner.resume(run.id)
+    const lines = () => logged.mock.calls.filter(call => String(call[0]).includes(run.id))
+    for (let i = 0; i < 200 && !lines().length; i++) await Bun.sleep(20)
+    expect(lines()).toEqual([[`Run ${run.id} could not be blocked: disk full`]])
+    expect(unhandled).toEqual([])
+  } finally {
+    process.off('unhandledRejection', onUnhandled)
+    saves.mockRestore()
+    logged.mockRestore()
+  }
 })
 
 test('a paused run caught mid acceptance check is blocked on restart, not left paused', async () => {
