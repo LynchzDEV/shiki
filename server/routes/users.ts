@@ -13,6 +13,7 @@ import { botOwnerOf, jobOwnership, ownerOf } from '../ownership'
 import type { Team } from '../team'
 import type { TerminalRegistry } from '../terminals'
 import { groupAsker, groupRootOf, threadRootOf } from '../threads'
+import { dropQueuedOf, groupRootsOf } from '../group-flush'
 import { mayOpenTerminal, readPolicy } from '../tool-policy'
 import { clearResetUnconfirmed, confirmRemovedUser, forgetRemovedUser, markResetUnconfirmed, readRemovedUsers, readUnconfirmedResets, recordRemovedUser } from '../removed-users'
 import { PEOPLE_LOCKED, turnPrincipal } from '../turn-tokens'
@@ -63,24 +64,15 @@ export function usersRoutes(team: Team, deps: UsersDeps) {
   }
 
   async function endTurnsOf(userId: string): Promise<void> {
-    await dropGroupQueueOf(userId, groupRoots())
+    await dropQueuedOf(userId, groupRootsOf(deps.manager.listJobs()), deps)
     await Promise.all(deps.manager.listJobs().filter(job => job.status === 'running' && answersTo(job) === userId).map(job => deps.manager.killJob(job.id)))
-  }
-
-  const groupRoots = () => deps.manager.listJobs().filter(job => job.group !== undefined && threadRootOf(job) === job.id)
-
-  async function dropGroupQueueOf(userId: string, roots: readonly JobRecord[]): Promise<void> {
-    for (const root of roots) {
-      if (root.groupAsk?.by === userId && (root.queueBots?.length ?? 0) > 0) await deps.manager.updateJob(root.id, { queueBots: [] })
-      for (const item of deps.queue?.list(root.id) ?? []) if (item.by === userId) await deps.queue?.remove(root.id, item.id)
-    }
   }
 
   async function dropLostGroupsOf(userId: string, role: Role): Promise<void> {
     if (role === 'admin') return
-    const roots = groupRoots()
+    const roots = groupRootsOf(deps.manager.listJobs())
     const roles = await Promise.all(roots.map(async root => (await deps.groups?.get(root.group!))?.role))
-    await dropGroupQueueOf(userId, roots.filter((_, index) => roles[index] !== undefined && roles[index] !== role))
+    await dropQueuedOf(userId, roots.filter((_, index) => roles[index] !== undefined && roles[index] !== role), deps)
   }
 
   async function signOutEverywhere(userId: string, why: string, actor: string): Promise<void> {

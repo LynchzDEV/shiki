@@ -3,7 +3,7 @@ import { Elysia } from 'elysia'
 import type { PublicUser } from '../auth-plugin'
 import { botUsableBy, readRemovedBots, resolveBot, type createBotStore } from '../bots'
 import { gate, principalOf, type Principal } from '../gate'
-import { startGroupChat, type GroupFlushDeps } from '../group-flush'
+import { dropQueuedOf, groupRootsOf, startGroupChat, type GroupFlushDeps } from '../group-flush'
 import { GROUP_MESSAGE_TOO_LONG, ITEM_MAX } from '../group-route'
 import { groupBotViews, groupChatCount, type BotView } from '../group-view'
 import { checkGroup, GroupError, mergeGroup, type Group, type GroupPatch, type GroupStore } from '../groups'
@@ -137,7 +137,10 @@ export function groupsRoutes(deps: GroupsDeps) {
         const error = await check({ ...merged, people: people === undefined ? [] : group.owner === null ? people : merged.people.filter(id => id !== group.owner) })
         if (error !== null) return refused(set, 400, error)
         const updated = await deps.groups.update(group.id, patch)
-        for (const person of groupPeople(group)) if (!groupPeople(updated).includes(person)) closeGroupPerson(group.id, person)
+        for (const person of groupPeople(group).filter(id => !groupPeople(updated).includes(id))) {
+          closeGroupPerson(group.id, person)
+          await dropQueuedOf(person, groupRootsOf(deps.flush.manager.listJobs(), group.id), deps.flush)
+        }
         return view(principal, updated)
       } catch (caught) {
         return failure(set, caught)

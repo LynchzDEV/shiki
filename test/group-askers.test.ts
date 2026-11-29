@@ -391,6 +391,16 @@ describe('askers', () => {
     expect((await allJobs(t)).filter(job => job.said?.text === 'lena asks')).toEqual([])
   }, 20_000)
 
+  test('a person taken out of the group loses their queued messages there', async () => {
+    const t = await setup()
+    const chat = await startGroupChat(t, 'mai', '@Market research fixture:hold')
+    await t.call('POST', `/api/jobs/${chat}/reply`, { cookie: await t.as('lena'), body: { message: 'lena asks' } })
+    await t.call('POST', `/api/jobs/${chat}/reply`, { cookie: await t.as('ken'), body: { message: 'ken asks' } })
+    expect((await t.call('PUT', `/api/groups/${t.group}`, { cookie: await t.as('mai'), body: { people: ['ken@kumo.co'] } })).status).toBe(200)
+    const queued = ((await (await t.call('GET', `/api/jobs/${chat}/queue`, { bearer: t.bearer })).json()) as { items: Array<{ text: string }> }).items
+    expect(queued.map(item => item.text)).toEqual(['ken asks'])
+  }, 20_000)
+
   test('removing a person stops only what they asked', async () => {
     const t = await setup()
     const chat = await startGroupChat(t, 'mai', '@Market research hi')

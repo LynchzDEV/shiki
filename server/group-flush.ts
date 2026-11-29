@@ -5,7 +5,7 @@ import { groupPrompt, speakersFor, type GroupBot, type PacketItem } from './grou
 import type { Group, GroupStore } from './groups'
 import type { CreateJobResult, GroupAsk, GroupSaid, JobManager, JobRecord } from './jobs'
 import { engineSupportsResume, type EngineResolver } from './jobs-engine-iface'
-import { threadChain, threadIsRunning } from './threads'
+import { threadChain, threadIsRunning, threadRootOf } from './threads'
 import { buildTurnTree } from './thread-tree'
 import { botStartFolder } from './tool-policy'
 
@@ -26,6 +26,18 @@ export type GroupFlushDeps = {
 }
 
 export type CastBot = GroupBot & { bot: ResolvedBot | null }
+type QueueParts = { manager: Pick<JobManager, 'updateJob'>; queue?: Pick<ChatQueue, 'list' | 'remove'> }
+
+export function groupRootsOf(jobs: readonly JobRecord[], groupId?: string): JobRecord[] {
+  return jobs.filter(job => job.group !== undefined && threadRootOf(job) === job.id && (groupId === undefined || job.group === groupId))
+}
+
+export async function dropQueuedOf(userId: string, roots: readonly JobRecord[], deps: QueueParts): Promise<void> {
+  for (const root of roots) {
+    if (root.groupAsk?.by === userId && (root.queueBots?.length ?? 0) > 0) await deps.manager.updateJob(root.id, { queueBots: [] })
+    for (const item of deps.queue?.list(root.id) ?? []) if (item.by === userId) await deps.queue?.remove(root.id, item.id)
+  }
+}
 type Failure = { ok: false; status: number; error: string }
 
 export async function groupCast(group: Group, bots: GroupFlushDeps['bots']): Promise<CastBot[]> {
