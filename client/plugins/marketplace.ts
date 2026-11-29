@@ -337,7 +337,24 @@ function brokenMarketplaceRow(url: string, error: string): HTMLElement {
   row.dataset.marketplace = url
   row.append(Object.assign(document.createElement('strong'), { textContent: url }))
   row.append(Object.assign(document.createElement('small'), { textContent: error }))
-  row.append(button('Remove', 'connection-button', async (element) => {
+  const actions = document.createElement('div')
+  actions.className = 'mk-market-broken-actions'
+  row.append(actions)
+  actions.append(button('Sync', 'connection-button', async (element) => {
+    element.disabled = true
+    element.textContent = 'Syncing…'
+    const result = await postJson('/api/plugins/marketplaces', { url })
+    if (!result.ok) {
+      element.disabled = false
+      element.textContent = 'Sync'
+      toast(errorText(result))
+      return
+    }
+    toast('Marketplace synced')
+    await reload()
+    render()
+  }))
+  actions.append(button('Remove', 'connection-button', async (element) => {
     element.disabled = true
     element.textContent = 'Removing…'
     const response = await fetch('/api/plugins/marketplaces', { method: 'DELETE', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ url }) })

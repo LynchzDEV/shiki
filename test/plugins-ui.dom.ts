@@ -374,6 +374,27 @@ test('a marketplace that fails to load shows its error and can be removed', asyn
   expect(byId('marketplace').querySelector('.mk-market-broken')).toBeNull()
 })
 
+test('a marketplace that fails to load can be synced, and a failed sync keeps the row with its reason', async () => {
+  const url = 'https://github.com/LynchzDEV/mc-plugin-clickup'
+  brokenMarketplace = { marketplace: url, error: 'marketplace.json is missing — sync this marketplace first' }
+  marketplaceSyncOk = false
+  dispatchEvent(new CustomEvent('quiet:show', { detail: 'marketplace' }))
+  await flush(4)
+  const brokenRow = () => byId('marketplace').querySelector(`.mk-market-broken[data-marketplace="${url}"]`) as HTMLElement | null
+  sent.length = 0
+  buttonNamed('Sync', brokenRow()!).click()
+  await flush(4)
+  expect(sent.find(request => request.method === 'POST')).toEqual({ url: '/api/plugins/marketplaces', method: 'POST', body: { url } })
+  expect(byId('toast').textContent).toBe("Couldn't reach this marketplace: no such host")
+  expect(buttonNamed('Sync', brokenRow()!).disabled).toBe(false)
+  marketplaceSyncOk = true
+  brokenMarketplace = null
+  buttonNamed('Sync', brokenRow()!).click()
+  await flush(4)
+  expect(byId('toast').textContent).toBe('Marketplace synced')
+  expect(brokenRow()).toBeNull()
+})
+
 test('a marketplace name from the catalog renders as text, never as markup', async () => {
   catalogName = '<img src=x onerror="window.__pwned=1">'
   dispatchEvent(new CustomEvent('quiet:show', { detail: 'marketplace' }))

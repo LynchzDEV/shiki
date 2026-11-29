@@ -650,6 +650,27 @@ describe('marketplaces', () => {
     expect((await catalog()).map(entry => 'name' in entry && entry.name)).toEqual(['One', 'Two'])
   })
 
+  test('a marketplace with no local copy is synced once on its own when listed', async () => {
+    const source = await createPluginRepo(join(fixtureRoot, 'lost-market'), { name: 'Lost', plugins: [] }, { manifestName: 'marketplace.json' })
+    const url = fileUrl(source)
+    expect((await addMarketplace(url)).ok).toBe(true)
+    await rm(join(configDir, 'marketplaces', marketplaceSlug(url)), { recursive: true, force: true })
+    expect((await catalog())[0]).toMatchObject({ marketplace: url, name: 'Lost' })
+  })
+
+  test('a marketplace whose sync fails keeps its error, and a second listing does not sync again', async () => {
+    const source = await createPluginRepo(join(fixtureRoot, 'gone-market'), { name: 'Gone', plugins: [] }, { manifestName: 'marketplace.json' })
+    const url = fileUrl(source)
+    expect((await addMarketplace(url)).ok).toBe(true)
+    const checkout = join(configDir, 'marketplaces', marketplaceSlug(url))
+    await rm(join(checkout, 'marketplace.json'))
+    await fsRename(source, `${source}-moved`)
+    const missing = { marketplace: url, error: 'marketplace.json is missing — sync this marketplace first' }
+    expect(await catalog()).toEqual([missing])
+    await fsRename(`${source}-moved`, source)
+    expect(await catalog()).toEqual([missing])
+  })
+
   test('an unreachable marketplace is refused', async () => {
     const result = await addMarketplace(fileUrl(join(fixtureRoot, 'nope')))
     expect(result.ok).toBe(false)

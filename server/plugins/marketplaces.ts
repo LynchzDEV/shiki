@@ -114,14 +114,23 @@ function catalogPlugin(entry: unknown): { plugin: CatalogPlugin } | { skip: { id
   }
 }
 
+const firstSyncs = new Map<string, Promise<void>>()
+
+async function readListing(url: string): Promise<string | null> {
+  return readFile(join(marketplaceDir(url), 'marketplace.json'), 'utf8').catch(() => null)
+}
+
+async function listingOrFirstSync(url: string): Promise<string | null> {
+  const raw = await readListing(url)
+  if (raw !== null) return raw
+  if (!firstSyncs.has(url)) firstSyncs.set(url, syncMarketplace(url).catch(() => {}))
+  await firstSyncs.get(url)
+  return readListing(url)
+}
+
 async function catalogEntry(url: string): Promise<CatalogEntry> {
-  const file = join(marketplaceDir(url), 'marketplace.json')
-  let raw: string
-  try {
-    raw = await readFile(file, 'utf8')
-  } catch {
-    return { marketplace: url, error: 'marketplace.json is missing — sync this marketplace first' }
-  }
+  const raw = await listingOrFirstSync(url)
+  if (raw === null) return { marketplace: url, error: 'marketplace.json is missing — sync this marketplace first' }
   let parsed: unknown
   try {
     parsed = JSON.parse(raw)

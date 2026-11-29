@@ -536,8 +536,9 @@ Installed plugins: id, version, runtime, state and name.
 .TP
 .B shiki plugin catalog \fR[\fB\-\-refresh\fR]
 Plugins your marketplaces offer, and any marketplace that failed to load.
+A marketplace with no local copy is fetched once on its own per server start.
 .B \-\-refresh
-fetches every marketplace first.
+fetches every marketplace first, which also retries one that failed to load.
 .TP
 .BI "shiki plugin add " link " \fR[\fB\-\-ref\fR \fIREF\fR] [\fB\-\-yes\fR] [\fB\-\-trust\fR]"
 A plugin link shows what the plugin asks for; add

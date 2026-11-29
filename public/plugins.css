@@ -98,7 +98,7 @@
 .mk-market-broken { display: grid; gap: 4px; width: 100%; padding: 10px 12px; border-radius: var(--r-md); corner-shape: var(--corner); border: 1px solid color-mix(in srgb, var(--red-ink) 30%, var(--line)); background: color-mix(in srgb, var(--red-bg) 45%, var(--paper)); font-size: 13px; }
 .mk-market-broken strong { font-weight: 500; overflow-wrap: anywhere; }
 .mk-market-broken small { color: var(--red-ink); font-size: 12px; }
-.mk-market-broken button { justify-self: start; margin-top: 4px; }
+.mk-market-broken-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 4px; }
 .mk-link-add { display: grid; gap: 8px; }
 .mk-link-add button { justify-self: start; }
 .plugin-screen, .mk-cols, .mk-dialog > section { min-width: 0; max-width: 100%; }
