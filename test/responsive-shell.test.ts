@@ -111,7 +111,7 @@ describe('chat reading layout', () => {
   })
 
   test('the composer hint stays on one line on a narrow composer', () => {
-    expect(quiet).toContain('.composer textarea::placeholder { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }')
+    expect(quiet).toContain('.composer textarea:placeholder-shown, .composer textarea::placeholder { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }')
   })
 
   test('code inside a fenced block takes its own line height', () => {

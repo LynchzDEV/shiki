@@ -86,6 +86,24 @@ describe.skipIf(chromiumPath === undefined)('member phone chat header in Chromiu
     }
   })
 
+  test('on phones the empty message box cuts B3’s placeholder with “…”, never mid-letter, and typed text still wraps', async () => {
+    for (const width of [390, 320]) {
+      const page = await browser.newPage({ viewport: { width, height: 800 }, hasTouch: true, isMobile: true })
+      await page.setContent(staticShell(MAI))
+      await page.evaluate(openConversation)
+      const read = () => page.evaluate(() => {
+        const box = document.getElementById('message') as HTMLTextAreaElement
+        const style = getComputedStyle(box)
+        const hint = getComputedStyle(box, '::placeholder')
+        return [box.placeholder, style.whiteSpace, style.overflowX, style.textOverflow, hint.whiteSpace, hint.textOverflow]
+      })
+      expect(await read(), `empty at ${width}`).toEqual(['Write a message here…', 'nowrap', 'hidden', 'ellipsis', 'nowrap', 'ellipsis'])
+      await page.fill('#message', 'a long message that has to wrap onto the next line')
+      expect((await read())[1], `typed at ${width}`).not.toBe('nowrap')
+      await page.close()
+    }
+  })
+
   test('on a phone, Everyone lets the groups fill the sidebar and puts Bots, Connectors and Marketplace after them; Mine keeps them in view', async () => {
     const page = await browser.newPage({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true })
     await page.setContent(staticShell(AIKO))

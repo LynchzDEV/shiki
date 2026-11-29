@@ -148,7 +148,7 @@ h1, h2, p { margin-top: 0; }
 .attach-remove:hover { color: var(--danger); }
 .composer .round { width: 34px; min-height: 34px; flex-basis: 34px; }
 .composer textarea { resize: none; border: 0; outline: none; padding: 8px 0; flex: 1; min-width: 0; max-height: 138px; font-size: 16px; line-height: 1.5; background: transparent; }
-.composer textarea::placeholder { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.composer textarea:placeholder-shown, .composer textarea::placeholder { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .composer-actions { flex: none; display: flex; align-items: center; gap: inherit; margin-left: auto; }
 textarea::placeholder { color: var(--muted); }
 .send { color: var(--accent); }
