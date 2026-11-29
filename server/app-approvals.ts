@@ -108,7 +108,7 @@ export function createApprovals(options: ApprovalOptions): Approvals {
     },
     pendingChats(viewer, canWrite) {
       sweep()
-      const waiting = [...all.values()].filter(approval => approval.state === 'pending' && (approval.approver === null ? canWrite(approval.chatId) : approval.approver === viewer))
+      const waiting = [...all.values()].filter(approval => approval.state === 'pending' && (approval.approver === null || approval.approver === viewer) && canWrite(approval.chatId))
       return new Set(waiting.map(approval => approval.chatId))
     },
   }

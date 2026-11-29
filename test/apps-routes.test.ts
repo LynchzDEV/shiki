@@ -3,6 +3,7 @@ import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
+import { createApprovals } from '../server/app-approvals'
 import { createAttentionStore } from '../server/attention'
 
 import { createBotStore, type Bot } from '../server/bots'
@@ -329,11 +330,9 @@ describe('answering approvals', () => {
 })
 
 describe('approvals in groups', () => {
-  test('only the sender approves, and only they see it waiting', async () => {
+  async function groupApproval(attention?: ReturnType<typeof createAttentionStore>) {
     const fake = fakes()
-    const scratch = await mkdtemp(join(tmpdir(), 'skd-apps-attention-'))
-    const attention = createAttentionStore(join(scratch, 'attention.json'))
-    const team = await teamApp({ seed: GROUP_SEED, apps: fake.apps, attention })
+    const team = await teamApp({ seed: GROUP_SEED, apps: fake.apps, ...(attention === undefined ? {} : { attention }) })
     await slackReady()
     await createBotStore().save(researchBot(['biz']))
     await createBotStore().save({ ...researchBot(['biz']), id: 'grill', name: 'Biz grill', apps: [] })
@@ -352,24 +351,57 @@ describe('approvals in groups', () => {
     const opened = await team.call('POST', '/api/apps/call', { bearer: turnToken(turn.id, team.bearer), body: post() })
     expect(opened.status).toBe(202)
     const { approval } = await body(opened)
+    const answer = (cookie: string) => team.call('POST', `/api/apps/approvals/${approval.id}`, { cookie, body: { decision: 'post' } })
+    const waiting = async (cookie: string) => ((await body(await team.call('GET', '/api/history', { cookie }))).items as Array<{ id: string; waiting?: boolean }>).find(item => item.id === chatId)?.waiting
+    return { fake, team, mai, ken, group, chatId, turn, approval, answer, waiting }
+  }
+
+  test('only the sender approves, and only they see it waiting', async () => {
+    const scratch = await mkdtemp(join(tmpdir(), 'skd-apps-attention-'))
+    const attention = createAttentionStore(join(scratch, 'attention.json'))
+    const { fake, team, mai, ken, group, chatId, turn, approval, answer, waiting } = await groupApproval(attention)
     const key = `approval:${turn.id}:${approval.id}`
     const item = attention.list().find(entry => entry.key === key)!
     expect(item).toMatchObject({ kind: 'approval', command: `shiki apps approve ${approval.id}`, title: 'Biz research wants to: Post to #sales in Slack', chatId })
     const groupRecord = await createGroupStore().get(group)
     const seen = (userId: string) => attentionFor({ via: 'session', role: 'biz', userId, user: null, sessionId: null, turn: null, chatId: null }, [item], team.team.getJob, 'u-1', () => groupRecord).length
     expect([seen('u-4'), seen('u-2'), seen('u-5')]).toEqual([1, 0, 0])
-    const waiting = async (cookie: string) => ((await body(await team.call('GET', '/api/history', { cookie }))).items as Array<{ id: string; waiting?: boolean }>).find(item => item.id === chatId)?.waiting
     expect(await waiting(ken)).toBe(true)
     expect(await waiting(mai)).toBeFalsy()
-    const refused = await team.call('POST', `/api/apps/approvals/${approval.id}`, { cookie: mai, body: { decision: 'post' } })
+    const refused = await answer(mai)
     expect(refused.status).toBe(403)
     expect(await body(refused)).toEqual({ error: 'Only Ken can answer this.' })
     expect(fake.calls).toEqual([])
-    expect((await team.call('POST', `/api/apps/approvals/${approval.id}`, { cookie: ken, body: { decision: 'post' } })).status).toBe(200)
+    expect((await answer(ken)).status).toBe(200)
     expect(fake.calls).toHaveLength(1)
     await Bun.sleep(10)
     expect(attention.list().some(entry => entry.key === key)).toBe(false)
     await rm(scratch, { recursive: true, force: true })
+  })
+
+  test('a deleted group’s approval is refused and no longer waits', async () => {
+    const { fake, team, mai, ken, group, answer, waiting } = await groupApproval()
+    expect((await team.call('DELETE', `/api/groups/${group}`, { cookie: mai })).status).toBe(200)
+    expect((await answer(ken)).status).toBe(404)
+    expect(await waiting(ken)).toBeFalsy()
+    expect(fake.calls).toEqual([])
+  })
+
+  test('an asker who loses the group’s role can’t answer, and nobody else can', async () => {
+    const { fake, team, mai, ken, answer } = await groupApproval()
+    expect((await team.call('PUT', '/api/users/u-4/role', { bearer: team.bearer, body: { role: 'dev' } })).status).toBe(200)
+    expect((await answer(ken)).status).toBe(404)
+    expect((await answer(mai)).status).toBe(403)
+    expect(fake.calls).toEqual([])
+  })
+
+  test('a pending approval waits only in a chat the viewer can still write', () => {
+    const approvals = createApprovals({ run: async () => 'ok', connected: async () => true })
+    approvals.open({ jobId: 'j1', chatId: 'c1', app: 'slack', action: 'slack_post_message', input: {}, editField: 'text', title: 'Post', target: '#sales', text: 'hi', approver: 'u-4', test: false })
+    approvals.open({ jobId: 'j2', chatId: 'c2', app: 'slack', action: 'slack_post_message', input: {}, editField: 'text', title: 'Post', target: '#sales', text: 'hi', approver: null, test: false })
+    expect([...approvals.pendingChats('u-4', () => true)].sort()).toEqual(['c1', 'c2'])
+    expect([...approvals.pendingChats('u-4', chatId => chatId !== 'c1')]).toEqual(['c2'])
+    expect([...approvals.pendingChats('u-2', () => true)]).toEqual(['c2'])
   })
 })
 

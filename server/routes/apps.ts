@@ -11,7 +11,7 @@ import { gate, principalOf } from '../gate'
 import type { GroupStore } from '../groups'
 import type { JobManager, JobRecord } from '../jobs'
 import { canWriteChat, firstAdminNow, firstNameOf, ownerOf } from '../ownership'
-import { groupAsker, threadRootOf } from '../threads'
+import { groupAsker, groupRootOf, threadRootOf } from '../threads'
 import { turnPrincipal } from '../turn-tokens'
 
 export type AppsDeps = {
@@ -69,7 +69,7 @@ export function appsRoutes(deps: AppsDeps) {
   async function openApproval(turn: JobRecord, app: string, action: string, input: Record<string, unknown>) {
     const checked = await deps.preCheck(app, action, input)
     if ('error' in checked) return { text: checked.error, isError: true }
-    const root = manager.getJob(threadRootOf(turn)) ?? turn
+    const root = groupRootOf(turn, manager.getJob) ?? manager.getJob(threadRootOf(turn)) ?? turn
     const editField = ACTIONS[action]?.editField ?? null
     const title = actionTitle(action, checked.input, checked.extra)
     const approval = approvals.open({
