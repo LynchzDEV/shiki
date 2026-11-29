@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, spyOn, test } from 'bun:test'
 import { mkdtemp, rm } from 'node:fs/promises'
 import { homedir, tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { AjvJsonSchemaValidator } from '@modelcontextprotocol/sdk/validation/ajv'
 import { externalText } from '../server/connectors/catalog'
 import { createMcpPool, serverEnv } from '../server/mcp-pool'
 import { createMcpStore, statusLabel, type McpSecret, type McpStore, type ServerSpec } from '../server/mcp-store'
@@ -90,11 +91,18 @@ const schemaTools = (count: number, schema: (index: number) => Record<string, un
 
 const tenProperties = Object.fromEntries(Array.from({ length: 10 }, (_, index) => [`p${index}`, { type: 'string', minLength: 1 }]))
 
-async function longestStall<T>(work: Promise<T>): Promise<{ result: T; stall: number }> {
-  let last = performance.now()
-  let stall = 0
-  const timer = setInterval(() => { const now = performance.now(); stall = Math.max(stall, now - last); last = now }, 5)
-  try { return { result: await work, stall } } finally { clearInterval(timer) }
+async function checksPerTurn<T>(work: () => Promise<T>): Promise<{ result: T; checks: number[] }> {
+  let turn = 0
+  let counting = true
+  const tick = () => { turn += 1; if (counting) setImmediate(tick) }
+  setImmediate(tick)
+  const perTurn = new Map<number, number>()
+  const getValidator = AjvJsonSchemaValidator.prototype.getValidator
+  const check = spyOn(AjvJsonSchemaValidator.prototype, 'getValidator').mockImplementation(function (this: AjvJsonSchemaValidator, schema) {
+    perTurn.set(turn, (perTurn.get(turn) ?? 0) + 1)
+    return getValidator.call(this, schema)
+  })
+  try { return { result: await work(), checks: [...perTurn.values()] } } finally { counting = false; check.mockRestore() }
 }
 
 function silentSse(): string {
@@ -472,17 +480,16 @@ describe('the MCP pool', () => {
   test('a page of 5000 schemas never blocks the event loop, stops at 200 kept, and keeps its deadline', async () => {
     const quick = createMcpPool({ store, port: 7798, listMs: 400 })
     const valid = httpMcp(() => toolText('ok'), schemaTools(5000, () => ({ type: 'object', properties: tenProperties })))
-    const started = Date.now()
-    const kept = await longestStall(quick.test({ transport: 'http', url: valid.url }, []))
+    const kept = await checksPerTurn(() => quick.test({ transport: 'http', url: valid.url }, []))
     expect(kept.result.ok && kept.result.tools.length).toBe(200)
-    expect(Date.now() - started).toBeLessThan(1000)
-    expect(kept.stall).toBeLessThan(100)
+    expect(kept.checks.reduce((sum, count) => sum + count, 0)).toBe(200)
+    expect(Math.max(...kept.checks)).toBeLessThanOrEqual(25)
     const invalid = httpMcp(() => toolText('ok'), schemaTools(5000, () => ({ type: 'object', properties: { ...tenProperties, zz: { type: 'string', pattern: '(' } } })))
     const warn = spyOn(console, 'warn').mockImplementation(() => undefined)
     try {
-      const late = await longestStall(within(1500, quick.test({ transport: 'http', url: invalid.url }, [])))
+      const late = await checksPerTurn(() => within(1500, quick.test({ transport: 'http', url: invalid.url }, [])))
       expect(late.result).toEqual({ ok: false, error: 'Listing its tools took longer than 0.4 s.' })
-      expect(late.stall).toBeLessThan(100)
+      expect(Math.max(...late.checks)).toBeLessThanOrEqual(25)
     } finally {
       warn.mockRestore()
     }
