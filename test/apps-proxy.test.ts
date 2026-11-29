@@ -1,4 +1,6 @@
 import { afterEach, describe, expect, test } from 'bun:test'
+import { mkdir, mkdtemp, rename, rm } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
 import { Client } from '@modelcontextprotocol/sdk/client/index.js'
@@ -8,6 +10,7 @@ import { z } from 'zod'
 
 import { APPS_TIMEOUT_MS, BRIDGE_WAIT_MS, SENDING_WAIT_MS, SEND_TIMEOUT_MS, appsCall, appsServer, runAppTool, type AppsDeps, type BridgeApps } from '../server/apps-proxy'
 import { createApprovals } from '../server/app-approvals'
+import { createAttentionStore } from '../server/attention'
 import { approvalOutcome } from '../server/routes/apps'
 import { MCP_CALL_MS, MCP_START_MS } from '../server/mcp-pool'
 import { createBotStore, type Bot } from '../server/bots'
@@ -327,18 +330,24 @@ describe('launchOptions', () => {
 describe('a chat turn that holds apps', () => {
   afterEach(closeTeamApps)
 
-  test('gets a turn token, never a connector token, and the fake bridge waits for the person to post', async () => {
+  async function bridgeChat(attention?: ReturnType<typeof createAttentionStore>) {
     const calls: Array<{ app: string; action: string; input: Record<string, unknown> }> = []
     const posted = externalText('slack', '#sales', 'Posted to #sales in Slack: https://x')
     const team = await teamApp({ apps: {
       run: async (app, action, input) => { calls.push({ app, action, input }); return posted },
       connected: async () => true,
       preCheck: async (_app, _action, input) => ({ extra: {}, input }),
-    } })
+    }, ...(attention === undefined ? {} : { attention }) })
     const server = Bun.serve({ port: 0, hostname: '127.0.0.1', fetch: request => team.app.handle(request) })
     const port = process.env.SKD_PORT
     process.env.SKD_PORT = String(server.port)
     let chatId: string | null = null
+    const close = async () => {
+      if (chatId !== null) await team.call('POST', `/api/jobs/${chatId}/kill`, { bearer: team.bearer })
+      server.stop(true)
+      if (port === undefined) delete process.env.SKD_PORT
+      else process.env.SKD_PORT = port
+    }
     try {
       await writeConnector('slack', { token: 'xoxb-test-token', team: 'Kumo', url: 'kumo.slack.com', as: '@shikidan', by: 'u-1', connectedAt: 1 })
       await createBotStore().save({
@@ -351,6 +360,27 @@ describe('a chat turn that holds apps', () => {
       expect(started.status).toBe(200)
       const chat = await started.json() as JobRecord
       chatId = chat.id
+      const logPath = join(team.dir, 'logs', `${chat.id}.log`)
+      const logLine = async (type: string) => {
+        const deadline = Date.now() + 10_000
+        for (;;) {
+          const log = await Bun.file(logPath).text().catch(() => '')
+          const line = log.split('\n').find(entry => entry.includes(`"type":"${type}"`))
+          if (line !== undefined) return JSON.parse(line) as Record<string, unknown>
+          if (Date.now() > deadline) throw new Error(`no ${type} line in ${chat.id}`)
+          await Bun.sleep(50)
+        }
+      }
+      return { team, aiko, chat, calls, posted, logPath, logLine, close }
+    } catch (error) {
+      await close()
+      throw error
+    }
+  }
+
+  test('gets a turn token, never a connector token, and the fake bridge waits for the person to post', async () => {
+    const { team, aiko, chat, calls, posted, logPath, logLine, close } = await bridgeChat()
+    try {
       const resolved = team.resolved.at(-1)!
       expect(resolved.params.apps?.token).toMatch(/^skt_/)
       expect(resolved.params.apps?.test).toBe(false)
@@ -359,31 +389,46 @@ describe('a chat turn that holds apps', () => {
       const key = appsKey(chat.id, team.bearer)
       expect((resolved.launch?.apps as BridgeApps).key).toBe(key)
 
-      const logLine = async (type: string) => {
-        const deadline = Date.now() + 10_000
-        for (;;) {
-          const log = await Bun.file(join(team.dir, 'logs', `${chat.id}.log`)).text().catch(() => '')
-          const line = log.split('\n').find(entry => entry.includes(`"type":"${type}"`))
-          if (line !== undefined) return JSON.parse(line) as Record<string, unknown>
-          if (Date.now() > deadline) throw new Error(`no ${type} line in ${chat.id}`)
-          await Bun.sleep(50)
-        }
-      }
       const opened = await logLine('skd_app_approval')
       expect(opened).toMatchObject({ app: 'slack', title: 'Post to #sales in Slack', target: '#sales', text: 'hi', editable: true, editFields: ['text'], fields: { channel: 'sales', text: 'hi' }, test: false })
       expect(calls).toEqual([])
       const answered = await team.call('POST', `/api/apps/approvals/${String(opened.approvalId)}`, { cookie: aiko, body: { decision: 'post' } })
       expect(await answered.json()).toEqual({ state: 'posted', result: posted })
       expect(await logLine('skd_app_approval_done')).toMatchObject({ approvalId: opened.approvalId, state: 'posted' })
-      const log = await Bun.file(join(team.dir, 'logs', `${chat.id}.log`)).text()
+      const log = await Bun.file(logPath).text()
       expect(log).toContain('Posted to #sales in Slack: https://x')
       expect(log).not.toContain(key)
       expect(calls).toEqual([{ app: 'slack', action: 'slack_post_message', input: { channel: 'sales', text: 'hi' } }])
     } finally {
-      if (chatId !== null) await team.call('POST', `/api/jobs/${chatId}/kill`, { bearer: team.bearer })
-      server.stop(true)
-      if (port === undefined) delete process.env.SKD_PORT
-      else process.env.SKD_PORT = port
+      await close()
+    }
+  }, 20_000)
+
+  test('a turn whose finish fails expires its approval: the card reads expired and Post never runs', async () => {
+    const scratch = await mkdtemp(join(tmpdir(), 'skd-apps-finish-'))
+    const attention = createAttentionStore(join(scratch, 'attention.json'))
+    const { team, aiko, chat, calls, logPath, logLine, close } = await bridgeChat(attention)
+    try {
+      const opened = await logLine('skd_app_approval')
+      const bell = () => attention.list().some(entry => entry.key === `approval:${chat.id}:${String(opened.approvalId)}`)
+      expect(bell()).toBe(true)
+      await rename(logPath, `${logPath}.moved`)
+      await mkdir(join(logPath, 'not-a-log'), { recursive: true })
+      process.kill(team.team.getJob(chat.id)!.pid, 'SIGTERM')
+      const deadline = Date.now() + 10_000
+      while (team.team.getJob(chat.id)?.status === 'running' && Date.now() < deadline) await Bun.sleep(25)
+      expect(team.team.getJob(chat.id)?.status).toBe('failed')
+      await rm(logPath, { recursive: true, force: true })
+      await rename(`${logPath}.moved`, logPath)
+      const thread = await (await team.call('GET', `/api/jobs/${chat.id}/thread`, { cookie: aiko })).json() as { messages: Array<{ kind: string; approvalId?: string; state?: string }> }
+      expect(thread.messages.filter(message => message.kind === 'approval').map(message => [message.approvalId, message.state])).toEqual([[opened.approvalId, 'expired']])
+      expect(bell()).toBe(false)
+      const answered = await team.call('POST', `/api/apps/approvals/${String(opened.approvalId)}`, { cookie: aiko, body: { decision: 'post' } })
+      expect(answered.status).toBe(409)
+      expect(calls).toEqual([])
+    } finally {
+      await close()
+      await rm(scratch, { recursive: true, force: true })
     }
   }, 20_000)
 })

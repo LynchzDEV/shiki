@@ -221,6 +221,36 @@ describe('job lifecycle', () => {
     expect(seen).toHaveLength(1)
   })
 
+  test('a job whose finalize fails still settles through onJobSettled', async () => {
+    const repo = join(home, 'repo')
+    await initGitRepo(repo)
+    const settled: Array<Pick<JobRecord, 'id' | 'status'>> = []
+    const manager = createJobManager({ home, onJobSettled: record => settled.push({ id: record.id, status: record.status }) })
+    const created = await manager.createJob({ engine: 'claude', cwd: repo, prompt: 'irrelevant', label: 'broken-log' }, sleepResolver)
+    if (!created.ok) throw new Error(created.error)
+    await rm(manager.logPath(created.job.id), { force: true })
+    await mkdir(join(manager.logPath(created.job.id), 'not-a-log'), { recursive: true })
+    process.kill(created.job.pid, 'SIGTERM')
+    expect(await waitForStatus(manager, created.job.id)).toMatchObject({ status: 'failed', exitCode: null })
+    expect(settled).toEqual([{ id: created.job.id, status: 'failed' }])
+  })
+
+  test('a job whose save fails as it settles still settles through onJobSettled, once', async () => {
+    const repo = join(home, 'repo')
+    await initGitRepo(repo)
+    const settled: string[] = []
+    const manager = createJobManager({ home, onJobSettled: record => settled.push(record.id) })
+    const created = await manager.createJob({ engine: 'claude', cwd: repo, prompt: 'irrelevant', label: 'full-disk' }, sleepResolver)
+    if (!created.ok) throw new Error(created.error)
+    const jobsFile = join(configDir, 'jobs.jsonl')
+    await rm(jobsFile, { force: true })
+    await mkdir(jobsFile)
+    process.kill(created.job.pid, 'SIGTERM')
+    expect((await waitForStatus(manager, created.job.id)).status).toBe('failed')
+    await Bun.sleep(100)
+    expect(settled).toEqual([created.job.id])
+  })
+
   test('killJob reports an error for an id that is not running', async () => {
     const manager = createJobManager({ home })
     const result = await manager.killJob('does-not-exist')

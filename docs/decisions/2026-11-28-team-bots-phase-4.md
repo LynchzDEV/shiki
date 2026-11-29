@@ -110,6 +110,7 @@ Phase 4 adds group chats (4a) and connectors and MCP servers (4b). The plan, `.s
 ## Rulings from the 4b screens review (2026-11-29)
 
 - **A stopped turn's approvals expire at the kill.** `killJob` marks the job stopped and expires its pending approvals before the process is signalled, for every kill: Stop, role change, removal, group delete, workflow stop, ask cancel and timeouts. A late Post, Skip or Edit gets 409 `This turn was stopped.`; when the asker has already lost access, the access check answers first. A stopping turn can't open a new approval, and the bridge tells the model `This turn was stopped. The call wasn’t made.`
+- **A turn that ends any other way expires its approvals too (final review F2).** Done, failed and a failed finish (the log can't be read or the save fails) all settle through `settleJob`, which runs the settle hook even when the save throws, so the approvals expire, the bell item clears and Post is 409 with nothing sent.
 - **The bell** shows approval titles and details with hidden characters as `\u{XXXX}`. Approval items have no Dismiss; they clear when answered or expired.
 - **ClickUp's card** offers Disconnect only when the server allows it. A connected ClickUp shows the plugin's muted line instead, and a not-connected one has a ⋯ menu with Connect, which opens the marketplace.
 - **People who can't answer a card** see no `Needs your OK` pill, only `Waiting for <name>`.

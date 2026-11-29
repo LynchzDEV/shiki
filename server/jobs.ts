@@ -546,20 +546,6 @@ export function createJobManager(options: JobManagerOptions = {}): JobManager {
     if (slow.ephemeral !== true) options.onJobSlow?.(slow)
   }
 
-  async function settleFailed(id: string, record: JobRecord): Promise<void> {
-    processes.delete(id)
-    closeControl(id)
-    subAgentCalls.delete(id)
-    clearPendingActivityTimer(id)
-    await persist({
-      ...(jobs.get(id) ?? record),
-      status: 'failed',
-      endedAt: Date.now(),
-      exitCode: null,
-      diffStat: null,
-    })
-  }
-
   function closeControl(id: string): void {
     const sink = controls.get(id)
     if (sink === undefined) return
@@ -705,10 +691,13 @@ export function createJobManager(options: JobManagerOptions = {}): JobManager {
     tails.delete(id)
     const diffStat = status === 'done' ? await captureDiffStat(current.cwd) : null
     const settled = { ...(jobs.get(id) ?? current), status, endedAt: Date.now(), exitCode, diffStat }
-    await persist(settled)
-    await mergeChatAllowRules(settled).catch(() => {})
-    killOrphanChildren(id)
-    options.onJobSettled?.(settled)
+    try {
+      await persist(settled)
+      await mergeChatAllowRules(settled).catch(() => {})
+    } finally {
+      killOrphanChildren(id)
+      options.onJobSettled?.(settled)
+    }
   }
 
   async function finalizeJob(id: string, proc: Bun.Subprocess, record: JobRecord): Promise<void> {
@@ -722,7 +711,7 @@ export function createJobManager(options: JobManagerOptions = {}): JobManager {
       await settleJob(id, record, exitCode, exitCode === 0 && reported !== 'failed' ? 'done' : 'failed')
     } catch {
       await stopTail().catch(() => {})
-      await settleFailed(id, record)
+      await settleJob(id, record, null, 'failed')
     }
   }
 
@@ -1036,7 +1025,7 @@ export function createJobManager(options: JobManagerOptions = {}): JobManager {
     if (strictChat(params, turn)) await markStrict([params.threadRoot, askChatOf(params)])
     options.onJobStarted?.(record)
 
-    void finalizeJob(id, proc, record).catch(() => settleFailed(id, record).catch(() => {}))
+    void finalizeJob(id, proc, record).catch(() => settleJob(id, record, null, 'failed').catch(() => {}))
 
     if (turn !== null && params.threadRoot === undefined && !params.ephemeral && params.askChat === undefined && params.group === undefined) {
       await recordRecentBot(recentsKeyOf(params.owner), turn.id, dir).catch((error: unknown) => console.error(`recent bots not saved: ${error instanceof Error ? error.message : String(error)}`))
