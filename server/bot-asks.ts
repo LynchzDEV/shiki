@@ -192,6 +192,10 @@ export function createBotAsks(deps: AskDeps) {
       created = await manager.createJob({ ...common, bot: input.targetId, cwd: start.path, label: `Asked ${asked.name}`, askedBy: asker.id }, deps.resolver)
     }
     if (!created.ok) return created
+    if (root.group !== undefined && await groups.get(root.group) === null) {
+      await manager.killJob(created.job.id)
+      return fail(409, GROUP_REMOVED)
+    }
     arm(created.job.id)
     return { ok: true, thread: created.job.threadRoot, turn: created.job.id }
   }

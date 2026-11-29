@@ -7,7 +7,7 @@ import { createBotAsks } from '../server/bot-asks'
 import { createBotStore, readBotRecents, type Bot } from '../server/bots'
 import { chatRules } from '../server/chat-profile'
 import { createGroupStore, type GroupStore } from '../server/groups'
-import { createJobManager, type CreateJobParams, type JobManager, type JobRecord, type OwnerRole } from '../server/jobs'
+import { GROUP_REMOVED, createJobManager, type CreateJobParams, type JobManager, type JobRecord, type OwnerRole } from '../server/jobs'
 import type { EngineResolver, EngineResolverParams } from '../server/jobs-engine-iface'
 import { readRedactedLog } from '../server/log-redaction'
 import { writeConfig } from '../server/secrets'
@@ -210,6 +210,18 @@ describe('group turns', () => {
     expect(jobs.getJob(result.turn)?.chatRole).toBe('biz')
     expect(resolver.calls[0]!.toolGuard).not.toBeNull()
     expect(resolver.calls[0]!.coreRules).toContain('Biz grill bot, another bot in Shikidan, is asking you')
+  })
+
+  test('an ask whose group is deleted while it starts is killed, not left to the asker cascade', async () => {
+    const jobs = manager()
+    const root = await started(jobs, groupRoot({ speaker: 'b', bot: 'b', said: { by: 'u-5', text: 'hi' } }), recording())
+    let deleted = false
+    const resolver = ((params: EngineResolverParams) => { deleted = true; return recording()(params) }) as EngineResolver
+    const racing: GroupStore = { ...groups, get: async id => deleted ? null : await groups.get(id) }
+    const asks = createBotAsks({ dir: configDir, manager: jobs, resolver, knownDirectories: () => [], ownerRole: roles(), readLog: id => readRedactedLog(jobs.logPath(id)), groups: racing })
+    expect(await asks.startAsk({ chatId: root.id, askTurn: root.id, targetId: 's', question: 'q' })).toEqual({ ok: false, status: 409, error: GROUP_REMOVED })
+    const asked = jobs.listJobs().find(job => job.askChat === root.id)!
+    expect(asked.status === 'running' && asked.stoppedAt === undefined).toBe(false)
   })
 
   test("a biz group can't ask a Codex bot, which only admin chats may ask", async () => {
