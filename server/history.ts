@@ -8,7 +8,7 @@ import type { UserSession } from './transcripts'
 
 export type HistoryAgent = { id: string; label: string; status: string; chatId: string; startedAt: number; landedAt: number | null; stoppedAt: number | null; reviewOf: string | null }
 
-export type HistoryGroup = { id: string; name: string; bots: string[]; people: string[]; answering: string | null; last: { from: string | null; text: string } | null }
+export type HistoryGroup = { id: string; name: string; bots: string[]; people: string[]; answering: string | null; spoke: string | null; last: { from: string | null; text: string } | null }
 
 export type HistoryItem =
   | { kind: 'chat'; id: string; title: string; updatedAt: number; project: string | null; bot: string; pinned?: boolean; waiting?: true; asking?: string; running: boolean; agents: HistoryAgent[]; owner?: string; group?: HistoryGroup }
@@ -39,6 +39,7 @@ function groupSummary(groupId: string, turns: readonly JobRecord[], groups: read
     bots: group?.bots ?? [...new Set(ordered.flatMap(turn => turn.speaker === undefined ? [] : [turn.speaker]))],
     people: group?.people ?? [],
     answering: ordered.find(turn => turn.status === 'running' && turn.speaker !== undefined)?.speaker ?? null,
+    spoke: ordered.findLast(turn => turn.speaker !== undefined)?.speaker ?? null,
     last: said === undefined ? null : { from: said.by, text: said.text },
   }
 }

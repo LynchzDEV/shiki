@@ -135,7 +135,7 @@ describe('history', () => {
   test('history marks group chats', () => {
     const root = job({ id: 'r', threadRoot: 'r', group: group.id, speaker: 'm', bot: 'm', status: 'running', said: { by: 'u-2', text: 'who renews in December?' }, groupAsk: { by: 'u-2', text: 'who renews in December?', at: 1_000 }, queueBots: [] })
     const [item] = buildHistory({ jobs: [root], terminals: [], ended: [], sessions: [], groups: [group] })
-    expect(item).toMatchObject({ kind: 'chat', id: 'r', group: { id: group.id, name: 'Q3 launch review', bots: ['m', 'b', 's'], people: ['u-2', 'u-5'], answering: 'm', last: { from: 'u-2', text: 'who renews in December?' } } })
+    expect(item).toMatchObject({ kind: 'chat', id: 'r', group: { id: group.id, name: 'Q3 launch review', bots: ['m', 'b', 's'], people: ['u-2', 'u-5'], answering: 'm', spoke: 'm', last: { from: 'u-2', text: 'who renews in December?' } } })
   })
 
   test('a one-bot chat has no group, and a removed group reads as removed', () => {
@@ -144,7 +144,7 @@ describe('history', () => {
     const later = job({ id: 'l', threadRoot: 'r', speaker: 's', startedAt: 3_000 })
     const items = buildHistory({ jobs: [plain, root, later], terminals: [], ended: [], sessions: [], groups: [] })
     expect(items.find(item => item.id === 'p')).not.toHaveProperty('group')
-    expect(items.find(item => item.id === 'r')).toMatchObject({ group: { id: group.id, name: 'Removed group', bots: ['b', 's'], people: [], answering: null, last: { from: null, text: 'hi' } } })
+    expect(items.find(item => item.id === 'r')).toMatchObject({ group: { id: group.id, name: 'Removed group', bots: ['b', 's'], people: [], answering: null, spoke: 's', last: { from: null, text: 'hi' } } })
   })
 
   test('group people see the chat in history, with waiting only for the asker', async () => {

@@ -40,7 +40,7 @@ const summary = (id: string, name: string, extra: Json): Json => ({ id, name, bo
 const chat = (id: string, updatedAt: number, extra: Json): Json => ({ kind: 'chat', id, title: id, updatedAt, project: null, running: false, agents: [], ...(solo ? {} : { owner: ME.userId }), ...extra })
 const HISTORY = [
   chat('c-q3', NOW - MIN, { bot: 'm', running: true, group: summary('g-q3', 'Q3 launch review', { answering: 'b', last: { from: solo ? null : 'u-5', text: 'grill that' } }) }),
-  chat('c-ren', NOW - 2 * HOUR, { bot: 'b', waiting: true, group: summary('g-ren', 'Renewals', { last: { from: ME.userId, text: 'who renews in December?' } }) }),
+  chat('c-ren', NOW - 2 * HOUR, { bot: 'b', waiting: true, group: summary('g-ren', 'Renewals', { spoke: 'm', last: { from: ME.userId, text: 'who renews in December?' } }) }),
   chat('c-one', NOW - 3 * HOUR, { bot: 'b' }),
   ...(VIEWER === 'admin' ? [chat('c-ops', NOW - HOUR, { bot: 's', owner: 'u-3', group: summary('g-ops', 'Ops review', { last: { from: 'u-3', text: 'ship it?' } }) })] : []),
 ]
@@ -108,6 +108,14 @@ describe('group rows (pure)', () => {
       expect(spirit.hasAttribute('state')).toBe(false)
     }
     expect(element.getAttribute('href')).toBe('?chat=c-q3')
+  })
+
+  test('the third spirit is the bot answering or that answered last; the first two follow cast order', () => {
+    const rows = roster.groupRows(items, groups, ME.userId, names, false, NOW)
+    const kinds = (id: string): string[] => [...roster.groupRowElement(rows.find(row => row.id === id)!, NOW).querySelectorAll('.sb-tile shiki-spirit')].map(spirit => spirit.getAttribute('kind')!)
+    expect(kinds('g-q3')).toEqual(['kumo', 'hoshi', 'kitsune'])
+    expect(kinds('g-ren')).toEqual(['kitsune', 'hoshi', 'kumo'])
+    expect(kinds('g-new')).toEqual(['kumo', 'hoshi'])
   })
 
   test('a group with two bots stacks two spirits, the second carrying the state', () => {

@@ -64,8 +64,10 @@ export function groupRows(items: readonly HistoryItem[], groups: readonly Roster
   const rows = shown.map((group): GroupRow => {
     const latest = chats.find(chat => chat.group?.id === group.id) ?? null
     const busy = latest?.running === true && (latest.group?.answering ?? null) !== null
+    const speaker = group.bots.find(bot => bot.id === (latest?.group?.answering ?? latest?.group?.spoke))
+    const stacked = speaker === undefined ? group.bots.slice(0, 3) : [...group.bots.filter(bot => bot !== speaker).slice(0, 2), speaker]
     return {
-      key: `group:${group.id}`, id: group.id, name: group.name, looks: group.bots.slice(0, 3).map(bot => bot.look),
+      key: `group:${group.id}`, id: group.id, name: group.name, looks: stacked.map(bot => bot.look),
       state: busy ? 'thinking' : group.bots.every(bot => !bot.awake) ? 'sleep' : 'idle',
       latest, preview: groupPreview(group, latest, viewer, names, everyone, now), busy, needs: latest?.waiting === true,
     }
