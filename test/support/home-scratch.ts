@@ -13,6 +13,7 @@ export async function homeScratch(prefix: string): Promise<string> {
 export async function sweepHomeScratch(now = Date.now()): Promise<void> {
   for (const name of await readdir(ROOT).catch(() => [])) {
     const path = join(ROOT, name)
-    if (now - (await stat(path)).mtimeMs > STALE_MS) await rm(path, { recursive: true, force: true })
+    const found = await stat(path).catch(() => null)
+    if (found !== null && now - found.mtimeMs > STALE_MS) await rm(path, { recursive: true, force: true })
   }
 }
