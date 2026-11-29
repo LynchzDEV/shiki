@@ -42,6 +42,7 @@ export type Approvals = {
   endJob(jobId: string): void
   stopJob(jobId: string): void
   pendingChats(viewer: string | null, canWrite: (chatId: string) => boolean): Set<string>
+  awaitingOthers(viewer: string | null): Map<string, string>
 }
 
 export type ApprovalOptions = {
@@ -145,6 +146,10 @@ export function createApprovals(options: ApprovalOptions): Approvals {
       sweep()
       const waiting = [...all.values()].filter(approval => approval.state === 'pending' && (approval.approver === null || approval.approver === viewer) && canWrite(approval.chatId))
       return new Set(waiting.map(approval => approval.chatId))
+    },
+    awaitingOthers(viewer) {
+      sweep()
+      return new Map([...all.values()].flatMap(approval => approval.state === 'pending' && approval.approver !== null && approval.approver !== viewer ? [[approval.chatId, approval.approver] as const] : []))
     },
   }
 }

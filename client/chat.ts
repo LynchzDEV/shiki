@@ -102,8 +102,13 @@ const askThread = (): { by: { id: string; name: string }; in: { id: string; titl
 const chatOwner = (): string | null => rootOwner ?? botChats.find(chat => chat.id === root)?.owner ?? null
 const APP_TOOL_PREFIX = 'mcp__shiki_apps__'
 const approvalViewer = (): Pick<ApprovalDeps, 'viewerId' | 'readOnlyBy'> => ({ viewerId: viewer.userId, readOnlyBy: othersChat()?.name ?? null })
-const awaitsMyOk = (turn: Turn): boolean => turn.running && turn.approvals.some(approval => approval.state === 'pending' && mayAnswer(approval, approvalViewer()))
-const liveLabel = (turn: Turn, now: number): string => awaitsMyOk(turn) ? WAITING_FOR_OK : runningLabel(turn, now, askingName(turn))
+function okLabel(turn: Turn): string | null {
+  const pending = turn.running ? turn.approvals.filter(approval => approval.state === 'pending') : []
+  if (pending.some(approval => mayAnswer(approval, approvalViewer()))) return WAITING_FOR_OK
+  const other = pending[0]
+  return other === undefined ? null : `Waiting for ${other.approverName ?? approvalViewer().readOnlyBy ?? 'the person who asked'}`
+}
+const liveLabel = (turn: Turn, now: number): string => okLabel(turn) ?? runningLabel(turn, now, askingName(turn))
 const othersChat = (): Person | null => {
   if (shownGroup() !== null) return null
   const owner = chatOwner()
@@ -1070,9 +1075,10 @@ function turnErrorNode(turn: Turn): HTMLElement {
 function activityNode(turn: Turn): HTMLElement {
   const line = document.createElement('p')
   line.className = 'activity-line'
-  line.dataset.running = String(turn.running && !awaitsMyOk(turn))
-  line.toggleAttribute('data-waiting', awaitsMyOk(turn))
-  line.textContent = awaitsMyOk(turn) ? WAITING_FOR_OK : turnStatus(turn, Date.now(), askingName(turn))
+  const waiting = okLabel(turn)
+  line.dataset.running = String(turn.running && waiting === null)
+  line.toggleAttribute('data-waiting', waiting !== null)
+  line.textContent = waiting ?? turnStatus(turn, Date.now(), askingName(turn))
   if (turn.failed) {
     const pill = document.createElement('span'); pill.className = 'outcome-pill'; pill.dataset.tone = 'failed'; pill.textContent = 'Failed'
     line.append(pill)

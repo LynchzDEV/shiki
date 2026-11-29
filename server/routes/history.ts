@@ -10,7 +10,7 @@ import { askingByChat } from '../bot-asks'
 import { createQuotaCache } from '../quota'
 import type { TerminalRegistry } from '../terminals'
 import { listUserSessions } from '../transcripts'
-import { attentionFor, canWriteChat, firstAdminNow, isMember, memberReadsJob, ownerOf } from '../ownership'
+import { attentionFor, canWriteChat, firstAdminNow, firstNameOf, isMember, memberReadsJob, ownerOf } from '../ownership'
 import { mayOpenTerminal, readPolicy } from '../tool-policy'
 
 const SESSION_WINDOW_MS = 30 * 24 * 60 * 60 * 1000
@@ -20,7 +20,7 @@ export type HistoryDeps = {
   manager: Pick<JobManager, 'listJobs'> & Partial<Pick<JobManager, 'getJob'>>
   registry: Pick<TerminalRegistry, 'list' | 'ended'>
   attention?: Pick<AttentionStore, 'list'>
-  approvals?: Pick<Approvals, 'pendingChats'>
+  approvals?: Pick<Approvals, 'pendingChats' | 'awaitingOthers'>
   groups?: Pick<GroupStore, 'listAny'>
   projectsDir?: string
   scanTtlMs?: number
@@ -53,6 +53,7 @@ export function historyRoutes(deps: HistoryDeps) {
         return root !== undefined && canWriteChat(principal, root, root.group === undefined ? null : groupMap.get(root.group) ?? null)
       }
       const waiting = new Set([...waitingChats(principal, deps.attention?.list() ?? [], getJob, firstAdmin, groupMap), ...deps.approvals?.pendingChats(principal.userId, canWrite) ?? []])
+      const waitingFor = new Map(await Promise.all([...deps.approvals?.awaitingOthers(principal.userId) ?? []].map(async ([chatId, approver]) => [chatId, await firstNameOf(approver) ?? 'the person who asked'] as const)))
       const owners = new Map([...jobs, ...deps.registry.list(), ...deps.registry.ended()].map((record) => [record.id, ownerOf(record, firstAdmin)]))
       const owned = (items: HistoryItem[]) => items.map((item) => {
         const owner = item.kind === 'claude-history' ? null : owners.get(item.id) ?? null
@@ -60,13 +61,13 @@ export function historyRoutes(deps: HistoryDeps) {
       })
       if (!isMember(principal)) {
         const sessions = await scan.get().catch(() => [])
-        return { items: owned(buildHistory({ jobs: jobs.filter((job) => !hiddenThread(job)), terminals: deps.registry.list(), ended: deps.registry.ended(), sessions, waiting, asking: askingByChat(jobs), groups })) }
+        return { items: owned(buildHistory({ jobs: jobs.filter((job) => !hiddenThread(job)), terminals: deps.registry.list(), ended: deps.registry.ended(), sessions, waiting, waitingFor, asking: askingByChat(jobs), groups })) }
       }
       const mine = (record: { owner?: string }) => ownerOf(record, firstAdmin) === principal.userId
       const ownChats = jobs.filter(job => !hiddenThread(job) && memberReadsJob(principal, job, getJob, id => groupMap.get(id) ?? null, firstAdmin))
       const terminalsAllowed = mayOpenTerminal(principal.role, await readPolicy())
       const terminals = terminalsAllowed ? deps.registry.list().filter(mine) : []
       const ended = terminalsAllowed ? deps.registry.ended().filter(mine) : []
-      return { items: owned(buildHistory({ jobs: ownChats, terminals, ended, sessions: [], waiting, asking: askingByChat(jobs), groups })) }
+      return { items: owned(buildHistory({ jobs: ownChats, terminals, ended, sessions: [], waiting, waitingFor, asking: askingByChat(jobs), groups })) }
     })
 }

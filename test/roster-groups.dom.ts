@@ -142,6 +142,12 @@ describe('group rows (pure)', () => {
     expect(preview.dataset.tone).toBe('busy')
   })
 
+  test('a group waiting on someone else’s OK says who it waits for, not who is answering', () => {
+    const waitingItems = items.map(item => item.id === 'c-q3' ? { ...item, waitingFor: 'Ken' } : item)
+    const preview = roster.groupRowElement(roster.groupRows(waitingItems, groups, ME.userId, names, false, NOW)[0]!, NOW).querySelector<HTMLElement>('.sb-pv')!
+    expect(preview.textContent).toBe('Waiting for Ken')
+  })
+
   test('the preview shows your last message', () => {
     const renewals = roster.groupRows(items, groups, ME.userId, names, false, NOW).find(row => row.id === 'g-ren')!
     expect(renewals.preview).toBe('You: who renews in December?')

@@ -432,7 +432,7 @@ test('an approval someone else answers is read-only and doesn’t make the heade
   await openChat('c-approve-other')
   expect(byId('chat-head-status').textContent).not.toBe('Waiting for your OK')
   expect(doc.querySelector('#messages .approve .approve-actions')).toBeNull()
-  expect(doc.querySelector('#messages [data-part="reply"] .activity-line')?.textContent).not.toBe('Waiting for your OK')
+  expect(doc.querySelector('#messages [data-part="reply"] .activity-line')?.textContent).toBe('Waiting for Ken')
   expect(doc.querySelector('#messages .approve .approve-note')?.textContent).toBe('Waiting for Ken')
 })
 

@@ -50,6 +50,7 @@ const groupChats = (items: readonly HistoryItem[]): ChatItem[] => items.filter((
 function groupPreview(group: RosterGroup, latest: ChatItem | null, viewer: string | null, names: Readonly<Record<string, string>>, everyone: boolean, now: number): string {
   if (latest === null) return ''
   if (everyone) return `Group · ${shortTime(latest.updatedAt, now)}`
+  if (latest.running && latest.waitingFor !== undefined) return `Waiting for ${latest.waitingFor}`
   const answering = latest.running ? latest.group?.answering ?? null : null
   if (answering !== null) return `${group.bots.find(bot => bot.id === answering)?.name ?? answering} is answering…`
   const last = latest.group?.last ?? null

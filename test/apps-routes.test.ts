@@ -499,14 +499,15 @@ describe('approvals in groups', () => {
     expect(opened.status).toBe(202)
     const { approval } = await body(opened)
     const answer = (cookie: string) => team.call('POST', `/api/apps/approvals/${approval.id}`, { cookie, body: { decision: 'post' } })
-    const waiting = async (cookie: string) => ((await body(await team.call('GET', '/api/history', { cookie }))).items as Array<{ id: string; waiting?: boolean }>).find(item => item.id === chatId)?.waiting
-    return { fake, team, mai, ken, group, chatId, turn, approval, answer, waiting }
+    const historyItem = async (cookie: string) => ((await body(await team.call('GET', '/api/history', { cookie }))).items as Array<{ id: string; waiting?: boolean; waitingFor?: string }>).find(item => item.id === chatId)
+    const waiting = async (cookie: string) => (await historyItem(cookie))?.waiting
+    return { fake, team, mai, ken, group, chatId, turn, approval, answer, waiting, historyItem }
   }
 
   test('only the sender approves, and only they see it waiting', async () => {
     const scratch = await mkdtemp(join(tmpdir(), 'skd-apps-attention-'))
     const attention = createAttentionStore(join(scratch, 'attention.json'))
-    const { fake, team, mai, ken, group, chatId, turn, approval, answer, waiting } = await groupApproval(attention)
+    const { fake, team, mai, ken, group, chatId, turn, approval, answer, waiting, historyItem } = await groupApproval(attention)
     expect(team.team.getJob(chatId)?.strictPreview).toBe(true)
     const key = `approval:${turn.id}:${approval.id}`
     const item = attention.list().find(entry => entry.key === key)!
@@ -516,6 +517,8 @@ describe('approvals in groups', () => {
     expect([seen('u-4'), seen('u-2'), seen('u-5')]).toEqual([1, 0, 0])
     expect(await waiting(ken)).toBe(true)
     expect(await waiting(mai)).toBeFalsy()
+    expect(await historyItem(ken)).not.toHaveProperty('waitingFor')
+    expect((await historyItem(mai))?.waitingFor).toBe('Ken')
     const refused = await answer(mai)
     expect(refused.status).toBe(403)
     expect(await body(refused)).toEqual({ error: 'Only Ken can answer this.' })

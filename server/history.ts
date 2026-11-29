@@ -11,7 +11,7 @@ export type HistoryAgent = { id: string; label: string; status: string; chatId: 
 export type HistoryGroup = { id: string; name: string; bots: string[]; people: string[]; answering: string | null; spoke: string | null; last: { from: string | null; text: string } | null }
 
 export type HistoryItem =
-  | { kind: 'chat'; id: string; title: string; updatedAt: number; project: string | null; bot: string; pinned?: boolean; waiting?: true; asking?: string; running: boolean; agents: HistoryAgent[]; owner?: string; group?: HistoryGroup }
+  | { kind: 'chat'; id: string; title: string; updatedAt: number; project: string | null; bot: string; pinned?: boolean; waiting?: true; waitingFor?: string; asking?: string; running: boolean; agents: HistoryAgent[]; owner?: string; group?: HistoryGroup }
   | { kind: 'terminal'; id: string; title: string; updatedAt: number; cwd: string; engine: string; sessionId: string | null; live: boolean; owner?: string }
   | { kind: 'claude-history'; id: string; title: string; updatedAt: number; cwd: string; bytes: number }
 
@@ -21,6 +21,7 @@ export type HistoryInput = {
   ended: readonly PastTerminal[]
   sessions: readonly UserSession[]
   waiting?: ReadonlySet<string>
+  waitingFor?: ReadonlyMap<string, string>
   asking?: ReadonlyMap<string, string>
   groups?: readonly Group[]
 }
@@ -44,7 +45,7 @@ function groupSummary(groupId: string, turns: readonly JobRecord[], groups: read
   }
 }
 
-function chatItems(jobs: readonly JobRecord[], waiting: ReadonlySet<string>, asking: ReadonlyMap<string, string>, groups: readonly Group[]): HistoryItem[] {
+function chatItems(jobs: readonly JobRecord[], waiting: ReadonlySet<string>, waitingFor: ReadonlyMap<string, string>, asking: ReadonlyMap<string, string>, groups: readonly Group[]): HistoryItem[] {
   const roots = jobs.filter(job => job.purpose === 'chat' && job.threadRoot === job.id && job.deletedAt === undefined)
   return roots.map(root => {
     const turns = jobs.filter(job => job.purpose === 'chat' && job.threadRoot === root.id)
@@ -58,6 +59,7 @@ function chatItems(jobs: readonly JobRecord[], waiting: ReadonlySet<string>, ask
       bot: root.bot ?? SHIKIDAN_BOT_ID,
       ...(root.pinned === true ? { pinned: true } : {}),
       ...(waiting.has(root.id) ? { waiting: true as const } : {}),
+      ...(!waiting.has(root.id) && waitingFor.has(root.id) ? { waitingFor: waitingFor.get(root.id) } : {}),
       ...(asking.has(root.id) ? { asking: asking.get(root.id) } : {}),
       running: [...turns, ...agents].some(job => job.status === 'running'),
       agents: agents.map(agent => ({ id: agent.id, label: agent.label, status: agent.status, chatId: root.id, startedAt: agent.startedAt, landedAt: agent.landedAt ?? null, stoppedAt: agent.stoppedAt ?? null, reviewOf: agent.reviewOf ?? null })),
@@ -95,7 +97,7 @@ function sessionItems(input: HistoryInput): HistoryItem[] {
 
 export function buildHistory(input: HistoryInput): HistoryItem[] {
   return [
-    ...chatItems(input.jobs, input.waiting ?? new Set(), input.asking ?? new Map(), input.groups ?? []),
+    ...chatItems(input.jobs, input.waiting ?? new Set(), input.waitingFor ?? new Map(), input.asking ?? new Map(), input.groups ?? []),
     ...input.terminals.map(terminalItem),
     ...endedTerminalItems(input),
     ...sessionItems(input),
