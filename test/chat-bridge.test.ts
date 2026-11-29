@@ -636,12 +636,13 @@ describe('app tools', () => {
     })
   })
 
-  test('a denied ask tool never reaches Shikidan', async () => {
+  test('an unguarded turn’s ask card offers no Always, and a denied ask tool never reaches Shikidan', async () => {
     await withStub(async (url, hits) => {
       const h = harness()
       const running = bridgeRun(baseLaunch({ prompt: 'fixture:app-ask', apps: { url, token: 'skt_t', key: 'bridge-key', test: false, tools: [search] } }), h, fakeQuery(FIXTURES))
       await answerFakeAsk(h, 'deny')
       await running
+      expect(byType(h, 'skd_permission_request')).toEqual([expect.objectContaining({ toolName: 'mcp__shiki_apps__drive_search', suppressAlways: true })])
       expect(hits).toEqual([])
       expect(results(h)).toEqual([expect.objectContaining({ is_error: true })])
     })

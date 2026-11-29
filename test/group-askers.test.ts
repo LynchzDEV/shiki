@@ -623,3 +623,21 @@ describe('askers', () => {
     await until(async () => (await allJobs(t)).some(job => job.threadRoot === chat && job.said?.text === 'lena asks') ? true : undefined, "Lena's message")
   })
 })
+
+describe('removal scope', () => {
+  test('losing one group ends only that person’s turns there: their turn in another group and others’ turns in it go on', async () => {
+    const t = await setup()
+    await setAccess('biz', 'web', 'ask')
+    const mai = await t.as('mai')
+    const second = ((await (await t.call('POST', '/api/groups', { cookie: mai, body: { bots: ['m', 'b', 's'], people: ['ken@kumo.co', 'lena@kumo.co'], name: 'Second' } })).json()) as { id: string }).id
+    const open = async (group: string, who: string) => ((await (await t.call('POST', `/api/groups/${group}/chats`, { cookie: await t.as(who), body: { message: '@Biz grill bot fixture:web-permission' } })).json()) as { chat: string }).chat
+    const kenHere = await open(t.group, 'ken')
+    const kenThere = await open(second, 'ken')
+    const lenaHere = await open(t.group, 'lena')
+    await Promise.all([kenHere, kenThere, lenaHere].map(id => spawned(t, id)))
+    expect((await t.call('PUT', `/api/groups/${t.group}`, { cookie: mai, body: { people: ['lena@kumo.co'] } })).status).toBe(200)
+    await until(async () => t.team.getJob(kenHere)?.status !== 'running' ? true : undefined, "Ken's turn in the group he left to end")
+    expect([t.team.getJob(kenThere)?.status, t.team.getJob(kenThere)?.stoppedAt]).toEqual(['running', undefined])
+    expect([t.team.getJob(lenaHere)?.status, t.team.getJob(lenaHere)?.stoppedAt]).toEqual(['running', undefined])
+  }, 30_000)
+})

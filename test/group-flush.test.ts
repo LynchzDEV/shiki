@@ -6,7 +6,7 @@ import { join } from 'node:path'
 import { createBotStore, type Bot } from '../server/bots'
 import { createChatFlusher, projectMemory, type ChatFlusher } from '../server/chat-reports'
 import { createChatQueue, type ChatQueue } from '../server/chat-queue'
-import { groupCast, lastSpeaker, speakerSession, startGroupChat, type GroupFlushDeps } from '../server/group-flush'
+import { flushGroup, groupCast, lastSpeaker, speakerSession, startGroupChat, type GroupFlushDeps } from '../server/group-flush'
 import { createGroupStore, type Group, type GroupStore } from '../server/groups'
 import { createJobManager, readLogFile, type JobManager, type JobRecord } from '../server/jobs'
 import type { EngineResolver, EngineResolverParams } from '../server/jobs-engine-iface'
@@ -267,6 +267,30 @@ describe('group flush', () => {
     const refusing: JobManager = { ...h.manager, createJob: async () => ({ ok: false, status: 409, error: 'nope' }) }
     await harness(refusing, h.resolver).flusher.kick(chat)
     expect(h.manager.getJob(chat)?.queueBots).toEqual(['b', 's'])
+  })
+
+  test('a round queued on a group deleted since is cleared on the next flush', async () => {
+    const h = harness()
+    const chat = await openChat(h)
+    await h.manager.updateJob(chat, { queueBots: ['b'] })
+    await queue.add(chat, 'later', 'u-4')
+    await groups.remove(group.id)
+    expect(await flushGroup(h.manager.getJob(chat)!, h.deps)).toBe('idle')
+    expect(queue.list(chat)).toEqual([])
+    expect(h.manager.getJob(chat)?.queueBots).toEqual([])
+  })
+
+  test('a round whose group is deleted as its next speaker starts is cleared, not kept', async () => {
+    const h = harness()
+    const chat = await openChat(h)
+    await h.manager.updateJob(chat, { queueBots: ['b'] })
+    await queue.add(chat, 'later', 'u-4')
+    let reads = 0
+    const racing: GroupStore = { ...groups, get: async id => (reads += 1) > 1 ? null : await groups.get(id) }
+    expect(await flushGroup(h.manager.getJob(chat)!, { ...h.deps, groups: racing })).toBe('idle')
+    expect(queue.list(chat)).toEqual([])
+    expect(h.manager.getJob(chat)?.queueBots).toEqual([])
+    expect(running(h.manager, chat).filter(job => job.stoppedAt === undefined)).toEqual([])
   })
 
   test('a restart mid-round finishes the round', async () => {
