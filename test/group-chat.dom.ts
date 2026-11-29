@@ -49,7 +49,7 @@ const HISTORY = [
 ]
 const THREADS: Record<string, () => Json> = {
   c1: () => ({ rootId: 'c1', running: true, canReply: true, messages: MESSAGES, group: group() }),
-  'c-del': () => ({ rootId: 'c-del', running: false, canReply: false, messages: MESSAGES.slice(0, 2), group: group({ name: 'Removed group', removed: true, owner: null, people: [], bots: [botView('m', 'Market research', 'kumo', 'sky', false)], speakers: { c1: 'm' } }) }),
+  'c-del': () => ({ rootId: 'c-del', running: false, canReply: false, messages: MESSAGES.slice(0, 2), group: group({ name: 'Removed group', removed: true, bots: CAST.map(entry => ({ ...entry, awake: false })), speakers: { c1: 'm' } }) }),
   'c-2': () => ({ rootId: 'c-2', running: true, canReply: true, messages: [{ role: 'user', kind: 'prompt', jobId: 'c-2', ts: NOW, text: 'hi', by: 'u-2', web: false }], group: group({ speakers: { 'c-2': 'm' } }) }),
 }
 const requests: Array<{ method: string; url: string; body: unknown }> = []
@@ -246,6 +246,15 @@ describe(`a group chat as ${AS}`, () => {
     expect(byId('chat-notice').hidden).toBe(true)
     expect([byId('chat-ended').hidden, byId('chat-ended').textContent]).toEqual([false, 'This group was deleted.'])
     expect(doc.querySelector('#chat-head .cast-add')).toBeNull()
+    expect(byId('chat-head-status').textContent).toBe(member ? 'Group · 3 bots · you and Lena' : lena ? 'Group · 3 bots · you and Mai' : 'Group · 3 bots · Mai and Lena')
+    byId('chat-chats').click()
+    doc.querySelector<HTMLElement>('.chats-menu .chats-item .chats-more')!.click()
+    expect([...doc.querySelectorAll<HTMLElement>('.row-menu .row')].map(row => row.textContent!.trim())).toEqual(['Export as Markdown'])
+    doc.body.click()
+    byId('chat-chats').click()
+    doc.querySelector<HTMLElement>('[data-screen-actions]')!.click()
+    expect([...doc.querySelectorAll<HTMLElement>('.row-menu .row')].map(row => row.textContent!.trim())).toEqual(['Export as Markdown'])
+    doc.body.click()
   })
 
   test('a one-bot chat after a group chat clears the group header', async () => {
