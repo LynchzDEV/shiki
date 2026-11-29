@@ -20,6 +20,8 @@ export const MAX_DROP_BYTES = 100 * 1024 * 1024
 export const MTIME_TOLERANCE_MS = 2_000
 
 const MDFIND_TIMEOUT_MS = 8_000
+const MAX_DROP_NAME_BYTES = 200
+const MAX_DROP_EXT_BYTES = 20
 const DROP_DIR_MODE = 0o700
 const DROP_FILE_MODE = 0o600
 
@@ -77,16 +79,28 @@ export async function findOriginalFile(meta: DroppedFileMeta, deps?: DropDeps): 
   }
 }
 
-export function safeDropName(name: string): string {
-  const cleaned = basename(name)
+function clipToBytes(text: string, budget: number): string {
+  let clipped = ''
+  for (const char of text) {
+    if (Buffer.byteLength(clipped + char) > budget) break
+    clipped += char
+  }
+  return clipped
+}
+
+export function safeDropName(name: string | undefined): string {
+  const cleaned = basename(name ?? '')
     .replace(/[\x00-\x1f\x7f/\\]/g, '')
     .trim()
   if (cleaned === '' || cleaned === '.' || cleaned === '..') return 'drop'
-  return cleaned
+  if (Buffer.byteLength(cleaned) <= MAX_DROP_NAME_BYTES) return cleaned
+  const dot = cleaned.lastIndexOf('.')
+  const ext = dot > 0 && Buffer.byteLength(cleaned.slice(dot)) <= MAX_DROP_EXT_BYTES ? cleaned.slice(dot) : ''
+  return clipToBytes(cleaned.slice(0, cleaned.length - ext.length), MAX_DROP_NAME_BYTES - Buffer.byteLength(ext)) + ext
 }
 
 export async function saveDroppedCopy(
-  name: string,
+  name: string | undefined,
   bytes: Uint8Array | ArrayBuffer,
   dir?: string,
 ): Promise<string> {

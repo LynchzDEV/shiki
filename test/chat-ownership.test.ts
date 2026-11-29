@@ -194,6 +194,16 @@ describe('chats belong to a person', () => {
     expect(((await admin.json()) as { path: string }).path.startsWith(`${join(team.dir, 'drops', 'admin')}/`)).toBe(true)
   })
 
+  test('a member file with a very long name or no name is saved, not a server error', async () => {
+    const team = await teamApp()
+    const cookie = await mai(team)
+    for (const name of [`${'x'.repeat(300)}.pdf`, '']) {
+      const saved = await team.call('POST', '/api/chat/drops', { cookie, body: imageForm(name, new TextEncoder().encode('%PDF-1.7'), 'application/pdf') })
+      expect(saved.status).toBe(200)
+      expect(((await saved.json()) as { path: string }).path.startsWith(`${join(team.dir, 'drops', 'u-2')}/`)).toBe(true)
+    }
+  })
+
   test('a member attaches a PDF: it lands in their own drops, and only their chats may read it', async () => {
     const team = await teamApp()
     const cookie = await mai(team)

@@ -1,7 +1,7 @@
 import { afterAll, describe, expect, test } from 'bun:test'
 import { mkdtemp, readFile, rm, stat } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { basename, join } from 'node:path'
 
 import {
   MAX_DROP_BYTES,
@@ -176,5 +176,23 @@ describe('saveDroppedCopy', () => {
     const dir = await makeDir()
     const path = await saveDroppedCopy('../evil/name\x01.txt', new TextEncoder().encode('x'), dir)
     expect(path.endsWith('/name.txt')).toBe(true)
+  })
+
+  test('a long name is shortened under the file-name limit and keeps its extension, even on a collision', async () => {
+    const dir = await makeDir()
+    for (const name of [`${'x'.repeat(300)}.pdf`, `${'ก'.repeat(120)}.pdf`]) {
+      const first = await saveDroppedCopy(name, new TextEncoder().encode('x'), dir)
+      const second = await saveDroppedCopy(name, new TextEncoder().encode('x'), dir)
+      expect(second).not.toBe(first)
+      for (const path of [first, second]) {
+        expect(Buffer.byteLength(basename(path))).toBeLessThanOrEqual(255)
+        expect(path.endsWith('.pdf')).toBe(true)
+      }
+    }
+  })
+
+  test('a file with no name is saved as drop', async () => {
+    const dir = await makeDir()
+    expect(await saveDroppedCopy(undefined, new TextEncoder().encode('x'), dir)).toBe(join(dir, 'drop'))
   })
 })
