@@ -117,6 +117,12 @@ describe('POST /api/bots validation', () => {
     expect(await response.json()).toEqual({ error: 'Unknown project proj-nope.' })
   })
 
+  test('saving a bot with an unknown app is refused', async () => {
+    const response = await send(buildApp(), 'POST', '/api/bots', botFields({ apps: ['slack', 'jira'] }))
+    expect(response.status).toBe(400)
+    expect(await response.json()).toEqual({ error: 'Unknown app: jira.' })
+  })
+
   test('a repeated project id is saved once', async () => {
     const response = await send(buildApp(), 'POST', '/api/bots', botFields({ projects: [REPO, REPO] }))
     expect(((await response.json()) as { bot: Entry }).bot.projects).toEqual([REPO])

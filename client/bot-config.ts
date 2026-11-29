@@ -2,12 +2,24 @@ import { CHARACTERS, COLOURS, DEFAULT_LIMITS, DESCRIPTION_MAX, INSTRUCTIONS_MAX,
 import { relativeTimeLong } from './outcome-strip'
 import { POWER, icon, readFeed, spirit, tag, type PickerBot } from './bot-picker'
 import { confirmRemoveBot, type BotConfigRequest, type BotConfigTarget } from './bots-screen'
+import { toolsSummary } from './mcp-dialog'
 import { openProjectsDialog, readProjectList, type ProjectInfo } from './projects-dialog'
 import { PHONE_QUERY, getJson, postJson, providerName, putJson, readArray, readRecord, type ApiResult, type JsonRecord } from './shared'
 import { createTestChat } from './test-chat'
 import { isAdmin } from './viewer'
 
+type App = { id: string; name: string; short: string; mono: string; tone: string; rows: string[]; writes: boolean; copy: [string, string] | null; why: string }
+
 const SHIKIDAN_BOT_ID = 'shikidan'
+const CONNECTOR_COPY: Record<string, [string, string]> = {
+  slack: ['Read channels and post messages.', 'Read channels. Posting asks you first.'],
+  drive: ['Read files in shared drives.', 'Read files shared with you.'],
+  clickup: ['Read and create tasks.', 'Read tasks. Creating asks you first.'],
+  github: ['Read issues and PRs, and comment.', 'Read issues and PRs. Commenting asks you first.'],
+}
+const WRITING_CONNECTORS = ['slack', 'clickup', 'github']
+const MCP_TONES = ['sky', 'peach', 'lilac', 'mint', 'sakura']
+const SIGNED_OUT = 'Signed out. Bots can’t use it until an admin signs in again.'
 const UNDO_MS = 8000
 const SAVE_FAILED = 'Couldn’t save. Your changes are kept.'
 
@@ -54,6 +66,7 @@ function check(className: string, label: string, on: boolean, run: () => void): 
 let feed: PickerBot[] = []
 let providers: Provider[] = []
 let policy: Record<string, RolePolicy> = {}
+let apps: App[] = []
 let home = ''
 let projects: ProjectInfo[] = []
 let chats = new Map<string, number>()
@@ -97,6 +110,22 @@ const dirty = (): boolean => changes().length > 0
 
 function blockedBy(tool: Tool): string[] {
   return sharedRoles().filter(role => tool === 'edit' || policy[role]?.[tool] === 'off')
+}
+
+const appOff = (role: string, app: App): boolean => policy[role] !== undefined && app.rows.every(row => { const access = policy[role]!.apps?.[row]; return access !== 'allowed' && access !== 'ask' })
+const appBlockedBy = (app: App): string[] => sharedRoles().filter(role => appOff(role, app))
+
+function readApps(connectors: JsonRecord[], servers: JsonRecord[]): App[] {
+  const fromConnectors = connectors.filter(card => card.status === 'connected' || card.status === 'signed-out').map((card): App => {
+    const appId = text(card.id)
+    return { id: appId, name: text(card.name), short: text(card.name).replace(/^Google /, ''), mono: text(card.mono), tone: text(card.tone) || 'paper', rows: appId === 'slack' ? ['slack-read', 'slack-post'] : [appId], writes: WRITING_CONNECTORS.includes(appId), copy: CONNECTOR_COPY[appId] ?? null, why: card.status === 'signed-out' ? SIGNED_OUT : '' }
+  })
+  const fromServers = servers.map((server, index): App => {
+    const tools = readArray(server.tools)
+    const name = text(server.name)
+    return { id: `mcp:${text(server.id)}`, name, short: name, mono: name.charAt(0).toUpperCase(), tone: MCP_TONES[index % MCP_TONES.length]!, rows: [`mcp:${text(server.id)}`], writes: tools.some(tool => tool.readOnly !== true), copy: [toolsSummary(tools.map(tool => text(tool.name))), toolsSummary(tools.map(tool => text(tool.name)))], why: typeof server.lastError === 'string' ? `Not responding: “${server.lastError}”` : '' }
+  })
+  return [...fromConnectors, ...fromServers]
 }
 
 function cannotRead(projectId: string): string[] {
@@ -369,14 +398,14 @@ function paintAi(): void {
   }))
 }
 
-type ToolRow = { id: string; name: string; desc: string; iconId?: string; mono?: string; tone: string; on: boolean; disabled: boolean; why: string; ask: boolean; run?: () => void; projects?: HTMLElement[]; projectActions?: HTMLElement[] }
+type ToolRow = { id: string; name: string; desc: string; iconId?: string; mono?: string; tone: string; on: boolean; disabled: boolean; why: string; whyLink?: HTMLElement; ask: boolean; run?: () => void; projects?: HTMLElement[]; projectActions?: HTMLElement[] }
 
 function toolRow(row: ToolRow): HTMLElement {
   const tile = el('span', 'cfg-tool-tile', row.iconId ? svg(row.iconId) : row.mono ?? '')
   tile.style.setProperty('--tone', `var(--tone-${row.tone})`)
   const name = el('span', 'cfg-tool-name', row.name, ...(row.ask ? [el('span', 'cfg-ask', 'Asks first')] : []))
   const element = el('div', 'cfg-tool', tile, el('span', 'cfg-tool-text', name, el('span', 'cfg-hint', row.desc)), ...(row.projects ? [el('span', 'cfg-project-field', el('span', 'cfg-projects', ...row.projects), ...(row.projectActions ?? []))] : []), toggle(row.on, row.disabled, row.name, row.run ?? (() => {})))
-  if (row.why) element.append(el('span', 'cfg-why', svg('lock-icon'), row.why))
+  if (row.why) element.append(el('span', 'cfg-why', svg('lock-icon'), row.why, ...(row.whyLink ? [row.whyLink] : [])))
   element.dataset.tool = row.id
   element.toggleAttribute('data-dim', row.why !== '' && !row.on)
   return element
@@ -420,15 +449,24 @@ function paintTools(): void {
     { id: 'edit', name: 'Edit projects and run commands', iconId: 'terminal-icon', tone: 'peach', desc: 'Change files and run commands. Shows as Full access.', on: form.tools.edit, disabled: (blockedBy('edit').length > 0 && !form.tools.edit) || fullOnly(), why: allOn ? allOnWhy : policyWhy('edit'), ask: false, run: flip('edit') },
   ]
   const web: ToolRow = { id: 'web', name: 'Web search and pages', iconId: 'search-icon', tone: 'sky', desc: 'Search the web and read pages it finds.', on: allOn || form.tools.web, disabled: allOn || (personal ? !inPreset('web') : dimmedOff('web')), why: allOn ? allOnWhy : personal ? presetWhy('web') : policyWhy('web'), ask: !allOn && !personal && asks('web'), run: flip('web') }
-  const later = (id: string, name: string, mono: string, tone: string, desc: string): ToolRow => ({ id, name, mono, tone, desc, on: false, disabled: true, why: 'Not available yet', ask: false })
-  const group = (label: string, list: ToolRow[]): HTMLElement => el('div', 'cfg-group', el('span', 'cfg-group-label', label), ...list.map(toolRow))
+  const appOn = (app: App): boolean => !allOn && form.apps.includes(app.id)
+  const appRow = (app: App): ToolRow => {
+    const blocked = appBlockedBy(app)
+    const notInPreset = personal && !from?.apps.includes(app.id)
+    const why = allOn ? `${provider(form.engine).name} bots can’t use connectors yet.` : notInPreset ? `Not in the ${from?.name ?? 'preset'}` : blocked.length > 0 ? `Off for ${roleNames(blocked)} in Tools and access` : app.why
+    const signInLink = why === SIGNED_OUT && isAdmin() ? button('cfg-link', 'Sign in again', () => $('open-connectors').click()) : undefined
+    const asks = appOn(app) && app.writes || sharedRoles().some(role => app.rows.some(row => policy[role]?.apps?.[row] === 'ask'))
+    const disabled = allOn || notInPreset || (blocked.length > 0 && !appOn(app))
+    return { id: app.id, name: app.name, mono: app.mono, tone: app.tone, desc: app.copy?.[personal ? 1 : 0] ?? '', on: appOn(app), disabled, why, ...(signInLink ? { whyLink: signInLink } : {}), ask: !disabled && asks, run: () => { form.apps = form.apps.includes(app.id) ? form.apps.filter(entry => entry !== app.id) : [...form.apps, app.id]; paint() } }
+  }
+  const group = (label: string, list: ToolRow[]): HTMLElement[] => list.length === 0 ? [] : [el('div', 'cfg-group', el('span', 'cfg-group-label', label), ...list.map(toolRow))]
+  const connectorApps = apps.filter(app => !app.id.startsWith('mcp:'))
+  const serverApps = personal ? [] : apps.filter(app => app.id.startsWith('mcp:'))
   regions.tools.replaceChildren(
-    group('Files and commands', rows),
-    group('Research', [web]),
-    group('Connectors', personal
-      ? [later('slack', 'Slack', 'S', 'sakura', 'Read channels. Posting asks you first.'), later('drive', 'Google Drive', 'D', 'mint', 'Read files shared with you.')]
-      : [later('slack', 'Slack', 'S', 'sakura', 'Read channels and post messages.'), later('drive', 'Google Drive', 'D', 'mint', 'Read files in shared drives.'), later('clickup', 'ClickUp', 'C', 'lilac', 'Read and create tasks.')]),
-    ...(personal ? [] : [group('MCP servers', [later('mcp', 'MCP servers', 'M', 'peach', 'Tools from the MCP servers you add.')])]),
+    ...group('Files and commands', rows),
+    ...group('Research', [web]),
+    ...group('Connectors', connectorApps.map(appRow)),
+    ...group('MCP servers', serverApps.map(appRow)),
   )
   const projectRow = regions.tools.querySelector('.cfg-tool[data-tool="read"]')!
   projectsError.hidden = !noProjects()
@@ -436,7 +474,8 @@ function paintTools(): void {
   const tagElement = el('span', 'cfg-picker-tag', svg(POWER[power()].icon))
   tagElement.id = 'cfg-power'
   tagElement.append(POWER[power()].label)
-  regions.powerTag.replaceChildren('In the picker:', tagElement, ...(allOn || form.tools.web ? ['· Web'] : []))
+  const extras = [...(allOn || form.tools.web ? ['Web'] : []), ...[...connectorApps, ...serverApps].filter(appOn).map(app => app.short)]
+  regions.powerTag.replaceChildren('In the picker:', tagElement, ...(extras.length > 0 ? [`· ${extras.join(', ')}`] : []))
 }
 
 function manageProjects(start: Parameters<typeof openProjectsDialog>[0]): void {
@@ -496,6 +535,7 @@ function toggleRole(role: string): void {
 function turnOffBlocked(roles: string[]): void {
   const off = (tool: 'read' | 'web'): boolean => roles.some(role => policy[role]?.[tool] === 'off')
   form.tools = { ...form.tools, ...(off('read') ? { read: false } : {}), ...(off('web') ? { web: false } : {}) }
+  form.apps = form.apps.filter(appId => !apps.some(app => app.id === appId && roles.some(role => appOff(role, app))))
 }
 
 function aiLine(bot: PickerBot): string {
@@ -679,12 +719,13 @@ async function chatHomePath(): Promise<string> {
 }
 
 async function loadContext(): Promise<void> {
-  const [bots_, providers_, policy_, home_, projects_] = await Promise.all([getJson('/api/bots'), getJson('/api/providers'), getJson('/api/policy'), isAdmin() ? chatHomePath() : '', getJson('/api/projects')])
+  const [bots_, providers_, policy_, home_, projects_, connectors_, servers_] = await Promise.all([getJson('/api/bots'), getJson('/api/providers'), getJson('/api/policy'), isAdmin() ? chatHomePath() : '', getJson('/api/projects'), getJson('/api/connectors'), isAdmin() ? getJson('/api/mcp') : null])
   feed = readFeed(bots_.data)?.bots ?? feed
   providers = readArray(providers_.data.providers).filter(entry => entry.signedIn === true && typeof entry.id === 'string').map(entry => ({ id: String(entry.id), name: text(entry.name) || providerName(String(entry.id)), models: strings(entry.models), live: entry.modelsLive !== false }))
   policy = readRecord(policy_.data.policy) as unknown as Record<string, RolePolicy>
   home = home_
   projects = readProjectList(projects_.data)
+  apps = readApps(readArray(connectors_.data.connectors), servers_?.ok ? readArray(servers_.data.servers) : [])
 }
 
 function blankFields(): Fields {

@@ -1,5 +1,5 @@
 import { createConnectionStore } from './agent-connections'
-import { BOT_TOOLS, SHIKIDAN_BOT_ID, botSchema, botUsableBy, createBotStore, engineTools, personalModel, resolveDraftBot, toolsWithout, type Bot, type BotTool, type ResolvedBot, type Role } from './bots'
+import { APP_ID, BOT_TOOLS, SHIKIDAN_BOT_ID, botSchema, botUsableBy, createBotStore, engineTools, personalModel, resolveDraftBot, toolsWithout, type Bot, type BotTool, type ResolvedBot, type Role } from './bots'
 import { engineSignedIn } from './engine-availability'
 import type { EngineName } from './engines'
 import { BRIDGE_ENGINES } from './jobs-engine-iface'
@@ -27,6 +27,9 @@ const NAME_MAX = 40
 export async function validateBotInput(input: unknown, identity: BotIdentity, store: ReturnType<typeof createBotStore>): Promise<Bot | Failure> {
   const body = typeof input === 'object' && input !== null ? input : {}
   const { role, ...ids } = identity
+  const sentApps = 'apps' in body && Array.isArray(body.apps) ? body.apps : []
+  const unknownApp = sentApps.find(id => typeof id !== 'string' || !APP_ID.test(id))
+  if (unknownApp !== undefined) return bad(`Unknown app: ${String(unknownApp)}.`)
   const parsed = botSchema.safeParse({ ...body, ...ids })
   if (!parsed.success) return bad(parsed.error.issues[0]?.message ?? 'Invalid bot.')
   let bot = parsed.data
