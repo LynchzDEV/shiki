@@ -180,6 +180,10 @@ An admin connects Slack, Google Drive, ClickUp and GitHub in Tools and access, a
 - **Signed out.** When a connector stops accepting its token, bots can't use it until an admin signs in again in Tools and access.
 - Chats whose turns held connectors or MCP servers show HTML previews in strict mode: no scripts, no network, and they open on Code.
 
+### Pages
+
+Every finished html block a bot wrote in a chat you can read is a page. Pages in one chat group by title, with versions (v1, v2…). In the app: the Pages screen in the sidebar, with Full screen, Go to chat, Copy and Download. From the CLI: `shiki pages [--search <text>] [--limit n] [--offset n]` lists them; `shiki pages show <id> [--page-version n]` prints the facts and then the html; `shiki pages save <id> [file] [--page-version n]` writes the html and never overwrites a file. While older chats are still being indexed, ids and version numbers can shift.
+
 ## 10. Team mode and people
 
 Team mode makes people sign in with an email and password and gives each person a role. It is off until the owner turns it on; while off, anyone who can reach the server gets full access. The sign-in plugin (`skd-plugin-auth`) keeps the user list and passwords; Shikidan keeps sessions, roles and every access check.
