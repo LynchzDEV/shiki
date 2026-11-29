@@ -17,7 +17,7 @@ const turn: JobRecord = {
 
 const get = (path: string) => new Request(`http://127.0.0.1:7777${path}`, { headers: { host: '127.0.0.1:7777' } })
 
-test('the server keeps answering health while a turn too slow to read is read, then stores it with no pages', async () => {
+test('the server keeps answering health for the 5 s a turn too slow to read gets, then stores it with no pages', async () => {
   const errors = spyOn(console, 'error').mockImplementation(() => {})
   const dir = await mkdtemp(join(tmpdir(), 'mc-pages-slow-'))
   const previous = process.env.SKD_CONFIG_DIR
@@ -28,10 +28,11 @@ test('the server keeps answering health while a turn too slow to read is read, t
     const assistant = (await readFile(FIXTURE, 'utf8')).split('\n')[1]!
     await writeFile(join(dir, LOGS_DIR, 'lazy.log'), `${assistant}\n`)
     const { createApp } = await import('../server/index')
+    const started = performance.now()
     const app = await createApp()
     const lags: number[] = []
     let indexing = true
-    const deadline = performance.now() + 8000
+    const deadline = performance.now() + 12000
     while (indexing && performance.now() < deadline) {
       const asked = performance.now()
       await Bun.sleep(POLL_MS)
@@ -41,6 +42,7 @@ test('the server keeps answering health while a turn too slow to read is read, t
       indexing = ((await (await app.handle(get('/api/pages'))).json()) as { indexing: boolean }).indexing
     }
     expect(indexing).toBe(false)
+    expect(performance.now() - started).toBeGreaterThanOrEqual(5000)
     expect(lags.length).toBeGreaterThan(40)
     expect(Math.max(...lags)).toBeLessThan(100)
     const saved = JSON.parse(await readFile(join(dir, PAGES_INDEX_FILE), 'utf8')) as { turns: Record<string, unknown> }
@@ -52,4 +54,4 @@ test('the server keeps answering health while a turn too slow to read is read, t
     else process.env.SKD_CONFIG_DIR = previous
     await rm(dir, { recursive: true, force: true })
   }
-}, 15000)
+}, 20000)

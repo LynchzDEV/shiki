@@ -2,7 +2,7 @@ import { z } from 'zod'
 
 import { lexable, normalizedText, type ReadPage } from './html-pages'
 
-const PAGE_READ_TIMEOUT_MS = 2000
+const PAGE_READ_TIMEOUT_MS = 5000
 const READER_STOPPED = 'the page reader stopped'
 const WORKER_URL = new URL('./page-reader-worker.ts', import.meta.url).href
 
