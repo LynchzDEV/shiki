@@ -147,7 +147,7 @@ test('signing in disables the form and relabels the button', async () => {
   expect(email().readOnly).toBe(false)
 })
 
-test('a mismatch clears the password and focuses it', async () => {
+test('a mismatch clears the password, without the placeholder dots, as 4B draws it, and focuses it', async () => {
   replies.set('POST /api/auth/login', () => Response.json({ error: 'That email and password don’t match.' }, { status: 401 }))
   await render()
   type(email(), '  mai@kumo.co ')
@@ -156,6 +156,7 @@ test('a mismatch clears the password and focuses it', async () => {
   await flush()
   expect((posted[0]!.body as { email: string }).email).toBe('mai@kumo.co')
   expect(password().value).toBe('')
+  expect(password().placeholder).toBe('')
   expect(email().value).toBe('mai@kumo.co')
   expect(doc.activeElement).toBe(password())
   expect(line().hidden).toBe(false)
@@ -167,6 +168,10 @@ test('a mismatch clears the password and focuses it', async () => {
   expect(submit().disabled).toBe(true)
   type(password(), 'next-try')
   expect(submit().disabled).toBe(false)
+  replies.set('POST /api/auth/login', () => Response.json({ error: 'Sign-in is unavailable.' }, { status: 503 }))
+  submit().click()
+  await flush()
+  expect(password().placeholder).toBe('••••••••')
 })
 
 test('too many tries shows a live countdown', async () => {
@@ -182,6 +187,7 @@ test('too many tries shows a live countdown', async () => {
   expect(banner().textContent).toBe('Too many tries for mai@kumo.co. Try again in 0:48, or ask your admin to reset your password.')
   expect(spirit().getAttribute('state')).toBe('sleep')
   expect(password().value).toBe('')
+  expect(password().placeholder).toBe('')
   expect(submit().textContent).toBe('Sign in')
   type(password(), 'another-one')
   expect(submit().disabled).toBe(true)
@@ -196,6 +202,7 @@ test('too many tries shows a live countdown', async () => {
   expect(submit().disabled).toBe(false)
   expect(submit().hasAttribute('data-off')).toBe(false)
   expect(spirit().getAttribute('state')).toBe('idle')
+  expect(password().placeholder).toBe('••••••••')
 })
 
 test('a wait over a minute reads in minutes and seconds', async () => {

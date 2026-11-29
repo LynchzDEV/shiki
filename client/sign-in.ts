@@ -24,6 +24,7 @@ export function startSignIn(main: HTMLElement): void {
   const bannerBox = form.querySelector<HTMLElement>('.si-banner')!
   const line = form.querySelector<HTMLElement>('.si-error')!
   const spirit = form.querySelector<HTMLElement>('shiki-spirit')!
+  const dots = password.placeholder
 
   let busy = false
   let done = false
@@ -37,6 +38,7 @@ export function startSignIn(main: HTMLElement): void {
   const sync = (): void => {
     submit.toggleAttribute('data-off', busy || locked())
     submit.disabled = busy || locked() || (!retry && !ready())
+    password.placeholder = error !== '' || locked() ? '' : dots
   }
   const setSpirit = (state: SpiritState): void => spirit.setAttribute('state', state)
   const label = (text: string): void => { submit.textContent = text }

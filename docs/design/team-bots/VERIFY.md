@@ -226,8 +226,8 @@ Each joined capture was diffed against the capture that had been compared with t
 | Screen | State | Size | Theme | Result | Reference |
 |---|---|---|---|---|---|
 | Sign-in | Empty | 1440, 390 | light, dark | Match | 04 · 4A |
-| Sign-in | Wrong email or password | 1440, 390 | light, dark | Match | 04 · 4B |
-| Sign-in | Too many tries, live countdown | 1440 | light | Match | 04 · 4B; the countdown starts at 1:00 |
+| Sign-in | Wrong email or password | 1440, 390 | light, dark | Match | 04 · 4B; the cleared password field is empty, without the dots |
+| Sign-in | Too many tries, live countdown | 1440, 390 | light, dark | Match | 04 · 4B; the countdown starts at 1:00; the cleared password field is empty, without the dots |
 | Sign-in | Sign-in unavailable | 1440, 390 | light, dark | Not drawn | OQ1 default, built like "Can't reach Shikidan". With a session the banner shows on load; with no session the page is plain and the banner shows on submit |
 | Sign-in, roster, chat | Mai at 382×618 | 382 | light, dark | Expected differences | 08 · D1; sign-in follows 04, not the 08 thumbnail; the member chat keeps 6B's header; no All history (O1). All recorded in the decisions file |
 | Users | Role menu open for Tom, Dev hovered | 1440 | light, dark | Expected differences | 05 · 5A; rows sorted by last active (plan); impact note says "Their 2 chats stay" (OQ4); the app's dark role tokens |
