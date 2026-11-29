@@ -24,7 +24,7 @@ const chats: Record<string, Chat> = {
   'c-chart-no-web': { thread: [prompt('c-chart-no-web', 'Chart sales', false), chart('c-chart-no-web')], jobs: [job('c-chart-no-web', 'c-chart-no-web', 'done')] },
   'c-chart-old': { thread: [prompt('c-chart-old', 'Chart sales'), chart('c-chart-old')], jobs: [job('c-chart-old', 'c-chart-old', 'done')] },
   'c-chart-live': { thread: [prompt('c-chart-live', 'Chart sales')], jobs: [job('c-chart-live', 'c-chart-live', 'running')], running: true, live: { jobId: 'c-chart-live', offset: 0, partial: false } },
-  'c-shots': { thread: [{ ...prompt('c-shots', 'Look'), images: ['gone.png', 'busy.png'] }], jobs: [job('c-shots', 'c-shots', 'done')] },
+  'c-shots': { thread: [{ ...prompt('c-shots', 'Look'), images: ['/var/cfg/drops/u-2/gone.png', 'busy.png'] }], jobs: [job('c-shots', 'c-shots', 'done')] },
 }
 const deferred = (): Deferred => { let resolve: (response: Response) => void = () => {}; const promise = new Promise<Response>(done => { resolve = done }); return { promise, resolve } }
 let answerReply: () => Promise<Response> = async () => Response.json({ ok: true, id: 'turn-2' })
@@ -425,4 +425,27 @@ test('an attached image the server no longer stores shows its name with No longe
   for (const shot of doc.querySelectorAll('#messages .chat-shot')) shot.dispatchEvent(new window.Event('error'))
   await flush()
   expect([...doc.querySelectorAll('#messages .chat-attach figcaption')].map(caption => caption.textContent)).toEqual(['gone.png · No longer stored', 'busy.png · sent as image'])
+})
+
+test('an image in a message still being sent is never probed and shows only its file name', async () => {
+  byId('new-chat').click()
+  await flush()
+  const slow = deferred()
+  answerStart = () => slow.promise
+  const asked: string[] = []
+  const realFetch = globalThis.fetch
+  globalThis.fetch = ((input: string, init?: RequestInit) => { asked.push(String(input)); return realFetch(input, init) }) as typeof fetch
+  addEventListener('quiet:collect-images', event => (event as CustomEvent<{ images: string[] }>).detail.images.push('/var/cfg/drops/u-2/shot.png'), { once: true })
+  try {
+    await send('See this')
+    for (const shot of doc.querySelectorAll('#messages .msg.user.pending .chat-shot')) shot.dispatchEvent(new window.Event('error'))
+    await flush()
+    expect([...doc.querySelectorAll('#messages .msg.user.pending .chat-attach figcaption')].map(caption => caption.textContent)).toEqual(['shot.png · sent as image'])
+    expect(asked.filter(url => url.includes('/images/'))).toEqual([])
+  } finally {
+    globalThis.fetch = realFetch
+    answerStart = async () => Response.json({ id: 'c-new' })
+    slow.resolve(Response.json({ error: 'stopped' }, { status: 500 }))
+    await flush(20)
+  }
 })

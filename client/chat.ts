@@ -488,26 +488,31 @@ function userRow(turn: Turn): HTMLElement {
     const text = document.createElement('span')
     text.textContent = turn.prompt
     bubble.append(text)
-    turn.images.forEach((name, index) => {
+    turn.images.forEach((image, index) => {
+      const name = image.split('/').pop() ?? image
       const figure = document.createElement('figure')
       figure.className = 'chat-attach'
-      const shot = document.createElement('img')
-      shot.className = 'chat-shot'
-      shot.alt = name
-      const src = `/api/jobs/${encodeURIComponent(turn.id)}/images/${index}`
-      shot.src = src
+      const icon = document.createElement('span')
+      icon.className = 'attach-icon'
+      icon.insertAdjacentHTML('afterbegin', '<svg><use href="#file-icon"/></svg>')
       const label = document.createTextNode(`${name} · sent as image`)
-      shot.onerror = () => {
-        const icon = document.createElement('span')
-        icon.className = 'attach-icon'
-        icon.insertAdjacentHTML('afterbegin', '<svg><use href="#file-icon"/></svg>')
-        shot.replaceWith(icon)
-        void fetch(src).then(response => { if (response.status === 404) label.textContent = `${name} · No longer stored` }, () => {})
+      let shown: HTMLElement = icon
+      if (turn.id !== 'pending') {
+        const shot = document.createElement('img')
+        shot.className = 'chat-shot'
+        shot.alt = name
+        const src = `/api/jobs/${encodeURIComponent(turn.id)}/images/${index}`
+        shot.src = src
+        shot.onerror = () => {
+          shot.replaceWith(icon)
+          void fetch(src).then(response => { if (response.status === 404) label.textContent = `${name} · No longer stored` }, () => {})
+        }
+        shown = shot
       }
       const caption = document.createElement('figcaption')
       caption.insertAdjacentHTML('afterbegin', '<svg><use href="#file-icon"/></svg>')
       caption.append(label)
-      figure.append(shot, caption)
+      figure.append(shown, caption)
       bubble.append(figure)
     })
   } else {
