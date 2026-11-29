@@ -25,7 +25,7 @@ export function SignInPage(props: SignInProps): string {
 ${SYMBOLS}
   <main id="sign-in" class="si" data-banner="${props.banner}" data-listen="${escapeAttribute(props.listen)}">
     <div class="si-logo" role="img" aria-label="Shikidan"></div>
-    <form class="si-card" novalidate>
+    <form class="si-card" method="post" novalidate>
       <span class="si-spirit" aria-hidden="true"><shiki-spirit kind="mochi" palette="sakura" size="76" track="1" shy="1" listen="down" label="Shikidan spirit"></shiki-spirit></span>
       <div class="si-head"><h1 class="si-title">Sign in to <span class="si-accent">your team.</span></h1><p class="si-lede">Ask your admin if you don’t have an account yet.</p></div>
       <div class="si-banner" role="status" hidden><svg aria-hidden="true"><use href="#alert-icon"></use></svg><span></span></div>

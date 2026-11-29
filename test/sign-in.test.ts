@@ -18,3 +18,7 @@ test('the sign-in page loads its own script and the shared stylesheet, and escap
   expect(page).toContain('data-listen="127.0.0.1:7777&quot;>&lt;script>"')
   expect(page).not.toContain('/js/shell.js')
 })
+
+test('the sign-in form posts, so a submit before the script runs never puts the password in the address', () => {
+  expect(SignInPage({ banner: 'none', listen: '127.0.0.1:7777' })).toContain('<form class="si-card" method="post" novalidate>')
+})
