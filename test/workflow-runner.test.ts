@@ -1012,11 +1012,12 @@ test('a run paused between steps survives a restart still paused', async () => {
   const store = await build(resolver, false)
   const started = await runner.start({ cwd: repo, request: 'Implement', label: 'fixture' })
   await runner.pause(started.id)
-  await until(started.id, run => run.attempts.at(-1)?.status === 'settled')
-  const reloaded = createWorkflowRunner({ manager, resolver, store, base: dir, requireApproval: async () => false })
-  await reloaded.recover()
-  expect(reloaded.get(started.id)!.status).toBe('paused')
-  await reloaded.resume(started.id)
+  await savedUntil(started.id, run => run.attempts.at(-1)?.status === 'settled')
+  runner = createWorkflowRunner({ manager, resolver, store, base: dir, requireApproval: async () => false })
+  await runner.recover()
+  expect(runner.get(started.id)!.status).toBe('paused')
+  await runner.resume(started.id)
+  expect((await finished(started.id)).status).toBe('done')
 })
 
 test('a paused run caught mid acceptance check is blocked on restart, not left paused', async () => {
