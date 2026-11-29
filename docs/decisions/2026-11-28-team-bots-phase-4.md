@@ -106,11 +106,21 @@ Phase 4 adds group chats (4a) and connectors and MCP servers (4b). The plan, `.s
 - **Connector tools never offer Always allow** on a permission card.
 - **Every screen action has a `shiki` command**; the 4b ones were already in place.
 
+## Rulings from the 4b screens review (2026-11-29)
+
+- **A stopped turn's approvals expire at the kill.** `killJob` marks the job stopped and expires its pending approvals before the process is signalled, for every kill: Stop, role change, removal, group delete, workflow stop, ask cancel and timeouts. A late Post, Skip or Edit gets 409 `This turn was stopped.`; when the asker has already lost access, the access check answers first. A stopping turn can't open a new approval, and the bridge tells the model `This turn was stopped. The call wasn’t made.`
+- **The bell** shows approval titles and details with hidden characters as `\u{XXXX}`. Approval items have no Dismiss; they clear when answered or expired.
+- **ClickUp's card** offers Disconnect only when the server allows it. A connected ClickUp shows the plugin's muted line instead, and a not-connected one has a ⋯ menu with Connect, which opens the marketplace.
+- **People who can't answer a card** see no `Needs your OK` pill, only `Waiting for <name>`.
+- **An approve card hides one tool row**: the nearest earlier call of the same tool whose input matches the approval's. Every other row shows, refused calls included.
+- **Edit first on a field with hidden characters** posts what the box shows, so the escaped `\u{XXXX}` text is sent as written. Removing the characters is up to the person editing.
+
 ## Where the 4b screens differ from the frames
 
 - The approve card adds the request's other fields above the payload box (ruling above), and an answered card collapses to one line with the title and the outcome.
 - The chat header reads `Waiting for your OK` where the ChatMain frame's header reads `Needs your OK` (Q2).
 - Tools and access shows four connector cards; the frame's Notion card is not built.
-- ClickUp's Connect opens the plugin marketplace, because ClickUp uses the plugin's token.
+- ClickUp's Connect opens the plugin marketplace, because ClickUp uses the plugin's token. The not-connected card's ⋯ menu, which the frame doesn't draw, holds that Connect.
+- A non-approver's card has no pill, which the frame doesn't draw either.
 - Undrawn and built with the plan's defaults: the connector card menu, the connector chooser, the empty MCP group and table, the phone MCP table, `Hasn’t worked yet`, the empty log line, the signed-out and not-responding bot config rows, and the GitHub and member ClickUp copy.
 - The dark frame's role chips are unreadable, so the chips use the app's role colours.
