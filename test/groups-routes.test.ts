@@ -110,6 +110,20 @@ describe('group routes', () => {
     expect(renamed.body).toMatchObject({ name: 'Q4', bots: ['m', 'b'], lead: 'b', role: 'biz' })
   })
 
+  test('PUT /api/groups/:id checks only the bots it adds; asleep or removed bots already in the group stay', async () => {
+    const t = await setup()
+    await createBotStore().save(botFixture({ id: 'x', name: 'New helper' }))
+    const id = await makeGroup(t)
+    await createBotStore().save(botFixture({ id: 'b', name: 'Biz grill bot', roles: ['dev'] }))
+    await createBotStore().remove('s')
+    const added = await json(await t.call('PUT', `/api/groups/${id}`, { cookie: await t.as('mai'), body: { bots: ['m', 'b', 's', 'x'] } }))
+    expect(added).toMatchObject({ status: 200, body: { bots: ['m', 'b', 's', 'x'] } })
+    expect(await json(await t.call('PUT', `/api/groups/${id}`, { cookie: await t.as('mai'), body: { bots: ['m', 'b', 's', 'x', 'b'] } }))).toMatchObject({ status: 200 })
+    await createBotStore().save(botFixture({ id: 'y', name: 'Dev only', roles: ['dev'] }))
+    expect(await json(await t.call('PUT', `/api/groups/${id}`, { cookie: await t.as('mai'), body: { bots: ['m', 'b', 's', 'x', 'y'] } })))
+      .toEqual({ status: 400, body: { error: 'Biz can’t use Dev only.' } })
+  })
+
   test('POST /api/groups/:id/chats starts the first speaker', async () => {
     const t = await setup()
     const id = await makeGroup(t)

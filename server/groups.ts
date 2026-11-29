@@ -50,10 +50,10 @@ type CheckDeps = {
   team: boolean
 }
 
-export async function checkGroup(group: Pick<Group, 'bots' | 'lead' | 'people' | 'role'>, deps: CheckDeps): Promise<string | null> {
+export async function checkGroup(group: Pick<Group, 'bots' | 'lead' | 'people' | 'role'>, deps: CheckDeps, kept: readonly string[] = []): Promise<string | null> {
   if (group.bots.length < GROUP_MIN_BOTS) return 'Pick two or more bots.'
   if (group.bots.length > GROUP_MAX_BOTS) return `A group holds up to ${GROUP_MAX_BOTS} bots.`
-  for (const id of group.bots) {
+  for (const id of group.bots.filter(bot => !kept.includes(bot))) {
     const bot = await deps.bot(id)
     if ('unavailable' in bot) return `${ROLE_NAMES[group.role]} can’t use ${bot.name ?? id}.`
     if (bot.kind === 'personal') return 'A personal bot can’t join a group.'

@@ -44,13 +44,13 @@ export function groupsRoutes(deps: GroupsDeps) {
     return ids.every((id): id is string => id !== undefined) ? ids : null
   }
 
-  async function check(group: Pick<Group, 'bots' | 'lead' | 'people' | 'role'>): Promise<string | null> {
+  async function check(group: Pick<Group, 'bots' | 'lead' | 'people' | 'role'>, kept: readonly string[] = []): Promise<string | null> {
     const removed = await readRemovedBots(deps.bots.base)
     return checkGroup(group, {
       bot: async id => { const bot = await resolveBot(deps.bots, id); return 'unavailable' in bot ? { ...bot, ...(removed[id] ? { name: removed[id].name } : {}) } : bot },
       person: async id => { const user = teamOn() ? await deps.team()!.users.get(id).catch(() => null) : null; return user === null ? null : { name: user.name, role: user.role } },
       team: teamOn(),
-    })
+    }, kept)
   }
 
   async function addable(group: Group): Promise<string[]> {
@@ -134,7 +134,7 @@ export function groupsRoutes(deps: GroupsDeps) {
       const patch: GroupPatch = { ...(fields.name === undefined ? {} : { name: fields.name }), ...(fields.bots === undefined ? {} : { bots: fields.bots }), ...(fields.lead === undefined ? {} : { lead: fields.lead }), ...(people === undefined ? {} : { people }) }
       try {
         const merged = mergeGroup(group, patch)
-        const error = await check({ ...merged, people: people === undefined ? [] : group.owner === null ? people : merged.people.filter(id => id !== group.owner) })
+        const error = await check({ ...merged, people: people === undefined ? [] : group.owner === null ? people : merged.people.filter(id => id !== group.owner) }, group.bots)
         if (error !== null) return refused(set, 400, error)
         const updated = await deps.groups.update(group.id, patch)
         for (const person of groupPeople(group).filter(id => !groupPeople(updated).includes(id))) {
