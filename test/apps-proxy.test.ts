@@ -329,6 +329,7 @@ describe('a chat turn that holds apps', () => {
       preCheck: async (_app, _action, input) => ({ extra: {}, input }),
     } })
     const server = Bun.serve({ port: 0, hostname: '127.0.0.1', fetch: request => team.app.handle(request) })
+    const port = process.env.SKD_PORT
     process.env.SKD_PORT = String(server.port)
     let chatId: string | null = null
     try {
@@ -374,6 +375,8 @@ describe('a chat turn that holds apps', () => {
     } finally {
       if (chatId !== null) await team.call('POST', `/api/jobs/${chatId}/kill`, { bearer: team.bearer })
       server.stop(true)
+      if (port === undefined) delete process.env.SKD_PORT
+      else process.env.SKD_PORT = port
     }
   }, 20_000)
 })
