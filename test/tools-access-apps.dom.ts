@@ -207,6 +207,17 @@ test('turning Slack posting off for Biz asks first with the design copy', async 
   expect(cell('biz', 'slack-post').textContent).toBe('Off')
 })
 
+test('Cancel on an MCP server’s Turn off puts focus back on that cell', async () => {
+  cell('dev', 'mcp:army-db').click()
+  choice('Off').click()
+  await flush()
+  expect(byId<HTMLDialogElement>('ta-confirm').open).toBe(true)
+  byId('ta-confirm-cancel').click()
+  await flush()
+  expect(posts('/api/policy', 'PUT')).toEqual([])
+  expect(doc.activeElement).toBe(cell('dev', 'mcp:army-db'))
+})
+
 test('another connector row keeps the phase 1 confirm copy', async () => {
   cell('biz', 'drive').click()
   choice('Off').click()

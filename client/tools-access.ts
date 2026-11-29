@@ -608,7 +608,7 @@ export function initToolsAccess(): void {
   $('ta-confirm-go').onclick = () => { const run = confirmed; confirmed = null; dialog.close(); run?.() }
   dialog.addEventListener('close', () => {
     confirmed = null
-    const [role, tool] = (dialog.dataset.cell ?? '').split(':')
+    const [role, tool] = (dialog.dataset.cell ?? '').split(/:(.*)/)
     if (role && tool) focusCell({ role: role as Member, tool })
   })
 }
