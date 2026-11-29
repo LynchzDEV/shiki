@@ -639,8 +639,8 @@ export function createJobManager(options: JobManagerOptions = {}): JobManager {
 
   async function mergeChatAllowRules(record: JobRecord): Promise<void> {
     if (record.purpose !== 'chat') return
-    const root = jobs.get(record.threadRoot === '' ? record.id : record.threadRoot)
-    if (root === undefined) return
+    const rootId = record.threadRoot === '' ? record.id : record.threadRoot
+    if (!jobs.has(rootId)) return
     const log = await readLogFile(logPath(record.id))
     const found: string[] = []
     for (const line of log.split('\n')) {
@@ -654,7 +654,8 @@ export function createJobManager(options: JobManagerOptions = {}): JobManager {
         // a torn line mid-write is skipped
       }
     }
-    if (found.length === 0) return
+    const root = jobs.get(rootId)
+    if (found.length === 0 || root === undefined) return
     const merged = [...new Set([...(root.allowRules ?? []), ...found])].slice(0, 200)
     if (merged.length === (root.allowRules ?? []).length) return
     await persist({ ...root, allowRules: merged })
