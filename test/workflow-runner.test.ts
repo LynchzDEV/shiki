@@ -2117,6 +2117,7 @@ test('interrupted attempts do not count toward the visit limit', async () => {
   await store.save({ ...classicWorkflow(), id: 'once', entry: 'test', nodes: [{ id: 'test', title: 'Test', instructions: 'Check', maxVisits: 1 }], edges: [] })
   const run = await runner.start({ workflowId: 'once', cwd: repo, request: 'Test', label: 'once' })
   await runner.stop(run.id)
+  await allJobsStopped()
   const retried = await runner.retry(run.id)
   expect(retried.status).toBe('running')
   expect(retried.attempts).toHaveLength(2)
