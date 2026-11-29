@@ -101,6 +101,8 @@ describe('team mode on: every entry point is gated', () => {
     'GET /api/jobs/:id/thread biz,dev,po',
     'GET /api/jobs biz,dev,po',
     'GET /api/models biz,dev,po',
+    'GET /api/pages/:id biz,dev,po',
+    'GET /api/pages biz,dev,po',
     'GET /api/policy biz,dev,po',
     'GET /api/projects biz,dev,po',
     'GET /api/providers biz,dev,po',

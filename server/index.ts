@@ -10,6 +10,8 @@ import { localRequestAllowed, peerAddress } from './local-access'
 import { quotaCache, quotaRoutes } from './routes/quota'
 import { createAvailabilityCheck } from './engine-availability'
 import { historyRoutes } from './routes/history'
+import { pagesRoutes } from './routes/pages'
+import { createPageIndex, type PageIndex } from './page-index'
 import { createExternalSessionsCache, ownedPids } from './history'
 import { CONFIG_DIR_NAME, configDir, LEGACY_CONFIG_DIR_NAME, listenTarget, migrateConfigDir, readConfig, readSecrets } from './secrets'
 import { createJobManager, type OwnerRole } from './jobs'
@@ -259,6 +261,7 @@ export async function createApp(options: AppOptions = {}): Promise<Elysia> {
     ...(options.apps?.clock === undefined ? {} : { clock: options.apps.clock }),
     onLeave: approval => { void attention.resolve(attentionKey.approval(approval.jobId, approval.id)).catch(error => console.error('Attention resolve failed', error)) },
   })
+  let pageIndex: PageIndex | null = null
   const jobManager = createJobManager({
     groups,
     appsAvailable,
@@ -274,6 +277,7 @@ export async function createApp(options: AppOptions = {}): Promise<Elysia> {
     onJobProgress: () => runEvents.changed(),
     onJobStopping: (record) => approvals.stopJob(record.id),
     onJobSettled: (record) => {
+      void pageIndex?.add(record).catch(error => console.error('Page index failed', error))
       runEvents.changed()
       approvals.endJob(record.id)
       void attentionOn.settled(record).catch(() => {})
@@ -295,6 +299,9 @@ export async function createApp(options: AppOptions = {}): Promise<Elysia> {
       void maybeAutoReview(record, jobManager, { resolver }).catch(() => {})
     },
   })
+  const pages = createPageIndex({ manager: jobManager, readLog: id => readRedactedLog(jobManager.logPath(id)) })
+  pageIndex = pages
+  void pages.backfill().catch(error => console.error('Page index backfill failed', error))
   const terminalRegistry = createTerminalRegistry({ log: createTerminalLog() })
   const endDevTerminals = async (): Promise<void> => {
     for (const terminal of terminalRegistry.list()) {
@@ -476,6 +483,7 @@ export async function createApp(options: AppOptions = {}): Promise<Elysia> {
     .use(chatRoutes({ knownDirectories, manager: jobManager, groups }))
     .use(projectsRoutes({ knownDirectories, getJob: jobManager.getJob }))
     .use(historyRoutes({ manager: jobManager, registry: terminalRegistry, attention, groups, approvals }))
+    .use(pagesRoutes({ manager: jobManager, index: pages, groups, readLog: id => readRedactedLog(jobManager.logPath(id)) }))
     .use(terminalsRoutes(terminalRegistry))
     .use(outcomesRoutes(outcomeLedger))
     .use(attentionRoutes(attention, jobManager.getJob, groups))

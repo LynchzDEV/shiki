@@ -94,6 +94,13 @@ describe('allowMember', () => {
     expect(allowMember('/api/terminals/sessions', 'GET', 'dev')).toBe(false)
   })
 
+  test('allowMember lets members read pages, and nothing else on them', () => {
+    expect(allowMember('/api/pages', 'GET', 'biz')).toBe(true)
+    expect(allowMember('/api/pages/:id', 'GET', 'dev')).toBe(true)
+    expect(allowMember('/api/pages', 'POST', 'po')).toBe(false)
+    expect(allowMemberTurn('/api/pages', 'GET')).toBe(false)
+  })
+
   test('allowMember does not let /api/bots/:id cover /api/bots/asks', () => {
     expect(allowMember('/api/bots/:id', 'GET', 'biz')).toBe(true)
     expect(allowMember('/api/bots/asks', 'GET', 'biz')).toBe(true)
