@@ -1402,6 +1402,7 @@ test('stop answers at once while an acceptance check is still running', async ()
   const stopped = await runner.stop(run.id)
   expect(performance.now() - began).toBeLessThan(1000)
   expect(stopped.status).toBe('stopped')
+  await savedUntil(run.id, saved => saved.attempts[0]?.checkPid === undefined)
 })
 
 async function homeConfig() {
