@@ -3047,3 +3047,4 @@ body:not([data-role="admin"]) .toolbar { min-height: 82px; }
   .page-viewer-title { order: 1; flex: 1 0 100%; }
   .page-viewer-copy { margin-left: auto; }
 }
+[data-part="reply"] { scroll-margin-top: 28px; }

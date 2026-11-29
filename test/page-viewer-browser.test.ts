@@ -193,6 +193,24 @@ waitFor()
     await page.close()
   }, 30_000)
 
+  test('scrolling a reply into view leaves room above it for its name and time', async () => {
+    const page = await browser.newPage({ viewport: { width: 1440, height: 900 } })
+    await page.goto(`${origin}/pages`)
+    const gap = await page.evaluate(() => {
+      document.querySelector<HTMLElement>('.canvas')!.dataset.screen = 'conversation'
+      for (const section of document.querySelectorAll<HTMLElement>('.stage > section')) section.hidden = section.id !== 'conversation'
+      const messages = document.getElementById('messages')!
+      for (let index = 0; index < 40; index++) messages.append(Object.assign(document.createElement('p'), { textContent: `filler ${index}`, style: 'height:80px' }))
+      const reply = Object.assign(document.createElement('div'), { textContent: 'reply' })
+      reply.dataset.part = 'reply'
+      messages.append(reply, Object.assign(document.createElement('div'), { style: 'height:2000px' }))
+      reply.scrollIntoView({ block: 'start' })
+      return reply.getBoundingClientRect().top - document.querySelector('.stage')!.getBoundingClientRect().top
+    })
+    expect(gap).toBeGreaterThanOrEqual(24)
+    await page.close()
+  }, 30_000)
+
   for (const size of [{ width: 390, height: 844 }, { width: 320, height: 640 }, { width: 1440, height: 900 }]) {
     test(`the Pages screen at ${size.width}px keeps its search, count and tile`, async () => {
       for (const theme of THEMES) {
