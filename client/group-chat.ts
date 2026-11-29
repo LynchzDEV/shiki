@@ -4,8 +4,8 @@ import { firstName } from './names'
 import { readGroups } from './roster'
 import { readArray, type JsonRecord } from './shared'
 
-export type GroupHead = { id: string; name: string; removed: boolean; owner: string | null; bots: CastBot[]; people: Array<{ id: string; name: string }>; speakers: Record<string, string>; chats: number }
-export type GroupChoice = { id: string; name: string; owner: string | null; bots: CastBot[]; people: Array<{ id: string; name: string }>; chats: number; canEdit: boolean; addable: string[] }
+export type GroupHead = { id: string; name: string; removed: boolean; bots: CastBot[]; people: Array<{ id: string; name: string }>; speakers: Record<string, string>; chats: number }
+export type GroupChoice = { id: string; name: string; bots: CastBot[]; people: Array<{ id: string; name: string }>; chats: number; canEdit: boolean; addable: string[] }
 
 const strings = (value: unknown): string[] => Array.isArray(value) ? value.filter((entry): entry is string => typeof entry === 'string') : []
 const people = (value: unknown): Array<{ id: string; name: string }> => readArray(value).flatMap(entry => typeof entry.id === 'string' && typeof entry.name === 'string' ? [{ id: entry.id, name: entry.name }] : [])
@@ -15,7 +15,7 @@ export function readGroupHead(value: unknown): GroupHead | null {
   if (typeof data?.id !== 'string' || typeof data.name !== 'string') return null
   const bots = readGroups({ groups: [{ id: data.id, name: data.name, botViews: data.bots }] })[0]?.bots ?? []
   const speakers = Object.fromEntries(Object.entries((data.speakers ?? {}) as Record<string, unknown>).filter((entry): entry is [string, string] => typeof entry[1] === 'string'))
-  return { id: data.id, name: data.name, removed: data.removed === true, owner: typeof data.owner === 'string' ? data.owner : null, bots, people: people(data.people), speakers, chats: typeof data.chats === 'number' ? data.chats : 0 }
+  return { id: data.id, name: data.name, removed: data.removed === true, bots, people: people(data.people), speakers, chats: typeof data.chats === 'number' ? data.chats : 0 }
 }
 
 export function readGroupChoices(payload: unknown): GroupChoice[] {
@@ -24,11 +24,11 @@ export function readGroupChoices(payload: unknown): GroupChoice[] {
   return readArray(data.groups).flatMap(view => {
     const group = shown.find(entry => entry.id === view.id)
     if (group === undefined) return []
-    return [{ id: group.id, name: group.name, owner: typeof view.owner === 'string' ? view.owner : null, bots: group.bots, people: group.people.map(id => ({ id, name: group.names[id] ?? id })), chats: typeof view.chats === 'number' ? view.chats : 0, canEdit: view.canEdit === true, addable: strings(view.addable) }]
+    return [{ id: group.id, name: group.name, bots: group.bots, people: group.people.map(id => ({ id, name: group.names[id] ?? id })), chats: typeof view.chats === 'number' ? view.chats : 0, canEdit: view.canEdit === true, addable: strings(view.addable) }]
   })
 }
 
-export const headOfChoice = (choice: GroupChoice): GroupHead => ({ id: choice.id, name: choice.name, removed: false, owner: choice.owner, bots: choice.bots, people: choice.people, speakers: {}, chats: choice.chats })
+export const headOfChoice = (choice: GroupChoice): GroupHead => ({ id: choice.id, name: choice.name, removed: false, bots: choice.bots, people: choice.people, speakers: {}, chats: choice.chats })
 
 export const writesInGroup = (group: GroupHead, viewer: { teamMode: boolean; userId: string | null }): boolean =>
   !group.removed && (!viewer.teamMode || group.people.some(person => person.id === viewer.userId))
