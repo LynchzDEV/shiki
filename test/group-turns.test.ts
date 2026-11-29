@@ -182,6 +182,10 @@ describe('group turns', () => {
     await started(jobs, { purpose: 'chat', threadRoot: root.id, speaker: 'b', prompt: 'p', engine: 'claude', cwd: chatHomePath, label: 'hi', said: { by: 'u-1', text: 'go' } }, resolver)
     expect(resolver.calls[0]!.neverAlways).toBe(true)
     expect(resolver.calls[0]!.allowedTools).toBeUndefined()
+    const unguarded = recording()
+    await started(jobs, { purpose: 'chat', threadRoot: root.id, speaker: 'm', bot: 'm', prompt: 'p', engine: 'claude', cwd: chatHomePath, label: 'hi', said: { by: 'u-1', text: 'go on' } }, unguarded)
+    expect(unguarded.calls[0]!.toolGuard).toBeUndefined()
+    expect(unguarded.calls[0]!.allowedTools).toBeUndefined()
   })
 
   test("an admin-started chat in a biz group asks as biz", async () => {
@@ -194,6 +198,16 @@ describe('group turns', () => {
     expect(jobs.getJob(result.turn)?.chatRole).toBe('biz')
     expect(resolver.calls[0]!.toolGuard).not.toBeNull()
     expect(resolver.calls[0]!.coreRules).toContain('Biz grill bot, another bot in Shikidan, is asking you')
+  })
+
+  test("a biz group can't ask a Codex bot, which only admin chats may ask", async () => {
+    const store = createBotStore()
+    await store.save(botFixture({ id: 'c', name: 'Codex helper', engine: 'codex', tools: { read: true, edit: true, web: true }, roles: ['admin', 'biz', 'po', 'dev'] }))
+    await store.save(botFixture({ id: 'b', name: 'Biz grill bot', look: { kind: 'kitsune', palette: 'peach' }, canAsk: ['s', 'c'] }))
+    const jobs = manager()
+    const root = await started(jobs, groupRoot({ owner: 'u-1', speaker: 'b', bot: 'b', said: { by: 'u-1', text: 'hi' } }), recording())
+    const asks = createBotAsks({ dir: configDir, manager: jobs, resolver: recording(), knownDirectories: () => [], ownerRole: roles(), readLog: id => readRedactedLog(jobs.logPath(id)), groups })
+    expect(await asks.startAsk({ chatId: root.id, askTurn: root.id, targetId: 'c', question: 'q' })).toMatchObject({ ok: false, error: "Codex helper runs on Codex, which can't limit its tools, so other bots can't ask it." })
   })
 
   test('a group ask needs a turn', async () => {

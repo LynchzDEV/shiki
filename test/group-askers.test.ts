@@ -3,9 +3,9 @@ import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
-import { createAttentionStore, type AttentionStore } from '../server/attention'
+import { createAttentionStore, type AttentionItem, type AttentionStore } from '../server/attention'
 import { createGroupStore, type Group } from '../server/groups'
-import { attentionFor, memberReadsJob, pingsServerOwner } from '../server/ownership'
+import { attentionFor, canUseGroup, memberReadsJob, pingsServerOwner } from '../server/ownership'
 
 import { createBotStore, type Bot } from '../server/bots'
 import { gate, principalOf, type Principal } from '../server/gate'
@@ -220,6 +220,17 @@ describe('open streams', () => {
 })
 
 describe('member job lists', () => {
+  test('using a group needs the group role live, not only a place in its people', async () => {
+    const t = await setup()
+    const group = (await createGroupStore().get(t.group))!
+    const lena = (role: 'biz' | 'dev') => ({ via: 'session', userId: 'u-5', role, sessionId: 's' }) as Principal
+    const chat = { id: 'r', threadRoot: 'r', purpose: 'chat', status: 'running', owner: 'u-2', group: t.group, said: { by: 'u-5', text: 'x' } } as JobRecord
+    const card = { key: 'k', kind: 'permission', title: 't', detail: 'd', command: null, chatId: 'r', jobId: 'r' } as AttentionItem
+    expect([canUseGroup(lena('biz'), group), canUseGroup(lena('dev'), group)]).toEqual([true, false])
+    expect(attentionFor(lena('biz'), [card], () => chat, 'u-1', () => group)).toHaveLength(1)
+    expect(attentionFor(lena('dev'), [card], () => chat, 'u-1', () => group)).toEqual([])
+  })
+
   test('ask threads inside a group chat follow the group rule, not the ask root owner', async () => {
     const t = await setup()
     const group = (await createGroupStore().get(t.group))!
@@ -279,6 +290,15 @@ describe('stop', () => {
     expect((await t.call('POST', `/api/jobs/${second}/kill`, { cookie: await t.as('ravi') })).status).toBe(404)
     expect((await t.call('POST', `/api/jobs/${second}/kill`, { cookie: await t.as('aiko') })).status).toBe(200)
   })
+
+  test("a root owner taken out of the group can't stop its turns", async () => {
+    const t = await setup()
+    const chat = await startGroupChat(t, 'lena', '@Market research fixture:hold')
+    expect((await t.call('PUT', `/api/groups/${t.group}`, { cookie: await t.as('mai'), body: { people: ['ken@kumo.co'] } })).status).toBe(200)
+    expect(await (await t.call('POST', `/api/jobs/${chat}/kill`, { cookie: await t.as('lena') })).json()).toEqual({ error: 'Only people in this group can write here.' })
+    expect(t.team.getJob(chat)?.status).toBe('running')
+    expect((await t.call('POST', `/api/jobs/${chat}/kill`, { cookie: await t.as('ken') })).status).toBe(200)
+  }, 20_000)
 
   test('stop clears a round whose next speaker can not start, so later messages flow', async () => {
     const t = await setup()

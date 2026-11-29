@@ -381,5 +381,9 @@ describe('group routes', () => {
     const chat = await openChat(t, await makeGroup(t))
     expect(await json(await t.call('POST', '/api/jobs', { bearer: t.bearer, body: { engine: 'claude', cwd: t.home, prompt: 'p', label: 'l', chat } })))
       .toEqual({ status: 409, body: { error: 'Group chats can’t start agents or workflows.' } })
+    for (const auth of [{ bearer: t.bearer }, { cookie: await t.as('aiko') }]) {
+      expect(await json(await t.call('POST', '/api/studio/runs', { ...auth, body: { chat, workflowId: 'w', label: 'l' } })))
+        .toEqual({ status: 409, body: { error: 'Group chats can’t start agents or workflows.' } })
+    }
   })
 })

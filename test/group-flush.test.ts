@@ -6,7 +6,7 @@ import { join } from 'node:path'
 import { createBotStore, type Bot } from '../server/bots'
 import { createChatFlusher, projectMemory, type ChatFlusher } from '../server/chat-reports'
 import { createChatQueue, type ChatQueue } from '../server/chat-queue'
-import { lastSpeaker, speakerSession, startGroupChat, type GroupFlushDeps } from '../server/group-flush'
+import { groupCast, lastSpeaker, speakerSession, startGroupChat, type GroupFlushDeps } from '../server/group-flush'
 import { createGroupStore, type Group, type GroupStore } from '../server/groups'
 import { createJobManager, readLogFile, type JobManager, type JobRecord } from '../server/jobs'
 import type { EngineResolver, EngineResolverParams } from '../server/jobs-engine-iface'
@@ -129,6 +129,13 @@ describe('chat queue', () => {
 })
 
 describe('group flush', () => {
+  test('a personal bot in the cast is asleep, even one usable by the role', async () => {
+    await createBotStore().save(botFixture({ id: 'preset', name: 'Pricing preset', kind: 'preset', roles: ['biz'] }))
+    await createBotStore().save(botFixture({ id: 'p', name: 'Mai own', kind: 'personal', ownerId: 'u-2', presetId: 'preset' }))
+    const cast = await groupCast({ ...group, bots: ['m', 'p'] }, createBotStore())
+    expect(cast.map(entry => [entry.id, entry.awake])).toEqual([['m', true], ['p', false]])
+  })
+
   test('a mention of two bots runs them one after the other', async () => {
     const h = harness()
     const chat = await openChat(h)
