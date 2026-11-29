@@ -363,6 +363,7 @@ describe('group routes', () => {
     expect(((await json(await t.call('GET', '/api/groups', { cookie: await t.as('mai') }))).body.groups as unknown[])).toEqual([])
     expect(((await json(await t.call('GET', '/api/groups?deleted=1', { cookie: await t.as('mai') }))).body.groups as Array<{ id: string; deletedAt: number }>).map(group => [group.id, typeof group.deletedAt])).toEqual([[id, 'number']])
     expect(((await json(await t.call('GET', '/api/groups?deleted=1', { cookie: await t.as('ravi') }))).body.groups as unknown[])).toEqual([])
+    for (const who of ['mai', 'aiko']) expect(((await json(await t.call('GET', '/api/groups?deleted=1', { cookie: await t.as(who) }))).body.groups as Array<{ canEdit: boolean }>).map(group => group.canEdit)).toEqual([false])
     expect((await t.call('PUT', '/api/users/u-5/role', { bearer: t.bearer, body: { role: 'dev' } })).status).toBe(200)
     expect((await t.call('GET', `/api/jobs/${chat}/thread`, { cookie: await t.as('lena') })).status).toBe(404)
     expect((await t.call('PATCH', `/api/jobs/${chat}`, { cookie: await t.as('lena'), body: { label: 'mine now' } })).status).toBe(409)

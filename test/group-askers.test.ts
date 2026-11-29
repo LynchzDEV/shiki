@@ -240,6 +240,7 @@ describe('member job lists', () => {
     expect([canUseGroup(lena('biz'), group), canUseGroup(lena('dev'), group)]).toEqual([true, false])
     expect(attentionFor(lena('biz'), [card], () => chat, 'u-1', () => group)).toHaveLength(1)
     expect(attentionFor(lena('dev'), [card], () => chat, 'u-1', () => group)).toEqual([])
+    expect(attentionFor(lena('biz'), [card], () => chat, 'u-1', () => ({ ...group, deletedAt: 1 }))).toEqual([])
   })
 
   test('ask threads inside a group chat follow the group rule, not the ask root owner', async () => {
@@ -423,6 +424,25 @@ describe('askers', () => {
     expect((await t.call('POST', `/api/jobs/${kens.id}/kill`, { cookie: await t.as('ken') })).status).toBe(200)
     await until(async () => (await allJobs(t)).some(job => job.threadRoot === chat && job.said?.text === 'lena asks') ? true : undefined, "Lena's message")
   }, 20_000)
+
+  test('a role change drops queued messages only in the groups the new role loses', async () => {
+    const t = await setup()
+    const bizChat = await startGroupChat(t, 'mai', '@Market research fixture:hold')
+    expect((await t.call('POST', `/api/jobs/${bizChat}/reply`, { cookie: await t.as('ken'), body: { message: 'ken in biz' } })).status).toBe(202)
+    const texts = async (chat: string) => ((await (await t.call('GET', `/api/jobs/${chat}/queue`, { bearer: t.bearer })).json()) as { items: Array<{ text: string }> }).items.map(item => item.text)
+    expect((await t.call('PUT', '/api/users/u-4/role', { bearer: t.bearer, body: { role: 'admin' } })).status).toBe(200)
+    expect(await texts(bizChat)).toEqual(['ken in biz'])
+    const made = await t.call('POST', '/api/groups', { cookie: await t.as('ken'), body: { bots: ['m', 'b'], name: 'Admins' } })
+    expect(made.status).toBe(201)
+    const admins = ((await made.json()) as { id: string }).id
+    expect((await t.call('PUT', `/api/groups/${admins}`, { cookie: await t.as('ken'), body: { people: ['aiko@kumo.co'] } })).status).toBe(200)
+    const adminChat = ((await (await t.call('POST', `/api/groups/${admins}/chats`, { cookie: await t.as('aiko'), body: { message: '@Market research fixture:hold' } })).json()) as { chat: string }).chat
+    await spawned(t, adminChat)
+    expect((await t.call('POST', `/api/jobs/${adminChat}/reply`, { cookie: await t.as('ken'), body: { message: 'ken in admins' } })).status).toBe(202)
+    expect((await t.call('PUT', '/api/users/u-4/role', { bearer: t.bearer, body: { role: 'biz' } })).status).toBe(200)
+    expect(await texts(adminChat)).toEqual([])
+    expect(await texts(bizChat)).toEqual(['ken in biz'])
+  }, 30_000)
 
   test('a person moved out of the group role loses their queued messages', async () => {
     const t = await setup()
