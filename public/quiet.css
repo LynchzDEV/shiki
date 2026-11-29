@@ -2722,7 +2722,7 @@ button.ta-status:hover:not(:disabled) { transform: none; }
 .ta-input { min-height: 38px; padding: 0 12px; border: 0; border-radius: var(--r-button); corner-shape: var(--corner); background: var(--paper); box-shadow: var(--inset); font-size: 13px; color: var(--text-strong); }
 .ta-input[data-mono] { font-family: 'JetBrains Mono', ui-monospace, monospace; }
 .ta-slot { display: contents; }
-.ta-result { display: flex; gap: 8px; align-items: flex-start; padding: 9px 12px; border-radius: var(--r-button); corner-shape: var(--corner); background: color-mix(in srgb, var(--tone-mint) 28%, var(--paper)); font-size: 12.5px; line-height: 1.45; color: var(--text-strong); }
+.ta-result { display: flex; gap: 8px; align-items: flex-start; max-height: 168px; overflow-y: auto; padding: 9px 12px; border-radius: var(--r-button); corner-shape: var(--corner); background: color-mix(in srgb, var(--tone-mint) 28%, var(--paper)); font-size: 12.5px; line-height: 1.45; color: var(--text-strong); }
 .ta-result[data-tone="danger"] { background: var(--red-bg); }
 .ta-result svg { flex: none; width: 14px; height: 14px; margin-top: 2px; }
 .ta-log { height: calc(12 * 1.5em + 18px); margin: 0; padding: 9px 12px; overflow: auto; border-radius: var(--r-button); corner-shape: var(--corner); background: var(--field); font: 11.5px/1.5 'JetBrains Mono', ui-monospace, monospace; color: var(--text); white-space: pre; }
