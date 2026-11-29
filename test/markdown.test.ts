@@ -2,9 +2,10 @@ import { afterAll, describe, expect, test } from 'bun:test'
 import { JSDOM } from 'jsdom'
 
 const { window } = new JSDOM('')
+const bunGlobals = { CustomEvent: globalThis.CustomEvent, dispatchEvent: globalThis.dispatchEvent }
 Object.assign(globalThis, { window, document: window.document, CustomEvent: window.CustomEvent, dispatchEvent: window.dispatchEvent.bind(window) })
 const { HTML_PREVIEW_CSP, STRICT_PREVIEW_CSP, PAGE_FULL_EVENT, previewFrame, renderMarkdown } = await import('../client/markdown')
-afterAll(() => { window.close(); Reflect.deleteProperty(globalThis, 'window'); Reflect.deleteProperty(globalThis, 'document'); Reflect.deleteProperty(globalThis, 'CustomEvent'); Reflect.deleteProperty(globalThis, 'dispatchEvent') })
+afterAll(() => { window.close(); Reflect.deleteProperty(globalThis, 'window'); Reflect.deleteProperty(globalThis, 'document'); Object.assign(globalThis, bunGlobals) })
 
 function render(source: string): HTMLElement {
   const host = document.createElement('div')
