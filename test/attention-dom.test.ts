@@ -232,6 +232,8 @@ test('an approval item shows hidden characters escaped, in the bell and its aler
   FakeSource.last.send([needs, loop, approval])
   await flush()
   expect(shown.map(entry => entry.title)).toEqual(['Ops bot wants to: Post to #sa\\u{202E}les in Slack'])
+  expect(shown[0]!.options.actions).toEqual([])
+  expect((shown[0]!.options as unknown as { body: string }).body).toBe('Wire \\u{202E}gnp.exe\\u{202C} to \\u{200B}finance')
   $('open-attention').click()
   const card = $('attention-list').querySelector<HTMLElement>('[data-key="approval:c1:ap-1"]')!
   expect(card.querySelector('.nt-top strong')?.textContent).toBe('Ops bot wants to: Post to #sa\\u{202E}les in Slack')
