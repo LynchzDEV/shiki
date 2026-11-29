@@ -349,9 +349,9 @@ function setRunning(on: boolean): void {
 async function stopReply(): Promise<void> {
   const runningTurn = [...shownTurns].reverse().find(turn => turn.running)
   if (runningTurn === undefined) return
-  expireApprovals(runningTurn.id)
+  const restoreApprovals = expireApprovals(runningTurn.id)
   const result = await postJson(`/api/jobs/${encodeURIComponent(runningTurn.id)}/kill`, {})
-  if (!result.ok) { chatError(`Could not stop the reply: ${errorText(result)}`); return }
+  if (!result.ok) { restoreApprovals(); chatError(`Could not stop the reply: ${errorText(result)}`); return }
   await refresh()
 }
 

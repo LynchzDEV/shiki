@@ -51,6 +51,8 @@ roots['c-approve'] = { ...root('c-approve', 'grill'), status: 'running', endedAt
 threads['c-approve'] = [prompt('c-approve', 'Post the summary to #sales.'), { role: 'assistant', kind: 'tool', jobId: 'c-approve', title: 'mcp__shiki_apps__slack_post_message', detail: 'sales', input: '', result: '', resultIsError: false }, { role: 'assistant', kind: 'approval', jobId: 'c-approve', approvalId: 'ap-1', app: 'slack', title: 'Post to #sales in Slack', target: '#sales', text: 'Acme is at 38 seats (+6)…', editable: true, editFields: ['text'], fields: { channel: 'sales', text: 'Acme is at 38 seats (+6)…' }, hasHidden: {}, approver: null, tool: 'mcp__shiki_apps__slack_post_message', input: '', test: false, state: 'pending', strictPreview: true }]
 roots['c-approve-other'] = { ...root('c-approve-other', 'grill'), status: 'running', endedAt: null }
 threads['c-approve-other'] = [prompt('c-approve-other', 'Post it.'), { ...(threads['c-approve']![2] as Record<string, unknown>), jobId: 'c-approve-other', approvalId: 'ap-2', approver: 'u-9', approverName: 'Ken' }]
+roots['c-approve-refused'] = { ...root('c-approve-refused', 'grill'), status: 'running', endedAt: null }
+threads['c-approve-refused'] = [prompt('c-approve-refused', 'Post it.'), { ...(threads['c-approve']![2] as Record<string, unknown>), jobId: 'c-approve-refused', approvalId: 'ap-4' }]
 roots['c-approve-stop'] = { ...root('c-approve-stop', 'grill'), status: 'running', endedAt: null }
 threads['c-approve-stop'] = [prompt('c-approve-stop', 'Post it.'), { ...(threads['c-approve']![2] as Record<string, unknown>), jobId: 'c-approve-stop', approvalId: 'ap-3' }]
 threads['c-three'] = [prompt('c-three', 'Read three notes.'), ...[1, 2, 3].map(index => ranTool('c-three', index)), blockedTool('c-three'), { role: 'assistant', kind: 'text', jobId: 'c-three', text: 'Done.' }]
@@ -89,6 +91,7 @@ beforeAll(async () => {
     if (method !== 'GET') {
       requests.push({ url, method, body: JSON.parse(String(init?.body ?? '{}')) as Record<string, unknown> })
       if (url === '/api/jobs/c-flip/reply') return Response.json({ error: GONE }, { status: 409 })
+      if (url === '/api/jobs/c-approve-refused/kill') return Response.json({ error: 'Only people in this group can do that.' }, { status: 403 })
       if (url.startsWith('/api/apps/approvals/')) return Response.json({ state: 'posted' })
       return Response.json({ ok: true, id: 'turn-2' })
     }
@@ -99,7 +102,7 @@ beforeAll(async () => {
     const chat = new URL(url, 'http://x').searchParams.get('chat')
     if (url.startsWith('/api/jobs?chat=') && chat) return Response.json({ jobs: roots[chat] ? [roots[chat]] : [] })
     const thread = /^\/api\/jobs\/([^/]+)\/thread/.exec(url)?.[1]
-    if (thread) return Response.json({ messages: threads[thread] ?? [prompt(thread, 'Hello')], versions: {}, branchPoints: [], running: thread === 'c-approve-stop' })
+    if (thread) return Response.json({ messages: threads[thread] ?? [prompt(thread, 'Hello')], versions: {}, branchPoints: [], running: thread === 'c-approve-stop' || thread === 'c-approve-refused' })
     if (url.includes('/queue')) return Response.json({ items: [] })
     return Response.json({})
   }) as typeof fetch
@@ -426,6 +429,15 @@ test('Stop takes the buttons off the pending card before the stop request answer
   expect(doc.querySelector('#messages .approve .approve-done')?.textContent).toBe('Expired')
   await flush()
   expect(requests).toContainEqual(expect.objectContaining({ url: '/api/jobs/c-approve-stop/kill', method: 'POST' }))
+})
+
+test('a refused Stop gives the pending card its buttons back', async () => {
+  await openChat('c-approve-refused')
+  byId('composer').querySelector<HTMLButtonElement>('.send')!.click()
+  expect(doc.querySelector('#messages .approve .approve-actions')).toBeNull()
+  await flush()
+  expect(doc.querySelector('#messages .approve .approve-actions')).not.toBeNull()
+  expect(doc.querySelector('#messages .approve .approve-done')).toBeNull()
 })
 
 test('an approval someone else answers is read-only and doesn’t make the header wait', async () => {

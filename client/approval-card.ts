@@ -55,11 +55,19 @@ export function approvalCard(view: ApprovalView, deps: ApprovalDeps): HTMLElemen
   return card
 }
 
-export function expireApprovals(jobId: string): void {
-  for (const [id, entry] of painted) {
-    if (entry.view.jobId !== jobId || entry.view.state !== 'pending' || local.get(id)?.state === 'sending') continue
-    local.set(id, { state: 'expired' })
-    entry.card.replaceWith(approvalCard(entry.view, entry.deps))
+export function expireApprovals(jobId: string): () => void {
+  const ids = [...painted].flatMap(([id, entry]) => entry.view.jobId === jobId && entry.view.state === 'pending' && local.get(id)?.state !== 'sending' ? [id] : [])
+  const repaint = (): void => {
+    for (const id of ids) {
+      const entry = painted.get(id)!
+      entry.card.replaceWith(approvalCard(entry.view, entry.deps))
+    }
+  }
+  for (const id of ids) local.set(id, { state: 'expired' })
+  repaint()
+  return () => {
+    for (const id of ids) local.delete(id)
+    repaint()
   }
 }
 

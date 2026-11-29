@@ -148,8 +148,8 @@ export function createTestChat(host: HTMLElement): TestChat {
   async function stop(): Promise<void> {
     const job = [...turns].reverse().find(turn => turn.running)?.id ?? liveJob
     if (job !== null) {
-      expireApprovals(job)
-      await postJson(`/api/jobs/${encodeURIComponent(job)}/kill`, {})
+      const restoreApprovals = expireApprovals(job)
+      if (!(await postJson(`/api/jobs/${encodeURIComponent(job)}/kill`, {})).ok) restoreApprovals()
     }
     await refresh()
   }
