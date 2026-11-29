@@ -1,6 +1,7 @@
 import { reveal } from './morph'
-import { PHONE_QUERY, getJson, providerName, readArray, terminalEngineName, type JsonRecord } from './shared'
-import { roleLabel } from './viewer'
+import { PHONE_QUERY, errorText, getJson, postJson, providerName, putJson, readArray, terminalEngineName, type JsonRecord } from './shared'
+import { readViewer, roleLabel } from './viewer'
+import { initials } from './names'
 
 export type Power = 'talk' | 'read' | 'full'
 export type BotLook = { kind: string; palette: string }
@@ -20,6 +21,8 @@ export const POWER: Record<Power, { label: string; icon: string; rule: string; l
 }
 
 const SHIKIDAN_BOT_ID = 'shikidan'
+const GROUP_MAX = 8
+const GROUP_FULL = 'A group holds up to 8 bots.'
 const SEARCH_FROM = 8
 const RECENT_ROWS = 3
 const RECENT_PILLS = 4
@@ -137,12 +140,24 @@ export function initBotPicker(): void {
   let chatGroup: Extract<Chip, { kind: 'locked' }> | null = null
   let forBot = false
   let names = new Map<string, string>()
+  let groupFeed: { groups: Array<{ id: string; bots: string[]; addable: string[] }>; people: Array<{ id: string; name: string }> } = { groups: [], people: [] }
+  let addTo: { id: string; bots: string[]; addable: string[] } | null = null
+  let checked: string[] = []
+  let joining: string[] = []
+  let footNote = ''
+  const foot = Object.assign(tag('div', 'pick-foot'), { id: 'pick-foot', hidden: true })
+  const footNoteLine = Object.assign(tag('span', 'pick-note'), { id: 'pick-note' })
+  footNoteLine.setAttribute('role', 'status')
+  const startButton = Object.assign(tag('button', 'pick-start'), { id: 'pick-start', type: 'button' })
+  foot.append(footNoteLine, startButton)
+  list.after(foot)
 
   const provider = (engine: string): string => names.get(engine) ?? providerName(engine)
   const listed = (): PickerBot[] => listedOf(feed)
   const isListed = (id: string | null): id is string => id !== null && listed().some(bot => bot.id === id)
   const pickedBot = (): PickerBot | undefined => listed().find(bot => bot.id === picked)
-  const isOpen = (): boolean => chip.getAttribute('aria-expanded') === 'true'
+  const isOpen = (): boolean => chip.getAttribute('aria-expanded') === 'true' || (addTo !== null && !menu.hidden)
+  const many = (): boolean => !inChat && addTo === null
   const toast = (detail: string): void => { dispatchEvent(new CustomEvent('quiet:toast', { detail })) }
   const goneToast = (id: string): void => toast(`${[...feed?.bots ?? [], ...feed?.removed ?? []].find(bot => bot.id === id)?.name ?? 'This bot'} is no longer available`)
   const defaultPick = (): string | null => [feed?.lastBotId ?? null, ...(feed?.recent ?? []), SHIKIDAN_BOT_ID, listed()[0]?.id ?? null].find(isListed) ?? null
@@ -245,15 +260,103 @@ export function initBotPicker(): void {
     const check = tag('span', 'bot-check')
     if (current) check.innerHTML = icon('check-icon')
     row.append(face, words, power, check)
-    row.onclick = () => pick(bot.id)
+    row.onclick = () => { if (addTo === null) pick(bot.id); else void addBot(bot.id) }
     return row
   }
 
+  function checkBox(): HTMLElement {
+    const box = tag('span', 'cfg-box')
+    box.innerHTML = icon('check-icon')
+    return box
+  }
+
+  function pickRow(row: HTMLButtonElement, bot: PickerBot): HTMLElement {
+    const wrap = tag('div', 'pick-row')
+    if (bot.kind === 'personal') { wrap.append(row, tag('span', 'pick-gap')); return wrap }
+    const box = tag('button', 'pick-check')
+    box.type = 'button'
+    box.dataset.bot = bot.id
+    box.setAttribute('role', 'checkbox')
+    box.setAttribute('aria-checked', String(checked.includes(bot.id)))
+    box.setAttribute('aria-label', `Add ${bot.name} to a group`)
+    box.append(checkBox())
+    box.onclick = () => toggleBot(bot.id)
+    wrap.append(row, box)
+    return wrap
+  }
+
+  function personRow(person: { id: string; name: string }): HTMLButtonElement {
+    const row = tag('button', 'bot-row pick-person')
+    row.type = 'button'
+    row.dataset.person = person.id
+    row.setAttribute('role', 'checkbox')
+    row.setAttribute('aria-checked', String(joining.includes(person.id)))
+    const face = tag('span', 'bot-face pick-ini', initials(person.name))
+    const words = tag('span', 'bot-text')
+    words.append(tag('span', 'bot-name', person.name))
+    row.append(face, words, checkBox())
+    row.onclick = () => {
+      joining = joining.includes(person.id) ? joining.filter(id => id !== person.id) : [...joining, person.id]
+      row.setAttribute('aria-checked', String(joining.includes(person.id)))
+    }
+    return row
+  }
+
+  function paintFoot(): void {
+    foot.hidden = !many() || (checked.length === 0 && footNote === '')
+    startButton.hidden = checked.length === 0
+    startButton.textContent = checked.length >= 2 ? 'Start group' : 'Start chat'
+    footNoteLine.textContent = footNote
+  }
+
+  function toggleBot(id: string): void {
+    const showedPeople = checked.length >= 2
+    footNote = ''
+    if (checked.includes(id)) checked = checked.filter(entry => entry !== id)
+    else if (checked.length >= GROUP_MAX) footNote = GROUP_FULL
+    else checked = [...checked, id]
+    for (const box of list.querySelectorAll<HTMLElement>('.pick-check')) box.setAttribute('aria-checked', String(checked.includes(box.dataset.bot ?? '')))
+    if (showedPeople !== checked.length >= 2 && groupFeed.people.length > 0) {
+      paintList()
+      list.querySelector<HTMLElement>(`.pick-check[data-bot="${CSS.escape(id)}"]`)?.focus()
+    }
+    paintFoot()
+  }
+
+  async function startGroup(): Promise<void> {
+    if (checked.length === 1) { pick(checked[0]!); return }
+    const result = await postJson('/api/groups', { bots: checked, people: readViewer().teamMode ? joining : [] })
+    if (!result.ok) { footNote = errorText(result); paintFoot(); return }
+    close(false)
+    dispatchEvent(new CustomEvent('quiet:open-group', { detail: String(result.data.id) }))
+  }
+
+  async function addBot(id: string): Promise<void> {
+    const group = addTo
+    if (group === null) return
+    const result = await putJson(`/api/groups/${encodeURIComponent(group.id)}`, { bots: [...group.bots, id] })
+    if (!result.ok) { toast(errorText(result)); return }
+    close(false)
+    dispatchEvent(new CustomEvent('quiet:groups-changed', { detail: group.id }))
+  }
+
+  function openAdd(groupId: string): void {
+    const group = groupFeed.groups.find(entry => entry.id === groupId)
+    if (group === undefined) return
+    close(false)
+    addTo = group
+    menu.toggleAttribute('data-add', true)
+    search.value = ''
+    paintList()
+    reveal(menu, true, 'left bottom')
+    list.querySelector<HTMLElement>('.bot-row')?.focus()
+  }
+
   function paintList(): void {
-    const bots = listed()
+    const bots = addTo === null ? listed() : listed().filter(bot => addTo!.addable.includes(bot.id))
     const query = search.value
     searchField.hidden = failed || bots.length < SEARCH_FROM
-    $('bot-count').textContent = `${bots.length} you can start`
+    $('bot-count').textContent = `${bots.length} you can ${addTo === null ? 'start' : 'add'}`
     $('bot-count').hidden = query !== ''
     $('bot-clear').hidden = query === ''
     $('bot-all').textContent = searchField.hidden ? '' : `All ${bots.length}`
@@ -264,17 +367,20 @@ export function initBotPicker(): void {
     } else if (bots.length === 0) {
       list.replaceChildren(note('lock-icon', 'muted', `No bots for ${roleLabel()} yet`, `An admin shares presets and general bots with each role. Ask them to share one with ${roleLabel()}.`))
     } else {
-      const groups = pickerGroups(feed!, query)
+      const groups = addTo === null ? pickerGroups(feed!, query) : [{ label: '', bots: bots.filter(bot => bot.name.toLowerCase().includes(query.trim().toLowerCase())) }].filter(group => group.bots.length > 0)
       let marked = false
-      const row = (bot: PickerBot): HTMLButtonElement => {
-        const current = !marked && bot.id === picked
+      const row = (bot: PickerBot): HTMLElement => {
+        const current = addTo === null && !marked && bot.id === picked
         marked ||= current
-        return rowElement(bot, current)
+        const element = rowElement(bot, current)
+        return many() ? pickRow(element, bot) : element
       }
+      const people = many() && checked.length >= 2 && readViewer().teamMode && groupFeed.people.length > 0 ? [tag('div', 'group-label', 'People'), ...groupFeed.people.map(personRow)] : []
       list.replaceChildren(...(groups.length === 0
         ? [note('search-icon', 'muted', `No bot matches ‘${query.trim()}’`, `Clear the search to see all ${bots.length}.`)]
-        : groups.flatMap(group => [tag('div', 'group-label', group.label), ...group.bots.map(row)])))
+        : [...groups.flatMap(group => [...(group.label === '' ? [] : [tag('div', 'group-label', group.label)]), ...group.bots.map(row)]), ...people]))
     }
+    paintFoot()
     if (focused) list.querySelector<HTMLElement>(`.bot-row[data-bot="${CSS.escape(focused)}"]`)?.focus()
     fadeList()
   }
@@ -300,6 +406,9 @@ export function initBotPicker(): void {
   function open(): void {
     if (isOpen() || (chip.dataset.kind !== 'bot' && chip.dataset.kind !== 'pick')) return
     search.value = ''
+    checked = []
+    joining = []
+    footNote = ''
     paintList()
     reveal(menu, true, 'left bottom')
     chip.setAttribute('aria-expanded', 'true')
@@ -312,7 +421,9 @@ export function initBotPicker(): void {
   function close(refocus: boolean): void {
     if (!isOpen()) return
     reveal(menu, false, 'left bottom')
-    chip.setAttribute('aria-expanded', 'false')
+    if (addTo === null) chip.setAttribute('aria-expanded', 'false')
+    addTo = null
+    menu.removeAttribute('data-add')
     card.hidden = true
     if (refocus) chip.focus()
   }
@@ -381,6 +492,7 @@ export function initBotPicker(): void {
   menu.addEventListener('keydown', onKey)
   search.addEventListener('input', () => paintList())
   $('bot-clear').onclick = () => { setQuery(''); search.focus() }
+  startButton.onclick = () => void startGroup()
   $('bot-manage').onclick = () => { close(false); dispatchEvent(new CustomEvent('quiet:show', { detail: 'bots' })) }
   $('bot-terminal').onclick = () => { close(false); dispatchEvent(new CustomEvent('quiet:open-terminal', { detail: { restore: false } })) }
   if (typeof ResizeObserver === 'function') {
@@ -392,10 +504,18 @@ export function initBotPicker(): void {
   list.addEventListener('focusin', (event) => showCard((event.target as Element).closest('.bot-row')))
   menu.addEventListener('mouseleave', () => showCard(document.activeElement?.closest('.bot-row') ?? null))
   document.addEventListener('click', (event) => {
-    if (isOpen() && event.target instanceof Node && ![menu, chip, card, pills].some(host => host.contains(event.target as Node))) close(false)
+    if (isOpen() && event.target instanceof Element && event.target.isConnected && event.target.closest('.cast-add') === null && ![menu, chip, card, pills].some(host => host.contains(event.target as Node))) close(false)
   })
 
   addEventListener('quiet:bots', (event) => take((event as CustomEvent<unknown>).detail))
+  addEventListener('quiet:groups', (event) => {
+    const data = ((event as CustomEvent<unknown>).detail ?? {}) as JsonRecord
+    groupFeed = {
+      groups: readArray(data.groups).flatMap(group => typeof group.id === 'string' ? [{ id: group.id, bots: strings(group.bots), addable: strings(group.addable) }] : []),
+      people: readArray(data.peopleChoices).flatMap(person => typeof person.id === 'string' && typeof person.name === 'string' ? [{ id: person.id, name: person.name }] : []),
+    }
+  })
+  addEventListener('quiet:group-add-bot', (event) => openAdd((event as CustomEvent<string>).detail))
   addEventListener('quiet:collect-bot', (event) => {
     const ask = (event as CustomEvent<BotAsk>).detail
     const bot = inChat ? undefined : pickedBot()

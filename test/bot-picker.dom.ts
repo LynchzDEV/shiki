@@ -57,7 +57,7 @@ const groups = (): Record<string, string[]> => {
   let label = ''
   for (const node of byId('bot-list').children) {
     if (node.classList.contains('group-label')) { label = node.textContent ?? ''; shown[label] = [] }
-    else if (node.classList.contains('bot-row')) shown[label]!.push(node.querySelector('.bot-name')!.textContent!)
+    else if (node.matches('.bot-row, .pick-row')) shown[label]!.push(node.querySelector('.bot-name')!.textContent!)
   }
   return shown
 }
@@ -184,7 +184,7 @@ test('search filters every group and Enter picks the first match', () => {
   const current = [...byId('bot-list').querySelectorAll('.bot-row.current')]
   expect(current).toHaveLength(1)
   expect(byId('bot-list').querySelectorAll('.bot-check use')).toHaveLength(1)
-  expect(current[0]!.previousElementSibling?.textContent).toBe('Recent')
+  expect((current[0]!.closest('.pick-row') ?? current[0]!).previousElementSibling?.textContent).toBe('Recent')
   expect(rowOf('Dev builder').querySelector('.bot-line')?.textContent).toBe('Codex gpt-5.6-sol · ARMY, KCHAT')
   expect(rowOf('Biz grill bot').querySelector('.bot-line')?.textContent).toBe('Claude sonnet · from Biz preset')
   expect(rowOf('Shiki').querySelector('.bot-line')?.textContent).toBe('Shiki helps')

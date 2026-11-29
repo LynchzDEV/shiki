@@ -1679,6 +1679,11 @@ function openGroupChat(id: string): void {
   chipSignature = ''
   paintHead()
   message.focus()
+  if (choiceHead(id) === null) void getJson('/api/groups').then(result => {
+    if (!result.ok || openGroup !== id) return
+    groupChoices = readGroupChoices(result.data)
+    paintHead()
+  })
 }
 
 async function startGroupChat(prompt: string): Promise<void> {
@@ -2023,6 +2028,7 @@ addEventListener('quiet:chat-agents', (event) => outcomes.setSource(`chat=${enco
 addEventListener('quiet:new-chat', () => { clearEasterEgg(); stopLoader(); outcomes.setSource(null); liveShown.clear(); liveRendered = new WeakMap(); root = null; openGroup = null; threadGroup = null; rootBot = undefined; rootOwner = undefined; refusedChat = null; refusedDraft = null; closeDetail(false); paintHead(); agents = []; shownTurns = []; asks = []; askedBy = null; askedIn = null; threadVersions = {}; branchPoints = []; pendingFrom = null; paintComposerBanner(); closeLiveText(); messages.replaceChildren(); paintQueue([]); setRunning(false); stopPolling(); setUrl(null); delete document.body.dataset.chat; delete document.body.dataset.chatEngine; delete document.body.dataset.chatBot; dispatchEvent(new CustomEvent('quiet:activity-scope', { detail: null })) })
 addEventListener('quiet:open-chat', (event) => openChat((event as CustomEvent<string>).detail))
 addEventListener('quiet:open-group', (event) => openGroupChat((event as CustomEvent<string>).detail))
+addEventListener('quiet:groups-changed', () => { if (root !== null && shownGroup() !== null) void refresh() })
 addEventListener('quiet:groups', (event) => {
   groupChoices = readGroupChoices((event as CustomEvent<unknown>).detail)
   paintHead()
@@ -2043,6 +2049,7 @@ document.addEventListener('visibilitychange', () => { if (document.visibilitySta
 
 addEventListener('quiet:history', (event) => takeHistory((event as CustomEvent<unknown>).detail))
 void getJson('/api/bots').then(result => { if (result.ok && feed === null) takeFeed(result.data) })
+void getJson('/api/groups').then(result => { if (result.ok && groupChoices.length === 0) { groupChoices = readGroupChoices(result.data); paintHead() } })
 void getJson('/api/history').then(result => { if (result.ok && botChats.length === 0) takeHistory(result.data.items) })
 async function learnViewer(): Promise<void> {
   viewer = await me()

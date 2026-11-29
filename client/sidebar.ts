@@ -683,7 +683,8 @@ async function poll(): Promise<void> {
 
 if (typeof document !== 'undefined') {
   addEventListener('quiet:chat-open', (event) => { openChatId = (event as CustomEvent<string>).detail; openGroupId = null; markSelected(); void poll() })
-  addEventListener('quiet:group-open', (event) => { openGroupId = (event as CustomEvent<string>).detail; openChatId = null; markSelected() })
+  addEventListener('quiet:group-open', (event) => { openGroupId = (event as CustomEvent<string>).detail; openChatId = null; markSelected(); void poll() })
+  addEventListener('quiet:groups-changed', () => void poll())
   addEventListener('quiet:terminals', (event) => { liveTerminals = (event as CustomEvent<Session[]>).detail; paint(historyItems); markSelected() })
   addEventListener('quiet:new-chat', () => { openChatId = null; openGroupId = null; markSelected() })
   addEventListener('quiet:sidebar-toggle', () => paint(historyItems))
