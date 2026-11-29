@@ -351,7 +351,7 @@ Messages queued behind a running reply.
 .BI "shiki job queue rm " "id itemId"
 Remove one queued message.
 .SS Pages
-A page is a finished html block a bot wrote in a chat you can read. Versions of a page group by its title within one chat, and a row id shows the newest version. While older chats are still being indexed, after an upgrade or after the index file is deleted, ids and version numbers may shift.
+A page is a finished html block a bot wrote in a chat you can read. A reply over 256 KiB, 4096 lines or deeply nested markdown lists no pages, though chat still previews it. Versions of a page group by its title within one chat, and a row id shows the newest version. While older chats are still being indexed, after an upgrade or after the index file is deleted, ids and version numbers may shift.
 .TP
 .BR "shiki pages" ", " "shiki pages list" " \fR[\fB\-\-search\fR \fItext\fR] [\fB\-\-limit\fR \fIn\fR] [\fB\-\-offset\fR \fIn\fR]"
 Table of pages, newest first, with their ids, titles, chats, version counts and when they last changed.
