@@ -66,6 +66,16 @@ describe('createPageReader', () => {
     expect(await reader.read(PAGE, true)).toEqual(readPages(PAGE, true))
   })
 
+  test('a reply of the wrong shape counts as a stopped worker, never a hang', async () => {
+    const reader = createPageReader({ workerUrl: CRASHING, timeoutMs: 1000 })
+    for (const odd of ['ODD', 'BENT']) {
+      const read = reader.read(`${PAGE}\n${odd}`, true)
+      await expect(read).rejects.toThrow('the page reader stopped')
+      await expect(read).rejects.not.toBeInstanceOf(PageReadTimeout)
+    }
+    expect(await reader.read(PAGE, true)).toEqual(readPages(PAGE, true))
+  })
+
   test('a turn the worker could not read fails alone and the worker keeps going', async () => {
     const reader = createPageReader({ workerUrl: CRASHING })
     const failed = reader.read(`${PAGE}\nFAIL`, true)

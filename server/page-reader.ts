@@ -1,3 +1,5 @@
+import { z } from 'zod'
+
 import { lexable, normalizedText, type ReadPage } from './html-pages'
 
 const PAGE_READ_TIMEOUT_MS = 2000
@@ -9,7 +11,20 @@ export class PageReadFailed extends Error {}
 
 export type PageReader = { read(text: string, complete: boolean): Promise<ReadPage[]> }
 type PageReaderOptions = { timeoutMs?: number; workerUrl?: string }
-type Reply = { pages: ReadPage[] } | { error: string }
+const replySchema = z.union([
+  z.object({
+    pages: z.array(z.object({
+      n: z.number().int().positive(),
+      title: z.string().nullable(),
+      closed: z.boolean(),
+      complete: z.boolean(),
+      spans: z.array(z.number().int().nonnegative()).nullable(),
+      textLength: z.number().int().nonnegative(),
+      html: z.string(),
+    })),
+  }),
+  z.object({ error: z.string() }),
+])
 
 export function createPageReader(options: PageReaderOptions = {}): PageReader {
   const timeoutMs = options.timeoutMs ?? PAGE_READ_TIMEOUT_MS
@@ -43,10 +58,13 @@ export function createPageReader(options: PageReaderOptions = {}): PageReader {
       }
       fail = stop
       current.onerror = () => stop(new Error(READER_STOPPED))
-      current.onmessage = ({ data }: MessageEvent<Reply>) => {
+      current.onmessageerror = () => stop(new Error(READER_STOPPED))
+      current.onmessage = ({ data }: MessageEvent<unknown>) => {
+        const reply = replySchema.safeParse(data)
+        if (!reply.success) return stop(new Error(READER_STOPPED))
         settle()
-        if ('error' in data) reject(new PageReadFailed(data.error))
-        else resolve(data.pages)
+        if ('error' in reply.data) reject(new PageReadFailed(reply.data.error))
+        else resolve(reply.data.pages)
       }
       current.postMessage({ text, complete })
     })
