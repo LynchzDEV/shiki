@@ -6,7 +6,7 @@ import { logEvent } from './log-events'
 
 export const APPS_SERVER = 'shiki_apps'
 export const APP_TOOL_PREFIX = `mcp__${APPS_SERVER}__`
-export const APPS_TIMEOUT_MS = 12 * 60_000
+export const APPS_TIMEOUT_MS = 15 * 60_000
 const POLL_MS = 1500
 const MAX_POLLS = 420
 

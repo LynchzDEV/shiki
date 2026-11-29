@@ -67,7 +67,7 @@ export type BridgeDeps = {
 }
 
 export const BRIDGE_ABORT_EXIT = 143
-const PERMISSION_WAIT_MS = 10 * 60_000
+export const PERMISSION_WAIT_MS = 10 * 60_000
 const ABORT_GRACE_MS = 800
 const INFO_TIMEOUT_MS = 3_000
 const STDERR_TAIL_BYTES = 4_096

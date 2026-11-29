@@ -6,9 +6,10 @@ import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js'
 import type { Options, SDKMessage } from '@anthropic-ai/claude-agent-sdk'
 import { z } from 'zod'
 
-import { appsCall, appsServer, runAppTool, type AppsDeps, type BridgeApps } from '../server/apps-proxy'
+import { APPS_TIMEOUT_MS, appsCall, appsServer, runAppTool, type AppsDeps, type BridgeApps } from '../server/apps-proxy'
+import { MCP_CALL_MS, MCP_START_MS } from '../server/mcp-pool'
 import { createBotStore, type Bot } from '../server/bots'
-import { runBridge, type BridgeLaunch, type BridgeQuery } from '../server/chat-bridge-core'
+import { PERMISSION_WAIT_MS, runBridge, type BridgeLaunch, type BridgeQuery } from '../server/chat-bridge-core'
 import { ACTIONS, externalText } from '../server/connectors/catalog'
 import { writeConnector } from '../server/connectors/token-store'
 import type { JobRecord } from '../server/jobs'
@@ -115,6 +116,10 @@ describe('appsCall', () => {
 })
 
 describe('runAppTool', () => {
+  test('the tool outlives a full Asks-first card plus the slowest MCP start and call, so a late Allow is never an unreported run', () => {
+    expect(APPS_TIMEOUT_MS).toBeGreaterThan(PERMISSION_WAIT_MS + MCP_START_MS + MCP_CALL_MS)
+  })
+
   test('an ask tool runs only after the person allows it, through the bridge’s own prompt', async () => {
     const asked: Array<[string, unknown]> = []
     const refused = fakeDeps([json({ text: 'found', isError: false })])
@@ -146,7 +151,7 @@ describe('appsServer', () => {
 
   test('lists the granted tools with their JSON schemas, loaded up front', async () => {
     const { config, client } = await connected(fakeDeps([json({ text: 'x', isError: false })]).deps)
-    expect(config).toMatchObject({ type: 'sdk', name: 'shiki_apps', timeout: 720_000 })
+    expect(config).toMatchObject({ type: 'sdk', name: 'shiki_apps', timeout: 900_000 })
     const { tools } = await client.listTools()
     expect(tools.map(entry => entry.name)).toEqual(['slack_read_channel', 'slack_post_message', 'drive_search'])
     expect(tools[0]!.inputSchema.required).toContain('channel')
@@ -208,7 +213,7 @@ describe('launchOptions', () => {
     const options = await optionsFor({ toolGuard: guard(), ask: ASK, apps: APPS })
     expect(Object.keys(options.mcpServers ?? {})).toEqual(['shiki', 'shiki_apps'])
     expect(options.strictMcpConfig).toBe(true)
-    expect((options.mcpServers?.shiki_apps as { timeout?: number }).timeout).toBe(720_000)
+    expect((options.mcpServers?.shiki_apps as { timeout?: number }).timeout).toBe(900_000)
     expect(options.allowedTools).toEqual(['mcp__shiki__ask_bot'])
   })
 

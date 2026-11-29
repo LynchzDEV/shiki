@@ -122,11 +122,14 @@ function resultText(content: unknown): string {
   return content.map(item => item?.type === 'text' ? String(item.text) : `[${String(item?.type)}]`).join('\n')
 }
 
+export const MCP_START_MS = 20_000
+export const MCP_CALL_MS = 120_000
+
 export function createMcpPool(opts: McpPoolOptions) {
   const { store } = opts
   const idleMs = opts.idleMs ?? 600_000
-  const startMs = opts.startMs ?? 20_000
-  const callMs = opts.callMs ?? 120_000
+  const startMs = opts.startMs ?? MCP_START_MS
+  const callMs = opts.callMs ?? MCP_CALL_MS
   const listMs = opts.listMs ?? 30_000
   const port = opts.port ?? listenTarget().port
   const live = new Map<string, Live>()
