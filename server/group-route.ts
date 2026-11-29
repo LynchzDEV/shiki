@@ -33,8 +33,9 @@ export function speakersFor(input: { text: string; bots: readonly GroupBot[]; le
   const { ids, everyone } = mentionedBots(input.text, input.bots)
   const inGroup = (id: string | null): id is string => id !== null && input.bots.some(bot => bot.id === id)
   const awake = (id: string) => input.bots.find(bot => bot.id === id)?.awake === true
-  const lead = nextInCast(input.bots.map(bot => bot.id), input.lead, awake) ?? input.lead
-  const picked = everyone ? input.bots.map(bot => bot.id) : ids.length > 0 ? ids : [inGroup(input.lastSpeaker) ? input.lastSpeaker : lead]
+  const lastSpeaker = inGroup(input.lastSpeaker) ? input.lastSpeaker : null
+  const unnamed = lastSpeaker !== null && awake(lastSpeaker) ? lastSpeaker : nextInCast(input.bots.map(bot => bot.id), input.lead, awake) ?? lastSpeaker ?? input.lead
+  const picked = everyone ? input.bots.map(bot => bot.id) : ids.length > 0 ? ids : [unnamed]
   return { speakers: picked.filter(awake), skipped: picked.filter(id => !awake(id)) }
 }
 

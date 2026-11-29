@@ -163,7 +163,7 @@ Every chat runs with a bot. The built-in bot is **Shiki** (id `shikidan`): every
 
 A group puts two to eight bots in one chat. In team mode it also holds people of one role, the role of whoever made it (admins can join any group), and every turn runs as that role. Personal bots can't join.
 
-- **Who answers.** `@name` picks the bot, or several one after another; `@everyone` picks them all. With no mention the bot that spoke last goes on, and a new chat's first message goes to the lead. One bot answers at a time; a bot that isn't available is skipped with a line in the chat.
+- **Who answers.** `@name` picks the bot, or several one after another; `@everyone` picks them all. With no mention the bot that spoke last goes on, and a new chat's first message goes to the lead; an asleep last speaker or lead passes on to the next awake bot in cast order after the lead. One bot answers at a time; a bot that isn't available is skipped with a line in the chat.
 - **Starting one.** In the app: New chat, check two or more bots (and people), then Start group. From the CLI: `shiki groups add --bots <a>,<b>[,...] [--people <emails>] [--name "<name>"]`, then `shiki groups chat <id> "<message>"`. A group made with the CLI token is an Admin group.
 - **Commands.** `shiki groups` lists the groups you are in (admins see every group), `shiki groups show <id>`, `shiki groups edit <id> ...`, `shiki groups remove <id> --yes`, and `shiki groups say <chat> "<message>"` writes in a group chat. A message is at most 4000 characters.
 - **Deleted groups.** Their chats stay readable and nobody can write in them. `shiki groups --deleted` lists them.

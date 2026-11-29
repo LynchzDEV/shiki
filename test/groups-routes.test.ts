@@ -4,6 +4,7 @@ import { join } from 'node:path'
 
 import { createBotStore, type Bot } from '../server/bots'
 import { allowMember } from '../server/gate'
+import { createGroupStore } from '../server/groups'
 import type { JobRecord } from '../server/jobs'
 import { closeTeamApps, GROUP_SEED, teamApp, type TeamApp } from './support/team-app'
 
@@ -138,6 +139,23 @@ describe('group routes', () => {
     expect(await json(await t.call('PUT', `/api/groups/${id}`, { cookie: await t.as('mai'), body: { bots: ['m', 'b', 's', 'x'] } }))).toMatchObject({ status: 200, body: { lead: 'm' } })
   })
 
+  test('PUT /api/groups/:id that drops the lead without naming one makes the next awake kept bot lead', async () => {
+    const t = await setup()
+    const id = await makeGroup(t)
+    await createBotStore().save(botFixture({ id: 'b', name: 'Biz grill bot', roles: ['dev'] }))
+    expect(await json(await t.call('PUT', `/api/groups/${id}`, { cookie: await t.as('mai'), body: { bots: ['b', 's'] } }))).toMatchObject({ status: 200, body: { bots: ['b', 's'], lead: 's' } })
+    expect((await createGroupStore().get(id))?.lead).toBe('s')
+  })
+
+  test('PUT /api/groups/:id that drops the lead while every kept bot is asleep makes an added awake bot lead', async () => {
+    const t = await setup()
+    const id = await makeGroup(t)
+    await createBotStore().save(botFixture({ id: 'x', name: 'New helper' }))
+    await createBotStore().save(botFixture({ id: 'b', name: 'Biz grill bot', roles: ['dev'] }))
+    await createBotStore().remove('s')
+    expect(await json(await t.call('PUT', `/api/groups/${id}`, { cookie: await t.as('mai'), body: { bots: ['b', 's', 'x'] } }))).toMatchObject({ status: 200, body: { bots: ['b', 's', 'x'], lead: 'x' } })
+  })
+
   test('POST /api/groups/:id/chats with the lead asleep starts the next awake bot in cast order', async () => {
     const t = await setup()
     const id = await makeGroup(t)
@@ -162,6 +180,20 @@ describe('group routes', () => {
     for (const bot of ['m', 'b', 's']) await createBotStore().remove(bot)
     expect(await json(await t.call('POST', `/api/groups/${id}/chats`, { cookie: await t.as('mai'), body: { message: 'hi' } })))
       .toEqual({ status: 409, body: { error: 'No bot in this group can answer right now.' } })
+  })
+
+  test('a reply with no mention in a chat whose last speaker fell asleep goes to the lead', async () => {
+    const t = await setup()
+    const chat = await openChat(t, await makeGroup(t))
+    await createBotStore().save(botFixture({ id: 'b', name: 'Biz grill bot', roles: ['dev'] }))
+    expect((await t.call('POST', `/api/jobs/${chat}/reply`, { cookie: await t.as('mai'), body: { message: 'and for enterprise?' } })).status).toBe(202)
+    const deadline = Date.now() + 8000
+    let answered: JobRecord | undefined
+    while ((answered = (await allJobs(t)).find(job => job.threadRoot === chat && job.said?.text === 'and for enterprise?')) === undefined) {
+      if (Date.now() > deadline) throw new Error('the flusher never took the reply')
+      await Bun.sleep(25)
+    }
+    expect(answered.speaker).toBe('m')
   })
 
   test('a reply in a group is always queued', async () => {

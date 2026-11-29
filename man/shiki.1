@@ -803,7 +803,7 @@ Change a group; only the options you give change. Admins can change or delete an
 .B \-\-lead
 must be an awake bot the group's role can use; dropping the lead from
 .B \-\-bots
-makes the next bot in cast order lead. An empty
+makes the next awake bot in cast order lead. An empty
 .B \-\-people
 leaves only the owner.
 .TP
@@ -820,7 +820,7 @@ picks them all. With no mention, the lead answers, or the next awake bot in cast
 reads the message from stdin.
 .TP
 .BI "shiki groups say " "chat message"
-Queue a message in a group chat. With no mention, the bot that spoke last answers.
+Queue a message in a group chat. With no mention, the bot that spoke last answers; if it has gone asleep, the lead does, or the next awake bot in cast order after the lead.
 .SS Connectors and MCP servers
 An admin connects Slack, Google Drive, ClickUp and GitHub, and adds MCP servers. Tokens and secret values are read from stdin, never from the command line, and no command prints them back. On a terminal each value gets its own prompt and what you type isn\(aqt shown.
 .TP

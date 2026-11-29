@@ -3,10 +3,10 @@ import { Elysia } from 'elysia'
 import type { PublicUser } from '../auth-plugin'
 import { botUsableBy, readRemovedBots, resolveBot, type createBotStore } from '../bots'
 import { gate, principalOf, type Principal } from '../gate'
-import { endAskedBy, endGroupChats, groupRootsOf, startGroupChat, type GroupFlushDeps } from '../group-flush'
+import { endAskedBy, endGroupChats, groupCast, groupRootsOf, startGroupChat, type GroupFlushDeps } from '../group-flush'
 import { GROUP_MESSAGE_TOO_LONG, ITEM_MAX } from '../group-route'
 import { groupBotViews, groupChatCount, type BotView } from '../group-view'
-import { checkGroup, GroupError, mergeGroup, type Group, type GroupPatch, type GroupStore } from '../groups'
+import { checkGroup, GroupError, mergeGroup, nextInCast, type Group, type GroupPatch, type GroupStore } from '../groups'
 import { canEditGroup, canSeeGroup, canUseGroup, GROUP_PEOPLE_ONLY, groupPeople, onlyOwnerChangesGroup } from '../ownership'
 import { closeGroup, closeGroupPerson } from '../live-connections'
 import type { Team } from '../team'
@@ -51,6 +51,11 @@ export function groupsRoutes(deps: GroupsDeps) {
       person: async id => { const user = teamOn() ? await deps.team()!.users.get(id).catch(() => null) : null; return user === null ? null : { name: user.name, role: user.role } },
       team: teamOn(),
     }, kept)
+  }
+
+  async function awakeLeadAfter(group: Group, kept: readonly string[]): Promise<string | undefined> {
+    const awake = new Set((await groupCast({ ...group, bots: [...kept] }, deps.bots)).filter(bot => bot.awake).map(bot => bot.id))
+    return nextInCast(group.bots, group.lead, id => awake.has(id)) ?? kept.find(id => awake.has(id))
   }
 
   async function addable(group: Group): Promise<string[]> {
@@ -131,10 +136,11 @@ export function groupsRoutes(deps: GroupsDeps) {
       if (typeof fields === 'string') return refused(set, 400, fields)
       const people = fields.people === undefined ? undefined : await personIds(fields.people)
       if (people === null) return refused(set, 400, UNKNOWN_PERSON)
-      const patch: GroupPatch = { ...(fields.name === undefined ? {} : { name: fields.name }), ...(fields.bots === undefined ? {} : { bots: fields.bots }), ...(fields.lead === undefined ? {} : { lead: fields.lead }), ...(people === undefined ? {} : { people }) }
+      const lead = fields.lead ?? (fields.bots !== undefined && !fields.bots.includes(group.lead) ? await awakeLeadAfter(group, fields.bots) : undefined)
+      const patch: GroupPatch = { ...(fields.name === undefined ? {} : { name: fields.name }), ...(fields.bots === undefined ? {} : { bots: fields.bots }), ...(lead === undefined ? {} : { lead }), ...(people === undefined ? {} : { people }) }
       try {
         const merged = mergeGroup(group, patch)
-        const error = await check({ ...merged, people: people === undefined ? [] : group.owner === null ? people : merged.people.filter(id => id !== group.owner) }, group.bots.filter(id => id !== fields.lead))
+        const error = await check({ ...merged, people: people === undefined ? [] : group.owner === null ? people : merged.people.filter(id => id !== group.owner) }, group.bots.filter(id => id !== lead))
         if (error !== null) return refused(set, 400, error)
         const updated = await deps.groups.update(group.id, patch)
         for (const person of groupPeople(group).filter(id => !groupPeople(updated).includes(id))) {
