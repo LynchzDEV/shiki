@@ -44,7 +44,7 @@ Team mode makes people sign in with an email and password and gives each person 
 - **Roles.** Admins see and manage everything, but write only in their own chats. Biz, PO and Dev see only their own chats, the bots shared with their role and their own personal bots; Dev also gets their own terminals while the Dev terminal switch is on.
 - **The owner** is the first admin, made when team mode is first turned on. No other admin can demote or remove them, chats and bots from before team mode are theirs, and the CLI token acts as them.
 - **One server per config folder.** A second server on the same folder refuses to start (`another server (pid N) already uses <folder>`), because sessions and sign-in limits live in the running server.
-- **Role changes** reach the person's browser and new chats at once. Their running chat turns and bot asks are stopped, because they carry the old role's tools; they stay signed in.
+- **Role changes** reach the person's browser and new chats at once. Their running chat turns and bot asks are stopped, because they carry the old role's tools; they stay signed in. A group turn runs with the group's role, so a role change isn't carried into it; a person whose new role loses them a group loses its chats, their queued messages there and the turns they asked in it.
 - **Bots can't manage people.** A bot's turn can't add, change or remove people or switch team mode, and the sign-in plugin's own call route is refused for everyone (while `auth.json` can't be read, only the CLI token may call plugins at all). Tell the owner to use Users in the app or `shiki users`.
 
 Owner steps to turn it on. Each one needs the owner, so ask before running it:

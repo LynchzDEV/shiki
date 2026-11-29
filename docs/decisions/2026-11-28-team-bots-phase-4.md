@@ -50,12 +50,10 @@ Phase 4 adds group chats (4a) and connectors and MCP servers (4b). The plan, `.s
 | G21 | The person a turn answers is its asker; permission cards go to them. |
 | G22 | HTML previews in group turns are strict: no scripts, no network, and they open on Code. |
 
-## Where the group screens differ from the frames
+## Where the group screens differ from the frames (owner rulings, 2026-11-29)
 
-- **Everyone view.** Groups show under each person as `Group · <time>`, as the Roster Everyone frame draws them, not in a separate section as G15 says.
-- **Phone group header** keeps the More button, which the frame doesn't draw.
-- **Admin outside a group** sees the chat read-only, with `<group name>` over `Only people in this group can write here.` (undrawn).
-- **Admins** keep the session strip and the context and cost line in a group chat, as in a one-bot chat (undrawn; members don't see them).
-- **Member desktop** keeps phase 3's toolbar above the group header. The 06 frames draw the toolbar; 03 Chat v2 B1 doesn't.
-- **A deleted group's header** shows the server's name for it, `Removed group`.
-- **The group picker** is undrawn. The People group appears once two bots are checked, and Add bot opens the picker at the composer, where the picker always opens.
+- **Everyone view.** Accepted: groups show under each person as `Group · <time>`, as the Roster Everyone frame draws them. The frame wins over G15's separate section.
+- **Undrawn additions.** Accepted: the phone group header's More button; the read-only chat for an admin outside a group, with `<group name>` over `Only people in this group can write here.`; the admins' session strip and context and cost line in a group chat, as in a one-bot chat (members don't see them); phase 3's member toolbar above the group header on desktop (the 06 frames draw it, 03 Chat v2 B1 doesn't).
+- **The group picker and admin Add bot.** Accepted: the People group appears once two bots are checked; Add bot opens the picker at the composer, where the picker always opens; admins see Add bot because they may edit any group.
+- **A deleted group's header.** Accepted: it reads `Removed group`, with `This group was deleted.` under the chat.
+- **Roster tile order.** Changed: the third spirit, which carries the state, is the bot answering or the bot that answered last (`spoke` in the history item); the first two are the next bots in cast order. A group with no chat yet stacks in cast order.
