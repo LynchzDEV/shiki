@@ -50,6 +50,7 @@ const HISTORY = [
 const THREADS: Record<string, () => Json> = {
   c1: () => ({ rootId: 'c1', running: true, canReply: true, messages: MESSAGES, group: group() }),
   'c-del': () => ({ rootId: 'c-del', running: false, canReply: false, messages: MESSAGES.slice(0, 2), group: group({ name: 'Removed group', removed: true, bots: CAST.map(entry => ({ ...entry, awake: false })), speakers: { c1: 'm' } }) }),
+  'c-ask': () => ({ rootId: 'c-ask', running: false, canReply: true, messages: [{ role: 'user', kind: 'prompt', jobId: 'c-ask', ts: NOW - 2 * MIN, text: '@Market research ask Super Dev', by: 'u-5', web: false }, { role: 'assistant', kind: 'text', jobId: 'c-ask', text: 'Asking Super Dev.', strictPreview: true }], asks: [{ thread: 'a1', turn: 'a1', askedIn: 'c-ask', bot: 's', question: 'Check the pricing page', status: 'running', permissions: [{ requestId: 'p2', toolName: 'WebSearch', title: 'Search the web', description: 'To read the page.', command: null, target: 'pricing', plan: null, suppressAlways: true, state: 'pending' }], cwd: '/tmp' }], group: group({ speakers: { 'c-ask': 'm' } }) }),
   'c-fail': () => ({ rootId: 'c-fail', running: false, canReply: true, messages: [{ role: 'user', kind: 'prompt', jobId: 'c-fail', ts: NOW - 2 * MIN, text: '@Market research go', by: 'u-2', web: false }, { role: 'assistant', kind: 'result', jobId: 'c-fail', text: 'The engine stopped.', isError: true, strictPreview: true }], group: group({ speakers: { 'c-fail': 'm' } }) }),
   'c-2': () => ({ rootId: 'c-2', running: true, canReply: true, messages: [{ role: 'user', kind: 'prompt', jobId: 'c-2', ts: NOW, text: 'hi', by: 'u-2', web: false }], group: group({ speakers: { 'c-2': 'm' } }) }),
 }
@@ -167,6 +168,14 @@ describe(`a group chat as ${AS}`, () => {
     const buttons = [...card.querySelectorAll<HTMLElement>('.chat-perm-actions button')].map(button => button.textContent)
     expect(buttons).toEqual(lena ? ['Deny', 'Allow once'] : [])
     expect(card.querySelector('.chat-perm-note')!.textContent).toBe(lena ? 'Nothing runs until you choose' : 'Waiting for Lena')
+  })
+
+  test('only the asker answers a permission inside a bot’s ask card', async () => {
+    await openChat('c-ask')
+    const card = doc.querySelector<HTMLElement>('#messages .chat-perm')!
+    expect([...card.querySelectorAll<HTMLElement>('.chat-perm-actions button')].map(button => button.textContent)).toEqual(lena ? ['Deny', 'Allow once'] : [])
+    expect(card.querySelector('.chat-perm-note')!.textContent).toBe(lena ? 'Nothing runs until you choose' : 'Waiting for Lena')
+    await openChat('c1')
   })
 
   test('the chats menu offers Rename to people who write and Delete chat to those the server allows', async () => {

@@ -357,7 +357,10 @@ async function stopAsk(turn: string): Promise<void> {
 const askActions: AskCardActions = {
   open: (thread) => { dispatchEvent(new CustomEvent('quiet:open-chat', { detail: thread })) },
   stop: (turn) => { void stopAsk(turn) },
-  permission: (turn, permission) => permissionCard(turn, permission, asks.find(ask => ask.turn === turn)?.cwd ?? null),
+  permission: (turn, permission) => {
+    const ask = asks.find(entry => entry.turn === turn)
+    return permissionCard(turn, permission, ask?.cwd ?? null, senderOf(shownTurns.find(shown => shown.id === ask?.askedIn)?.by, shownGroup(), viewer.userId))
+  },
   spirit: (host, look, size, state) => { setSpirit(host, look, size, state) },
 }
 
