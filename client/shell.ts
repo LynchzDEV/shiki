@@ -13,12 +13,14 @@ import { initToolsAccess } from './tools-access'
 import { initAccountMenu } from './account-menu'
 import { ADMIN_SCREENS, FOR_ADMINS, adminLink, canOpenTerminal, isAdmin } from './viewer'
 import { initUsersScreen } from './users-screen'
+import { initPageViewer } from './page-viewer'
 
 initBotPicker()
 initBotsScreen()
 initBotConfig()
 initToolsAccess()
 initUsersScreen()
+initPageViewer()
 
 const $ = (id: string): HTMLElement => document.getElementById(id) as HTMLElement
 const screens = ['welcome', 'history', 'conversation', 'studio', 'plugin', 'marketplace', 'queue', 'queue-review', 'bots', 'bot-config', 'tools-access', 'users'] as const
