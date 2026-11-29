@@ -16,7 +16,7 @@ const TEXT = 'Acme is at 38 seats (+6)…'
 let serial = 0
 const view = (extra: Partial<ApprovalView> = {}): ApprovalView => ({
   approvalId: `ap-${++serial}`, jobId: 'job-1', app: 'slack', title: 'Post to #sales in Slack', target: '#sales', text: TEXT, editable: true, editFields: ['text'],
-  fields: { channel: 'sales', text: TEXT }, hasHidden: {}, approver: null, tool: 'mcp__shiki_apps__slack_post_message', test: false, state: 'pending', ...extra,
+  fields: { channel: 'sales', text: TEXT }, hasHidden: {}, approver: null, tool: 'mcp__shiki_apps__slack_post_message', input: '', test: false, state: 'pending', ...extra,
 })
 const deps = (extra: Partial<ApprovalDeps> = {}): ApprovalDeps => ({ viewerId: 'u-1', readOnlyBy: null, onAnswered: () => { answered++ }, ...extra })
 const mount = (card: HTMLElement): HTMLElement => { doc.body.replaceChildren(card); return card }

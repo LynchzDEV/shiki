@@ -87,10 +87,20 @@ function openTurn(jobId: string, jobs: readonly TurnJob[], speakers: Readonly<Re
   return { id: jobId, source: job?.source === 'agent' ? 'agent' : 'user', prompt: '', text: '', tools: 0, edits: [], steps: [], cards: [], permissions: [], approvals: [], images: [], thinking: false, started: job?.startedAt ?? ts, ended: job?.endedAt ?? null, running: job?.status === 'running', failed: false, stopped: false, error: '', errorDetail: '', versionOf: job?.versionOf ?? null, branchFrom: job?.branchFrom ?? null, web: false, ...(speaker === undefined ? {} : { speaker }) }
 }
 
+function cardedCalls(thread: readonly ThreadMessage[]): Set<ThreadMessage> {
+  const carded = new Set<ThreadMessage>()
+  thread.forEach((message, index) => {
+    if (message.kind !== 'approval') return
+    const call = thread.slice(0, index).findLast(row => row.kind === 'tool' && row.jobId === message.jobId && row.title === message.tool && row.input === message.input && !carded.has(row))
+    if (call !== undefined) carded.add(call)
+  })
+  return carded
+}
+
 export function turnsFrom(thread: readonly ThreadMessage[], jobs: readonly TurnJob[], speakers: Readonly<Record<string, string>> = {}): Turn[] {
   const turns: Turn[] = []
   const lastResults: string[] = []
-  const carded = new Set(thread.flatMap(message => message.kind === 'approval' ? [`${message.jobId} ${message.tool}`] : []))
+  const carded = cardedCalls(thread)
   const speakerTurn = (jobId: string): Turn => {
     const last = turns[turns.length - 1]
     if (last?.id === jobId) return last
@@ -117,7 +127,7 @@ export function turnsFrom(thread: readonly ThreadMessage[], jobs: readonly TurnJ
     if (message.kind === 'permission') turn.permissions.push({ requestId: message.requestId, toolName: message.toolName, title: message.title, description: message.description, command: message.command, target: message.target, plan: message.plan, suppressAlways: message.suppressAlways, state: message.state })
     else if (message.kind === 'approval') turn.approvals.push(message)
     else if (message.kind === 'text') turn.text = turn.text ? `${turn.text}\n\n${message.text}` : message.text
-    else if (message.kind === 'tool' && !carded.has(`${message.jobId} ${message.title}`)) { turn.tools += 1; turn.steps.push(stepText(message.title, message.detail)); turn.cards.push(toolCard({ title: message.title, detail: message.detail, input: message.input, result: message.result, resultIsError: message.resultIsError, ...(message.toolUseId === undefined ? {} : { toolUseId: message.toolUseId }), undone: message.undone === true }, turn.running, turn.cards.length)); if (EDIT_TOOLS.includes(message.title) && message.detail) turn.edits.push(message.detail) }
+    else if (message.kind === 'tool' && !carded.has(message)) { turn.tools += 1; turn.steps.push(stepText(message.title, message.detail)); turn.cards.push(toolCard({ title: message.title, detail: message.detail, input: message.input, result: message.result, resultIsError: message.resultIsError, ...(message.toolUseId === undefined ? {} : { toolUseId: message.toolUseId }), undone: message.undone === true }, turn.running, turn.cards.length)); if (EDIT_TOOLS.includes(message.title) && message.detail) turn.edits.push(message.detail) }
     else if (message.kind === 'result') {
       lastResults[turns.length - 1] = message.text
       if (message.isError) { turn.failed = true; turn.errorDetail = message.text; turn.error = firstLine(message.text) }

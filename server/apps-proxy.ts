@@ -47,8 +47,8 @@ function resultOf(outcome: Outcome): AppResult {
   }
 }
 
-async function waitForPerson(apps: BridgeApps, opened: Opened, tool: string, deps: AppsDeps): Promise<AppResult> {
-  deps.emit({ type: logEvent('app_approval'), skd: true, approvalId: opened.id, app: opened.app, title: opened.title, target: opened.target, text: opened.text, editable: opened.editable, editFields: opened.editFields, fields: opened.fields, hasHidden: opened.hasHidden, approver: opened.approver ?? null, tool, test: apps.test })
+async function waitForPerson(apps: BridgeApps, opened: Opened, call: { tool: string; input: Record<string, unknown> }, deps: AppsDeps): Promise<AppResult> {
+  deps.emit({ type: logEvent('app_approval'), skd: true, approvalId: opened.id, app: opened.app, title: opened.title, target: opened.target, text: opened.text, editable: opened.editable, editFields: opened.editFields, fields: opened.fields, hasHidden: opened.hasHidden, approver: opened.approver ?? null, tool: call.tool, input: call.input, test: apps.test })
   const done = (state: string, sent: Pick<Outcome, 'text' | 'fields' | 'error'>, result: AppResult): AppResult => {
     deps.emit({ type: logEvent('app_approval_done'), skd: true, approvalId: opened.id, state, text: sent.text ?? opened.text, fields: sent.fields ?? opened.fields, ...(sent.error === undefined ? {} : { error: sent.error }) })
     return result
@@ -79,7 +79,7 @@ export async function appsCall(apps: BridgeApps, short: string, input: Record<st
   if (response === null) return { text: NOT_SENT, isError: true }
   if (response.status !== 200 && response.status !== 202) return { text: await errorText(response), isError: true }
   const body = await response.json().catch(() => null) as unknown
-  if (response.status === 202 && isRecord(body) && isRecord(body.approval)) return await waitForPerson(apps, body.approval as Opened, `${APP_TOOL_PREFIX}${short}`, deps)
+  if (response.status === 202 && isRecord(body) && isRecord(body.approval)) return await waitForPerson(apps, body.approval as Opened, { tool: `${APP_TOOL_PREFIX}${short}`, input }, deps)
   if (isRecord(body) && typeof body.text === 'string') return { text: body.text, isError: body.isError === true }
   return { text: 'Shikidan sent an answer this tool can’t read.', isError: true }
 }

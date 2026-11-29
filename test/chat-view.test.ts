@@ -100,19 +100,34 @@ describe('turn steps and running label', () => {
     expect(stepText('Grep', 'scrollTop')).toBe('Searching scrollTop')
     expect(stepText('WebFetch', 'x.com')).toBe('WebFetch x.com')
   })
-  test('a connector call with an approve card shows only the card; a read without one keeps its tool row', () => {
-    const tool = (title: string) => ({ role: 'assistant', kind: 'tool', jobId: 't2', title, detail: 'sales', input: '', result: '', resultIsError: false })
-    const carded = [
+  test('a card hides only the call it stands for: a read and a refused call of the same tool keep their rows', () => {
+    const POST = 'mcp__shiki_apps__slack_post_message'
+    const input = (text: string) => JSON.stringify({ channel: 'sales', text }, null, 2)
+    const tool = (title: string, args: string, resultIsError = false) => ({ role: 'assistant', kind: 'tool', jobId: 't2', title, detail: 'sales', input: args, result: resultIsError ? 'Too small' : '', resultIsError })
+    const card = (approvalId: string, args: string) => ({ role: 'assistant', kind: 'approval', jobId: 't2', approvalId, app: 'slack', title: 'Post to #sales in Slack', target: '#sales', text: 'hi', editable: true, editFields: ['text'], fields: { channel: 'sales', text: 'hi' }, hasHidden: {}, approver: null, tool: POST, input: args, test: false, state: 'pending' })
+    const thread = [
       { role: 'user', kind: 'prompt', jobId: 't2', ts: 5000, text: 'Post it' },
-      tool('mcp__shiki_apps__slack_read_channel'),
-      tool('mcp__shiki_apps__slack_post_message'),
-      { role: 'assistant', kind: 'approval', jobId: 't2', approvalId: 'ap-1', app: 'slack', title: 'Post to #sales in Slack', target: '#sales', text: 'hi', editable: true, editFields: ['text'], fields: { channel: 'sales', text: 'hi' }, hasHidden: {}, approver: null, tool: 'mcp__shiki_apps__slack_post_message', test: false, state: 'pending' },
+      tool('mcp__shiki_apps__slack_read_channel', JSON.stringify({ channel: 'sales' }, null, 2)),
+      tool(POST, input(''), true),
+      tool(POST, input('hi')),
+      card('ap-1', input('hi')),
     ]
-    const [turn] = turnsFrom(carded as never, jobs as never)
-    expect(turn?.cards.map(card => card.verb)).toEqual(['mcp__shiki_apps__slack_read_channel'])
-    expect(turn?.steps).toEqual(['mcp__shiki_apps__slack_read_channel sales'])
-    expect(turn?.tools).toBe(1)
+    const [turn] = turnsFrom(thread as never, jobs as never)
+    expect(turn?.cards.map(entry => [entry.verb, entry.status])).toEqual([['mcp__shiki_apps__slack_read_channel', 'running'], [POST, 'failed']])
+    expect(turn?.steps).toEqual(['mcp__shiki_apps__slack_read_channel sales', `${POST} sales`])
+    expect(turn?.tools).toBe(2)
     expect(turn?.approvals.map(approval => approval.approvalId)).toEqual(['ap-1'])
+  })
+
+  test('two identical calls with one card hide the nearer call; an approval line without its input hides nothing', () => {
+    const POST = 'mcp__shiki_apps__slack_post_message'
+    const args = JSON.stringify({ channel: 'sales', text: 'hi' }, null, 2)
+    const tool = { role: 'assistant', kind: 'tool', jobId: 't2', title: POST, detail: 'sales', input: args, result: '', resultIsError: false }
+    const card = (input: string) => ({ role: 'assistant', kind: 'approval', jobId: 't2', approvalId: 'ap-1', app: 'slack', title: 'Post', target: '#sales', text: 'hi', editable: true, editFields: ['text'], fields: {}, hasHidden: {}, approver: null, tool: POST, input, test: false, state: 'pending' })
+    const prompt = { role: 'user', kind: 'prompt', jobId: 't2', ts: 5000, text: 'Post it' }
+    const nearer = turnsFrom([prompt, { ...tool, result: 'first' }, { ...tool, result: 'second' }, card(args)] as never, jobs as never)[0]
+    expect(nearer?.cards.map(entry => entry.output)).toEqual(['first'])
+    expect(turnsFrom([prompt, tool, card('')] as never, jobs as never)[0]?.cards).toHaveLength(1)
   })
 
   test('turnsFrom lists one step per tool message in order', () => {

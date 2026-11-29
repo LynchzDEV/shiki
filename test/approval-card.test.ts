@@ -6,14 +6,14 @@ import type { JobRecord } from '../server/jobs'
 import { jobMessages } from '../server/threads'
 
 const FIELDS = { channel: 'sales', text: 'Acme is at 38 seats (+6)…' }
-const opened = (extra: Record<string, unknown> = {}) => JSON.stringify({ type: 'skd_app_approval', skd: true, approvalId: 'ap-1', app: 'slack', title: 'Post to #sales in Slack', target: '#sales', text: FIELDS.text, editable: true, editFields: ['text'], fields: FIELDS, hasHidden: {}, approver: 'u-2', tool: 'mcp__shiki_apps__slack_post_message', test: false, ...extra })
+const opened = (extra: Record<string, unknown> = {}) => JSON.stringify({ type: 'skd_app_approval', skd: true, approvalId: 'ap-1', app: 'slack', title: 'Post to #sales in Slack', target: '#sales', text: FIELDS.text, editable: true, editFields: ['text'], fields: FIELDS, hasHidden: {}, approver: 'u-2', tool: 'mcp__shiki_apps__slack_post_message', input: { channel: 'sales', text: FIELDS.text }, test: false, ...extra })
 const done = (extra: Record<string, unknown>) => JSON.stringify({ type: 'skd_app_approval_done', skd: true, approvalId: 'ap-1', text: FIELDS.text, fields: FIELDS, ...extra })
 const turn = (status: JobRecord['status']): JobRecord => ({ id: 'job-1', engine: 'claude', cwd: '/w', label: 'chat', prompt: 'post it', pid: 1, status, startedAt: 1, endedAt: status === 'running' ? null : 2, exitCode: 0, diffStat: null, reviewedAt: null, sessionId: null, parentJobId: null, threadRoot: '', purpose: 'chat' } as unknown as JobRecord)
 const approvals = (job: JobRecord, log: string[]) => jobMessages(job, `${log.join('\n')}\n`).filter(message => message.kind === 'approval')
 
 describe('approval messages in the thread', () => {
   test('a pending approval carries every published field and who answers it', () => {
-    expect(approvals(turn('running'), [opened()])).toEqual([{ role: 'assistant', kind: 'approval', jobId: 'job-1', approvalId: 'ap-1', app: 'slack', title: 'Post to #sales in Slack', target: '#sales', text: FIELDS.text, editable: true, editFields: ['text'], fields: FIELDS, hasHidden: {}, approver: 'u-2', tool: 'mcp__shiki_apps__slack_post_message', test: false, state: 'pending' }])
+    expect(approvals(turn('running'), [opened()])).toEqual([{ role: 'assistant', kind: 'approval', jobId: 'job-1', approvalId: 'ap-1', app: 'slack', title: 'Post to #sales in Slack', target: '#sales', text: FIELDS.text, editable: true, editFields: ['text'], fields: FIELDS, hasHidden: {}, approver: 'u-2', tool: 'mcp__shiki_apps__slack_post_message', input: JSON.stringify({ channel: 'sales', text: FIELDS.text }, null, 2), test: false, state: 'pending' }])
   })
 
   test('a pending approval of a finished turn reads expired', () => {

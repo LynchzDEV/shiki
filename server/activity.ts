@@ -4,7 +4,7 @@ import { isLogEvent } from './log-events'
 export type ActivityKind = 'tool' | 'text' | 'thinking' | 'result' | 'error' | 'permission' | 'approval'
 
 export type ApprovalState = 'pending' | 'posted' | 'skipped' | 'failed' | 'unknown' | 'expired' | 'test'
-export type ApprovalDetail = { approvalId: string; app: string; title: string; target: string; text: string; editable: boolean; editFields: string[]; fields: Record<string, string>; hasHidden: Record<string, true>; approver: string | null; tool: string; test: boolean; state: ApprovalState; error?: string }
+export type ApprovalDetail = { approvalId: string; app: string; title: string; target: string; text: string; editable: boolean; editFields: string[]; fields: Record<string, string>; hasHidden: Record<string, true>; approver: string | null; tool: string; input: string; test: boolean; state: ApprovalState; error?: string }
 
 export type PermissionState = 'pending' | 'allow_once' | 'allow_always' | 'deny' | 'cancelled'
 
@@ -258,7 +258,7 @@ export function approvalEvent(raw: Record<string, unknown>): ActivityEvent | nul
   if (approvalId === '') return null
   const title = asString(raw.title)
   const hasHidden = Object.fromEntries(Object.keys(isRecord(raw.hasHidden) ? raw.hasHidden : {}).map(key => [key, true as const]))
-  const approval: ApprovalDetail = { approvalId, app: asString(raw.app), title, target: asString(raw.target), text: asString(raw.text), editable: raw.editable === true, editFields: Array.isArray(raw.editFields) ? raw.editFields.filter((field): field is string => typeof field === 'string') : [], fields: stringMap(raw.fields), hasHidden, approver: typeof raw.approver === 'string' ? raw.approver : null, tool: asString(raw.tool), test: raw.test === true, state: 'pending' }
+  const approval: ApprovalDetail = { approvalId, app: asString(raw.app), title, target: asString(raw.target), text: asString(raw.text), editable: raw.editable === true, editFields: Array.isArray(raw.editFields) ? raw.editFields.filter((field): field is string => typeof field === 'string') : [], fields: stringMap(raw.fields), hasHidden, approver: typeof raw.approver === 'string' ? raw.approver : null, tool: asString(raw.tool), input: isRecord(raw.input) ? formatToolInput(raw.input) : '', test: raw.test === true, state: 'pending' }
   return { kind: 'approval', title: showHiddenChars(title), detail: showHiddenChars(approval.text), approval }
 }
 
