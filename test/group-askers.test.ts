@@ -156,6 +156,9 @@ describe('role isolation', () => {
     const chat = ((await opened.json()) as { chat: string }).chat
     await settled(t, chat)
     const lena = await t.as('lena')
+    expect((await t.call('POST', `/api/jobs/${chat}/reply`, { cookie: lena, body: { message: 'lena follows up' } })).status).toBe(202)
+    await settled(t, chat)
+    const turn = (await allJobs(t)).find(job => job.said?.text === 'lena follows up')!.id
     expect((await t.call('PUT', '/api/users/u-5/role', { bearer: t.bearer, body: { role: 'dev' } })).status).toBe(200)
     expect((await t.call('POST', `/api/jobs/${chat}/reply`, { cookie: await t.as('ken'), body: { message: 'KEN SECRET BIZ PLAN' } })).status).toBe(202)
     await settled(t, chat)
@@ -176,6 +179,10 @@ describe('role isolation', () => {
     expect((await t.call('GET', `/api/jobs/${chat}/stream`, { cookie: lena })).status).toBe(404)
     expect((await t.call('GET', `/api/jobs/${chat}/thread`, { cookie: lena })).status).toBe(404)
     expect((await t.call('POST', `/api/bots/ask`, { cookie: lena, body: { chat, bot: 's', question: 'peek' } })).status).toBe(403)
+    expect((await t.call('GET', `/api/chat/files?root=${turn}`, { cookie: lena })).status).toBe(403)
+    expect((await t.call('GET', `/api/bots/asks?chat=${turn}`, { cookie: lena })).status).toBe(404)
+    expect((await t.call('POST', `/api/bots/ask`, { cookie: lena, body: { chat: turn, bot: 's', question: 'peek' } })).status).toBe(403)
+    expect((await t.call('GET', `/api/jobs/${turn}/thread`, { cookie: lena })).status).toBe(404)
     expect(await (await t.call('GET', `/api/jobs/${chat}/thread`, { cookie: await t.as('ken') })).text()).toContain('KEN SECRET BIZ PLAN')
   }, 30_000)
 })

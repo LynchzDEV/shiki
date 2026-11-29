@@ -5,6 +5,7 @@ import type { BotAsks } from '../bot-asks'
 import { hiddenThread, type JobManager, type JobRecord } from '../jobs'
 import type { GroupStore } from '../groups'
 import { GROUP_PEOPLE_ONLY, canReadChat, canWriteChat, firstAdminNow, isMember, onlyOwnerCanReply, ownerOf } from '../ownership'
+import { groupRootOf } from '../threads'
 import { turnPrincipal } from '../turn-tokens'
 
 const TURN_CANT_ASK = "This turn can't ask other bots."
@@ -12,12 +13,16 @@ const ASK_NOT_FOUND = 'ask not found'
 
 export function botAsksRoutes(manager: JobManager, asks: BotAsks, groups?: Pick<GroupStore, 'getAny'>): Elysia {
   const groupOf = async (root: JobRecord) => root.group === undefined ? null : await groups?.getAny(root.group) ?? null
+  const headOf = (chatId: string): JobRecord | undefined => {
+    const named = manager.getJob(chatId)
+    return named === undefined ? undefined : groupRootOf(named, manager.getJob) ?? named
+  }
   const mayReadAsksOf = async (request: Request, chatId: string | undefined): Promise<boolean> => {
     const principal = principalOf(request)
     if (!isMember(principal)) return true
     if (chatId === undefined) return false
     if (principal.via === 'turn') return principal.chatId === chatId
-    const root = manager.getJob(chatId)
+    const root = headOf(chatId)
     return root !== undefined && canReadChat(principal, root, await groupOf(root))
   }
   return new Elysia()
@@ -36,8 +41,8 @@ export function botAsksRoutes(manager: JobManager, asks: BotAsks, groups?: Pick<
         askTurn = principal.turn
       } else {
         if (typeof payload.chat !== 'string' || payload.chat === '') { set.status = 400; return { error: 'Send chat with the chat id.' } }
-        chatId = payload.chat
-        const root = manager.getJob(chatId)
+        const root = headOf(payload.chat)
+        chatId = root?.id ?? payload.chat
         if (root !== undefined && !canWriteChat(principalOf(request), root, await groupOf(root))) { set.status = 403; return { error: root.group === undefined ? await onlyOwnerCanReply(ownerOf(root, firstAdminNow())) : GROUP_PEOPLE_ONLY } }
       }
       const result = await asks.startAsk({ chatId, askTurn, targetId: payload.bot, question: payload.question })

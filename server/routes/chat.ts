@@ -11,6 +11,7 @@ import type { JobManager, JobRecord } from '../jobs'
 import type { GroupStore } from '../groups'
 import { canReadChat, firstAdminNow, isMember, recentsKey } from '../ownership'
 import { configDir, readConfig, writeConfig } from '../secrets'
+import { groupRootOf } from '../threads'
 import { autoStart, effectiveRepos, readPolicy } from '../tool-policy'
 import { validateWorkspaceCwd } from '../workspace'
 import { IMAGE_MAX_BYTES, imageMediaType } from './jobs'
@@ -52,7 +53,9 @@ export function chatRoutes(deps: ChatDeps): Elysia {
     .get('/api/chat/files', async ({ query, request, set }) => {
       const rootId = typeof query.root === 'string' ? query.root : ''
       const text = typeof query.q === 'string' ? query.q : ''
-      const rootJob = rootId === '' ? undefined : deps.manager?.getJob(rootId)
+      const getJob = (id: string) => deps.manager?.getJob(id)
+      const named = rootId === '' ? undefined : getJob(rootId)
+      const rootJob = named === undefined ? undefined : groupRootOf(named, getJob) ?? named
       const principal = principalOf(request)
       if (isMember(principal)) {
         const group = rootJob?.group === undefined ? null : await deps.groups?.getAny(rootJob.group) ?? null
