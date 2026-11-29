@@ -1040,7 +1040,7 @@ function turnErrorNode(turn: Turn): HTMLElement {
   const retry = document.createElement('button'); retry.type = 'button'; retry.className = 'retry-button'
   retry.insertAdjacentHTML('afterbegin', '<svg><use href="#history-icon"/></svg>'); retry.append('Retry')
   retry.onclick = () => { retry.disabled = true; void sendMessage(turn.prompt).finally(() => { retry.disabled = false }) }
-  if (!readOnly()) actions.append(retry)
+  if (!readOnly() && shownGroup() === null) actions.append(retry)
   if (turn.errorDetail !== '') {
     const detail = document.createElement('pre'); detail.className = 'term-out'; detail.textContent = turn.errorDetail; detail.hidden = true
     const toggle = document.createElement('button'); toggle.type = 'button'; toggle.className = 'text-button'; toggle.textContent = 'Show details'

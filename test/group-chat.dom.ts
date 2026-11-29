@@ -50,6 +50,7 @@ const HISTORY = [
 const THREADS: Record<string, () => Json> = {
   c1: () => ({ rootId: 'c1', running: true, canReply: true, messages: MESSAGES, group: group() }),
   'c-del': () => ({ rootId: 'c-del', running: false, canReply: false, messages: MESSAGES.slice(0, 2), group: group({ name: 'Removed group', removed: true, bots: CAST.map(entry => ({ ...entry, awake: false })), speakers: { c1: 'm' } }) }),
+  'c-fail': () => ({ rootId: 'c-fail', running: false, canReply: true, messages: [{ role: 'user', kind: 'prompt', jobId: 'c-fail', ts: NOW - 2 * MIN, text: '@Market research go', by: 'u-2', web: false }, { role: 'assistant', kind: 'result', jobId: 'c-fail', text: 'The engine stopped.', isError: true, strictPreview: true }], group: group({ speakers: { 'c-fail': 'm' } }) }),
   'c-2': () => ({ rootId: 'c-2', running: true, canReply: true, messages: [{ role: 'user', kind: 'prompt', jobId: 'c-2', ts: NOW, text: 'hi', by: 'u-2', web: false }], group: group({ speakers: { 'c-2': 'm' } }) }),
 }
 const requests: Array<{ method: string; url: string; body: unknown }> = []
@@ -180,6 +181,13 @@ describe(`a group chat as ${AS}`, () => {
     const rows = [...doc.querySelectorAll<HTMLElement>('.row-menu .row')].map(row => row.textContent!.trim())
     expect(rows).toEqual(lena ? ['Export as Markdown'] : ['Export as Markdown', 'Delete chat'])
     doc.body.click()
+  })
+
+  test('a failed group turn shows its error with no Retry', async () => {
+    await openChat('c-fail')
+    expect(reply('c-fail').textContent).toContain('The engine stopped.')
+    expect(doc.querySelector('#messages .retry-button')).toBeNull()
+    await openChat('c1')
   })
 
   test('edit, regenerate and branch controls are hidden in group chats', () => {
