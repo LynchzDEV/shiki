@@ -236,6 +236,7 @@ export function usersRoutes(team: Team, deps: UsersDeps) {
       }
       const { user, password } = answer
       await clearResetUnconfirmed(params.id, team.dir).catch((error: unknown) => console.error('Clearing a reset mark failed', error))
+      if ((await readRemovedUsers(team.dir))[params.id]?.unconfirmed === true) await forgetRemovedUser(params.id, team.dir).catch((error: unknown) => console.error('Clearing a removal mark failed', error))
       await audit({ actor, action: 'user.reset', target: user.email, result: 'ok' })
       return typeof chosen === 'string' ? { user } : { user, password }
     }, { request, action: 'user.reset', target: params.id }))

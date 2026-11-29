@@ -494,6 +494,20 @@ describe('removal and role changes end live access', () => {
     expect((await usersOf(team)).removed).toEqual([expect.objectContaining({ id: 'u-5', name: 'Lena Park', email: 'lena@kumo.co', role: 'po' })])
   }, 10_000)
 
+  test('a remove sent while the plugin is down keeps blocking sign-in until an admin confirms a reset', async () => {
+    const team = await teamApp()
+    team.fake.hang(true)
+    expect((await team.call('DELETE', '/api/users/u-5', { bearer: team.bearer })).status).toBe(503)
+    team.fake.hang(false)
+    const signIn = (password: string) => team.call('POST', '/api/auth/login', { body: { email: 'lena@kumo.co', password } })
+    expect((await signIn('long-password-5')).status).toBe(401)
+    expect((await team.call('PUT', '/api/users/u-5/role', { bearer: team.bearer, body: { role: 'biz' } })).status).toBe(200)
+    expect((await signIn('long-password-5')).status).toBe(401)
+    expect((await team.call('POST', '/api/users/u-5/reset', { bearer: team.bearer, body: { password: 'fresh-password-9' } })).status).toBe(200)
+    expect((await usersOf(team)).users.find(user => user.id === 'u-5')?.removalUnconfirmed).toBeUndefined()
+    expect((await signIn('fresh-password-9')).status).toBe(200)
+  }, 10_000)
+
   test('a reset while the plugin hangs signs the person out before asking it and lists the reset as not confirmed', async () => {
     const team = await teamApp()
     const mai = await signInAs(team, 'mai')
