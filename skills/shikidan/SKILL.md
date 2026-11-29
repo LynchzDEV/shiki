@@ -169,6 +169,17 @@ A group puts two to eight bots in one chat. In team mode it also holds people of
 - **Deleted groups.** Their chats stay readable and nobody can write in them. `shiki groups --deleted` lists them.
 - Group chats can't start agents, and their messages can't be edited or regenerated. They take no files yet.
 
+### Connectors and MCP servers
+
+An admin connects Slack, Google Drive, ClickUp and GitHub in Tools and access, and adds MCP servers there. Bots use one only when it is switched on for the bot (bot settings, Tools card, or `shiki bots edit <id> --apps slack,drive`) and allowed for the person's role. Tokens stay in Shikidan; bots never see them.
+
+- **Connecting.** In the app: Tools and access → Connectors → Add connector. From the CLI: `shiki connectors connect slack|github [--roles biz,po,dev]` reads the token from stdin; `shiki connectors connect drive --client-id <id>` reads the client secret from stdin and prints the Google sign-in URL. ClickUp uses the clickup-board plugin's own token. `shiki connectors` lists them with their status; `shiki connectors disconnect <id> --yes` forgets one.
+- **MCP servers.** `shiki mcp add <name> -- <command or URL>` tests a server, then adds it; `shiki mcp`, `show`, `test`, `edit`, `remove --yes`, `restart` and `log` manage them. Secrets for MCP servers are set with shiki mcp secret set (`shiki mcp secret set <id> <NAME> [--header]`, value from stdin). Servers that need an OAuth sign-in can't be added yet.
+- **Who may use what.** Each role has rows: `slack-read`, `slack-post`, `drive`, `clickup`, `github` and `mcp:<id>`. `shiki access` shows them and `shiki access set <role> <row> allowed|ask|off` changes one. Admin uses a bot's own switches. Codex bots get no connectors or MCP servers.
+- **Writes wait for a person.** Every connector write, for every role, shows a pink "Needs your OK" card in the chat: Post, Edit first or Don't post. In team mode only the chat's owner can answer it (in a group, the person whose message the bot is answering); others see it read-only. A card nobody answers within 10 minutes expires and nothing is sent. Test chats show the card too but never post. From the CLI: `shiki apps show <id>`, `shiki apps approve <id> [--edit]`, `shiki apps skip <id>`.
+- **Signed out.** When a connector stops accepting its token, bots can't use it until an admin signs in again in Tools and access.
+- Chats whose turns held connectors or MCP servers show HTML previews in strict mode: no scripts, no network, and they open on Code.
+
 ## 10. Team mode and people
 
 Team mode makes people sign in with an email and password and gives each person a role. It is off until the owner turns it on; while off, anyone who can reach the server gets full access. The sign-in plugin (`skd-plugin-auth`) keeps the user list and passwords; Shikidan keeps sessions, roles and every access check.

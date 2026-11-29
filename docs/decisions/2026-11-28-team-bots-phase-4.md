@@ -1,4 +1,4 @@
-# Team bots phase 4: group chats, and the defaults taken
+# Team bots phase 4: group chats, connectors and MCP servers, and the defaults taken
 
 Phase 4 adds group chats (4a) and connectors and MCP servers (4b). The plan, `.superpowers/2026-11-28-team-bots-phase-4.md`, asked the owner seven questions and was built on its recommended answers. This record lists those answers, the rulings the owner made while 4a was built, the 4a decisions G1 to G22 in one line each, and where the group screens differ from the frames in `docs/design/team-bots/`.
 
@@ -60,3 +60,57 @@ Phase 4 adds group chats (4a) and connectors and MCP servers (4b). The plan, `.s
 - **The lead (review 4a-ui N1).** A lead must be an awake bot the group's role can use: a PUT that names an asleep, removed or not-allowed bot as lead is 400. A kept lead that falls asleep doesn't block other edits. Dropping the lead makes the next bot in cast order lead, and while the lead is asleep a message with no mention goes to the next awake bot in cast order (wrapping). With none awake, a first message that names no bot is 409 `No bot in this group can answer right now.`
 - **A link to a group that isn't there.** Undrawn: the chat goes back to a new chat with the toast `That group isn’t available.`
 - **Roster tile order.** Changed: the third spirit, which carries the state, is the bot answering or the bot that answered last (`spoke` in the history item); the first two are the next bots in cast order. A group with no chat yet stacks in cast order.
+
+## C1 to C31
+
+| # | Headline |
+|---|---|
+| C1 | One catalog, `server/connectors/catalog.ts`, describes each connector: its role rows, actions and copy. |
+| C2 | Each role's policy gains `apps` rows; a missing row reads as `off`. |
+| C3 | Bots switch connectors and MCP servers on with `apps`, one switch per connector. Personal bots take the preset's apps minus their `appsOff`. |
+| C4 | What a bot may do with an app comes from its switch, the role's row and whether the connector works, for reads and writes apart. |
+| C5 | Each connector offers a fixed list of actions, each a read or a write with its own input schema. |
+| C6 | Tokens live in `connector-tokens.json` at mode 0600, written atomically. Bots never see them. |
+| C7 | Slack connects with a pasted bot token and posts as the Shikidan app. |
+| C8 | GitHub connects with a pasted fine-grained token. |
+| C9 | Google Drive signs in with OAuth (PKCE, loopback redirect) from the computer running Shikidan, and reaches shared drives only. |
+| C10 | ClickUp uses the clickup-board plugin's own token. |
+| C11 | A refused token marks the connector signed out until an admin signs in again. |
+| C12 | Picking roles on connect sets their read rows to allowed and their write rows to ask. |
+| C13 | MCP servers live in `mcp-servers.json` at mode 0600, with their secrets beside them. |
+| C14 | "Command or URL" becomes a stdio command or an HTTP or SSE address. |
+| C15 | MCP servers run inside Shikidan with a minimal environment and no redirects, and stop after 10 idle minutes. |
+| C16 | MCP tool names are made safe and kept within the API's 64-character limit. |
+| C17 | A turn's grant lists the app tools it may use, each allowed, asked or sent for approval. |
+| C18 | Every connector and MCP result reaches the bot fenced as external text. |
+| C19 | The tool guard decides app tools by exact name, and guarded turns use a strict MCP config. |
+| C20 | The chat bridge reaches connectors through Shikidan's `shiki_apps` server with a token for that turn only. |
+| C21 | Codex bots get no connectors or MCP servers. |
+| C22 | Write requests wait in memory for a person, and expire after 10 minutes with nothing sent. |
+| C23 | A request is answered once, by its approver only; pending requests put the chat in the viewer's waiting set. |
+| C24 | Members may list connectors (a narrow view with their own role's access) and answer their own requests. |
+| C25 | Tools and access shows live connector and MCP rows, connector cards, the MCP table and their dialogs. |
+| C26 | Bot config's Tools card lists the connector and MCP switches, with copy for admins and for members. |
+| C27 | The pink approve card in ChatMain and TestChat. |
+| C28 | Connect, disconnect, role picks, the Drive list and MCP changes are audited by name, never by value. |
+| C29 | `shiki connectors`, `shiki mcp`, the app rows in `shiki access`, and `shiki apps approve` and `skip`. |
+| C30 | Not built in 4b: MCP servers that need an OAuth sign-in, per-person sign-in, Slack and ClickUp search, and My Drive. |
+| C31 | A turn that held apps gets strict HTML previews, and so does its chat from then on. |
+
+## Rulings while the 4b screens were built (2026-11-29)
+
+- **Connector tiles** in Tools and access and its dialogs use the link icon. MCP rows, bot config rows and the approve card keep the mono letter.
+- **The approve card shows every published field**, and Edit first edits every field the request lets a person change. A field with hidden characters shows them as `\u{XXXX}` with the muted line `This has hidden characters.`
+- **Card states.** While sending, the buttons are off and the card reads `Posting…`. Then it reads `Posted.`, the server's own message when sending failed, or `It may have been posted. Check before posting again.` when the answer was lost. Someone who isn't the approver sees the card read-only with `Waiting for <name>`.
+- **Waiting for your OK** shows in the chat header and on the turn's line only for the person who may answer.
+- **Connector tools never offer Always allow** on a permission card.
+- **Every screen action has a `shiki` command**; the 4b ones were already in place.
+
+## Where the 4b screens differ from the frames
+
+- The approve card adds the request's other fields above the payload box (ruling above), and an answered card collapses to one line with the title and the outcome.
+- The chat header reads `Waiting for your OK` where the ChatMain frame's header reads `Needs your OK` (Q2).
+- Tools and access shows four connector cards; the frame's Notion card is not built.
+- ClickUp's Connect opens the plugin marketplace, because ClickUp uses the plugin's token.
+- Undrawn and built with the plan's defaults: the connector card menu, the connector chooser, the empty MCP group and table, the phone MCP table, `Hasn’t worked yet`, the empty log line, the signed-out and not-responding bot config rows, and the GitHub and member ClickUp copy.
+- The dark frame's role chips are unreadable, so the chips use the app's role colours.
