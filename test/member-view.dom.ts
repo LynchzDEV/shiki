@@ -361,6 +361,26 @@ test.if(isBiz)('a stale 401 that lands after a password change keeps the person 
   meReply = signInFirst
 })
 
+test.if(isBiz)('a member’s page reloads into the new view once their role or team mode changed, checked on a 403 for a role and on focus', async () => {
+  const meAs = (extra: Record<string, unknown>) => () => Response.json({ teamMode: true, via: 'session', role: 'biz', user: VIEWERS.biz!.user, terminal: false, ...extra })
+  const asked = () => requests.filter(request => request === 'GET /api/auth/me').length
+  const before = asked()
+  meReply = meAs({})
+  await fetch('/test/role')
+  await flush()
+  expect(asked()).toBe(before + 1)
+  window.dispatchEvent(new window.Event('focus'))
+  await flush()
+  expect(asked()).toBe(before + 2)
+  expect(replaced).toEqual([])
+  meReply = meAs({ teamMode: false, via: 'open', role: 'admin', user: null, terminal: true })
+  window.dispatchEvent(new window.Event('focus'))
+  await flush()
+  expect(replaced).toEqual(['reload'])
+  replaced.length = 0
+  meReply = signInFirst
+})
+
 test.if(isBiz)('a 403 for a role keeps a member on the page, and a 401 with x-skd-auth signin goes to /', async () => {
   await fetch('/test/role')
   expect(replaced).toEqual([])
