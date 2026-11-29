@@ -225,6 +225,9 @@ Coordinator rulings on the phase 3 UI build, 2026-11-29 (for the owner to check)
 - Change password (no frame; built from the account menu and the 5D dialog): it sits after the divider, just before Sign out, for admins and members. Dialog copy: title "Change password", body "You stay signed in here. Your other devices are signed out.", fields "Current password", "New password" (help "At least 10 characters.") and "Confirm new password" ("The passwords don’t match."), buttons "Cancel" and "Change password", toast "Password changed.", and "That isn’t your current password." under Current password for a wrong one (the server keeps its generic sign-in answer). Owner to check.
 - A Dev's terminal launcher offers only the "Default" workflow, because Studio workflows are admin-only; the server picks its default.
 - The sign-in page follows 04 Sign In where the 08 iPhone Duo thumbnail differs.
+- The phone Users screen has 5C's ⋯ button. The frame draws no menu for it, so it holds "Add user" and "Find a person"; the second shows the search field the phone layout hides, on its own row under the header. Owner to check.
+- On a phone, while Everyone is shown, the whole drawer scrolls: the groups run to the bottom of the screen as 5C draws them, and Bots, Connectors, Marketplace and the account row follow them, one scroll away. Mine keeps them pinned at the bottom. Owner to check.
+- A member's open page checks `/api/auth/me` every 15 seconds while visible in team mode, on window focus and after a 403 for a role, and reloads once when their role, team mode or terminal access changed. Owner to check.
 - A member's phone chat keeps 6B's header (sidebar button and logo, no chat head, no ⋯), and members see no context or cost line in the message box, as 06 draws it. Open question for the owner: the design has no place on the phone where a member can export or delete a chat.
 
 ### Phase 3 Users and Everyone: coordinator decisions, 2026-11-29

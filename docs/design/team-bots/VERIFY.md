@@ -231,16 +231,17 @@ Each joined capture was diffed against the capture that had been compared with t
 | Sign-in | Sign-in unavailable | 1440, 390 | light, dark | Not drawn | OQ1 default, built like "Can't reach Shikidan". With a session the banner shows on load; with no session the page is plain and the banner shows on submit |
 | Sign-in, roster, chat | Mai at 382×618 | 382 | light, dark | Expected differences | 08 · D1; sign-in follows 04, not the 08 thumbnail; the member chat keeps 6B's header; no All history (O1). All recorded in the decisions file |
 | Users | Role menu open for Tom, Dev hovered | 1440 | light, dark | Expected differences | 05 · 5A; rows sorted by last active (plan); impact note says "Their 2 chats stay" (OQ4); the app's dark role tokens |
-| Users | Phone list | 390 | light, dark | Match | 05 · 5C |
+| Users | Phone list | 390 | light, dark | Fixed | 05 · 5C. The toolbar's ⋯ was missing; added in `fix(ui): the phone Users screen gets its ⋯ button, as 5C draws it`. Its menu (Add user, Find a person) is an owner check |
 | Users | Add user, Email already used, Remove, Turn off | 1440, 390 | light, dark | Match | 05 · 5D; pronouns per OQ4 |
 | Users | Team mode off, and Turn on again | 1440, 390 | light, dark | Not drawn | OQ2 and OQ3 defaults |
 | Everyone | Reading Mai's chat, groups open by the mock's rule | 1440 | light, dark | Expected difference | 05 · 5B and `Sidebar`; no streaming caret (chat-polish item 1) |
-| Everyone | Phone drawer, Mai's group | 390 | light, dark | Match | 05 · 5C and `Sidebar`; the admin phone drawer keeps the app's destinations above New chat |
+| Everyone | Phone drawer, Mai's group | 390 | light, dark | Fixed | 05 · 5C and `Sidebar`; the admin phone drawer keeps the app's destinations above New chat. The groups sat in a box about 2.5 groups tall; `fix(ui): on a phone, Everyone's groups fill the sidebar` lets them run to the bottom |
 | Read-only chat | "Mai Tanaka's chat · You can read it. Only Mai can reply." | 1440, 390 | light, dark | Match | 05 · 5B |
 | People's bots | Grouped under owner names | 1440, 390 | light, dark | Not drawn | 02 frame note; follows the My bots rows |
 | Account menu | Admin, team mode on | 1440, 390 | light, dark | Expected difference | `Roster` menu="account"; Marketplace stays in the footer (O1) |
 | Account menu | Mai, Biz | 1440, 390 | light, dark | Expected difference | 06 · 6A; no Groups (D3); footer is Bots only (O1) |
-| Member chat | Mai on the phone | 390 | light, dark | Match | 06 · 6B header and composer |
+| Member chat | Mai on the phone | 390 | light, dark | Fixed | 06 · 6B header and composer. With "Mai scribe" the send arrow wrapped to a second row; `fix(ui): the phone composer keeps the bot chip, message box, paperclip and send on one row` |
+| Welcome | Logo | 390, 382×618 | light, dark | Fixed | 01 · 1D (319px at 390) and 08 home (250px at 382×618); `fix(ui): the phone welcome logo is drawn at the frames' size`. The logo sits a little higher or lower because of the recent bot pills |
 | Member welcome | Ravi, Dev, New terminal shown | 1440, 390 | light, dark | Match | 06 · 6D |
 | Toast | "That page is for admins." on `/?screen=studio` | 1440, 390 | light, dark | Fixed | The app's toast. At 390 the open phone sidebar covered it; fixed in `fix(ui): toasts show above the open phone sidebar` |
 | Settings | "Team mode · On · Manage in Users" | 1440, 390 | light, dark | Not drawn | Follows the Settings rows |
