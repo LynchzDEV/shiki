@@ -7,6 +7,7 @@ import { GROUP_REMOVED, type CreateJobResult, type GroupAsk, type GroupSaid, typ
 import { engineSupportsResume, type EngineResolver } from './jobs-engine-iface'
 import { groupAsker, groupRootOf, threadChain, threadIsRunning, threadRootOf } from './threads'
 import { buildTurnTree } from './thread-tree'
+import { askerCanUseGroup, GROUP_PEOPLE_ONLY } from './ownership'
 import { botStartFolder } from './tool-policy'
 
 export const NO_BOT_AWAKE = 'No bot in this group can answer right now.'
@@ -103,9 +104,11 @@ type Turn = { root: JobRecord | null; group: Group; cast: CastBot[]; speaker: st
 
 async function startSpeaker(turn: Turn, deps: GroupFlushDeps): Promise<CreateJobResult | Failure> {
   const created = await createSpeaker(turn, deps)
-  if (!created.ok || await deps.groups.get(turn.group.id) !== null) return created
+  if (!created.ok) return created
+  const group = await deps.groups.get(turn.group.id)
+  if (group !== null && await askerCanUseGroup(turn.ask.by, group)) return created
   await deps.manager.killJob(created.job.id)
-  return { ok: false, status: 409, error: GROUP_REMOVED }
+  return group === null ? { ok: false, status: 409, error: GROUP_REMOVED } : { ok: false, status: 403, error: GROUP_PEOPLE_ONLY }
 }
 
 async function createSpeaker(turn: Turn, deps: GroupFlushDeps): Promise<CreateJobResult | Failure> {
@@ -165,6 +168,10 @@ export async function flushGroup(root: JobRecord, deps: GroupFlushDeps): Promise
   const current = deps.manager.getJob(root.id) ?? root
   const queued = current.queueBots ?? []
   const refused = async (error: string) => { await deps.needsYou?.(current, `Needs you: ${error}`) }
+  const askerLeft = async (by: string) => {
+    await dropQueuedOf(by, [deps.manager.getJob(root.id) ?? current], deps)
+    return flushGroup(root, deps)
+  }
 
   if (queued.length > 0) {
     const next = queued.findIndex(awake)
@@ -174,6 +181,7 @@ export async function flushGroup(root: JobRecord, deps: GroupFlushDeps): Promise
       const created = await startSpeaker({ root: current, group, cast, speaker, ask: current.groupAsk, skipped: queued.slice(0, next) }, deps)
       if (created.ok) return 'started'
       if (created.error === GROUP_REMOVED) return gone(root.id, deps)
+      if (created.error === GROUP_PEOPLE_ONLY) return askerLeft(current.groupAsk.by!)
       await deps.manager.updateJob(root.id, { queueBots: queued })
       await refused(created.error)
       return 'idle'
@@ -196,6 +204,7 @@ export async function flushGroup(root: JobRecord, deps: GroupFlushDeps): Promise
   const created = await startSpeaker({ root: current, group, cast, speaker: first, ask, said: { by, text: item.text }, skipped }, deps)
   if (created.ok) return 'started'
   if (created.error === GROUP_REMOVED) return gone(root.id, deps)
+  if (created.error === GROUP_PEOPLE_ONLY) return askerLeft(by!)
   await deps.queue.restore(root.id, [item])
   await deps.manager.updateJob(root.id, { groupAsk: current.groupAsk, queueBots: current.queueBots })
   await refused(created.error)

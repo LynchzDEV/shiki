@@ -46,6 +46,13 @@ export function canUseGroup(principal: Principal, group: Group): boolean {
   return principal.via === 'open' || (roleFits(principal, group) && inGroup(principal, group))
 }
 
+export async function askerCanUseGroup(userId: string | null, group: Group): Promise<boolean> {
+  const team = currentTeam()
+  if (userId === null || team?.mode().on !== true) return true
+  const role = await team.ownerRole(userId)
+  return typeof role === 'string' && canUseGroup({ via: 'session', role, userId, user: null, sessionId: null, turn: null, chatId: null }, group)
+}
+
 export function canSeeGroup(principal: Principal, group: Group): boolean {
   return principal.via === 'open' || (roleFits(principal, group) && (principal.role === 'admin' || groupOwner(group) === principal.userId || inGroup(principal, group)))
 }

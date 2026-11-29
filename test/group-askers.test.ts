@@ -5,7 +5,7 @@ import { join } from 'node:path'
 
 import { createAttentionStore, type AttentionItem, type AttentionStore } from '../server/attention'
 import { createGroupStore, type Group } from '../server/groups'
-import { attentionFor, canUseGroup, memberReadsJob, pingsServerOwner } from '../server/ownership'
+import { askerCanUseGroup, attentionFor, canUseGroup, memberReadsJob, pingsServerOwner } from '../server/ownership'
 
 import { createBotStore, type Bot } from '../server/bots'
 import { gate, principalOf, type Principal } from '../server/gate'
@@ -419,6 +419,37 @@ describe('delete races', () => {
     }
     expect(left).toEqual([])
   }, 90_000)
+
+  test("a turn's asker can use the group only while in its people, holding its role and still in Shikidan", async () => {
+    const t = await setup()
+    const group = async () => (await createGroupStore().get(t.group))!
+    expect(await Promise.all([null, 'u-2', 'u-4', 'u-5', 'u-3'].map(async id => askerCanUseGroup(id, await group())))).toEqual([true, true, true, true, false])
+    expect((await t.call('PUT', '/api/users/u-4/role', { bearer: t.bearer, body: { role: 'dev' } })).status).toBe(200)
+    expect((await t.call('DELETE', '/api/users/u-5', { bearer: t.bearer })).status).toBe(200)
+    expect(await Promise.all(['u-2', 'u-4', 'u-5'].map(async id => askerCanUseGroup(id, await group())))).toEqual([true, false, false])
+  })
+
+  test("no reply racing its asker's removal from the group starts a turn that keeps running", async () => {
+    const t = await setup()
+    const [mai, ken] = [await t.as('mai'), await t.as('ken')]
+    const left: string[] = []
+    for (let round = 0; round < 30; round += 1) {
+      const made = await t.call('POST', '/api/groups', { cookie: mai, body: { bots: ['m', 's'], people: ['ken@kumo.co', 'lena@kumo.co'], name: `leave ${round}` } })
+      const group = ((await made.json()) as { id: string }).id
+      const opened = await t.call('POST', `/api/groups/${group}/chats`, { cookie: mai, body: { message: '@Market research hi' } })
+      const chat = ((await opened.json()) as { chat: string }).chat
+      await settled(t, chat)
+      await Promise.all([
+        t.call('POST', `/api/jobs/${chat}/reply`, { cookie: ken, body: { message: '@Super Dev fixture:hold ken' } }),
+        Bun.sleep(round % 6).then(() => t.call('PUT', `/api/groups/${group}`, { cookie: mai, body: { people: ['lena@kumo.co'] } })),
+      ])
+      await Bun.sleep(700)
+      for (const job of await survivors(t, group)) if (job.said?.by === 'u-4') left.push(`${round}:turn`)
+      const queued = ((await (await t.call('GET', `/api/jobs/${chat}/queue`, { bearer: t.bearer })).json()) as { items: Array<{ by?: string }> }).items
+      if (queued.some(item => item.by === 'u-4')) left.push(`${round}:queue`)
+    }
+    expect(left).toEqual([])
+  }, 120_000)
 })
 
 describe('askers', () => {
