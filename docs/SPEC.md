@@ -682,7 +682,8 @@ Every `/api/users*` write, `GET /api/users/password` and `/api/auth/on|off` refu
 `PEOPLE_LOCKED`). While team
 mode is off the users routes work once the plugin is installed and on, else 409 `Install and turn on
 the sign-in plugin first.`. Once core's own checks pass (yourself, the owner, an unknown role, a role
-the person already has), access is revoked before the plugin is asked: a removal signs the person
+the person already has, by the plugin's current `users.get` answer rather than the cache), access is
+revoked before the plugin is asked to make the change: a removal signs the person
 out, closes their streams and sockets, ends their terminals and kills their running turns; a reset
 signs them out; a role change closes their streams, stops their running turns and asks, and applies
 the new role's terminal rule. A change the plugin then refuses doesn't undo that: the person signs in

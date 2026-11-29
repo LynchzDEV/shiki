@@ -550,20 +550,16 @@ describe('removal and role changes end live access', () => {
     expect((await usersOf(team)).users.find(user => user.id === 'u-2')?.resetUnconfirmed).toBe(true)
   })
 
-  test('a role change while the plugin hangs ends Dev terminals before asking it', async () => {
+  test('a role change while the plugin hangs is never sent and leaves Dev terminals open', async () => {
     const team = await teamApp()
-    const { listening, terminal, socket } = await raviWithTerminal(team)
+    const { listening, terminal } = await raviWithTerminal(team)
     try {
       team.fake.hang(true)
-      const from = team.fake.calls.length
-      const changing = team.call('PUT', '/api/users/u-3/role', { bearer: team.bearer, body: { role: 'biz' } })
-      await asked(team, from, 'users.get')
-      expect(await terminalIds(team)).not.toContain(terminal)
-      expect(await socket.closed).toBe(CLOSE_SIGNED_OUT)
-      const answer = await changing
+      const answer = await team.call('PUT', '/api/users/u-3/role', { bearer: team.bearer, body: { role: 'biz' } })
       expect(answer.status).toBe(503)
       expect(await answer.json()).toEqual({ error: 'The change may still have gone through. Check the list.' })
       expect(sent(team, 'users.role')).toBe(false)
+      expect(await terminalIds(team)).toContain(terminal)
     } finally {
       void listening.stop(true)
     }
@@ -851,16 +847,29 @@ describe('removal and role changes end live access', () => {
     await team.call('POST', `/api/jobs/${chat.id}/kill`, { bearer: team.bearer })
   }, 10_000)
 
-  test('a role change while the plugin hangs stops running turns before asking it', async () => {
+  test('a role change to the role the plugin already has changes nothing, even when the person is not cached', async () => {
     const team = await teamApp()
     const mai = await signInAs(team, 'mai')
     const chat = await startChat(team, { cookie: mai }, 'fixture:hold')
-    team.fake.hang(true)
-    const from = team.fake.calls.length
-    const changing = team.call('PUT', '/api/users/u-2/role', { bearer: team.bearer, body: { role: 'po' } })
-    await asked(team, from, 'users.get')
+    const ending = streamEnds(await team.call('GET', `/api/jobs/${chat.id}/stream`, { cookie: mai }))
+    team.team.users.clear()
+    const same = await team.call('PUT', '/api/users/u-2/role', { bearer: team.bearer, body: { role: 'biz' } })
+    expect(same.status).toBe(200)
+    expect(sent(team, 'users.role')).toBe(false)
+    expect(await Promise.race([ending, Bun.sleep(300).then(() => false)])).toBe(false)
+    expect(await runningIds(team)).toContain(chat.id)
+    await team.call('POST', `/api/jobs/${chat.id}/kill`, { bearer: team.bearer })
+  }, 10_000)
+
+  test('a role change stops running turns before the plugin is asked to make it, so a refusal still stops them', async () => {
+    const team = await teamApp()
+    const kenji = await signInAs(team, 'kenji')
+    const chat = await startChat(team, { cookie: kenji }, 'fixture:hold')
+    team.fake.after('users.get', () => team.fake.users.set('u-1', { ...team.fake.users.get('u-1')!, role: 'biz' }))
+    const refused = await team.call('PUT', '/api/users/u-4/role', { bearer: team.bearer, body: { role: 'po' } })
+    expect(refused.status).toBe(409)
+    expect(await refused.json()).toEqual({ error: 'Make someone else admin first.' })
     expect(await stops(team, chat.id)).toBe(true)
-    expect((await changing).status).toBe(503)
   }, 15_000)
 
   test('a role change away from Dev ends their terminals', async () => {
