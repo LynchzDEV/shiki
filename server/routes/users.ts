@@ -109,9 +109,11 @@ export function usersRoutes(team: Team, deps: UsersDeps) {
     throw error
   }
 
+  const storeHasAdmins = async (): Promise<boolean> => (await team.plugin().count().catch(() => ({ admins: 0 }))).admins > 0
+
   async function confirmIfRemoved(userId: string, actor: string, error: unknown): Promise<never> {
     const entry = error instanceof Refused && error.code === 'not-found' ? (await readRemovedUsers(team.dir))[userId] : undefined
-    if (entry?.unconfirmed === true) {
+    if (entry?.unconfirmed === true && await storeHasAdmins()) {
       await confirmRemovedUser(userId, team.dir)
       const removedBots = await endEverythingOf(userId, actor)
       await audit({ actor, action: 'user.remove', target: entry.email || userId, result: 'ok', detail: { removedBots } })
@@ -258,7 +260,7 @@ export function usersRoutes(team: Team, deps: UsersDeps) {
       if (before !== null) await keepName(before, true)
       const gone = await confirmed<PublicUser | 'gone'>(
         () => team.plugin().remove(params.id),
-        async () => (await team.plugin().get(params.id)) === null ? 'gone' : null,
+        async () => (await team.plugin().get(params.id)) === null && await storeHasAdmins() ? 'gone' : null,
         error => error instanceof ChangeUnconfirmed || (error instanceof Refused && error.code === 'not-found'),
       ).catch(async (error: unknown) => {
         if (error instanceof PluginDown) return null

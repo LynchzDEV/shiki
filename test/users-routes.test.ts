@@ -593,6 +593,23 @@ describe('removal and role changes end live access', () => {
     })
   }
 
+  test('a not-found from a store with no admins (empty or wrong) keeps the removal mark and the bots', async () => {
+    const team = await teamApp()
+    const preset = await makeBot(team, { bearer: team.bearer }, 'PO helper', { kind: 'preset', roles: ['po'] })
+    const bot = await makeBot(team, { cookie: await signInAs(team, 'lena') }, 'One', { kind: 'personal', presetId: preset })
+    team.fake.hang(true)
+    expect((await team.call('DELETE', '/api/users/u-5', { bearer: team.bearer })).status).toBe(503)
+    team.fake.hang(false)
+    const kept = new Map(team.fake.users)
+    team.fake.users.clear()
+    expect((await team.call('PUT', '/api/users/u-5/role', { bearer: team.bearer, body: { role: 'biz' } })).status).toBe(404)
+    expect((await team.call('POST', '/api/users/u-5/reset', { bearer: team.bearer, body: {} })).status).toBe(404)
+    expect((await team.call('DELETE', '/api/users/u-5', { bearer: team.bearer })).status).toBe(503)
+    for (const [id, user] of kept) team.fake.users.set(id, user)
+    expect((await usersOf(team)).users.find(user => user.id === 'u-5')).toMatchObject({ name: 'Lena Park', removalUnconfirmed: true })
+    expect(await botIds(team)).toContain(bot)
+  }, 10_000)
+
   test('a not-found answer for someone with no removal mark changes nothing', async () => {
     const team = await teamApp()
     expect((await team.call('PUT', '/api/users/u-9/role', { bearer: team.bearer, body: { role: 'biz' } })).status).toBe(404)
