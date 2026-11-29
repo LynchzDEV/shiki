@@ -430,7 +430,7 @@ export function createLogStreamResponse(path: string, signal: AbortSignal, secre
 }
 
 type TerminalSessions = { list(): Array<{ id: string; sessionId: string | null }>; ended(): Array<{ id: string; sessionId: string | null }> }
-export type JobsRoutesOptions = { onStop?: (jobId: string) => void; attention?: AttentionStore; queue?: ChatQueue; terminals?: TerminalSessions; readLogBytes?: LogBytesReader; knownDirectories?: () => string[]; asks?: Pick<BotAsks, 'asksOfChat'>; groups?: GroupStore; onQueued?: (rootId: string) => void; onRoundEnded?: (rootId: string) => Promise<void> }
+export type JobsRoutesOptions = { attention?: AttentionStore; queue?: ChatQueue; terminals?: TerminalSessions; readLogBytes?: LogBytesReader; knownDirectories?: () => string[]; asks?: Pick<BotAsks, 'asksOfChat'>; groups?: GroupStore; onQueued?: (rootId: string) => void; onRoundEnded?: (rootId: string) => Promise<void> }
 
 export const GROUP_NO_EDITS = 'Group chats can’t edit or regenerate messages.'
 export const GROUP_NO_IMAGES = 'Group chats can’t take images yet.'
@@ -1176,7 +1176,6 @@ export function jobsRoutes(manager: JobManager, resolver: EngineResolver, option
       return { ok: true }
     })
     .post('/api/jobs/:id/kill', async ({ params, set }) => {
-      options.onStop?.(params.id)
       const job = manager.getJob(params.id)
       const root = job === undefined ? undefined : manager.getJob(threadRootOf(job))
       if (root?.group !== undefined && !threadIsRunning(threadChain(manager.listJobs(), root.id))) {

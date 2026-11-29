@@ -207,6 +207,20 @@ describe('job lifecycle', () => {
     expect(finished?.status).toBe('failed')
   })
 
+  test('killJob marks the job stopped and tells onJobStopping before the process is signalled', async () => {
+    const repo = join(home, 'repo')
+    await initGitRepo(repo)
+    const seen: Array<{ id: string; stoppedAt: number | undefined; status: string | undefined }> = []
+    const manager: JobManager = createJobManager({ home, onJobStopping: record => seen.push({ id: record.id, stoppedAt: manager.getJob(record.id)?.stoppedAt, status: manager.getJob(record.id)?.status }) })
+    const result = await manager.createJob({ engine: 'claude', cwd: repo, prompt: 'irrelevant', label: 'kill-me' }, sleepResolver)
+    if (!result.ok) throw new Error(result.error)
+    const killing = manager.killJob(result.job.id)
+    expect(seen).toEqual([{ id: result.job.id, stoppedAt: expect.any(Number), status: 'running' }])
+    expect((await killing).ok).toBe(true)
+    await waitForStatus(manager, result.job.id)
+    expect(seen).toHaveLength(1)
+  })
+
   test('killJob reports an error for an id that is not running', async () => {
     const manager = createJobManager({ home })
     const result = await manager.killJob('does-not-exist')

@@ -504,6 +504,40 @@ describe('approvals in groups', () => {
     return { fake, team, mai, ken, group, chatId, turn, approval, answer, waiting, historyItem }
   }
 
+  const whileFrozen = async (team: TeamApp, turnId: string, check: () => Promise<void>) => {
+    const pid = team.team.getJob(turnId)!.pid
+    process.kill(pid, 'SIGSTOP')
+    try {
+      await check()
+    } finally {
+      process.kill(pid, 'SIGCONT')
+      const deadline = Date.now() + 8000
+      while (team.team.getJob(turnId)?.status === 'running' && Date.now() < deadline) await Bun.sleep(20)
+    }
+  }
+
+  for (const [path, kill] of [
+    ['the group is removed', (team: TeamApp, mai: string, group: string) => team.call('DELETE', `/api/groups/${group}`, { cookie: mai })],
+    ['the asker is removed from Shikidan', (team: TeamApp) => team.call('DELETE', '/api/users/u-4', { bearer: team.bearer })],
+  ] as const) {
+    test(`when ${path}, the turn’s approval expires at the kill, while the process is still going down, and nothing is sent`, async () => {
+      const scratch = await mkdtemp(join(tmpdir(), 'skd-apps-kill-'))
+      const attention = createAttentionStore(join(scratch, 'attention.json'))
+      const { team, mai, ken, group, turn, approval, answer, fake } = await groupApproval(attention)
+      const key = `approval:${turn.id}:${approval.id}`
+      expect(attention.list().some(entry => entry.key === key)).toBe(true)
+      await whileFrozen(team, turn.id, async () => {
+        expect((await kill(team, mai, group)).status).toBe(200)
+        expect(team.team.getJob(turn.id)?.status).toBe('running')
+        await Bun.sleep(30)
+        expect(attention.list().some(entry => entry.key === key)).toBe(false)
+        expect([401, 404, 409]).toContain((await answer(ken)).status)
+      })
+      expect(fake.calls).toEqual([])
+      await rm(scratch, { recursive: true, force: true })
+    })
+  }
+
   test('only the sender approves, and only they see it waiting', async () => {
     const scratch = await mkdtemp(join(tmpdir(), 'skd-apps-attention-'))
     const attention = createAttentionStore(join(scratch, 'attention.json'))

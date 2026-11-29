@@ -364,6 +364,7 @@ export type JobManagerOptions = {
   now?: () => number
   onJobSlow?: (record: JobRecord) => void
   onJobSettled?: (record: JobRecord) => void
+  onJobStopping?: (record: JobRecord) => void
   onJobStarted?: (record: JobRecord) => void
   onJobProgress?: (record: JobRecord) => void
   onPermissionRequest?: (record: JobRecord, request: { requestId: string; title: string; body: string }) => void
@@ -1045,7 +1046,11 @@ export function createJobManager(options: JobManagerOptions = {}): JobManager {
 
   async function markStopped(id: string): Promise<void> {
     const record = jobs.get(id)
-    if (record !== undefined) await persist({ ...record, stoppedAt: clock() })
+    if (record === undefined) return
+    const stopping = { ...record, stoppedAt: clock() }
+    const saved = persist(stopping)
+    options.onJobStopping?.(stopping)
+    await saved
   }
 
   async function killJob(id: string): Promise<KillJobResult> {
