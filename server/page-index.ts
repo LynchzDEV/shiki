@@ -2,8 +2,9 @@ import { readFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { z } from 'zod'
 
-import { htmlBlocks, pageTitle, type IndexedPage } from './html-pages'
+import { normalizedText, sliceHtml, type IndexedPage, type ReadPage } from './html-pages'
 import type { JobManager, JobRecord } from './jobs'
+import { PageReadFailed, pageReader, PageReadTimeout, type PageReader } from './page-reader'
 import { configDir } from './secrets'
 import { endedNormally, indexable, turnText } from './threads'
 import { atomicJson } from './workflows'
@@ -14,19 +15,28 @@ const INDEX_UNREADABLE = 'pages: index unreadable, rebuilding'
 
 const indexFileSchema = z.object({
   version: z.literal(1),
-  turns: z.record(z.string(), z.array(z.object({ n: z.number().int().positive(), title: z.string().nullable() }))),
+  turns: z.record(z.string(), z.array(z.object({
+    n: z.number().int().positive(),
+    title: z.string().nullable(),
+    closed: z.boolean().optional(),
+    complete: z.boolean().optional(),
+    spans: z.array(z.number().int().nonnegative()).nullable().optional(),
+    textLength: z.number().int().nonnegative().optional(),
+  }))),
 })
 
-export type PageIndexDeps = { manager: Pick<JobManager, 'listJobs' | 'getJob'>; readLog: (jobId: string) => Promise<string>; dir?: string }
+export type PageIndexDeps = { manager: Pick<JobManager, 'listJobs' | 'getJob'>; readLog: (jobId: string) => Promise<string>; dir?: string; reader?: PageReader }
 export type PageIndex = {
   entries(): Promise<ReadonlyMap<string, readonly IndexedPage[]>>
   add(job: JobRecord): Promise<void>
+  html(job: JobRecord, n: number): Promise<string | null>
   backfill(): Promise<number>
   indexing(): boolean
   flush(): Promise<void>
 }
 
 const messageOf = (error: unknown): string => error instanceof Error ? error.message : String(error)
+const stored = ({ html: _html, ...page }: ReadPage): IndexedPage => page
 
 async function loadIndex(path: string): Promise<Map<string, IndexedPage[]>> {
   let raw: string
@@ -47,6 +57,7 @@ async function loadIndex(path: string): Promise<Map<string, IndexedPage[]>> {
 
 export function createPageIndex(deps: PageIndexDeps): PageIndex {
   const { manager, readLog } = deps
+  const reader = deps.reader ?? pageReader
   const path = join(deps.dir ?? configDir(), PAGES_INDEX_FILE)
   const getJob = (id: string) => manager.getJob(id)
   const loaded = loadIndex(path)
@@ -54,15 +65,21 @@ export function createPageIndex(deps: PageIndexDeps): PageIndex {
   let dirty = false
   let running = false
 
+  async function read(job: JobRecord, text: string): Promise<ReadPage[]> {
+    try {
+      return await reader.read(text, endedNormally(job))
+    } catch (error) {
+      if (error instanceof PageReadTimeout) console.error(`pages: ${job.id} too slow to read for pages`)
+      else if (error instanceof PageReadFailed) console.error(`pages: could not read the pages of ${job.id}: ${error.message}`)
+      else throw error
+      return []
+    }
+  }
+
   async function pagesOf(job: JobRecord): Promise<IndexedPage[] | null> {
     const log = await readLog(job.id)
     if (log === '') return null
-    try {
-      return htmlBlocks(turnText(job, log), endedNormally(job)).map(({ n, html }) => ({ n, title: pageTitle(html) }))
-    } catch (error) {
-      console.error(`pages: could not read the pages of ${job.id}: ${messageOf(error)}`)
-      return []
-    }
+    return (await read(job, turnText(job, log))).map(stored)
   }
 
   async function write(turns: Map<string, IndexedPage[]>): Promise<void> {
@@ -119,6 +136,27 @@ export function createPageIndex(deps: PageIndexDeps): PageIndex {
       } finally {
         running = false
       }
+    },
+    async html(job, n) {
+      const turns = await loaded
+      const page = turns.get(job.id)?.find((candidate) => candidate.n === n)
+      if (page === undefined) return null
+      const log = await readLog(job.id)
+      if (log === '') return null
+      const text = normalizedText(turnText(job, log))
+      if (Array.isArray(page.spans) && page.textLength === text.length) return sliceHtml(text, page.spans)
+      let pages: ReadPage[]
+      try {
+        pages = await read(job, text)
+      } catch {
+        return null
+      }
+      const next = pages.map(stored)
+      if (JSON.stringify(next) !== JSON.stringify(turns.get(job.id))) {
+        turns.set(job.id, next)
+        await save()
+      }
+      return pages.find((candidate) => candidate.n === n)?.html ?? null
     },
     indexing: () => running,
     async flush() {

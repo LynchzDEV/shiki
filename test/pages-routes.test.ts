@@ -3,11 +3,12 @@ import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { Elysia } from 'elysia'
+import { Lexer } from 'marked'
 
-import * as htmlPages from '../server/html-pages'
 import { createJobManager, JOBS_FILE, LOGS_DIR, type JobManager, type JobRecord } from '../server/jobs'
 import { readRedactedLog } from '../server/log-redaction'
 import { createPageIndex, PAGES_INDEX_FILE, type PageIndex } from '../server/page-index'
+import { pageReader, type PageReader } from '../server/page-reader'
 import { pageRows, type PageRow } from '../server/pages'
 import { pagesRoutes } from '../server/routes/pages'
 
@@ -42,14 +43,11 @@ let previousConfigDir: string | undefined
 let manager: JobManager
 let index: PageIndex
 let reads: string[]
+let readerCalls: number
 
 const readLog = (id: string) => readRedactedLog(manager.logPath(id))
-const app = (pages = index, jobs = manager) => new Elysia().use(pagesRoutes({
-  manager: jobs,
-  index: pages,
-  groups: { listAny: async () => [] },
-  readLog: async (id) => { reads.push(id); return readRedactedLog(jobs.logPath(id)) },
-}))
+const countingReader: PageReader = { read: (text, complete) => { readerCalls += 1; return pageReader.read(text, complete) } }
+const app = (pages = index, jobs = manager) => new Elysia().use(pagesRoutes({ manager: jobs, index: pages, groups: { listAny: async () => [] } }))
 
 async function get(path: string, instance = app()): Promise<Response> {
   return instance.handle(new Request(`http://127.0.0.1:7777${path}`, { headers: { host: '127.0.0.1:7777' } }))
@@ -67,9 +65,12 @@ beforeEach(async () => {
   await writeFile(join(configDir, JOBS_FILE), JOBS.map((record) => JSON.stringify(record)).join('\n') + '\n')
   for (const [id, log] of Object.entries(LOGS)) await writeFile(join(configDir, LOGS_DIR, `${id}.log`), `${log}\n`)
   manager = createJobManager({ home: configDir })
-  index = createPageIndex({ manager, readLog })
+  reads = []
+  readerCalls = 0
+  index = createPageIndex({ manager, readLog: async (id) => { reads.push(id); return readLog(id) }, reader: countingReader })
   await index.backfill()
   reads = []
+  readerCalls = 0
 })
 
 afterEach(async () => {
@@ -150,15 +151,17 @@ describe('GET /api/pages/:id', () => {
     expect(reads).toEqual([])
   })
 
-  test('a page whose turn cannot be read answers gone, not an error', async () => {
-    const lexing = spyOn(htmlPages, 'htmlBlocks').mockImplementation(() => { throw new RangeError('Maximum call stack size exceeded') })
+  test('showing a stored page reads its log but never lexes it', async () => {
+    const lexing = spyOn(Lexer.prototype, 'blockTokens')
     try {
-      const response = await get('/api/pages/c1.1')
-      expect(response.status).toBe(404)
-      expect(await response.json()).toEqual({ error: 'This page is no longer in its chat.' })
+      const body = await (await get('/api/pages/t2.2')).json() as { html: string }
+      expect(body.html).toBe('<p>x</p>\n')
+      expect(lexing).not.toHaveBeenCalled()
     } finally {
       lexing.mockRestore()
     }
+    expect(readerCalls).toBe(0)
+    expect(reads).toEqual(['t2'])
   })
 
   test('a page no longer in its log is gone', async () => {

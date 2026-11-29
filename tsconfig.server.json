@@ -24,6 +24,8 @@
     "server/login-limit.ts",
     "server/ownership.ts",
     "server/page-index.ts",
+    "server/page-reader.ts",
+    "server/page-reader-worker.ts",
     "server/pages.ts",
     "server/removed-users.ts",
     "server/routes/apps.ts",

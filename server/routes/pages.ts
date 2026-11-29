@@ -2,14 +2,12 @@ import { Elysia } from 'elysia'
 
 import { gate, principalOf } from '../gate'
 import type { GroupStore } from '../groups'
-import { htmlBlocks, type HtmlBlock } from '../html-pages'
 import type { JobManager, JobRecord } from '../jobs'
 import { firstAdminNow, isMember, memberReadsJob } from '../ownership'
 import type { PageIndex } from '../page-index'
 import { findPage, PAGE_GONE, PAGE_NOT_FOUND, pageRows, parsePageId, searchRows, type PageRow } from '../pages'
-import { endedNormally, turnText } from '../threads'
 
-export type PagesDeps = { manager: Pick<JobManager, 'getJob'>; index: Pick<PageIndex, 'entries' | 'indexing'>; groups: Pick<GroupStore, 'listAny'>; readLog: (jobId: string) => Promise<string> }
+export type PagesDeps = { manager: Pick<JobManager, 'getJob'>; index: Pick<PageIndex, 'entries' | 'indexing' | 'html'>; groups: Pick<GroupStore, 'listAny'> }
 
 const DEFAULT_LIMIT = 50
 const MAX_LIMIT = 200
@@ -18,14 +16,6 @@ const BAD_OFFSET = 'offset must be a whole number'
 const BAD_VERSION = 'v must be a version number'
 const WHOLE_NUMBER = /^\d+$/
 const VERSION_NUMBER = /^[1-9]\d*$/
-
-function blocksOf(turn: JobRecord, log: string): HtmlBlock[] {
-  try {
-    return htmlBlocks(turnText(turn, log), endedNormally(turn))
-  } catch {
-    return []
-  }
-}
 
 const wholeNumber = (value: string | undefined, fallback: number): number => value === undefined ? fallback : WHOLE_NUMBER.test(value) ? Number(value) : Number.NaN
 
@@ -66,11 +56,8 @@ export function pagesRoutes(deps: PagesDeps) {
         set.status = 404
         return { error: PAGE_NOT_FOUND }
       }
-      const turn = getJob(found.version.turn)!
-      const n = parsePageId(found.version.id)!.n
-      const log = await deps.readLog(turn.id)
-      const html = blocksOf(turn, log).find(block => block.n === n)?.html
-      if (html === undefined) {
+      const html = await deps.index.html(getJob(found.version.turn)!, parsePageId(found.version.id)!.n)
+      if (html === null) {
         set.status = 404
         return { error: PAGE_GONE }
       }

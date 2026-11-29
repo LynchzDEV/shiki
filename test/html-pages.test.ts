@@ -4,7 +4,7 @@ import { JSDOM } from 'jsdom'
 const { window } = new JSDOM('')
 Object.assign(globalThis, { window, document: window.document })
 const { renderMarkdown } = await import('../client/markdown')
-const { htmlBlocks, pageFileName, pageTitle, titleKey } = await import('../server/html-pages')
+const { htmlBlocks, normalizedText, pageFileName, pageTitle, readPages, sliceHtml, titleKey } = await import('../server/html-pages')
 afterAll(() => { window.close(); Reflect.deleteProperty(globalThis, 'window'); Reflect.deleteProperty(globalThis, 'document') })
 
 const PAGE = '```html\n<title>A</title>\n```\n\n'
@@ -20,6 +20,20 @@ const BIG_BUT_BOUNDED = [
   Array.from({ length: 900 }, (_, i) => `${'    '.repeat(1 + (i % 3))}- point ${i}`).join('\n') + '\n\n' + PAGE,
 ]
 const ORDERED = 'Intro\n\n```html\n<title>A</title>\n```\n\n```js\nx\n```\n\n- item\n\n  ```html\n  <p>b</p>\n  ```\n\n> ```html\n> <p>q</p>\n> ```\n'
+const SHAPED = [
+  '```html\n<ul>\n\t<li>a</li>\n\t\t<li>b</li>\n</ul>\n```',
+  '  ```html\n    <p>i</p>\n  <p>j</p>\n <p>k</p>\n  ```',
+  '- one\n  > ```html\n  > <p>deep</p>\n  >\n  > <p>end</p>\n  > ```',
+  '```html\n<p>a</p>\n\n\n<p>b</p>\n\n```',
+  '```html\n<p>same</p>\n```\n\n```js\n<p>same</p>\n```\n\n> ```html\n> <p>same</p>\n> ```',
+]
+const CHAT_SAMPLES = [
+  ORDERED,
+  '```html\n<p>a</p>\n```\n', '```html\n<p>a</p>\n`````\n', '```html\n<p>a</p>\n   ```', '~~~html\n<p>t</p>\n~~~',
+  '```html\n<p>a</p>\n```\t\n', '```html\n<p>a</p>```', '```html\n<p>cut', '> ```html\n> <p>q</p>\n\nafter',
+  '```html\n<p>1</p>\n```\n\n```html\n<p>2', '```html title=x\n<p>x</p>\n```', '```HTML\n<p>x</p>\n```', '```html5\n<p>x</p>\n```',
+  '<iframe srcdoc="x"></iframe> hi', '```html\r\n<p>r</p>\r\n```', ...UNICODE_SPACED, ...BIG_BUT_BOUNDED, ...SHAPED,
+]
 
 function within(budgetMs: number, run: () => unknown): unknown {
   const start = performance.now()
@@ -68,14 +82,7 @@ describe('htmlBlocks', () => {
   })
 
   test('finds the same html the chat card shows', () => {
-    const samples = [
-      ORDERED,
-      '```html\n<p>a</p>\n```\n', '```html\n<p>a</p>\n`````\n', '```html\n<p>a</p>\n   ```', '~~~html\n<p>t</p>\n~~~',
-      '```html\n<p>a</p>\n```\t\n', '```html\n<p>a</p>```', '```html\n<p>cut', '> ```html\n> <p>q</p>\n\nafter',
-      '```html\n<p>1</p>\n```\n\n```html\n<p>2', '```html title=x\n<p>x</p>\n```', '```HTML\n<p>x</p>\n```', '```html5\n<p>x</p>\n```',
-      '<iframe srcdoc="x"></iframe> hi', '```html\r\n<p>r</p>\r\n```', ...UNICODE_SPACED, ...BIG_BUT_BOUNDED,
-    ]
-    for (const sample of samples) {
+    for (const sample of CHAT_SAMPLES) {
       const host = document.createElement('div')
       host.append(renderMarkdown(sample, { htmlPreview: 'click' }))
       const shown = [...host.querySelectorAll('.code-card')]
@@ -114,6 +121,35 @@ describe('htmlBlocks', () => {
       PAGE + '- - - - - - - - x\n'.repeat(7000),
       PAGE + 'x'.repeat(300 * 1024),
     ]) expect(within(200, () => htmlBlocks(text, true))).toEqual([])
+  })
+})
+
+describe('readPages', () => {
+  test('reads the pages htmlBlocks finds, with titles, flags and the text length', () => {
+    expect(readPages('```html\n<title>A</title>\n```\n\n```html\n<p>2', true)).toEqual([
+      { n: 1, title: 'A', closed: true, complete: true, spans: [8, 24], textLength: 42, html: '<title>A</title>\n' },
+      { n: 2, title: null, closed: false, complete: true, spans: [38, 42], textLength: 42, html: '<p>2\n' },
+    ])
+    expect(readPages('Just words.', true)).toEqual([])
+  })
+
+  test('every page cuts back out of its text by its spans, nested or not', () => {
+    for (const sample of CHAT_SAMPLES) {
+      const pages = readPages(sample, true)
+      expect(pages.map((page) => page.html)).toEqual(htmlBlocks(sample, true).map((block) => block.html))
+      for (const page of pages) {
+        expect(page.spans).not.toBeNull()
+        expect(sliceHtml(normalizedText(sample), page.spans!)).toBe(page.html)
+      }
+    }
+  })
+
+  test('a top-level page is one span', () => {
+    for (const sample of [PAGE, SHAPED[0]!, BIG_BUT_BOUNDED[1]!]) expect(readPages(sample, true)[0]!.spans).toHaveLength(2)
+  })
+
+  test('a page whose tabs the list turned into spaces has no spans', () => {
+    expect(readPages('- x\n\n  ```html\n\t<p>tab</p>\n  ```', true).map(({ html, spans }) => ({ html, spans }))).toEqual([{ html: '  <p>tab</p>\n', spans: null }])
   })
 })
 

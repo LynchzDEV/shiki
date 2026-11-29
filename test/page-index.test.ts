@@ -3,12 +3,12 @@ import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
-import * as htmlPages from '../server/html-pages'
 import { createPageIndex, PAGES_INDEX_FILE, type PageIndex } from '../server/page-index'
+import { PageReadFailed, pageReader, PageReadTimeout, type PageReader } from '../server/page-reader'
 import type { JobRecord } from '../server/jobs'
 
 const TEXT = '```html\n<title>Sales board</title>\n```\n\n```html\n<p>x</p>\n```'
-const BOTH_PAGES = [{ n: 1, title: 'Sales board' }, { n: 2, title: null }]
+const BOTH_PAGES = [expect.objectContaining({ n: 1, title: 'Sales board' }), expect.objectContaining({ n: 2, title: null })]
 const UNCLOSED = '```html\n<p>1</p>\n```\n\n```html\n<p>2'
 
 function said(text: string): string {
@@ -35,6 +35,10 @@ let reads: string[]
 let inFlight: number
 let maxInFlight: number
 let errors: Mock<typeof console.error>
+let readerCalls: number
+
+const countingReader: PageReader = { read: (text, complete) => { readerCalls += 1; return pageReader.read(text, complete) } }
+const rejecting = (error: Error): PageReader => ({ read: async () => { readerCalls += 1; throw error } })
 
 const manager = {
   listJobs: () => jobs,
@@ -51,7 +55,7 @@ async function readLog(id: string): Promise<string> {
 }
 
 function index(overrides: Partial<Parameters<typeof createPageIndex>[0]> = {}): PageIndex {
-  return createPageIndex({ manager, readLog, dir, ...overrides })
+  return createPageIndex({ manager, readLog, dir, reader: countingReader, ...overrides })
 }
 
 function setJob(id: string, overrides: Partial<JobRecord>): void {
@@ -76,6 +80,7 @@ beforeEach(async () => {
   inFlight = 0
   maxInFlight = 0
   errors = spyOn(console, 'error').mockImplementation(() => {})
+  readerCalls = 0
 })
 
 afterEach(async () => {
@@ -134,7 +139,7 @@ describe('add', () => {
     logs.set('t2', [delta('Here:\n\n```'), delta('html\n<title>Sales board</title>\n'), delta('```\n')].join('\n'))
     const pages = index()
     await pages.add(manager.getJob('t2')!)
-    expect((await pages.entries()).get('t2')).toEqual([{ n: 1, title: 'Sales board' }])
+    expect((await pages.entries()).get('t2')).toEqual([expect.objectContaining({ n: 1, title: 'Sales board' })])
   })
 
   test('adding the same turn twice keeps one entry', async () => {
@@ -169,20 +174,34 @@ describe('backfill', () => {
   })
 
   test('a turn whose pages cannot be read is stored with none, logged once and never read again', async () => {
-    const lexing = spyOn(htmlPages, 'htmlBlocks').mockImplementation(() => { throw new RangeError('Maximum call stack size exceeded') })
-    try {
-      const pages = index()
-      await pages.add(manager.getJob('t2')!)
-      expect(await pages.backfill()).toBe(2)
-      const entries = await pages.entries()
-      for (const id of ['c1', 't2', 't3']) expect(entries.get(id)).toEqual([])
-      expect(errorLines().filter((line) => line.startsWith('pages: could not read the pages of t2'))).toEqual(['pages: could not read the pages of t2: Maximum call stack size exceeded'])
-    } finally {
-      lexing.mockRestore()
-    }
+    const pages = index({ reader: rejecting(new PageReadFailed('Maximum call stack size exceeded')) })
+    await pages.add(manager.getJob('t2')!)
+    expect(await pages.backfill()).toBe(2)
+    const entries = await pages.entries()
+    for (const id of ['c1', 't2', 't3']) expect(entries.get(id)).toEqual([])
+    expect(errorLines().filter((line) => line.startsWith('pages: could not read the pages of t2'))).toEqual(['pages: could not read the pages of t2: Maximum call stack size exceeded'])
     reads = []
     expect(await index().backfill()).toBe(0)
     expect(reads).toEqual([])
+  })
+
+  test('a turn too slow to read is stored with none, logged once and never read again', async () => {
+    const pages = index({ reader: rejecting(new PageReadTimeout('slow')) })
+    await pages.add(manager.getJob('t2')!)
+    expect((await pages.entries()).get('t2')).toEqual([])
+    expect(errorLines()).toEqual(['pages: t2 too slow to read for pages'])
+    readerCalls = 0
+    expect(await index().backfill()).toBe(2)
+    expect(readerCalls).toBe(2)
+    expect((await index().entries()).get('t2')).toEqual([])
+  })
+
+  test('a reader that stopped leaves the turn out, so the next start reads it again', async () => {
+    const pages = index({ reader: rejecting(new Error('the page reader stopped')) })
+    expect(await pages.backfill()).toBe(0)
+    expect(errorLines()).toContain('pages: could not index t2: the page reader stopped')
+    expect((await pages.entries()).size).toBe(0)
+    expect(await index().backfill()).toBe(3)
   })
 
   test('a turn whose log reads empty is not stored and is read again next start', async () => {
@@ -224,6 +243,65 @@ describe('backfill', () => {
     jobs = []
     expect(await index().backfill()).toBe(0)
     expect(await Bun.file(join(dir, PAGES_INDEX_FILE)).exists()).toBe(false)
+  })
+})
+
+describe('html', () => {
+  test('cuts a stored page out of its turn without reading it again', async () => {
+    const pages = index()
+    await pages.backfill()
+    readerCalls = 0
+    expect(await pages.html(manager.getJob('t2')!, 1)).toBe('<title>Sales board</title>\n')
+    expect(await pages.html(manager.getJob('t2')!, 2)).toBe('<p>x</p>\n')
+    expect(readerCalls).toBe(0)
+    expect(await readFile(join(dir, PAGES_INDEX_FILE), 'utf8')).not.toContain('<p>')
+  })
+
+  test('an entry saved before positions reads its turn once, then saves them', async () => {
+    await writeFile(join(dir, PAGES_INDEX_FILE), JSON.stringify({ version: 1, turns: { t2: [{ n: 1, title: 'Sales board' }, { n: 2, title: null }] } }))
+    const pages = index()
+    expect(await pages.html(manager.getJob('t2')!, 2)).toBe('<p>x</p>\n')
+    expect(readerCalls).toBe(1)
+    expect((await indexFile()).turns.t2).toEqual([expect.objectContaining({ n: 1, spans: [8, 34] }), expect.objectContaining({ n: 2, spans: [48, 56] })])
+    expect(await index().html(manager.getJob('t2')!, 1)).toBe('<title>Sales board</title>\n')
+    expect(readerCalls).toBe(1)
+  })
+
+  test('a turn whose text changed length since it was read is read again', async () => {
+    const pages = index()
+    await pages.add(manager.getJob('t2')!)
+    logs.set('t2', said(`Note first.\n\n${TEXT}`))
+    readerCalls = 0
+    expect(await pages.html(manager.getJob('t2')!, 1)).toBe('<title>Sales board</title>\n')
+    expect(readerCalls).toBe(1)
+    expect(await pages.html(manager.getJob('t2')!, 1)).toBe('<title>Sales board</title>\n')
+    expect(readerCalls).toBe(1)
+  })
+
+  test('an unknown page, a turn with no log and a page its turn no longer holds have no html', async () => {
+    const pages = index()
+    await pages.add(manager.getJob('t2')!)
+    expect(await pages.html(manager.getJob('t2')!, 3)).toBeNull()
+    expect(await pages.html(manager.getJob('t3')!, 1)).toBeNull()
+    logs.set('t2', said('```html\n<p>only one</p>\n```'))
+    expect(await pages.html(manager.getJob('t2')!, 2)).toBeNull()
+    logs.set('t2', '')
+    expect(await pages.html(manager.getJob('t2')!, 1)).toBeNull()
+  })
+
+  test('a turn too slow to read on show has no html and is stored with none', async () => {
+    await writeFile(join(dir, PAGES_INDEX_FILE), JSON.stringify({ version: 1, turns: { t2: [{ n: 1, title: 'Sales board' }] } }))
+    const pages = index({ reader: rejecting(new PageReadTimeout('slow')) })
+    expect(await pages.html(manager.getJob('t2')!, 1)).toBeNull()
+    expect((await pages.entries()).get('t2')).toEqual([])
+    expect(errorLines()).toEqual(['pages: t2 too slow to read for pages'])
+  })
+
+  test('a reader that stopped on show answers no html and keeps the entry', async () => {
+    await writeFile(join(dir, PAGES_INDEX_FILE), JSON.stringify({ version: 1, turns: { t2: [{ n: 1, title: 'Sales board' }] } }))
+    const pages = index({ reader: rejecting(new Error('the page reader stopped')) })
+    expect(await pages.html(manager.getJob('t2')!, 1)).toBeNull()
+    expect((await pages.entries()).get('t2')).toEqual([{ n: 1, title: 'Sales board' }])
   })
 })
 
