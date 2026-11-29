@@ -1,4 +1,5 @@
-import { afterAll, describe, expect, test } from 'bun:test'
+import { afterAll, describe, expect, spyOn, test } from 'bun:test'
+import * as crypto from 'node:crypto'
 import { mkdtemp, readFile, rm, stat } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { basename, dirname, join } from 'node:path'
@@ -165,6 +166,18 @@ describe('saveDroppedCopy', () => {
     expect(second).not.toBe(first)
     expect([first, second].map(path => shownDropName(path))).toEqual(['note.txt', 'note.txt'])
     expect(await readFile(first, 'utf8')).toBe('drop payload')
+  })
+
+  test('a copy never overwrites a file already there, even if the random prefix repeats', async () => {
+    const dir = await makeDir()
+    const repeat = spyOn(crypto, 'randomBytes').mockImplementation(() => Buffer.from('0a1b2c3d', 'hex'))
+    try {
+      const first = await saveDroppedCopy('shot.png', new TextEncoder().encode('old'), dir)
+      await expect(saveDroppedCopy('shot.png', new TextEncoder().encode('new'), dir)).rejects.toThrow()
+      expect(await readFile(first, 'utf8')).toBe('old')
+    } finally {
+      repeat.mockRestore()
+    }
   })
 
   test('a name freed by deleting a copy is not given to the next copy', async () => {

@@ -218,6 +218,7 @@ describe('sign-in for an account with a pending removal', () => {
     const right = await attempts('long-password-2')
     expect(right).toEqual(await attempts('wrong-password-0'))
     expect(right.answers.at(-1)).toStartWith('429')
+    expect(right.calls.filter(method => method === 'auth.verify')).toHaveLength(right.answers.filter(answer => answer.startsWith('401')).length)
   })
 })
 
