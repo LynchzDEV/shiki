@@ -3036,3 +3036,14 @@ body:not([data-role="admin"]) .toolbar { min-height: 82px; }
   .pages-tile { width: 32px; height: 32px; }
   .pages-full > span { position: absolute; width: 1px; height: 1px; padding: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 }
+@media (max-width: 520px) {
+  .page-viewer-bar { gap: 8px; }
+  .page-viewer-copy .copy-button { font-size: 0; gap: 0; }
+  .page-viewer-copy .copy-button svg { width: 15px; height: 15px; }
+  .page-viewer-copy .copy-button.copied { color: var(--accent); }
+}
+@media (max-width: 360px) {
+  .page-viewer-bar { flex-wrap: wrap; row-gap: 4px; }
+  .page-viewer-title { order: 1; flex: 1 0 100%; }
+  .page-viewer-copy { margin-left: auto; }
+}

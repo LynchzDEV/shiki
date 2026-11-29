@@ -123,6 +123,17 @@ waitFor()
     }, 30_000)
   }
 
+  for (const width of [320, 390]) {
+    test(`the overlay title keeps its first words at ${width}px`, async () => {
+      const page = await viewer({ width, height: 640, mobile: true }, { title: 'Quarterly sales board' })
+      const title = await page.evaluate(() => { const element = document.querySelector<HTMLElement>('.page-viewer-title')!; return { clipped: element.scrollWidth > element.clientWidth, width: element.clientWidth } })
+      expect(title.clipped).toBe(false)
+      expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width)
+      await shot(page, `overlay-title-${width}`)
+      await page.close()
+    }, 30_000)
+  }
+
   test('the overlay frame passes the same probe as the chat card', async () => {
     const page = await viewer(VIEWPORTS[0], { html: probe(origin) })
     expect(await page.locator('#page-viewer iframe').getAttribute('sandbox')).toBe('allow-scripts')
