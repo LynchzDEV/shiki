@@ -253,7 +253,9 @@ describe('chats belong to a person', () => {
     const { path } = await (await team.call('POST', '/api/chat/drops', { cookie, body: imageForm('shot.png', PNG, 'image/png') })).json() as { path: string }
     const chat = await startChat(team, { cookie }, { images: [{ path }] })
     await settled(team, chat.id)
-    expect((await team.call('GET', `/api/jobs/${chat.id}/images/0`, { cookie })).status).toBe(200)
+    const shown = await team.call('GET', `/api/jobs/${chat.id}/images/0`, { cookie })
+    expect(shown.status).toBe(200)
+    expect(shown.headers.get('x-content-type-options')).toBe('nosniff')
     await utimes(path, new Date(Date.now() - 7_200_000), new Date(Date.now() - 7_200_000))
     await oldDrop(join(team.dir, 'drops', 'u-2'), 'filler.bin', 500 * MB - 1000, 1)
     expect((await team.call('POST', '/api/chat/drops', { cookie, body: pdfOf(MB) })).status).toBe(200)

@@ -884,7 +884,7 @@ export function jobsRoutes(manager: JobManager, resolver: EngineResolver, option
         set.status = 404
         return { error: 'image not found' }
       }
-      return new Response(file, { headers: { 'content-type': image.mediaType, 'cache-control': 'no-store' } })
+      return new Response(file, { headers: { 'content-type': image.mediaType, 'cache-control': 'no-store', 'x-content-type-options': 'nosniff' } })
     })
     .get('/api/jobs/:id/commands', async ({ params, set }) => {
       const job = manager.getJob(params.id)
