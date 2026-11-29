@@ -186,11 +186,12 @@ describe(`a group chat as ${AS}`, () => {
     doc.body.click()
   })
 
-  test('the X on a queued message shows only on your own', async () => {
+  test('the X on a queued message shows only on your own, and others’ carry their name', async () => {
     queueItems = [{ id: 'q-mai', text: 'from mai', queuedAt: NOW, by: 'u-2' }, { id: 'q-lena', text: 'from lena', queuedAt: NOW, by: 'u-5' }]
     await openChat('c1')
     const rows = [...byId('queued').querySelectorAll<HTMLElement>('.queued-row')]
-    expect(rows.map(row => [row.querySelector('.user-message')!.textContent, row.querySelector('.queued-x') !== null])).toEqual([['from mai', ME === 'u-2'], ['from lena', ME === 'u-5']])
+    expect(rows.map(row => [row.querySelector('.user-message')!.textContent, row.querySelector('.queued-x') !== null, row.querySelector('.queued-column > .chat-sender:first-child')?.textContent ?? null]))
+      .toEqual([['from mai', ME === 'u-2', ME === 'u-2' ? null : 'Mai'], ['from lena', ME === 'u-5', ME === 'u-5' ? null : 'Lena']])
     queueItems = []
     await openChat('c1')
   })

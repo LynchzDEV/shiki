@@ -378,6 +378,8 @@ function paintQueue(items: QueuedItem[]): void {
     const cancel = document.createElement('button'); cancel.type = 'button'; cancel.className = 'round queued-x'; cancel.setAttribute('aria-label', 'Remove this queued message'); cancel.insertAdjacentHTML('afterbegin', '<svg><use href="#close-icon"/></svg>')
     cancel.onclick = async () => { if (!root) return; await fetch(`/api/jobs/${encodeURIComponent(root)}/queue/${encodeURIComponent(item.id)}`, { method: 'DELETE' }); void refresh() }
     const column = document.createElement('div'); column.className = 'queued-column'; column.append(bubble, meta)
+    const sender = senderOf(item.by, group, viewer.userId)
+    if (sender !== null) column.prepend(Object.assign(document.createElement('span'), { className: 'chat-sender', textContent: sender }))
     row.append(column, ...(others || (group !== null && item.by !== viewer.userId) ? [] : [cancel]))
     return row
   }))
