@@ -6,6 +6,7 @@ import { join } from 'node:path'
 
 import { Elysia } from 'elysia'
 
+import { shownDropName } from '../server/drop-name'
 import { createApp } from '../server/index'
 import {
   CLOSE_TERMINAL_ENDED,
@@ -454,7 +455,7 @@ describe('POST /api/terminals/drops', () => {
     const data = (await response.json()) as { path: string; original: boolean }
     expect(data.original).toBe(false)
     expect(data.path.startsWith(join(configDir, 'drops') + '/')).toBe(true)
-    expect(data.path.endsWith('/note.txt')).toBe(true)
+    expect(shownDropName(data.path)).toBe('note.txt')
     expect(await readFile(data.path, 'utf8')).toBe(payload)
   })
 

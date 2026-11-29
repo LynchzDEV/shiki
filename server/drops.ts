@@ -1,4 +1,5 @@
-import { chmod, exists, lstat, mkdir, readdir, rm, stat } from 'node:fs/promises'
+import { randomBytes } from 'node:crypto'
+import { chmod, lstat, mkdir, readdir, rm, stat, writeFile } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { basename, join } from 'node:path'
 
@@ -108,13 +109,8 @@ export async function saveDroppedCopy(
 ): Promise<string> {
   const target = dir ?? join(configDir(), 'drops')
   await mkdir(target, { recursive: true, mode: DROP_DIR_MODE })
-  const safe = safeDropName(name)
-  const dot = safe.lastIndexOf('.')
-  const stem = dot > 0 ? safe.slice(0, dot) : safe
-  const ext = dot > 0 ? safe.slice(dot) : ''
-  let path = join(target, safe)
-  if (await exists(path)) path = join(target, `${stem}-${Date.now()}${ext}`)
-  await Bun.write(path, bytes)
+  const path = join(target, `${randomBytes(4).toString('hex')}-${safeDropName(name)}`)
+  await writeFile(path, bytes instanceof ArrayBuffer ? new Uint8Array(bytes) : bytes, { flag: 'wx', mode: DROP_FILE_MODE })
   await chmod(path, DROP_FILE_MODE)
   return path
 }

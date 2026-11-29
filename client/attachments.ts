@@ -1,3 +1,5 @@
+import { shownDropName } from '../server/drop-name'
+
 export type AttachmentKind = 'image' | 'file'
 
 export type AttachmentChip = { chip: HTMLElement; token: string; url: string | null; path: string; kind: AttachmentKind }
@@ -18,12 +20,10 @@ export function formatSize(bytes: number): string {
   return `${(kilobytes / 1024).toFixed(1)} MB`
 }
 
-const baseName = (path: string): string => path.replace(/\/+$/, '').split('/').pop() || path
-
 export function attachmentChip(path: string, file: File | null, quote: (path: string) => string): AttachmentChip {
   const chip = document.createElement('span')
   chip.className = 'attach-chip'
-  const name = file?.name ?? baseName(path)
+  const name = file?.name ?? shownDropName(path)
   let url: string | null = null
   if (file !== null && file.type.startsWith('image/')) {
     const thumb = document.createElement('img')

@@ -1,7 +1,7 @@
 import { watch } from 'node:fs'
 import { readFile, realpath, stat, writeFile } from 'node:fs/promises'
 import { homedir } from 'node:os'
-import { basename, join, resolve } from 'node:path'
+import { join, resolve } from 'node:path'
 
 import { Elysia } from 'elysia'
 
@@ -19,6 +19,7 @@ import type { ChatQueue } from '../chat-queue'
 import { chatQueuePath, createChatQueue } from '../chat-queue'
 import { attentionKey, type AttentionStore } from '../attention'
 import { returnedOriginals } from '../drops'
+import { shownDropName } from '../drop-name'
 import { plainFolderError, validateWorkspaceCwd } from '../workspace'
 import type { BridgeImage, BridgeImageMedia, ChatPermissionMode } from '../chat-bridge-core'
 import type { EngineResolver } from '../jobs-engine-iface'
@@ -81,7 +82,7 @@ export async function resolveChatImages(payload: Record<string, unknown>, folder
   const tokens: string[] = []
   for (const entry of raw) {
     const path = typeof entry === 'object' && entry !== null && typeof (entry as { path?: unknown }).path === 'string' ? (entry as { path: string }).path : ''
-    const bad = (reason: string): Failure => ({ status: 400, error: `Image ${path === '' ? 'file' : basename(path)} cannot be sent: ${reason}` })
+    const bad = (reason: string): Failure => ({ status: 400, error: `Image ${path === '' ? 'file' : shownDropName(path)} cannot be sent: ${reason}` })
     if (path === '') return bad('a path is required')
     let real: string
     try {

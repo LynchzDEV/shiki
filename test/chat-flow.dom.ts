@@ -24,7 +24,7 @@ const chats: Record<string, Chat> = {
   'c-chart-no-web': { thread: [prompt('c-chart-no-web', 'Chart sales', false), chart('c-chart-no-web')], jobs: [job('c-chart-no-web', 'c-chart-no-web', 'done')] },
   'c-chart-old': { thread: [prompt('c-chart-old', 'Chart sales'), chart('c-chart-old')], jobs: [job('c-chart-old', 'c-chart-old', 'done')] },
   'c-chart-live': { thread: [prompt('c-chart-live', 'Chart sales')], jobs: [job('c-chart-live', 'c-chart-live', 'running')], running: true, live: { jobId: 'c-chart-live', offset: 0, partial: false } },
-  'c-shots': { thread: [{ ...prompt('c-shots', 'Look'), images: ['/var/cfg/drops/u-2/gone.png', 'busy.png'] }], jobs: [job('c-shots', 'c-shots', 'done')] },
+  'c-shots': { thread: [{ ...prompt('c-shots', 'Look'), images: ['/var/cfg/drops/u-2/0a1b2c3d-gone.png', 'busy.png'] }], jobs: [job('c-shots', 'c-shots', 'done')] },
 }
 const deferred = (): Deferred => { let resolve: (response: Response) => void = () => {}; const promise = new Promise<Response>(done => { resolve = done }); return { promise, resolve } }
 let answerReply: () => Promise<Response> = async () => Response.json({ ok: true, id: 'turn-2' })

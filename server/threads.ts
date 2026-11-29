@@ -1,4 +1,5 @@
 import { parseThread, type ActivityEvent, type PermissionState } from './activity'
+import { shownDropName } from './drop-name'
 import type { JobRecord } from './jobs'
 
 export type ThreadMessagePermission = {
@@ -90,11 +91,9 @@ export function eventToMessage(event: ActivityEvent, jobId: string): ThreadMessa
   return null
 }
 
-const baseName = (path: string): string => path.replace(/\/+$/, '').split('/').pop() || path
-
 export function jobMessages(job: JobRecord, log: string): ThreadMessage[] {
   const turn: ThreadMessage[] = [
-    { role: 'user', kind: 'prompt', jobId: job.id, ts: job.startedAt, text: job.prompt, ...(job.images && job.images.length > 0 ? { images: job.images.map((image) => baseName(image.path)) } : {}), web: job.web === true },
+    { role: 'user', kind: 'prompt', jobId: job.id, ts: job.startedAt, text: job.prompt, ...(job.images && job.images.length > 0 ? { images: job.images.map((image) => shownDropName(image.path)) } : {}), web: job.web === true },
   ]
   for (const event of parseThread(log)) {
     const message = eventToMessage(event, job.id)

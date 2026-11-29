@@ -1,7 +1,8 @@
 import { afterEach, describe, expect, test } from 'bun:test'
 import { mkdir, readdir, symlink, truncate, utimes, writeFile } from 'node:fs/promises'
-import { join } from 'node:path'
+import { basename, dirname, join } from 'node:path'
 
+import { shownDropName } from '../server/drop-name'
 import type { JobRecord } from '../server/jobs'
 import { decideTool, type ToolGuard } from '../server/tool-guard'
 import { turnToken } from '../server/turn-tokens'
@@ -214,6 +215,8 @@ describe('chats belong to a person', () => {
     await utimes(join(folder, name), at, at)
   }
 
+  const shownNames = async (folder: string) => (await readdir(folder)).map(name => shownDropName(join(folder, name))).sort()
+
   test('a member file over 25 MB is refused, and an admin file that size is not', async () => {
     const team = await teamApp()
     const refused = await team.call('POST', '/api/chat/drops', { cookie: await mai(team), body: pdfOf(25 * MB + 1) })
@@ -231,7 +234,7 @@ describe('chats belong to a person', () => {
     await oldDrop(join(team.dir, 'drops', 'admin'), 'huge.bin', 600 * MB, 3)
     const saved = await team.call('POST', '/api/chat/drops', { cookie: await mai(team), body: pdfOf(MB) })
     expect(saved.status).toBe(200)
-    expect((await readdir(folder)).sort()).toEqual(['big.pdf', 'old.bin', 'older.bin'])
+    expect(await shownNames(folder)).toEqual(['big.pdf', 'old.bin', 'older.bin'])
     expect((await team.call('POST', '/api/chat/drops', { bearer: team.bearer, body: pdfOf(MB) })).status).toBe(200)
     expect(await readdir(join(team.dir, 'drops', 'admin'))).toContain('huge.bin')
   })
@@ -245,7 +248,7 @@ describe('chats belong to a person', () => {
     await oldDrop(folder, 'oldest.bin', 300 * MB, 3)
     await oldDrop(folder, 'older.bin', 199 * MB + MB / 2, 2)
     expect((await team.call('POST', '/api/chat/drops', { cookie: await mai(team), body: pdfOf(MB) })).status).toBe(200)
-    expect((await readdir(folder)).sort()).toEqual(['big.pdf', 'inner', 'older.bin'])
+    expect(await shownNames(folder)).toEqual(['big.pdf', 'inner', 'older.bin'])
     expect(await readdir(join(folder, 'inner'))).toEqual(['kept.bin'])
   })
 
@@ -278,23 +281,30 @@ describe('chats belong to a person', () => {
     await oldDrop(folder, 'chat-old.bin', 499 * MB + MB / 2, 2)
     const saved = await team.call('POST', '/api/terminals/drops', { cookie: ravi, body: pdfOf(MB) })
     expect(saved.status).toBe(200)
-    expect(((await saved.json()) as { path: string }).path).toBe(join(folder, 'big.pdf'))
-    expect(await readdir(folder)).toEqual(['big.pdf'])
+    const { path } = await saved.json() as { path: string }
+    expect(dirname(path)).toBe(folder)
+    expect(await readdir(folder)).toEqual([basename(path)])
+    expect(shownDropName(path)).toBe('big.pdf')
     expect((await team.call('POST', '/api/terminals/drops', { cookie: ravi, body: pdfOf(26 * MB) })).status).toBe(200)
   })
 
-  test('a chat image whose drop was deleted answers 404', async () => {
+  test('a chat image whose drop was deleted answers 404, even after a new file with that name is dropped', async () => {
     const team = await teamApp()
     const cookie = await mai(team)
-    const { path } = await (await team.call('POST', '/api/chat/drops', { cookie, body: imageForm('shot.png', PNG, 'image/png') })).json() as { path: string }
+    const shot = () => team.call('POST', '/api/chat/drops', { cookie, body: imageForm('shot.png', PNG, 'image/png') })
+    const { path } = await (await shot()).json() as { path: string }
     const chat = await startChat(team, { cookie }, { images: [{ path }] })
     await settled(team, chat.id)
+    const thread = await (await team.call('GET', `/api/jobs/${chat.id}/thread`, { cookie })).json() as { messages: Array<{ images?: string[] }> }
+    expect(thread.messages.find(message => message.images !== undefined)?.images).toEqual(['shot.png'])
     const shown = await team.call('GET', `/api/jobs/${chat.id}/images/0`, { cookie })
     expect(shown.status).toBe(200)
     expect(shown.headers.get('x-content-type-options')).toBe('nosniff')
     await utimes(path, new Date(Date.now() - 7_200_000), new Date(Date.now() - 7_200_000))
     await oldDrop(join(team.dir, 'drops', 'u-2'), 'filler.bin', 500 * MB - 1000, 1)
     expect((await team.call('POST', '/api/chat/drops', { cookie, body: pdfOf(MB) })).status).toBe(200)
+    expect((await team.call('GET', `/api/jobs/${chat.id}/images/0`, { cookie })).status).toBe(404)
+    expect((await shot()).status).toBe(200)
     expect((await team.call('GET', `/api/jobs/${chat.id}/images/0`, { cookie })).status).toBe(404)
   })
 
@@ -323,8 +333,8 @@ describe('chats belong to a person', () => {
     await settled(team, chat.id)
     const foreign = join(team.dir, 'drops', 'u-5')
     await mkdir(foreign, { recursive: true })
-    await writeFile(join(foreign, 'photo.png'), PNG)
-    const refused = await team.call('POST', `/api/jobs/${chat.id}/reply`, { cookie, body: { message: 'look', images: [{ path: join(foreign, 'photo.png') }] } })
+    await writeFile(join(foreign, '0a1b2c3d-photo.png'), PNG)
+    const refused = await team.call('POST', `/api/jobs/${chat.id}/reply`, { cookie, body: { message: 'look', images: [{ path: join(foreign, '0a1b2c3d-photo.png') }] } })
     expect(refused.status).toBe(400)
     expect(await refused.json()).toEqual({ error: 'Image photo.png cannot be sent: attach it again' })
     const own = ((await (await team.call('POST', '/api/chat/drops', { cookie, body: imageForm('mine.png', PNG, 'image/png') })).json()) as { path: string }).path

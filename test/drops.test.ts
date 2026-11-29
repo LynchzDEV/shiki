@@ -1,7 +1,9 @@
 import { afterAll, describe, expect, test } from 'bun:test'
 import { mkdtemp, readFile, rm, stat } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
-import { basename, join } from 'node:path'
+import { basename, dirname, join } from 'node:path'
+
+import { shownDropName } from '../server/drop-name'
 
 import {
   MAX_DROP_BYTES,
@@ -138,7 +140,7 @@ describe('saveDroppedCopy', () => {
   function makeDir(): Promise<string> {
     return mkdtemp(join(tmpdir(), 'mc-drops-')).then((dir) => {
       tempDirs.push(dir)
-      return dir
+      return join(dir, 'drops')
     })
   }
 
@@ -151,19 +153,25 @@ describe('saveDroppedCopy', () => {
     const bytes = new TextEncoder().encode('drop payload')
     const path = await saveDroppedCopy('note.txt', bytes, dir)
     expect(path.startsWith(dir + '/')).toBe(true)
-    expect(path.endsWith('/note.txt')).toBe(true)
+    expect(basename(path)).toMatch(/^[0-9a-f]{8}-note\.txt$/)
     expect(await readFile(path, 'utf8')).toBe('drop payload')
   })
 
-  test('suffixed name on collision', async () => {
+  test('two copies with the same name are both kept, and both show that name', async () => {
     const dir = await makeDir()
     const bytes = new TextEncoder().encode('drop payload')
     const first = await saveDroppedCopy('note.txt', bytes, dir)
     const second = await saveDroppedCopy('note.txt', bytes, dir)
     expect(second).not.toBe(first)
-    expect(second).toContain('/note-')
-    expect(second.endsWith('.txt')).toBe(true)
-    expect(await readFile(second, 'utf8')).toBe('drop payload')
+    expect([first, second].map(path => shownDropName(path))).toEqual(['note.txt', 'note.txt'])
+    expect(await readFile(first, 'utf8')).toBe('drop payload')
+  })
+
+  test('a name freed by deleting a copy is not given to the next copy', async () => {
+    const dir = await makeDir()
+    const first = await saveDroppedCopy('shot.png', new TextEncoder().encode('old'), dir)
+    await rm(first)
+    expect(await saveDroppedCopy('shot.png', new TextEncoder().encode('new'), dir)).not.toBe(first)
   })
 
   test('writes the copy with mode 0o600', async () => {
@@ -175,7 +183,8 @@ describe('saveDroppedCopy', () => {
   test('sanitizes hostile names', async () => {
     const dir = await makeDir()
     const path = await saveDroppedCopy('../evil/name\x01.txt', new TextEncoder().encode('x'), dir)
-    expect(path.endsWith('/name.txt')).toBe(true)
+    expect(dirname(path)).toBe(dir)
+    expect(shownDropName(path)).toBe('name.txt')
   })
 
   test('a long name is shortened under the file-name limit and keeps its extension, even on a collision', async () => {
@@ -193,6 +202,19 @@ describe('saveDroppedCopy', () => {
 
   test('a file with no name is saved as drop', async () => {
     const dir = await makeDir()
-    expect(await saveDroppedCopy(undefined, new TextEncoder().encode('x'), dir)).toBe(join(dir, 'drop'))
+    const path = await saveDroppedCopy(undefined, new TextEncoder().encode('x'), dir)
+    expect(dirname(path)).toBe(dir)
+    expect(shownDropName(path)).toBe('drop')
+  })
+})
+
+describe('shownDropName', () => {
+  test('drops the unique prefix of a stored drop and leaves every other name alone', () => {
+    expect(shownDropName('/c/drops/u-2/0a1b2c3d-Q3 report.pdf')).toBe('Q3 report.pdf')
+    expect(shownDropName('/c/drops/0a1b2c3d-shot.png')).toBe('shot.png')
+    expect(shownDropName('/c/drops/u-2/notes.pdf')).toBe('notes.pdf')
+    expect(shownDropName('/home/a/Desktop/0a1b2c3d-shot.png')).toBe('0a1b2c3d-shot.png')
+    expect(shownDropName('0a1b2c3d-shot.png')).toBe('0a1b2c3d-shot.png')
+    expect(shownDropName('/home/a/project/')).toBe('project')
   })
 })

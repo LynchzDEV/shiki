@@ -722,7 +722,9 @@ confirmed.
 
 `POST /api/chat/drops` takes any kind of file, for admins and members alike, and saves a copy in
 `drops/<person>/` (folder 0700, file 0600; the owner, the CLI token and solo mode use `drops/admin/`) under a cleaned name of at most
-200 bytes. On macOS an admin's non-image file is answered with the original's path when Spotlight finds
+200 bytes behind a random 8-character prefix, so no copy ever takes a deleted copy's name and an old
+chat never shows a newer file. Names people see (chips, captions, titles, errors) leave the prefix out.
+Terminal drop copies get the same prefix. On macOS an admin's non-image file is answered with the original's path when Spotlight finds
 exactly one match; members never get a path outside their folder. Limits:
 
 - Images: 3.75 MB, for everyone.

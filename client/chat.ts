@@ -14,6 +14,7 @@ import { askCard, askerRow, type AskCardActions } from './bot-asks'
 import { isAdmin } from './viewer'
 import { firstName } from './names'
 import { UNKNOWN_PERSON, me, people, seesEveryone, type Me, type Person } from './people'
+import { shownDropName } from '../server/drop-name'
 
 const $ = (id: string): HTMLElement => document.getElementById(id) as HTMLElement
 const RUNNING_POLL_MS = 700
@@ -489,7 +490,7 @@ function userRow(turn: Turn): HTMLElement {
     text.textContent = turn.prompt
     bubble.append(text)
     turn.images.forEach((image, index) => {
-      const name = image.split('/').pop() ?? image
+      const name = shownDropName(image)
       const figure = document.createElement('figure')
       figure.className = 'chat-attach'
       const icon = document.createElement('span')

@@ -1,5 +1,6 @@
 import type { BotLook, BotsFeed, Power } from './bot-picker'
 import { toolCard, type ToolCard } from './tool-cards'
+import { shownDropName } from '../server/drop-name'
 
 export type PermissionState = 'pending' | 'allow_once' | 'allow_always' | 'deny' | 'cancelled'
 
@@ -243,7 +244,7 @@ export function parseAgentReport(prompt: string): AgentReport | null {
 
 const TITLE_SOURCE_MAX = 2048
 const DROP_PATH = /'((?:[^']|'\\'')*\/drops\/[^/']+\/(?:[^/']|'\\'')+)'|(\/\S*\/drops\/[^/\s]+\/[^/\s]+)/g
-const dropName = (_: string, quoted: string | undefined, bare: string | undefined): string => (quoted ?? bare ?? '').replaceAll("'\\''", "'").split('/').pop() ?? ''
+const dropName = (_: string, quoted: string | undefined, bare: string | undefined): string => shownDropName((quoted ?? bare ?? '').replaceAll("'\\''", "'"))
 
 export function titleFrom(prompt: string): string {
   const line = (prompt.split('\n').map(part => part.trim()).find(Boolean) ?? '').slice(0, TITLE_SOURCE_MAX).replace(DROP_PATH, dropName).trim()
