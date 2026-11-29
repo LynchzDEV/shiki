@@ -29,10 +29,11 @@ export const groupChatCount = (jobs: readonly JobRecord[], groupId: string): num
 
 export async function threadGroup(root: JobRecord | undefined, chain: readonly JobRecord[], deps: { groups: GroupStore; bots: BotStore; jobs: readonly JobRecord[]; people(group: Group): string[]; name(userId: string): Promise<string> }): Promise<ThreadGroup | null> {
   if (root?.group === undefined) return null
-  const group = await deps.groups.get(root.group)
+  const group = await deps.groups.getAny(root.group)
   const speakers = Object.fromEntries(chain.flatMap(job => job.speaker === undefined ? [] : [[job.id, job.speaker]]))
   const base = { id: root.group, speakers, chats: groupChatCount(deps.jobs, root.group) }
   if (group === null) return { ...base, name: REMOVED_GROUP, removed: true, owner: null, bots: await sleepingViews([...new Set(Object.values(speakers))], deps.bots), people: [] }
   const people = await Promise.all(deps.people(group).map(async id => ({ id, name: await deps.name(id) })))
+  if (group.deletedAt !== undefined) return { ...base, name: REMOVED_GROUP, removed: true, owner: group.owner, bots: await sleepingViews(group.bots, deps.bots), people }
   return { ...base, name: group.name, removed: false, owner: group.owner, bots: await groupBotViews(group, deps.bots), people }
 }

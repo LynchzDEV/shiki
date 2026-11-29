@@ -107,13 +107,13 @@ describe('thread payload', () => {
     expect(plain.group).toBeNull()
   })
 
-  test('a removed group reads as removed', async () => {
+  test('a deleted group reads as removed, keeping its bots asleep and its people', async () => {
     const t = await setup()
     const chat = await openChat(t, '@Biz grill bot hi')
     expect((await t.call('DELETE', `/api/groups/${t.group}`, { cookie: await t.as('mai') })).status).toBe(200)
     const thread = await threadOf(t, chat)
-    expect(thread.group).toMatchObject({ id: t.group, name: 'Removed group', removed: true, people: [], speakers: { [chat]: 'b' } })
-    expect((thread.group!.bots as Array<{ id: string }>).map(bot => bot.id)).toEqual(['b'])
+    expect(thread.group).toMatchObject({ id: t.group, name: 'Removed group', removed: true, people: [{ id: 'u-2', name: 'Mai' }, { id: 'u-5', name: 'Lena' }], speakers: { [chat]: 'b' } })
+    expect((thread.group!.bots as Array<{ id: string; awake: boolean }>).map(bot => [bot.id, bot.awake])).toEqual([['m', false], ['b', false], ['s', false]])
   })
 
   test('export names the sender and the speaker', async () => {
