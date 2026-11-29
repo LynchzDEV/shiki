@@ -1195,11 +1195,6 @@ function paint(turns: Turn[], project: string | null): void {
   for (const turn of turns) {
     const rows = teamRows(agents, turn.id)
     if (turn.branchFrom !== null) ordered.push(existing.get(`${turn.id}:branch`) ?? branchDivider(turn))
-    if ((turn.skipped?.length ?? 0) > 0) {
-      const skips = existing.get(`${turn.id}:skipped`) ?? skippedRow(turn, group?.bots ?? [])
-      Object.assign(skips.dataset, { turn: turn.id, part: 'skipped' })
-      ordered.push(skips)
-    }
     const vsig = JSON.stringify([threadVersions[turn.id] ?? null, readOnly(), askedBy, askedBy === null ? null : askCardBot(feed, askedBy.id), phone.matches, group === null ? null : [group.id, senderOf(turn.by, group, viewer.userId)]])
     const kept = existing.get(`${turn.id}:prompt`)
     const prompt = kept !== undefined && kept.dataset.vsig === vsig ? kept : (turn.source === 'agent' ? agentRow(turn) : askedBy !== null ? askerRow(turn, askCardBot(feed, askedBy.id), askActions.spirit) : userRow(turn))
@@ -1207,6 +1202,11 @@ function paint(turns: Turn[], project: string | null): void {
     prompt.dataset.part = 'prompt'
     prompt.dataset.vsig = vsig
     if (turn.promptless !== true) ordered.push(prompt)
+    if ((turn.skipped?.length ?? 0) > 0) {
+      const skips = existing.get(`${turn.id}:skipped`) ?? skippedRow(turn, group?.bots ?? [])
+      Object.assign(skips.dataset, { turn: turn.id, part: 'skipped' })
+      ordered.push(skips)
+    }
     const sig = signature(turn, rows, botKey)
     let reply = existing.get(`${turn.id}:reply`)
     if (!reply || reply.dataset.sig !== sig) {

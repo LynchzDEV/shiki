@@ -149,11 +149,12 @@ describe(`a group chat as ${AS}`, () => {
     expect(doc.querySelectorAll('#messages .msg.user')).toHaveLength(2)
   })
 
-  test('a skipped message shows its line before the turn', () => {
+  test('a skipped message shows its line between the message and the answer', () => {
     const line = doc.querySelector<HTMLElement>('#messages .chat-skipped')!
     expect(line.textContent).toBe('Super Dev isn’t available, so it was skipped.')
     const skips = line.closest<HTMLElement>('[data-part]')!
-    expect(skips.nextElementSibling).toBe(doc.querySelector('#messages [data-turn="g3"][data-part="prompt"]'))
+    expect(skips.previousElementSibling).toBe(doc.querySelector('#messages [data-turn="g3"][data-part="prompt"]'))
+    expect(skips.nextElementSibling).toBe(reply('g3'))
   })
 
   test('others’ messages carry the sender’s first name', () => {
