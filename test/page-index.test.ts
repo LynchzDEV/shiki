@@ -320,6 +320,16 @@ describe('html', () => {
     expect(readerCalls).toBe(2)
   })
 
+  test('a value redacted to the same length after a show is never served from the kept read', async () => {
+    const secretPage = '- x\n\n  ```html\n\t<p>key abcd123456</p>\n  ```'
+    logs.set('t2', said(secretPage))
+    const pages = index()
+    await pages.add(manager.getJob('t2')!)
+    expect(await pages.html(manager.getJob('t2')!, 1)).toBe('  <p>key abcd123456</p>\n')
+    logs.set('t2', said(secretPage.replace('abcd123456', '[REDACTED]')))
+    expect(await pages.html(manager.getJob('t2')!, 1)).toBe('  <p>key [REDACTED]</p>\n')
+  })
+
   test('keeps the reads of the last 50 turns shown, dropping the least recently shown', async () => {
     const ids = Array.from({ length: 51 }, (_, at) => `u${at}`)
     for (const id of ids) {

@@ -77,7 +77,7 @@ export function createPageIndex(deps: PageIndexDeps): PageIndex {
   }
 
   function readForShow(job: JobRecord, text: string): Promise<ReadPage[]> {
-    const key = `${job.id}\u0000${text.length}`
+    const key = `${job.id}\u0000${Bun.hash(text)}`
     const kept = showReads.get(key)
     showReads.delete(key)
     const reading = kept ?? read(job, text)
