@@ -31,6 +31,7 @@ const BOTS = [bot('deal', 'Deal desk bot', 'u-5'), bot('research', 'Lena’s res
 let users: Json[] = TEAM
 let usersReply: (() => Response) | null = null
 let roleReply: (() => Response) | null = null
+let writeReply: (() => Response) | null = null
 let status: Json = {}
 let myId = 'u-1'
 let myRole = 'admin'
@@ -92,6 +93,7 @@ beforeAll(async () => {
     const method = init?.method ?? 'GET'
     const payload = init?.body === undefined ? {} : JSON.parse(String(init.body)) as Json
     if (method !== 'GET') sent.push({ method, url, body: payload })
+    if (writeReply !== null && method !== 'GET' && url.startsWith('/api/users')) return writeReply()
     if (url === '/api/auth/me') return Response.json({ teamMode: status.on === true, role: myRole, userId: myId, user: null })
     if (url === '/api/auth/status') return Response.json(status)
     if (url === '/api/users' && method === 'GET') usersAsked++
@@ -122,6 +124,7 @@ beforeEach(async () => {
   users = TEAM
   usersReply = null
   roleReply = null
+  writeReply = null
   status = { on: true, plugin: 'auth', pluginState: 'ok', users: 6, admins: 1, sessions: 3, firstAdmin: 'u-1' }
   myId = 'u-1'
   myRole = 'admin'
@@ -422,6 +425,37 @@ describe('dialogs', () => {
     lena.querySelector<HTMLButtonElement>('.users-more')!.click()
     const offered = [...screen().querySelectorAll<HTMLButtonElement>('.users-row-menu [role="menuitem"]')].filter(entry => !entry.disabled)
     expect(offered.map(entry => entry.textContent)).toEqual(['Remove again'])
+  })
+
+  test('a failed remove, reset, role change or add reloads the list, so a not-confirmed mark shows at once', async () => {
+    const lena = (extra: Json) => person('u-5', 'Lena Weber', 'lena@kumo.co', 'biz', 6, NOW - 60 * MIN, extra)
+    writeReply = () => Response.json({ error: 'The change may still have gone through. Check the list.' }, { status: 503 })
+    row('Lena Weber').querySelector<HTMLButtonElement>('.users-remove')!.click()
+    await flush()
+    users = [...TEAM.slice(0, 4), lena({ removalUnconfirmed: true }), TEAM[5]!]
+    button('Remove Lena').click()
+    await flush()
+    expect(dialog().querySelector('.users-dialog-error')!.textContent).toBe('The change may still have gone through. Check the list.')
+    expect(row('Lena Weber').querySelector('.users-pending')!.textContent).toBe('Removal not confirmed. Remove again.')
+    dialog().close()
+    users = [TEAM[0]!, { ...TEAM[1]!, resetUnconfirmed: true }, ...TEAM.slice(2)]
+    row('Mai Tanaka').querySelector<HTMLButtonElement>('.users-reset')!.click()
+    await flush()
+    expect(row('Mai Tanaka').querySelector('.users-pending')!.textContent).toBe('Reset not confirmed. Reset again.')
+    const beforeRole = usersAsked
+    row('Tom Reyes').querySelector<HTMLButtonElement>('.users-role')!.click()
+    await flush()
+    option('Dev').click()
+    await flush()
+    expect(usersAsked).toBe(beforeRole + 1)
+    byId('users-add').click()
+    await flush()
+    const beforeAdd = usersAsked
+    type(field('Name'), 'Nia Tan')
+    type(field('Email'), 'nia@kumo.co')
+    button('Add user').click()
+    await flush()
+    expect(usersAsked).toBe(beforeAdd + 1)
   })
 
   test('turning team mode on asks for your sign-in the first time', async () => {

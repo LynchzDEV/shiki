@@ -352,7 +352,10 @@ function openRowMenu(user: User, opener: HTMLButtonElement): void {
 
 async function setRole(user: User, to: Role): Promise<boolean> {
   const result = await putJson(path(user, '/role'), { role: to })
-  if (!result.ok) return failed(result, `Couldn’t change ${firstName(user.name)}’s role.`)
+  if (!result.ok) {
+    await load()
+    return failed(result, `Couldn’t change ${firstName(user.name)}’s role.`)
+  }
   forgetPeople()
   await load()
   return true
@@ -443,7 +446,11 @@ function showError(error: HTMLElement, message: string): void {
 
 async function resetPassword(user: User): Promise<void> {
   const result = await postJson(path(user, '/reset'), {})
-  if (!result.ok || typeof result.data.password !== 'string') { failed(result, 'Couldn’t reset. Try again.'); return }
+  if (!result.ok || typeof result.data.password !== 'string') {
+    failed(result, 'Couldn’t reset. Try again.')
+    await load()
+    return
+  }
   const first = firstName(user.name)
   openDialog({
     head: `New password for ${first}`,
@@ -474,7 +481,11 @@ async function confirmRemove(user: User): Promise<void> {
     confirm.disabled = true
     const result = await fetch(path(user), { method: 'DELETE' }).then(async response => ({ ok: response.ok, status: response.status, data: readRecord(await response.json().catch(() => ({}))) }), () => ({ ok: false, status: 0, data: {} }))
     confirm.disabled = false
-    if (!result.ok) { showError(error, refusal(result, 'Couldn’t remove.')); return }
+    if (!result.ok) {
+      showError(error, refusal(result, 'Couldn’t remove.'))
+      await load()
+      return
+    }
     closeDialog()
     forgetPeople()
     await load()
@@ -535,6 +546,7 @@ async function addUser(): Promise<void> {
     saving = false
     check()
     if (result.ok) { closeDialog(); forgetPeople(); await load(); return }
+    void load()
     const message = refusal(result, 'Couldn’t add the person. Try again.')
     const target = result.data.field === 'email' ? emailField : result.data.field === 'name' ? nameField : null
     if (target === null) showError(error, message)
