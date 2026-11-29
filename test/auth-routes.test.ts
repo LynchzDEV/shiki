@@ -185,6 +185,25 @@ describe('sign-in while a removal is not confirmed', () => {
   })
 })
 
+describe('sign-in for an account with a pending removal', () => {
+  test('a right and a wrong password get the same answers, the same lockout and the same plugin calls', async () => {
+    const attempts = async (password: string) => {
+      const team = await teamApp()
+      await recordRemovedUser('u-2', { name: 'Mai Tanaka', email: 'mai@kumo.co', role: 'biz', removedAt: '2026-11-29T00:00:00.000Z', unconfirmed: true }, team.dir)
+      const from = team.fake.calls.length
+      const answers: string[] = []
+      for (let tries = 0; tries < 7; tries++) {
+        const response = await login(team, 'mai@kumo.co', password)
+        answers.push(`${response.status} ${await response.text()}`)
+      }
+      return { answers, calls: team.fake.calls.slice(from).map(call => call.method) }
+    }
+    const right = await attempts('long-password-2')
+    expect(right).toEqual(await attempts('wrong-password-0'))
+    expect(right.answers.at(-1)).toStartWith('429')
+  })
+})
+
 describe('sign-in reads the person again before it starts a session', () => {
   test('a reset between the password check and the session issues no session', async () => {
     const team = await teamApp()

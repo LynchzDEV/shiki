@@ -689,7 +689,7 @@ the new role's terminal rule. A write the plugin may have applied without answer
 sent because the plugin is down or hung, gets 503 `The change may still have gone through. Check the
 list.`. An unconfirmed removal keeps them in `users` with `removalUnconfirmed: true` (built from their
 `users-removed.json` entry if the plugin no longer lists them), and their sign-in gets the wrong-password
-answer, until a repeated `DELETE` is confirmed, which then removes their personal bots, or a confirmed
+answer and counts as a failed try whatever the password, until a repeated `DELETE` is confirmed, which then removes their personal bots, or a confirmed
 reset takes the mark back, since the admin is letting them in again; a plugin `not-found` on a role change or reset of that person confirms it the same way, and the
 route still answers 404. The Users screen offers only Remove again on that row. An unconfirmed reset
 sets `resetUnconfirmed: true` (kept in `users-reset-unconfirmed.json`) until a reset or removal is

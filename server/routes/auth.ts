@@ -73,16 +73,27 @@ async function verifiedSignIn(team: Team, set: Set, email: string, password: str
     return tooManyTries(set, Math.ceil(attempt.waitMs / 1000))
   }
   try {
-    const checked = await checkPassword(team, attempt, () => team.users.verifyFresh(email, password))
+    const removed = await readRemovedUsers(team.dir)
+    const pendingEmail = Object.values(removed).some(entry => entry.unconfirmed === true && entry.email === email)
+    let leaving = false
+    const checked = await checkPassword(team, attempt, async () => {
+      if (pendingEmail) {
+        await team.plugin().verify(email, password)
+        leaving = true
+        return null
+      }
+      const user = await team.users.verifyFresh(email, password)
+      leaving = user !== null && removed[user.id]?.unconfirmed === true
+      return leaving ? null : user
+    })
     if ('failure' in checked && checked.failure === 'busy') return tooManyTries(set, BUSY_RETRY_SECONDS)
     if ('failure' in checked) {
       await audit({ actor: login ?? 'local', action: 'sign-in.refused', target: email, result: 'refused', detail: { why: 'unavailable' } })
       return answer(set, 503, SIGN_IN_UNAVAILABLE)
     }
-    const leaving = checked.user !== null && (await readRemovedUsers(team.dir))[checked.user.id]?.unconfirmed === true
-    if (checked.user === null || leaving) {
+    if (checked.user === null) {
       await audit({ actor: login ?? 'local', action: 'sign-in.refused', target: email, result: 'refused', detail: { why: leaving ? 'removal-unconfirmed' : 'no-match' } })
-      if ('locked' in checked && checked.locked) await audit({ actor: login ?? 'local', action: 'sign-in.locked', target: email, result: 'refused' })
+      if (checked.locked) await audit({ actor: login ?? 'local', action: 'sign-in.locked', target: email, result: 'refused' })
       return answer(set, 401, NO_MATCH)
     }
     return checked.user
