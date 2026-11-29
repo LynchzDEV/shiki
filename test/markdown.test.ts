@@ -3,7 +3,7 @@ import { JSDOM } from 'jsdom'
 
 const { window } = new JSDOM('')
 Object.assign(globalThis, { window, document: window.document })
-const { HTML_PREVIEW_CSP, renderMarkdown } = await import('../client/markdown')
+const { HTML_PREVIEW_CSP, STRICT_PREVIEW_CSP, renderMarkdown } = await import('../client/markdown')
 afterAll(() => { window.close(); Reflect.deleteProperty(globalThis, 'window'); Reflect.deleteProperty(globalThis, 'document') })
 
 function render(source: string): HTMLElement {
@@ -119,6 +119,28 @@ describe('HTML previews in finished replies', () => {
     expect([toggle.getAttribute('aria-pressed'), frame.hidden, pre.hidden]).toEqual(['true', true, false])
     toggle.click()
     expect([toggle.getAttribute('aria-pressed'), frame.hidden, pre.hidden]).toEqual(['false', false, true])
+  })
+
+  test('a strict turn’s html block has no network or scripts, and opens on Code', () => {
+    for (const mode of ['auto', 'click'] as const) {
+      const host = document.createElement('div')
+      host.append(renderMarkdown('```html\n<p>hi</p>\n```', { htmlPreview: mode, strict: true }))
+      const frame = host.querySelector('iframe')!
+      expect(STRICT_PREVIEW_CSP).toBe("default-src 'none'; style-src 'unsafe-inline'; img-src data: blob:")
+      expect(frame.srcdoc.startsWith(`<!doctype html><meta http-equiv="Content-Security-Policy" content="${STRICT_PREVIEW_CSP}">`)).toBe(true)
+      expect(frame.srcdoc).toContain('img-src data: blob:')
+      expect(frame.srcdoc).not.toContain('https:')
+      expect(frame.getAttribute('sandbox')).toBe('')
+      expect(host.querySelector('.preview-run')).toBeNull()
+      const toggle = host.querySelector<HTMLButtonElement>('.code-toggle')!
+      expect([toggle.getAttribute('aria-pressed'), host.querySelector<HTMLElement>('.html-frame')!.hidden, host.querySelector<HTMLElement>('pre.md-code')!.hidden]).toEqual(['true', true, false])
+      toggle.click()
+      expect([toggle.getAttribute('aria-pressed'), host.querySelector<HTMLElement>('.html-frame')!.hidden]).toEqual(['false', false])
+    }
+    const loose = document.createElement('div')
+    loose.append(renderMarkdown('```html\n<p>hi</p>\n```', { htmlPreview: 'auto' }))
+    expect(loose.querySelector('iframe')!.srcdoc).toContain(HTML_PREVIEW_CSP)
+    expect(loose.querySelector('.code-toggle')!.getAttribute('aria-pressed')).toBe('false')
   })
 
   test('other languages stay code cards, and without the option an html block does too', () => {

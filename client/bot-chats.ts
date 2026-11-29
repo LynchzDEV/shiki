@@ -5,7 +5,7 @@ import { readArray } from './shared'
 import { currentChatId, deleteChat, renameChat } from './sidebar'
 import { renameValue } from './terminal-state'
 
-type BotChat = { id: string; title: string; updatedAt: number; bot: string; owner?: string }
+type BotChat = { id: string; title: string; updatedAt: number; bot: string; owner?: string; group?: string }
 
 const tag = <K extends keyof HTMLElementTagNameMap>(name: K, className: string, text?: string): HTMLElementTagNameMap[K] => Object.assign(document.createElement(name), { className, ...(text === undefined ? {} : { textContent: text }) })
 const icon = (id: string): string => `<svg aria-hidden="true"><use href="#${id}"/></svg>`
@@ -146,9 +146,10 @@ export function initBotChats(): void {
     if (busy()) { stale = true; return }
     stale = false
     const bot = document.body.dataset.chatBot
+    const group = document.body.dataset.chatGroup
     const openId = currentChatId()
     const owner = document.body.dataset.chatOwner
-    const mine = chats.filter(chat => chat.bot === bot && (owner === undefined || chat.owner === undefined || chat.owner === owner)).sort((a, b) => b.updatedAt - a.updatedAt)
+    const mine = chats.filter(chat => group !== undefined ? chat.group === group : chat.group === undefined && chat.bot === bot && (owner === undefined || chat.owner === undefined || chat.owner === owner)).sort((a, b) => b.updatedAt - a.updatedAt)
     const next = JSON.stringify([openId, mine, document.body.hasAttribute('data-chat-others')])
     if (next === signature) return
     signature = next
@@ -174,7 +175,7 @@ export function initBotChats(): void {
   document.addEventListener('click', (event) => { if (menu !== null && !(event.target instanceof Node && host.contains(event.target))) close(false) })
   addEventListener('quiet:history', (event) => {
     chats = readArray((event as CustomEvent<unknown>).detail).flatMap(entry => entry.kind === 'chat' && typeof entry.id === 'string' && typeof entry.bot === 'string'
-      ? [{ id: entry.id, title: typeof entry.title === 'string' ? entry.title : '', updatedAt: typeof entry.updatedAt === 'number' ? entry.updatedAt : 0, bot: entry.bot, ...(typeof entry.owner === 'string' ? { owner: entry.owner } : {}) }]
+      ? [{ id: entry.id, title: typeof entry.title === 'string' ? entry.title : '', updatedAt: typeof entry.updatedAt === 'number' ? entry.updatedAt : 0, bot: entry.bot, ...(typeof entry.owner === 'string' ? { owner: entry.owner } : {}), ...(typeof (entry.group as { id?: unknown } | undefined)?.id === 'string' ? { group: (entry.group as { id: string }).id } : {}) }]
       : [])
     paint()
   })

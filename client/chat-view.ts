@@ -54,15 +54,16 @@ export function mentionMarks(path: string, query: string): number[] {
 }
 
 export type ThreadMessage =
-  | { role: 'user'; kind: 'prompt'; jobId: string; ts: number; text: string; images?: string[]; web?: boolean }
-  | { role: 'assistant'; kind: 'thinking' | 'text'; jobId: string; text: string; partial?: true }
+  | { role: 'user'; kind: 'prompt'; jobId: string; ts: number; text: string; images?: string[]; web?: boolean; by?: string | null }
+  | { role: 'system'; kind: 'skipped'; jobId: string; bots: string[] }
+  | { role: 'assistant'; kind: 'thinking' | 'text'; jobId: string; text: string; partial?: true; strictPreview?: boolean }
   | { role: 'assistant'; kind: 'permission'; jobId: string } & PermissionView
   | { role: 'assistant'; kind: 'tool'; jobId: string; title: string; detail: string; input: string; result: string; resultIsError: boolean; toolUseId?: string; undone?: boolean }
   | { role: 'result'; kind: 'result'; jobId: string; text: string; isError: boolean }
 
 export type TurnJob = { id: string; status: string; startedAt: number; endedAt: number | null; source?: 'user' | 'agent'; stoppedAt?: number | null; versionOf?: string | null; branchFrom?: string | null }
 export type AgentJob = { id: string; engine: string; model: string | null; label: string; reason?: string; status: string; startedAt: number; endedAt: number | null; chatTurn?: string; chatId?: string; reviewOf: string | null; reviewedAt: number | null; landedAt?: number | null; stoppedAt?: number | null; currentActivity?: string | null; diffStat: string | null }
-export type Turn = { id: string; source: 'user' | 'agent'; prompt: string; text: string; tools: number; edits: string[]; steps: string[]; cards: ToolCard[]; permissions: PermissionView[]; images: string[]; thinking: boolean; started: number; ended: number | null; running: boolean; failed: boolean; stopped: boolean; error: string; errorDetail: string; versionOf: string | null; branchFrom: string | null; web: boolean }
+export type Turn = { id: string; source: 'user' | 'agent'; prompt: string; text: string; tools: number; edits: string[]; steps: string[]; cards: ToolCard[]; permissions: PermissionView[]; images: string[]; thinking: boolean; started: number; ended: number | null; running: boolean; failed: boolean; stopped: boolean; error: string; errorDetail: string; versionOf: string | null; branchFrom: string | null; web: boolean; speaker?: string; by?: string | null; skipped?: string[]; strict?: true; promptless?: true }
 export type TeamState = 'running' | 'reviewing' | 'done' | 'landed' | 'needs-you' | 'retried' | 'stopped'
 export type TeamRow = { id: string; engine: string; model: string | null; label: string; reason: string; state: TeamState; activity: string; started: number; ended: number | null }
 
@@ -78,18 +79,36 @@ const firstLine = (text: string): string => text.split('\n').find(line => line !
 const ASK_TOOL = 'mcp__shiki__ask_bot'
 const askedAway = (message: ThreadMessage): boolean => message.kind === 'tool' && message.title === ASK_TOOL && !message.result.startsWith('Not asked: ')
 
-export function turnsFrom(thread: readonly ThreadMessage[], jobs: readonly TurnJob[]): Turn[] {
+function openTurn(jobId: string, jobs: readonly TurnJob[], speakers: Readonly<Record<string, string>>, ts: number): Turn {
+  const job = jobs.find(item => item.id === jobId)
+  const speaker = speakers[jobId]
+  return { id: jobId, source: job?.source === 'agent' ? 'agent' : 'user', prompt: '', text: '', tools: 0, edits: [], steps: [], cards: [], permissions: [], images: [], thinking: false, started: job?.startedAt ?? ts, ended: job?.endedAt ?? null, running: job?.status === 'running', failed: false, stopped: false, error: '', errorDetail: '', versionOf: job?.versionOf ?? null, branchFrom: job?.branchFrom ?? null, web: false, ...(speaker === undefined ? {} : { speaker }) }
+}
+
+export function turnsFrom(thread: readonly ThreadMessage[], jobs: readonly TurnJob[], speakers: Readonly<Record<string, string>> = {}): Turn[] {
   const turns: Turn[] = []
   const lastResults: string[] = []
+  const speakerTurn = (jobId: string): Turn => {
+    const last = turns[turns.length - 1]
+    if (last?.id === jobId) return last
+    turns.push({ ...openTurn(jobId, jobs, speakers, 0), promptless: true })
+    lastResults.push('')
+    return turns[turns.length - 1]!
+  }
   for (const message of thread) {
     if (message.kind === 'prompt') {
-      const job = jobs.find(item => item.id === message.jobId)
-      turns.push({ id: message.jobId, source: job?.source === 'agent' ? 'agent' : 'user', prompt: message.text, text: '', tools: 0, edits: [], steps: [], cards: [], permissions: [], images: [...(message.images ?? [])], thinking: false, started: job?.startedAt ?? message.ts, ended: job?.endedAt ?? null, running: job?.status === 'running', failed: false, stopped: false, error: '', errorDetail: '', versionOf: job?.versionOf ?? null, branchFrom: job?.branchFrom ?? null, web: message.web === true })
-      lastResults.push('')
+      const last = turns[turns.length - 1]
+      const turn = last?.id === message.jobId && last.promptless ? last : openTurn(message.jobId, jobs, speakers, message.ts)
+      Object.assign(turn, { prompt: message.text, images: [...(message.images ?? [])], web: message.web === true, ...(message.by === undefined ? {} : { by: message.by }) })
+      delete turn.promptless
+      if (turn !== last) { turns.push(turn); lastResults.push('') }
       continue
     }
+    if (message.kind === 'skipped') { speakerTurn(message.jobId).skipped = message.bots; continue }
+    if (speakers[message.jobId] !== undefined && turns[turns.length - 1]?.id !== message.jobId && !askedAway(message)) speakerTurn(message.jobId)
     const turn = turns[turns.length - 1]
     if (!turn || turn.id !== message.jobId || askedAway(message)) continue
+    if (message.role === 'assistant' && 'strictPreview' in message && message.strictPreview === true) turn.strict = true
     turn.thinking = turn.running && message.kind === 'thinking' && message.partial === true
     if (message.kind === 'permission') turn.permissions.push({ requestId: message.requestId, toolName: message.toolName, title: message.title, description: message.description, command: message.command, target: message.target, plan: message.plan, suppressAlways: message.suppressAlways, state: message.state })
     else if (message.kind === 'text') turn.text = turn.text ? `${turn.text}\n\n${message.text}` : message.text
@@ -99,6 +118,7 @@ export function turnsFrom(thread: readonly ThreadMessage[], jobs: readonly TurnJ
       if (message.isError) { turn.failed = true; turn.errorDetail = message.text; turn.error = firstLine(message.text) }
     }
   }
+  for (const job of jobs) if (job.status === 'running' && speakers[job.id] !== undefined && !turns.some(turn => turn.id === job.id)) speakerTurn(job.id)
   turns.forEach((turn, index) => {
     const job = jobs.find(item => item.id === turn.id)
     if (job?.stoppedAt != null) { turn.stopped = true; turn.failed = false; return }

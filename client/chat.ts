@@ -15,6 +15,8 @@ import { isAdmin } from './viewer'
 import { firstName } from './names'
 import { UNKNOWN_PERSON, me, people, seesEveryone, type Me, type Person } from './people'
 import { shownDropName } from '../server/drop-name'
+import { castElement, castSubline } from './group-cast'
+import { headOfChoice, newestAnswer, readGroupChoices, readGroupHead, senderOf, skippedRow, speakerState, writesInGroup, type GroupChoice, type GroupHead } from './group-chat'
 
 const $ = (id: string): HTMLElement => document.getElementById(id) as HTMLElement
 const RUNNING_POLL_MS = 700
@@ -59,6 +61,11 @@ let shownProject: string | null = null
 let feed: BotsFeed | null = null
 let feedSignature = ''
 let botChats: Array<{ id: string; bot: string; owner?: string }> = []
+let chatGroups = new Map<string, string>()
+let groupChoices: GroupChoice[] = []
+let threadGroup: GroupHead | null = null
+let openGroup: string | null = null
+let chipSignature = ''
 let refusedChat: string | null = null
 let refusedDraft: { text: string; images: string[] } | null = null
 let headSignature = ''
@@ -81,6 +88,11 @@ const noticeButton = $('chat-notice-new')
 const NOTICE_BUTTON = noticeButton.innerHTML
 const phone = matchMedia(PHONE_QUERY)
 
+const choiceHead = (id: string | undefined): GroupHead | null => {
+  const choice = groupChoices.find(entry => entry.id === id)
+  return choice === undefined ? null : headOfChoice(choice)
+}
+const shownGroup = (): GroupHead | null => root !== null ? threadGroup ?? choiceHead(chatGroups.get(root)) : choiceHead(openGroup ?? undefined)
 const shownBot = (): ChatBot | null => {
   const bot = rootBot === undefined ? historyBot : rootBot
   return root === null || bot === undefined ? null : chatBot(feed, bot, refusedChat === root)
@@ -88,11 +100,16 @@ const shownBot = (): ChatBot | null => {
 const askThread = (): { by: { id: string; name: string }; in: { id: string; title: string } } | null => (askedBy === null || askedIn === null ? null : { by: askedBy, in: askedIn })
 const chatOwner = (): string | null => rootOwner ?? botChats.find(chat => chat.id === root)?.owner ?? null
 const othersChat = (): Person | null => {
+  if (shownGroup() !== null) return null
   const owner = chatOwner()
   if (root === null || owner === null || !seesEveryone(viewer) || owner === viewer.userId) return null
   return names.get(owner) ?? { ...UNKNOWN_PERSON, id: owner }
 }
-const readOnly = (): boolean => (shownBot()?.unavailable ?? null) !== null || askThread() !== null || othersChat() !== null
+const readOnly = (): boolean => {
+  const group = shownGroup()
+  if (group !== null) return !writesInGroup(group, viewer)
+  return (shownBot()?.unavailable ?? null) !== null || askThread() !== null || othersChat() !== null
+}
 
 function setSpirit(host: HTMLElement, look: BotLook, size: number, state: string, track = false): void {
   const spirit = host.querySelector('shiki-spirit') ?? host.appendChild(document.createElement('shiki-spirit'))
@@ -122,6 +139,73 @@ function paintOthersNotice(owner: Person): void {
   $('chat-notice-spirit').replaceChildren(tile)
 }
 
+function paintGroupNotice(group: GroupHead): void {
+  const writes = writesInGroup(group, viewer)
+  composer.hidden = !writes
+  $('chat-ended').hidden = !group.removed
+  notice.hidden = writes || group.removed
+  if (writes || group.removed) return
+  if (noticeTitle !== null) noticeTitle.textContent = group.name
+  if (noticeText !== null) noticeText.textContent = 'Only people in this group can write here.'
+  noticeButton.hidden = true
+  $('chat-notice-spirit').replaceChildren(Object.assign(document.createElement('span'), { className: 'chat-notice-tile', innerHTML: '<svg aria-hidden="true"><use href="#eye-icon"/></svg>' }))
+}
+
+function groupChip(group: GroupHead): { name: string; look: BotLook; power: string | null; asleep: boolean } {
+  const answering = shownTurns.find(turn => turn.running)?.speaker
+  const id = answering ?? newestAnswer(shownTurns)?.speaker ?? group.bots[0]?.id
+  const bot = group.bots.find(entry => entry.id === id) ?? group.bots[0]
+  return { name: group.name, look: bot?.look ?? { kind: 'mochi', palette: 'lilac' }, power: chatBot(feed, bot?.id)?.power ?? null, asleep: group.removed }
+}
+
+function announceChip(): void {
+  const group = shownGroup()
+  const detail = group === null ? null : groupChip(group)
+  const signature = JSON.stringify(detail)
+  if (signature === chipSignature) return
+  chipSignature = signature
+  dispatchEvent(new CustomEvent('quiet:chat-group', { detail }))
+}
+
+function clearGroupHead(): void {
+  if (!head.hasAttribute('data-group')) return
+  head.removeAttribute('data-group')
+  $('chat-cast').hidden = true
+  $('chat-cast').replaceChildren()
+  $('chat-ended').hidden = true
+  delete document.body.dataset.chatGroup
+  headSignature = ''
+}
+
+function paintGroupHead(group: GroupHead): void {
+  const answering = shownTurns.find(turn => turn.running)?.speaker ?? null
+  const newest = newestAnswer(shownTurns)
+  const choice = groupChoices.find(entry => entry.id === group.id)
+  const canAdd = !group.removed && choice?.canEdit === true && choice.addable.length > 0
+  const now = Date.now()
+  const signature = JSON.stringify(['group', group, answering, newest?.speaker, newest?.ended, Math.floor(now / 60_000), canAdd, phone.matches, viewer])
+  if (signature === headSignature) return
+  headSignature = signature
+  head.hidden = false
+  head.setAttribute('data-group', '')
+  document.body.dataset.chatGroup = group.id
+  head.style.setProperty('--tone', 'var(--tone-lilac)')
+  $('chat-head-tile').replaceChildren()
+  $('chat-head-name').textContent = group.name
+  const line = $('chat-head-status')
+  line.textContent = castSubline(group.bots.length, group.people.map(person => person.id), viewer.userId, Object.fromEntries(group.people.map(person => [person.id, person.name])), !viewer.teamMode)
+  line.dataset.tone = 'group'
+  $('chat-head-about').replaceChildren()
+  const cast = castElement({ bots: group.bots, answering, lastSpeaker: newest?.speaker ?? null, lastAnsweredAt: newest?.ended ?? null, now, phone: phone.matches, canAdd })
+  cast.querySelector('.cast-add')?.addEventListener('click', () => dispatchEvent(new CustomEvent('quiet:group-add-bot', { detail: group.id })))
+  $('chat-cast').replaceChildren(cast)
+  $('chat-cast').hidden = false
+  const button = $('chat-chats')
+  button.hidden = group.chats === 0
+  button.innerHTML = `<svg aria-hidden="true"><use href="#history-icon"/></svg>${group.chats} chat${group.chats === 1 ? '' : 's'}<svg class="caret-sm" aria-hidden="true"><use href="#chevron-icon"/></svg>`
+  paintGroupNotice(group)
+}
+
 function paintNotice(bot: ChatBot | null): void {
   const asked = bot === null ? null : askThread()
   const others = asked === null ? othersChat() : null
@@ -139,6 +223,14 @@ function paintNotice(bot: ChatBot | null): void {
 }
 
 function paintHead(): void {
+  const group = shownGroup()
+  if (group !== null) paintGroupHead(group)
+  else paintBotHead()
+  announceChip()
+}
+
+function paintBotHead(): void {
+  clearGroupHead()
   const bot = shownBot()
   const live = shownTurns.some(turn => turn.running)
   const heading = headStatus(shownTurns, Date.now(), askingName([...shownTurns].reverse().find(turn => turn.running)), asks.some(ask => ask.status === 'running' && ask.permissions.some(permission => permission.state === 'pending') && shownTurns.some(turn => turn.running && turn.id === ask.askedIn)))
@@ -183,7 +275,10 @@ function takeFeed(payload: unknown): void {
 }
 
 function takeHistory(items: unknown): void {
-  botChats = readArray(items).flatMap(item => item.kind === 'chat' && typeof item.id === 'string' && typeof item.bot === 'string' ? [{ id: item.id, bot: item.bot, ...(typeof item.owner === 'string' ? { owner: item.owner } : {}) }] : [])
+  const chats = readArray(items).filter(item => item.kind === 'chat' && typeof item.id === 'string')
+  const groupOf = (item: Record<string, unknown>): string | undefined => typeof (item.group as Record<string, unknown> | undefined)?.id === 'string' ? (item.group as { id: string }).id : undefined
+  chatGroups = new Map(chats.flatMap(item => groupOf(item) === undefined ? [] : [[item.id as string, groupOf(item)!] as const]))
+  botChats = chats.flatMap(item => typeof item.bot === 'string' && groupOf(item) === undefined ? [{ id: item.id as string, bot: item.bot, ...(typeof item.owner === 'string' ? { owner: item.owner } : {}) }] : [])
   paintHead()
 }
 
@@ -217,9 +312,10 @@ function show(screen: 'welcome' | 'conversation' | 'history'): void {
   dispatchEvent(new CustomEvent('quiet:show', { detail: screen }))
 }
 
-function setUrl(chat: string | null): void {
+function setUrl(chat: string | null, group: string | null = null): void {
   const url = new URL(location.href)
   if (chat) url.searchParams.set('chat', chat); else url.searchParams.delete('chat')
+  if (group) url.searchParams.set('group', group); else url.searchParams.delete('group')
   url.hash = ''
   history.replaceState(null, '', url)
 }
@@ -416,7 +512,7 @@ function userActions(turn: Turn): HTMLElement {
   if (pendingFrom?.turnId === turn.id && pendingFrom.mode === 'after') branch.classList.add('hot')
   const edit = userActionButton('pencil-icon', 'Edit message', () => startEdit(turn))
   if (pendingFrom?.turnId === turn.id && pendingFrom.mode === 'replace') edit.classList.add('hot')
-  actions.append(time, ...(readOnly() ? [copy] : [edit, copy, branch]))
+  actions.append(time, ...(readOnly() || shownGroup() !== null ? [copy] : [edit, copy, branch]))
   return actions
 }
 
@@ -523,6 +619,8 @@ function userRow(turn: Turn): HTMLElement {
   const group = threadVersions[turn.id]
   if (group !== undefined) stack.append(versionSwitch(turn, group))
   if (turn.source === 'user' && document.body.dataset.chatEngine !== 'codex') stack.append(userActions(turn))
+  const sender = senderOf(turn, shownGroup(), viewer.userId)
+  if (sender !== null) row.append(Object.assign(document.createElement('span'), { className: 'chat-sender', textContent: sender }))
   row.append(stack)
   return row
 }
@@ -969,6 +1067,15 @@ function spiritState(turn: Turn, bot: ChatBot): string {
 }
 
 function paintAvatar(row: HTMLElement, turn: Turn): void {
+  const speaker = shownGroup()?.bots.find(entry => entry.id === turn.speaker)
+  if (speaker !== undefined) {
+    const avatar = row.querySelector<HTMLElement>('.avatar')!
+    row.querySelector('.msg-meta strong')!.textContent = speaker.name
+    avatar.replaceChildren()
+    avatar.style.setProperty('--tone', `var(--tone-${speaker.look.palette})`)
+    setSpirit(avatar, speaker.look, phone.matches ? 27 : 32, speakerState(turn, speaker, newestAnswer(shownTurns)))
+    return
+  }
   const bot = shownBot()
   if (bot === null) return
   const avatar = row.querySelector<HTMLElement>('.avatar')!
@@ -1048,7 +1155,7 @@ function assistantRow(turn: Turn, rows: TeamRow[], project: string | null): HTML
   const card = document.createElement('div'); card.className = 'tool-card'
   body.append(card)
   paintTools(body, turn)
-  const md = document.createElement('div'); md.className = 'md'; md.append(renderMarkdown(turn.text, turn.running ? {} : { htmlPreview: turn.web ? 'auto' : 'click' })); body.append(md)
+  const md = document.createElement('div'); md.className = 'md'; md.append(renderMarkdown(turn.text, turn.running ? {} : { htmlPreview: turn.web ? 'auto' : 'click', strict: turn.strict === true })); body.append(md)
   for (const group of turnAsks(turn)) body.append(askCard(group, askCardBot(feed, group.bot), askActions))
   for (const permission of turn.permissions) {
     if (permission.state === 'pending') body.append(permissionCard(turn.id, permission, rootCwd))
@@ -1076,17 +1183,23 @@ function paint(turns: Turn[], project: string | null): void {
   shownTurns = turns
   shownProject = project
   settleAnswered(turns)
-  const botKey = JSON.stringify([shownBot(), phone.matches, othersChat()?.name ?? null])
+  const group = shownGroup()
+  const botKey = JSON.stringify([shownBot(), phone.matches, othersChat()?.name ?? null, group?.bots ?? null, newestAnswer(turns)?.id ?? null])
   for (const turn of turns) {
     const rows = teamRows(agents, turn.id)
     if (turn.branchFrom !== null) ordered.push(existing.get(`${turn.id}:branch`) ?? branchDivider(turn))
-    const vsig = JSON.stringify([threadVersions[turn.id] ?? null, readOnly(), askedBy, askedBy === null ? null : askCardBot(feed, askedBy.id), phone.matches])
+    if ((turn.skipped?.length ?? 0) > 0) {
+      const skips = existing.get(`${turn.id}:skipped`) ?? skippedRow(turn, group?.bots ?? [])
+      Object.assign(skips.dataset, { turn: turn.id, part: 'skipped' })
+      ordered.push(skips)
+    }
+    const vsig = JSON.stringify([threadVersions[turn.id] ?? null, readOnly(), askedBy, askedBy === null ? null : askCardBot(feed, askedBy.id), phone.matches, group === null ? null : [group.id, senderOf(turn, group, viewer.userId)]])
     const kept = existing.get(`${turn.id}:prompt`)
     const prompt = kept !== undefined && kept.dataset.vsig === vsig ? kept : (turn.source === 'agent' ? agentRow(turn) : askedBy !== null ? askerRow(turn, askCardBot(feed, askedBy.id), askActions.spirit) : userRow(turn))
     prompt.dataset.turn = turn.id
     prompt.dataset.part = 'prompt'
     prompt.dataset.vsig = vsig
-    ordered.push(prompt)
+    if (turn.promptless !== true) ordered.push(prompt)
     const sig = signature(turn, rows, botKey)
     let reply = existing.get(`${turn.id}:reply`)
     if (!reply || reply.dataset.sig !== sig) {
@@ -1174,7 +1287,8 @@ async function refresh(): Promise<void> {
   asks = readArray(thread.data.asks) as unknown as AskTurnView[]
   askedBy = (thread.data.askedBy ?? null) as typeof askedBy
   askedIn = (thread.data.askedIn ?? null) as typeof askedIn
-  paint(turnsFrom(readArray(thread.data.messages) as unknown as ThreadMessage[], turnsJobs), project)
+  threadGroup = readGroupHead(thread.data.group)
+  paint(turnsFrom(readArray(thread.data.messages) as unknown as ThreadMessage[], turnsJobs, threadGroup?.speakers ?? {}), project)
   paintHead()
   const nowRunning = thread.data.running === true
   setRunning(nowRunning)
@@ -1318,7 +1432,7 @@ async function createChat(start: ChatStart): Promise<void> {
   showChatBot(start.bot ?? SHIKIDAN_BOT_ID)
   setUrl(root)
   dispatchEvent(new CustomEvent('quiet:chat-agents', { detail: root }))
-  dispatchEvent(new CustomEvent('quiet:chat-open', { detail: root }))
+  announceOpen(root)
   await refresh()
 }
 
@@ -1398,7 +1512,7 @@ async function sendMessage(prompt: string, images: string[] = []): Promise<void>
   if (!root) {
     const draft = pendingRow(prompt, images)
     messages.replaceChildren(draft); setRunning(true); toBottom()
-    await startChat(prompt, images)
+    await (openGroup === null ? startChat(prompt, images) : startGroupChat(prompt))
     if (root) { awaitTurn(draft, root); return }
     setRunning(false)
     messages.replaceChildren(...messages.querySelectorAll('.chat-error'))
@@ -1517,6 +1631,8 @@ async function pollJobs(): Promise<void> {
 export function openChat(id: string): void {
   clearEasterEgg()
   root = id
+  openGroup = null
+  threadGroup = null
   rootBot = undefined
   rootOwner = undefined
   historyBot = botChats.find(chat => chat.id === id)?.bot
@@ -1543,9 +1659,40 @@ export function openChat(id: string): void {
   document.body.dataset.chat = id
   show('conversation')
   dispatchEvent(new CustomEvent('quiet:chat-agents', { detail: id }))
-  dispatchEvent(new CustomEvent('quiet:chat-open', { detail: id }))
+  announceOpen(id)
   void loadCommands()
   void refresh()
+}
+
+function announceOpen(id: string): void {
+  dispatchEvent(new CustomEvent('quiet:chat-open', { detail: id }))
+  chipSignature = ''
+  announceChip()
+}
+
+function openGroupChat(id: string): void {
+  dispatchEvent(new Event('quiet:new-chat'))
+  openGroup = id
+  setUrl(null, id)
+  show('conversation')
+  dispatchEvent(new CustomEvent('quiet:group-open', { detail: id }))
+  chipSignature = ''
+  paintHead()
+  message.focus()
+}
+
+async function startGroupChat(prompt: string): Promise<void> {
+  const group = openGroup!
+  const result = await postJson(`/api/groups/${encodeURIComponent(group)}/chats`, { message: prompt })
+  if (!result.ok) { chatError(errorText(result)); return }
+  openGroup = null
+  root = String(result.data.chat)
+  chatGroups.set(root, group)
+  document.body.dataset.chat = root
+  setUrl(root)
+  dispatchEvent(new CustomEvent('quiet:chat-agents', { detail: root }))
+  announceOpen(root)
+  await refresh()
 }
 
 $('composer-banner-cancel').onclick = () => {
@@ -1558,7 +1705,7 @@ composer.onsubmit = (event) => {
   event.preventDefault()
   const prompt = message.value.trim()
   if (!prompt || (running && !root) || readOnly()) return
-  if (!root) {
+  if (!root && openGroup === null) {
     const ask = askBot()
     if (ask.bot === null) {
       if (ask.pending) sendWhenBotsLoad = true
@@ -1873,8 +2020,13 @@ message.addEventListener('keydown', event => {
 })
 
 addEventListener('quiet:chat-agents', (event) => outcomes.setSource(`chat=${encodeURIComponent((event as CustomEvent<string>).detail)}`))
-addEventListener('quiet:new-chat', () => { clearEasterEgg(); stopLoader(); outcomes.setSource(null); liveShown.clear(); liveRendered = new WeakMap(); root = null; rootBot = undefined; rootOwner = undefined; refusedChat = null; refusedDraft = null; closeDetail(false); paintHead(); agents = []; shownTurns = []; asks = []; askedBy = null; askedIn = null; threadVersions = {}; branchPoints = []; pendingFrom = null; paintComposerBanner(); closeLiveText(); messages.replaceChildren(); paintQueue([]); setRunning(false); stopPolling(); setUrl(null); delete document.body.dataset.chat; delete document.body.dataset.chatEngine; delete document.body.dataset.chatBot; dispatchEvent(new CustomEvent('quiet:activity-scope', { detail: null })) })
+addEventListener('quiet:new-chat', () => { clearEasterEgg(); stopLoader(); outcomes.setSource(null); liveShown.clear(); liveRendered = new WeakMap(); root = null; openGroup = null; threadGroup = null; rootBot = undefined; rootOwner = undefined; refusedChat = null; refusedDraft = null; closeDetail(false); paintHead(); agents = []; shownTurns = []; asks = []; askedBy = null; askedIn = null; threadVersions = {}; branchPoints = []; pendingFrom = null; paintComposerBanner(); closeLiveText(); messages.replaceChildren(); paintQueue([]); setRunning(false); stopPolling(); setUrl(null); delete document.body.dataset.chat; delete document.body.dataset.chatEngine; delete document.body.dataset.chatBot; dispatchEvent(new CustomEvent('quiet:activity-scope', { detail: null })) })
 addEventListener('quiet:open-chat', (event) => openChat((event as CustomEvent<string>).detail))
+addEventListener('quiet:open-group', (event) => openGroupChat((event as CustomEvent<string>).detail))
+addEventListener('quiet:groups', (event) => {
+  groupChoices = readGroupChoices((event as CustomEvent<unknown>).detail)
+  paintHead()
+})
 addEventListener('quiet:bots', (event) => {
   takeFeed((event as CustomEvent<unknown>).detail)
   if (!sendWhenBotsLoad) return
@@ -1941,5 +2093,6 @@ void getJson('/api/providers').then(result => {
 })
 addEventListener('quiet:screen', (event) => { if ((event as CustomEvent<string>).detail === 'history') void pollJobs() })
 void pollJobs()
-const initial = new URLSearchParams(location.search).get('chat')
-if (initial) openChat(initial)
+const initial = new URLSearchParams(location.search)
+if (initial.get('chat')) openChat(initial.get('chat')!)
+else if (initial.get('group')) openGroupChat(initial.get('group')!)

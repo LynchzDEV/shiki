@@ -45,11 +45,15 @@ function wrapCodeCard(pre: HTMLElement, lang: string | undefined): HTMLElement {
   return card
 }
 
+export const STRICT_PREVIEW_CSP = "default-src 'none'; style-src 'unsafe-inline'; img-src data: blob:"
+const STRICT_PREVIEW_META = `<meta http-equiv="Content-Security-Policy" content="${STRICT_PREVIEW_CSP}">`
+
 type HtmlPreview = 'auto' | 'click'
 
-function wrapHtmlPreview(pre: HTMLElement, mode: HtmlPreview): void {
+function wrapHtmlPreview(pre: HTMLElement, mode: HtmlPreview, strict: boolean): void {
   const card = wrapCodeCard(pre, 'html')
   card.querySelector('.code-lang')!.textContent = 'HTML'
+  if (strict) return addPreview(card, pre, true)
   if (mode === 'auto') return addPreview(card, pre)
   const run = document.createElement('button')
   run.type = 'button'
@@ -59,15 +63,15 @@ function wrapHtmlPreview(pre: HTMLElement, mode: HtmlPreview): void {
   card.querySelector('.copy-button')!.before(run)
 }
 
-function addPreview(card: HTMLElement, pre: HTMLElement): void {
+function addPreview(card: HTMLElement, pre: HTMLElement, strict = false): void {
   const frame = document.createElement('div')
   frame.className = 'html-frame'
   const page = document.createElement('iframe')
-  page.setAttribute('sandbox', 'allow-scripts')
+  page.setAttribute('sandbox', strict ? '' : 'allow-scripts')
   page.setAttribute('referrerpolicy', 'no-referrer')
   page.setAttribute('loading', 'lazy')
   page.title = 'HTML preview'
-  page.srcdoc = `<!doctype html>${HTML_PREVIEW_CSP}${pre.querySelector('code')?.textContent ?? ''}`
+  page.srcdoc = `<!doctype html>${strict ? STRICT_PREVIEW_META : HTML_PREVIEW_CSP}${pre.querySelector('code')?.textContent ?? ''}`
   frame.append(page)
   const toggle = document.createElement('button')
   toggle.type = 'button'
@@ -82,10 +86,10 @@ function addPreview(card: HTMLElement, pre: HTMLElement): void {
   card.classList.add('html-card')
   card.querySelector('.copy-button')!.before(toggle)
   pre.before(frame)
-  show(false)
+  show(strict)
 }
 
-export function renderMarkdown(source: string, options: { htmlPreview?: HtmlPreview } = {}): DocumentFragment {
+export function renderMarkdown(source: string, options: { htmlPreview?: HtmlPreview; strict?: boolean } = {}): DocumentFragment {
   const html = marked.parse(source, { gfm: true, async: false })
   const fragment = DOMPurify.sanitize(html, {
     RETURN_DOM_FRAGMENT: true,
@@ -97,7 +101,7 @@ export function renderMarkdown(source: string, options: { htmlPreview?: HtmlPrev
   for (const pre of fragment.querySelectorAll<HTMLElement>('pre')) {
     const lang = /language-([\w+-]+)/.exec(pre.querySelector('code')?.className ?? '')?.[1]
     if (lang) pre.dataset.lang = lang
-    if (options.htmlPreview !== undefined && lang === 'html') wrapHtmlPreview(pre, options.htmlPreview)
+    if (options.htmlPreview !== undefined && lang === 'html') wrapHtmlPreview(pre, options.htmlPreview, options.strict === true)
     else wrapCodeCard(pre, lang)
   }
   for (const link of fragment.querySelectorAll('a')) {

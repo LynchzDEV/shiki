@@ -51,6 +51,48 @@ describe('turnsFrom', () => {
   })
 })
 
+describe('turnsFrom in a group thread', () => {
+  const speakers = { g1: 'm', g2: 'b', g3: 's', g4: 'm' }
+  const groupThread = [
+    { role: 'user', kind: 'prompt', jobId: 'g1', ts: 1000, text: '@Market research hi', by: 'u-5', web: false },
+    { role: 'assistant', kind: 'text', jobId: 'g1', text: 'Two of three charge.', strictPreview: true },
+    { role: 'assistant', kind: 'text', jobId: 'g2', text: 'Grilled.', strictPreview: true },
+    { role: 'system', kind: 'skipped', jobId: 'g3', bots: ['b'] },
+    { role: 'user', kind: 'prompt', jobId: 'g3', ts: 4000, text: 'and you?', by: 'u-2', web: false },
+    { role: 'assistant', kind: 'text', jobId: 'g3', text: 'Me too.', strictPreview: true },
+  ]
+  const groupJobs = [
+    { id: 'g1', status: 'done', startedAt: 1000, endedAt: 2000 },
+    { id: 'g2', status: 'done', startedAt: 2100, endedAt: 3000 },
+    { id: 'g3', status: 'done', startedAt: 4000, endedAt: 5000 },
+    { id: 'g4', status: 'running', startedAt: 6000, endedAt: null },
+  ]
+  const turns = turnsFrom(groupThread as never, groupJobs as never, speakers)
+
+  test('a later speaker’s turn opens without a prompt, and a running speaker with no output yet still shows', () => {
+    expect(turns.map(turn => [turn.id, turn.speaker, turn.promptless === true, turn.text, turn.running])).toEqual([
+      ['g1', 'm', false, 'Two of three charge.', false],
+      ['g2', 'b', true, 'Grilled.', false],
+      ['g3', 's', false, 'Me too.', false],
+      ['g4', 'm', true, '', true],
+    ])
+    expect(turns[1]!.started).toBe(2100)
+  })
+
+  test('the sender, the skipped bots and the strict preview ride on the turn', () => {
+    expect(turns.map(turn => [turn.by ?? null, turn.skipped ?? [], turn.strict === true])).toEqual([['u-5', [], true], [null, [], true], ['u-2', ['b'], true], [null, [], false]])
+  })
+
+  test('a speaker turn with only a skipped line still opens', () => {
+    const only = turnsFrom([{ role: 'system', kind: 'skipped', jobId: 'g2', bots: ['s'] }] as never, [{ id: 'g2', status: 'running', startedAt: 9, endedAt: null }] as never, { g2: 'b' })
+    expect(only.map(turn => [turn.id, turn.skipped, turn.promptless === true, turn.running])).toEqual([['g2', ['s'], true, true]])
+  })
+
+  test('a one-bot thread drops stray messages from other jobs as before', () => {
+    expect(turnsFrom(groupThread.slice(0, 3) as never, groupJobs as never).map(turn => [turn.id, turn.text, turn.speaker])).toEqual([['g1', 'Two of three charge.', undefined]])
+  })
+})
+
 describe('turn steps and running label', () => {
   test('stepText names the action for known tools and falls back to the tool title', () => {
     expect(stepText('Read', 'client/chat.ts')).toBe('Reading client/chat.ts')

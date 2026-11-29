@@ -75,10 +75,14 @@ addEventListener('quiet:message-restore', (event) => {
   message.dispatchEvent(new Event('input', { bubbles: true }))
 })
 
+const GROUP_NO_FILES = 'Group chats can’t take images yet.'
+const inGroup = (): boolean => document.body.dataset.chatGroup !== undefined
+
 message.addEventListener('paste', (event) => {
   const files = Array.from(event.clipboardData?.files ?? [])
   if (files.length === 0) return
   event.preventDefault()
+  if (inGroup()) { toast(GROUP_NO_FILES); return }
   void attach(files, [])
 })
 const attachInput = $('attach-input') as HTMLInputElement
@@ -89,7 +93,7 @@ attachInput.addEventListener('change', () => {
   void attach(files, [])
 })
 composer.addEventListener('dragover', (event) => {
-  if (!hasFiles(event.dataTransfer)) return
+  if (!hasFiles(event.dataTransfer) || inGroup()) return
   event.preventDefault()
   composer.dataset.drop = 'true'
 })
@@ -97,6 +101,7 @@ composer.addEventListener('dragleave', (event) => { if (!composer.contains(event
 composer.addEventListener('drop', (event) => {
   if (!hasFiles(event.dataTransfer)) return
   event.preventDefault()
+  if (inGroup()) { toast(GROUP_NO_FILES); return }
   delete composer.dataset.drop
   void attach(Array.from(event.dataTransfer?.files ?? []), pathsFromUriList(event.dataTransfer?.getData('text/uri-list') ?? ''))
 })

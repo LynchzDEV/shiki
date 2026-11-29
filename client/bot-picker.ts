@@ -134,6 +134,7 @@ export function initBotPicker(): void {
   let held: string | null = null
   let inChat = false
   let chatBot: string | null = null
+  let chatGroup: Extract<Chip, { kind: 'locked' }> | null = null
   let forBot = false
   let names = new Map<string, string>()
 
@@ -152,6 +153,7 @@ export function initBotPicker(): void {
       if (bot) return { kind: 'bot', bot }
       return feed === null && !failed ? { kind: 'pending' } : { kind: 'pick' }
     }
+    if (chatGroup !== null) return chatGroup
     if (chatBot === null || feed === null) return { kind: 'pending' }
     const bot = feed.bots.find(entry => entry.id === chatBot)
     if (bot?.usable) return { kind: 'locked', name: bot.name, look: bot.look, power: bot.power, asleep: false }
@@ -403,6 +405,7 @@ export function initBotPicker(): void {
   addEventListener('quiet:new-chat', () => {
     inChat = false
     chatBot = null
+    chatGroup = null
     forBot = false
     close(false)
     if (feed !== null) picked = defaultPick()
@@ -421,8 +424,21 @@ export function initBotPicker(): void {
   addEventListener('quiet:chat-open', () => {
     inChat = true
     chatBot = document.body.dataset.chatBot ?? null
+    chatGroup = null
     close(false)
     paintChip()
+  })
+  addEventListener('quiet:group-open', () => {
+    inChat = true
+    chatBot = null
+    chatGroup = null
+    close(false)
+    paintChip()
+  })
+  addEventListener('quiet:chat-group', (event) => {
+    const detail = (event as CustomEvent<{ name: string; look: BotLook; power: string | null; asleep: boolean } | null>).detail
+    chatGroup = detail === null ? null : { kind: 'locked', name: detail.name, look: detail.asleep ? { ...detail.look, palette: 'paper' } : detail.look, power: detail.power === 'talk' || detail.power === 'read' || detail.power === 'full' ? detail.power : null, asleep: detail.asleep }
+    if (inChat) paintChip()
   })
   addEventListener('quiet:chat-bot', (event) => {
     chatBot = (event as CustomEvent<string>).detail

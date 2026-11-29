@@ -167,7 +167,7 @@ ${SYMBOLS}
     <header id="chat-head" class="chat-head" hidden>
       <button type="button" class="round chat-head-nav" data-sidebar-toggle aria-controls="sidebar" aria-expanded="false" aria-label="Sessions" title="Sessions"><svg><use href="#sidebar-icon"/></svg><span class="count" data-waiting-count hidden></span></button>
       <span class="chat-head-tile" id="chat-head-tile"></span>
-      <span class="chat-head-text"><span class="chat-head-l1"><strong id="chat-head-name"></strong><span id="chat-head-status"></span></span><span class="chat-head-l2" id="chat-head-about"></span></span>
+      <span class="chat-head-text"><span class="chat-head-l1"><strong id="chat-head-name"></strong><span id="chat-head-status"></span></span><span class="chat-head-l2" id="chat-head-about"></span><span class="chat-cast" id="chat-cast" hidden></span></span>
       <span class="chat-chats"><button type="button" class="chat-chats-button" id="chat-chats" aria-haspopup="menu" aria-expanded="false" hidden></button></span>
       <button type="button" class="round chat-head-more" data-screen-actions aria-label="More" aria-haspopup="menu" aria-expanded="false" title="More"><svg><use href="#more-icon"/></svg></button>
     </header>
@@ -246,6 +246,7 @@ ${SYMBOLS}
         <button type="submit" class="round send" aria-label="Send message" title="Send message"><svg><use href="#arrow-icon"/></svg></button></span>
       </form>
       <div class="chat-notice" id="chat-notice" role="status" hidden><span class="chat-notice-spirit" id="chat-notice-spirit"></span><span class="chat-notice-text"><strong>This bot is no longer available</strong><span>Its preset was removed or is no longer shared with your role. You can read this chat but not continue it.</span></span><button type="button" class="chat-notice-new" id="chat-notice-new"><svg><use href="#plus-icon"/></svg>New chat</button></div>
+      <p class="chat-ended" id="chat-ended" role="status" hidden>This group was deleted.</p>
     </div>
     </div>
 
