@@ -247,6 +247,19 @@ describe('chats belong to a person', () => {
     expect(await readdir(folder)).not.toContain('oldest.bin')
   })
 
+  test("a Dev's terminal drops go to their own folder and count toward the same 500 MB", async () => {
+    const team = await teamApp()
+    await team.call('PUT', '/api/policy', { bearer: team.bearer, body: { role: 'dev', tool: 'terminal', access: 'allowed' } })
+    const ravi = await team.signIn('ravi@kumo.co', 'long-password-3')
+    const folder = join(team.dir, 'drops', 'u-3')
+    await oldDrop(folder, 'chat-old.bin', 499 * MB + MB / 2, 2)
+    const saved = await team.call('POST', '/api/terminals/drops', { cookie: ravi, body: pdfOf(MB) })
+    expect(saved.status).toBe(200)
+    expect(((await saved.json()) as { path: string }).path).toBe(join(folder, 'big.pdf'))
+    expect(await readdir(folder)).toEqual(['big.pdf'])
+    expect((await team.call('POST', '/api/terminals/drops', { cookie: ravi, body: pdfOf(26 * MB) })).status).toBe(200)
+  })
+
   test('a chat image whose drop was deleted answers 404', async () => {
     const team = await teamApp()
     const cookie = await mai(team)

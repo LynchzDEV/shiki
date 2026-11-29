@@ -1,3 +1,4 @@
+import { join } from 'node:path'
 import { Elysia } from 'elysia'
 import { parseTranscript, readTranscriptTail, statTranscript, type TranscriptMessage } from '../session-transcript'
 import { TERMINALS_PEOPLE_ONLY, sentTurnToken } from '../turn-tokens'
@@ -6,15 +7,16 @@ const transcriptCache = new Map<string, { key: string; messages: TranscriptMessa
 
 import type { GuardContext } from '../auth'
 import { gate, gateSocket, principalOf } from '../gate'
-import { firstAdminNow, isMember, ownerOf } from '../ownership'
+import { firstAdminNow, isMember, ownerOf, recentsKey } from '../ownership'
 import { onSessionClosed, onTerminalRevoked, onUserClosed } from '../live-connections'
 import { sameOrigin } from '../local-access'
-import { checkDropSize, findOriginalFile, returnedOriginals, saveDroppedCopy } from '../drops'
+import { checkDropSize, findOriginalFile, returnedOriginals, saveDroppedCopy, saveMemberDrop } from '../drops'
 import { MAX_MODEL_LENGTH } from '../engines'
 import type { Role } from '../bots'
 import { mayOpenTerminal, readPolicy } from '../tool-policy'
 import { MAX_TITLE_LENGTH, normalizeTitle, type TerminalRegistry } from '../terminals'
 import { listSessions } from '../transcripts'
+import { configDir } from '../secrets'
 import { validateWorkspaceCwd } from '../workspace'
 
 export const CLOSE_TERMINAL_NOT_FOUND = 4404
@@ -137,7 +139,7 @@ function terminalApi(registry: TerminalRegistry, helpers: TerminalHelpers) {
       }
       return result.terminal
     })
-    .post('/api/terminals/drops', async ({ body, set }) => {
+    .post('/api/terminals/drops', async ({ body, request, set }) => {
       const payload = body as Record<string, unknown> | null
       const file = payload?.file instanceof File ? payload.file : null
       if (file === null) {
@@ -155,7 +157,9 @@ function terminalApi(registry: TerminalRegistry, helpers: TerminalHelpers) {
         returnedOriginals.add(found)
         return { path: found, original: true }
       }
-      return { path: await save(file.name, await file.arrayBuffer()), original: false }
+      const principal = principalOf(request)
+      if (!isMember(principal)) return { path: await save(file.name, await file.arrayBuffer()), original: false }
+      return { path: await saveMemberDrop(file.name, new Uint8Array(await file.arrayBuffer()), join(configDir(), 'drops', recentsKey(principal.userId, firstAdminNow()))), original: false }
     })
     .get('/api/terminals/sessions', async ({ query, set }) => {
       const cwd = typeof query.cwd === 'string' ? query.cwd : ''

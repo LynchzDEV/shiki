@@ -507,7 +507,8 @@ ring buffer replays on reattach) until the server exits or `DELETE /api/terminal
 `WS /ws/terminal/:id` bridges pty ↔ xterm.js: binary/UTF-8 data frames, `{type:'resize',cols,rows}`
 control frames. Dropping a file onto a pane (`POST /api/terminals/drops`, `server/drops.ts`) resolves
 to the original path via a Spotlight match (name+size+mtime), or saves a copy under
-`~/.config/shikidan/drops/`, so the pty gets a shell-quoted real path. `GET
+`~/.config/shikidan/drops/` (a Dev's copy goes to their `drops/<person>/` and counts toward their
+500 MB, see **Chat drops**), so the pty gets a shell-quoted real path. `GET
 /api/terminals/sessions?cwd=` lists resumable Claude sessions found
 under `~/.claude/projects/<slug>/`. `GET /api/terminals/:id/thread` renders a running terminal's own
 transcript file (Claude JSONL or Codex rollout, `server/session-transcript.ts`) the same shape as a
@@ -722,7 +723,8 @@ exactly one match; members never get a path outside their folder. Limits:
 - Admins: 100 MB a file, no total.
 - Members: 25 MB a file (`413 That file is over 25 MB.`) and 500 MB in their folder. An upload that
   would pass 500 MB first deletes the person's oldest drops, by modified time, until it fits; the check,
-  the deletions and the write run one at a time per person.
+  the deletions and the write run one at a time per person. A Dev's terminal drops keep their 100 MB a
+  file, land in the same folder and count toward the same 500 MB.
 
 A chat turn's guard lets the chat owner's read tools into `drops/<owner>/` and nowhere else in `drops/`.
 A turn image whose file was deleted answers `404` on `/api/jobs/:id/images/:n`, and the chat shows the
