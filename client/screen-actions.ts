@@ -37,7 +37,7 @@ const isActionScreen = (screen: string): screen is ActionScreen => screen in SCR
 
 let openAnchor: HTMLElement | null = null
 
-function closeMenu(): void {
+export function closeMenu(): void {
   if (openAnchor === null) return
   const anchor = openAnchor
   const focusWasInMenu = document.activeElement?.closest('.popover.row-menu') != null
@@ -59,7 +59,7 @@ function placeUnder(anchor: HTMLElement): (menu: HTMLElement) => void {
   }
 }
 
-function actionRow(label: string, icon: string, run: () => void): HTMLButtonElement {
+export function actionRow(label: string, icon: string, run: () => void): HTMLButtonElement {
   const button = document.createElement('button')
   button.type = 'button'
   button.className = 'row'
@@ -70,7 +70,7 @@ function actionRow(label: string, icon: string, run: () => void): HTMLButtonElem
   return button
 }
 
-function openMenu(anchor: HTMLElement, rows: HTMLElement[]): void {
+export function openMenu(anchor: HTMLElement, rows: HTMLElement[]): void {
   const menu = document.createElement('div')
   menu.className = 'popover row-menu'
   menu.setAttribute('role', 'menu')

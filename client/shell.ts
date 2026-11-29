@@ -14,6 +14,7 @@ import { initAccountMenu } from './account-menu'
 import { ADMIN_SCREENS, FOR_ADMINS, adminLink, canOpenTerminal, isAdmin } from './viewer'
 import { initUsersScreen } from './users-screen'
 import { initPageViewer } from './page-viewer'
+import { initPagesScreen } from './pages-screen'
 
 initBotPicker()
 initBotsScreen()
@@ -21,9 +22,10 @@ initBotConfig()
 initToolsAccess()
 initUsersScreen()
 initPageViewer()
+initPagesScreen()
 
 const $ = (id: string): HTMLElement => document.getElementById(id) as HTMLElement
-const screens = ['welcome', 'history', 'conversation', 'studio', 'plugin', 'marketplace', 'queue', 'queue-review', 'bots', 'bot-config', 'tools-access', 'users'] as const
+const screens = ['welcome', 'history', 'conversation', 'studio', 'plugin', 'marketplace', 'queue', 'queue-review', 'bots', 'bot-config', 'tools-access', 'users', 'pages'] as const
 const agents = $('agents') as HTMLDialogElement
 const flow = $('flow')
 const message = $('message') as HTMLTextAreaElement
@@ -46,7 +48,7 @@ if (!isAdmin() && adminLink(new URL(location.href), canOpenTerminal())) {
   else addEventListener('load', forAdmins, { once: true })
 }
 
-const STUDIO_LAYOUT = new Set<string>(['plugin', 'marketplace', 'queue', 'queue-review', 'bots', 'bot-config', 'tools-access', 'users'])
+const STUDIO_LAYOUT = new Set<string>(['plugin', 'marketplace', 'queue', 'queue-review', 'bots', 'bot-config', 'tools-access', 'users', 'pages'])
 const layoutOf = (name: (typeof screens)[number]): string => STUDIO_LAYOUT.has(name) ? 'studio' : name
 
 const leavingBotConfig = (retry: () => void): boolean => !$('bot-config').hidden && leaveGuard(retry)
@@ -66,7 +68,7 @@ function showScreen(name: (typeof screens)[number]): void {
   else $('open-bots').removeAttribute('aria-current')
   dispatchEvent(new Event('quiet:design'))
   dispatchEvent(new CustomEvent('quiet:screen', { detail: name }))
-  for (const screen of screens) $(screen).hidden = screen !== name
+  for (const screen of screens) document.getElementById(screen)?.toggleAttribute('hidden', screen !== name)
   ;(document.querySelector('.canvas') as HTMLElement).dataset.screen = layoutOf(name)
   const stage = document.querySelector('.stage') as HTMLElement
   if (changed) stage.scrollTop = name === 'conversation' ? stage.scrollHeight : 0
@@ -123,7 +125,7 @@ addEventListener('quiet:show', (event) => showScreen((event as CustomEvent<(type
 let beforeHistory: { screen: (typeof screens)[number]; live: boolean } | null = null
 let beforeStudio: { screen: (typeof screens)[number]; live: boolean } | null = null
 function currentView(): { screen: (typeof screens)[number]; live: boolean } {
-  return { screen: screens.find(screen => !$(screen).hidden) ?? 'welcome', live: (document.querySelector('.canvas') as HTMLElement).dataset.live === 'true' }
+  return { screen: screens.find(screen => document.getElementById(screen)?.hidden === false) ?? 'welcome', live: (document.querySelector('.canvas') as HTMLElement).dataset.live === 'true' }
 }
 function leaveTo(back: { screen: (typeof screens)[number]; live: boolean }): void {
   showScreen(back.screen)
