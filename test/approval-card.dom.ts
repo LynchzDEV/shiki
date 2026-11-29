@@ -185,9 +185,11 @@ test('a stopped turn’s answer keeps the buttons off and shows the server’s w
 test('someone who isn’t the approver sees the card read-only', () => {
   mount(approvalCard(view({ approver: 'u-9', approverName: 'Ken' }), deps()))
   expect(shownCard().querySelector('.approve-actions')).toBeNull()
+  expect(shownCard().querySelector('.approve-pill')).toBeNull()
   expect(shownCard().querySelector('.approve-note')?.textContent).toBe('Waiting for Ken')
   mount(approvalCard(view(), deps({ readOnlyBy: 'Mai' })))
   expect(shownCard().querySelector('.approve-note')?.textContent).toBe('Waiting for Mai')
+  expect(shownCard().querySelector('.approve-pill')).toBeNull()
 })
 
 test('a test chat card reads Asks first, Edit, Skip and Test chats never post', () => {

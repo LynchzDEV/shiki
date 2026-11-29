@@ -39,11 +39,11 @@ const keyOf = (view: ApprovalView, deps: ApprovalDeps): string => {
 }
 const doneText = (state: Exclude<ApprovalState, 'pending'>, error?: string): string => state === 'failed' && error ? error : DONE[state]
 
-function head(view: ApprovalView): HTMLElement {
+function head(view: ApprovalView, answerable: boolean): HTMLElement {
   const look = appLook(view.app)
   const tile = el('span', 'approve-tile', look.mono)
   tile.style.setProperty('--tone', `var(--tone-${look.tone})`)
-  return el('span', 'approve-head', tile, el('span', 'approve-title', showHiddenChars(view.title)), el('span', 'approve-pill', view.test ? 'Asks first' : 'Needs your OK'))
+  return el('span', 'approve-head', tile, el('span', 'approve-title', showHiddenChars(view.title)), ...(answerable ? [el('span', 'approve-pill', view.test ? 'Asks first' : 'Needs your OK')] : []))
 }
 
 export function approvalCard(view: ApprovalView, deps: ApprovalDeps): HTMLElement {
@@ -136,6 +136,6 @@ function buildCard(view: ApprovalView, deps: ApprovalDeps): HTMLElement {
     ...(view.test ? [el('span', 'approve-test', 'Test chats never post')] : []))
   if (state === 'sending' || saved?.closed) for (const control of actions.querySelectorAll('button')) control.disabled = true
   if (saved?.note) note.dataset.tone = 'danger'
-  card.append(head(view), ...(others.length > 0 ? [list] : []), box, ...hidden, ...(answerable ? [actions] : []), note)
+  card.append(head(view, answerable), ...(others.length > 0 ? [list] : []), box, ...hidden, ...(answerable ? [actions] : []), note)
   return card
 }
