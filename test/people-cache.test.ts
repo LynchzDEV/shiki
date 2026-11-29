@@ -1,4 +1,4 @@
-import { beforeAll, expect, test } from 'bun:test'
+import { afterAll, beforeAll, expect, test } from 'bun:test'
 
 type People = typeof import('../client/people')
 
@@ -6,7 +6,9 @@ let asked = 0
 let users = [{ id: 'u-1', name: 'Aiko Sato', email: 'aiko@kumo.co', role: 'admin' }]
 let shell: People
 let chat: People
+const realFetch = globalThis.fetch
 
+afterAll(() => { globalThis.fetch = realFetch })
 beforeAll(async () => {
   globalThis.fetch = (async (input: string) => {
     if (String(input) === '/api/users') { asked++; return Response.json({ users, removed: [] }) }
