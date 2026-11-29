@@ -2787,6 +2787,8 @@ body:not([data-role="admin"]) .toolbar { min-height: 82px; }
   #users:not([hidden]) { gap: 14px; }
   .users-team { gap: 12px; padding: 12px 14px; }
   .users-team-tile, .users-team-line { display: none; }
+  #users .bots-head { flex-wrap: wrap; }
+  #users.finding .users-search { display: flex; order: 1; flex-basis: 100%; width: auto; margin-left: 0; }
   .users-team-short { display: block; }
   .users-team-text { gap: 2px; }
   .users-team-text strong { font-size: 14px; }

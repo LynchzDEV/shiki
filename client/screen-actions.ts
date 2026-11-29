@@ -4,7 +4,7 @@ import { currentChatId, deleteChat, renameCurrentSession } from './sidebar'
 import { isAdmin } from './viewer'
 
 export type ScreenAction = { label: string; icon: string; run: () => void }
-export type ActionScreen = 'welcome' | 'history' | 'queue' | 'studio' | 'marketplace' | 'plugin'
+export type ActionScreen = 'welcome' | 'history' | 'queue' | 'studio' | 'marketplace' | 'plugin' | 'users'
 
 const toast = (text: string): void => { dispatchEvent(new CustomEvent('quiet:toast', { detail: text })) }
 const NOT_READY = 'Not ready yet'
@@ -27,6 +27,10 @@ export const SCREEN_ACTIONS: Record<ActionScreen, ScreenAction[]> = {
   studio: [{ label: 'Core rules', icon: 'lock-icon', run: () => { dispatchEvent(new CustomEvent('quiet:studio-rules')) } }],
   marketplace: [{ label: 'Add from a link', icon: 'mk-link', run: clickTarget('#marketplace .connection-add') }],
   plugin: [{ label: 'Reload', icon: 'mk-refresh', run: () => { void reloadCurrentPluginScreen().then(ok => { if (!ok) toast(NOT_READY) }) } }],
+  users: [
+    { label: 'Add user', icon: 'userplus-icon', run: clickTarget('#users-add') },
+    { label: 'Find a person', icon: 'search-icon', run: () => { dispatchEvent(new CustomEvent('quiet:users-find')) } },
+  ],
 }
 
 const isActionScreen = (screen: string): screen is ActionScreen => screen in SCREEN_ACTIONS

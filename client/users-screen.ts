@@ -588,6 +588,8 @@ function confirmTeamOff(): void {
 export function initUsersScreen(): void {
   undo = createUndoToast($('users-toast'))
   $('users-search').addEventListener('input', render)
+  $('users-search').addEventListener('blur', () => { if ($<HTMLInputElement>('users-search').value === '') section().classList.remove('finding') })
+  addEventListener('quiet:users-find', () => { section().classList.add('finding'); $('users-search').focus() })
   $('users-add').onclick = () => void addUser()
   $('users-team-switch').onclick = () => { if (status.on) confirmTeamOff(); else confirmTeamOn() }
   addEventListener('quiet:screen', (event) => {

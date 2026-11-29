@@ -198,6 +198,8 @@ test('the ⋯ on each screen lists its actions, and each action reaches the exis
   spy(byId('queue').querySelector('[data-act="check"]'), 'check')
   spy(byId('queue').querySelector('[data-act="add"]'), 'add')
   spy(byId('marketplace').querySelector('.connection-add'), 'add link')
+  byId('users-add').onclick = null
+  spy(byId('users-add'), 'add user')
   let rulesAsked = 0
   addEventListener('quiet:studio-rules', () => { rulesAsked += 1 })
   const expected: Array<[string, string[]]> = [
@@ -207,6 +209,7 @@ test('the ⋯ on each screen lists its actions, and each action reaches the exis
     ['studio', ['Core rules']],
     ['marketplace', ['Add from a link']],
     ['plugin', ['Reload']],
+    ['users', ['Add user', 'Find a person']],
   ]
   for (const [screen, names] of expected) {
     showScreen(screen)
@@ -218,10 +221,11 @@ test('the ⋯ on each screen lists its actions, and each action reaches the exis
       row.click()
       expect(doc.querySelector('.popover.row-menu.anchored')).toBeNull()
       if (name === 'Search history') expect(doc.activeElement).toBe(byId('chat-search'))
+      if (name === 'Find a person') expect([doc.activeElement === byId('users-search'), byId('users').classList.contains('finding')]).toEqual([true, true])
     }
   }
   await flush()
-  expect(clicks).toEqual(['new terminal', 'check', 'add', 'add link'])
+  expect(clicks).toEqual(['new terminal', 'check', 'add', 'add link', 'add user'])
   expect(rulesAsked).toBe(1)
   expect(toasts).toEqual(['Not ready yet'])
 })
