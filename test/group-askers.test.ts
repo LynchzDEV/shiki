@@ -572,4 +572,23 @@ describe('askers', () => {
     const turns = (await allJobs(t)).filter(job => job.threadRoot === chat)
     expect(turns.filter(job => job.said?.text === 'ken asks again' || job.speaker === 'b')).toEqual([])
   })
+
+  test("a removal the plugin can't confirm still stops what that person asked in groups", async () => {
+    const t = await setup()
+    const chat = await startGroupChat(t, 'mai', '@Market research hi')
+    await until(async () => (await allJobs(t)).some(job => job.threadRoot === chat && job.status === 'running') ? undefined : true, 'the first turn')
+    expect((await t.call('POST', `/api/jobs/${chat}/reply`, { cookie: await t.as('ken'), body: { message: '@Market research fixture:hold' } })).status).toBe(202)
+    const kens = await until(async () => (await allJobs(t)).find(job => job.threadRoot === chat && job.said?.by === 'u-4' && job.status === 'running'), "Ken's turn")
+    await spawned(t, kens.id)
+    await t.call('POST', `/api/jobs/${chat}/reply`, { cookie: await t.as('lena'), body: { message: 'lena asks' } })
+    await t.call('POST', `/api/jobs/${chat}/reply`, { cookie: await t.as('ken'), body: { message: 'ken asks again' } })
+    t.fake.loseAnswers(['users.remove'])
+    t.fake.after('users.remove', () => t.fake.fail(true))
+    expect((await t.call('DELETE', '/api/users/u-4', { bearer: t.bearer })).status).toBe(503)
+    t.fake.fail(false)
+    expect(t.team.getJob(kens.id)?.stoppedAt).toBeNumber()
+    const queued = ((await (await t.call('GET', `/api/jobs/${chat}/queue`, { bearer: t.bearer })).json()) as { items: Array<{ text: string }> }).items
+    expect(queued.map(item => item.text)).not.toContain('ken asks again')
+    await until(async () => (await allJobs(t)).some(job => job.threadRoot === chat && job.said?.text === 'lena asks') ? true : undefined, "Lena's message")
+  })
 })
