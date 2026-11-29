@@ -641,6 +641,15 @@ describe('marketplaces', () => {
     expect((await catalog())[0]).toMatchObject({ name: 'Second' })
   })
 
+  test('two marketplaces whose links share a long start keep their own listings', async () => {
+    const deep = join(fixtureRoot, 'a-folder-name-long-enough-to-fill-the-whole-marketplace-folder-name')
+    const one = await createPluginRepo(join(deep, 'market-one'), { name: 'One', plugins: [] }, { manifestName: 'marketplace.json' })
+    const two = await createPluginRepo(join(deep, 'market-two'), { name: 'Two', plugins: [] }, { manifestName: 'marketplace.json' })
+    expect((await addMarketplace(fileUrl(one))).ok).toBe(true)
+    expect((await addMarketplace(fileUrl(two))).ok).toBe(true)
+    expect((await catalog()).map(entry => 'name' in entry && entry.name)).toEqual(['One', 'Two'])
+  })
+
   test('an unreachable marketplace is refused', async () => {
     const result = await addMarketplace(fileUrl(join(fixtureRoot, 'nope')))
     expect(result.ok).toBe(false)
