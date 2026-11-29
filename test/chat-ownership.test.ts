@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, test } from 'bun:test'
-import { mkdir, readdir, truncate, utimes, writeFile } from 'node:fs/promises'
+import { mkdir, readdir, symlink, truncate, utimes, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 
 import type { JobRecord } from '../server/jobs'
@@ -247,6 +247,16 @@ describe('chats belong to a person', () => {
     expect((await team.call('POST', '/api/chat/drops', { cookie: await mai(team), body: pdfOf(MB) })).status).toBe(200)
     expect((await readdir(folder)).sort()).toEqual(['big.pdf', 'inner', 'older.bin'])
     expect(await readdir(join(folder, 'inner'))).toEqual(['kept.bin'])
+  })
+
+  test("a member's drops folder that is a link is never pruned through", async () => {
+    const team = await teamApp()
+    const elsewhere = join(team.dir, 'elsewhere')
+    await oldDrop(elsewhere, 'someone-elses.bin', 499 * MB + MB / 2, 3)
+    await mkdir(join(team.dir, 'drops'), { recursive: true })
+    await symlink(elsewhere, join(team.dir, 'drops', 'u-2'))
+    await team.call('POST', '/api/chat/drops', { cookie: await mai(team), body: pdfOf(MB) })
+    expect(await readdir(elsewhere)).toContain('someone-elses.bin')
   })
 
   test('two member uploads at once still stay within 500 MB together', async () => {

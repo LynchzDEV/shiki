@@ -1,4 +1,4 @@
-import { chmod, exists, mkdir, readdir, rm, stat } from 'node:fs/promises'
+import { chmod, exists, lstat, mkdir, readdir, rm, stat } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { basename, join } from 'node:path'
 
@@ -120,6 +120,7 @@ export async function saveDroppedCopy(
 }
 
 async function makeRoom(folder: string, incoming: number): Promise<void> {
+  if ((await lstat(folder).catch(() => null))?.isSymbolicLink()) return
   const entries = await readdir(folder, { withFileTypes: true }).catch(() => [])
   const files = (await Promise.all(entries.filter(entry => entry.isFile()).map(async entry => {
     const path = join(folder, entry.name)
