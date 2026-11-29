@@ -20,6 +20,7 @@ export type AttentionItem = {
   chatId: string | null
   jobId: string | null
   requestId: string | null
+  fields?: Record<string, string>
   createdAt: number
 }
 

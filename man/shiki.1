@@ -844,8 +844,8 @@ Limits Drive to these shared drives.
 .BI "shiki connectors disconnect " id " \-\-yes"
 Revokes a connector's token at Slack and Google, then forgets it. For GitHub, also delete the token on GitHub. ClickUp connects through its plugin, so its token is removed in the plugin's Settings.
 .TP
-.BI "shiki apps approve " id " \fR[\fB\-\-edit\fR]" ", shiki apps skip " id
-Answers a connector write that waits for an OK. The id is the last part of the \fBapproval:\fIjob\fB:\fIid\fR key that \fBshiki attention\fR shows. \fBapprove\fR posts it once and prints what was sent; \fB\-\-edit\fR opens the text in \fB$VISUAL\fR or \fB$EDITOR\fR first. \fBskip\fR sends nothing. The CLI acts as the first admin, so it answers that admin's requests and requests with no single approver; a group request goes to the person whose message the bot answered.
+.BI "shiki apps show " id ", shiki apps approve " id " \fR[\fB\-\-edit\fR [\fB\-\-field\fR \fIname\fR]]" ", shiki apps skip " id
+Answers a connector write that waits for an OK. The id is the last part of the \fBapproval:\fIjob\fB:\fIid\fR key that \fBshiki attention\fR shows. \fBshow\fR prints every field the write will publish, such as a GitHub issue's repo, title and body. \fBapprove\fR posts it once and prints what was sent; \fB\-\-edit\fR opens the main text in \fB$VISUAL\fR or \fB$EDITOR\fR first, and \fB\-\-field\fR picks another text field to edit, such as \fBtitle\fR (where a write goes, like a channel, repo or list, can't be edited). \fBskip\fR sends nothing. The CLI acts as the first admin, so it answers that admin's requests and requests with no single approver; a group request goes to the person whose message the bot answered.
 .TP
 .BR "shiki mcp" ", " "shiki mcp show \fIid\fR"
 Lists MCP servers, their tools and status; show adds the line and the names of its secrets.

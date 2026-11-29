@@ -197,6 +197,36 @@ describe('shiki apps', () => {
     expect(h.calls).toEqual([{ method: 'GET', path: '/api/attention', body: undefined }, { method: 'POST', path: '/api/apps/approvals/ap-1', body: { decision: 'post', text: 'Edited' } }])
   })
 
+  const ISSUE = { key: 'approval:job-1:ap-2', kind: 'approval', title: 'Biz research wants to: Open an issue in kumo/web on GitHub', detail: 'Steps to reproduce:\n1. Sign in', fields: { repo: 'kumo/web', title: 'Login loops', body: 'Steps to reproduce:\n1. Sign in' }, command: 'shiki apps approve ap-2', chatId: 'c1', jobId: 'job-1', requestId: 'ap-2', createdAt: 1 }
+
+  test('shiki apps show prints every field the write will publish', async () => {
+    const h = harness(() => Response.json({ items: [ISSUE] }))
+    expect(await main(['apps', 'show', 'ap-2'], h.deps)).toBe(0)
+    expect(h.out()).toBe('Biz research wants to: Open an issue in kumo/web on GitHub\n\nrepo: kumo/web\ntitle: Login loops\nbody:\n  Steps to reproduce:\n  1. Sign in\n')
+  })
+
+  test('shiki apps approve --edit --field opens that field in $EDITOR and sends it as a field edit', async () => {
+    const editor = join(configDir, 'editor-field.sh')
+    await Bun.write(editor, '#!/bin/sh\ngrep -q "Login loops" "$1" && printf "Login loops on Safari\\n" > "$1"\n')
+    await Bun.$`chmod +x ${editor}`
+    const h = harness((call) => call.method === 'GET' ? Response.json({ items: [ISSUE] }) : Response.json({ state: 'posted', result: 'Opened kumo/web#7 on GitHub' }))
+    h.deps.env.EDITOR = editor
+    expect(await main(['apps', 'approve', 'ap-2', '--edit', '--field', 'title'], h.deps)).toBe(0)
+    expect(h.calls.at(-1)).toEqual({ method: 'POST', path: '/api/apps/approvals/ap-2', body: { decision: 'post', fields: { title: 'Login loops on Safari' } } })
+  })
+
+  test('--field without --edit, or naming a field the write lacks, sends nothing', async () => {
+    const lone = harness(() => Response.json({ items: [ISSUE] }))
+    expect(await main(['apps', 'approve', 'ap-2', '--field', 'title'], lone.deps)).toBe(2)
+    expect(lone.err()).toContain('--field needs --edit.')
+    expect(lone.calls).toEqual([])
+    const missing = harness(() => Response.json({ items: [ISSUE] }))
+    missing.deps.env.EDITOR = 'true'
+    expect(await main(['apps', 'approve', 'ap-2', '--edit', '--field', 'labels'], missing.deps)).toBe(1)
+    expect(missing.err()).toContain('That request has no field labels. Its fields: repo, title, body.')
+    expect(missing.calls.map(call => call.method)).toEqual(['GET'])
+  })
+
   test('--edit on a request that is not waiting says so and sends nothing', async () => {
     const h = harness(() => Response.json({ items: [] }))
     h.deps.env.EDITOR = 'true'

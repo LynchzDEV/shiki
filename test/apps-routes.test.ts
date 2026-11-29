@@ -168,7 +168,7 @@ describe('app calls', () => {
     expect(approval.id).toMatch(/^ap-[0-9a-f]{16}$/)
     expect(approval).toMatchObject({ title: 'Post to #sales in Slack', target: '#sales', text: 'Acme is at 38 seats', editable: true })
     const items = (await body(await team.call('GET', '/api/attention', { cookie: aiko }))).items as Array<Record<string, unknown>>
-    expect(items).toContainEqual(expect.objectContaining({ key: `approval:${chat.id}:${approval.id}`, kind: 'approval', command: `shiki apps approve ${approval.id}`, title: 'Biz research wants to: Post to #sales in Slack' }))
+    expect(items).toContainEqual(expect.objectContaining({ key: `approval:${chat.id}:${approval.id}`, kind: 'approval', command: `shiki apps approve ${approval.id}`, title: 'Biz research wants to: Post to #sales in Slack', detail: 'Acme is at 38 seats', fields: { channel: 'sales', text: 'Acme is at 38 seats' } }))
     const dismissed = await team.call('POST', `/api/attention/${encodeURIComponent(`approval:${chat.id}:${approval.id}`)}/dismiss`, { cookie: aiko })
     expect({ status: dismissed.status, body: await body(dismissed) }).toEqual({ status: 409, body: { error: 'Post or skip the request instead' } })
     expect(fake.calls).toEqual([])

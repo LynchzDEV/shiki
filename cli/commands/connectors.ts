@@ -124,10 +124,25 @@ const fencedBody = (text: string): string => {
   return lines[0]?.startsWith('<external ') && end > 0 ? lines.slice(1, end).join('\n') : text
 }
 
-async function waitingText(ctx: Context, id: string): Promise<string> {
+async function waitingItem(ctx: Context, id: string): Promise<Record<string, unknown>> {
   const item = records(await ctx.client.get('/api/attention'), 'items').find(entry => entry.kind === 'approval' && String(entry.key).endsWith(`:${id}`))
   if (item === undefined) throw new Error(`Nothing is waiting under ${id}.`)
-  return String(item.detail ?? '')
+  return item
+}
+
+const fieldsOf = (item: Record<string, unknown>): Record<string, string> => isRecord(item.fields) ? Object.fromEntries(Object.entries(item.fields).map(([name, value]) => [name, String(value)])) : {}
+
+function waitingText(item: Record<string, unknown>): string {
+  const fields = Object.entries(fieldsOf(item)).map(([name, value]) => value.includes('\n') ? `${name}:\n${value.replace(/^/gm, '  ')}` : `${name}: ${value}`)
+  return `${String(item.title)}\n\n${fields.length === 0 ? String(item.detail ?? '') : fields.join('\n')}\n`
+}
+
+async function editedBody(ctx: Context, id: string, field: string | undefined): Promise<Record<string, unknown>> {
+  const item = await waitingItem(ctx, id)
+  if (field === undefined) return { text: await edited(ctx, String(item.detail ?? '')) }
+  const fields = fieldsOf(item)
+  if (!Object.hasOwn(fields, field)) throw new Error(`That request has no field ${field}. Its fields: ${Object.keys(fields).join(', ')}.`)
+  return { fields: { [field]: await edited(ctx, fields[field]!) } }
 }
 
 async function edited(ctx: Context, text: string): Promise<string> {
@@ -156,9 +171,16 @@ function answerText(answer: unknown): string {
 
 async function approve(ctx: Context): Promise<void> {
   const id = arg(ctx, 'id')
-  const text = flag(ctx, 'edit') ? await edited(ctx, await waitingText(ctx, id)) : undefined
-  const answer = await ctx.client.post(`/api/apps/approvals/${segment(id)}`, { decision: 'post', ...(text === undefined ? {} : { text }) })
+  const field = stringOpt(ctx, 'field')
+  if (field !== undefined && !flag(ctx, 'edit')) throw new UsageError('--field needs --edit.')
+  const edit = flag(ctx, 'edit') ? await editedBody(ctx, id, field) : {}
+  const answer = await ctx.client.post(`/api/apps/approvals/${segment(id)}`, { decision: 'post', ...edit })
   emit(ctx, answer, () => answerText(answer))
+}
+
+async function show(ctx: Context): Promise<void> {
+  const item = await waitingItem(ctx, arg(ctx, 'id'))
+  emit(ctx, item, () => waitingText(item))
 }
 
 async function skip(ctx: Context): Promise<void> {
@@ -179,6 +201,7 @@ export const connectorCommands: Command[] = [
   { path: ['connectors', 'slack-manifest'], summary: 'Print the Slack app manifest', run: manifest },
   { path: ['connectors', 'drives'], args: ['name...'], summary: 'Limit Google Drive to these shared drives', run: drives },
   { path: ['connectors', 'disconnect'], args: ['id'], summary: 'Revoke and forget a connector token (needs --yes)', options: { yes: { type: 'boolean', description: 'confirm' } }, run: disconnect },
-  { path: ['apps', 'approve'], args: ['id'], summary: 'Post a connector write that waits for an OK', options: { edit: { type: 'boolean', description: 'edit the text in $EDITOR first' } }, run: approve },
+  { path: ['apps', 'show'], args: ['id'], summary: 'Show every field a waiting connector write will publish', run: show },
+  { path: ['apps', 'approve'], args: ['id'], summary: 'Post a connector write that waits for an OK', options: { edit: { type: 'boolean', description: 'edit the text in $EDITOR first' }, field: { type: 'string', description: 'with --edit, the field to edit instead of the main text (e.g. title)', placeholder: 'NAME' } }, run: approve },
   { path: ['apps', 'skip'], args: ['id'], summary: 'Skip a connector write that waits for an OK', run: skip },
 ]
