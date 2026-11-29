@@ -1,5 +1,5 @@
 import { clip, fenceAttr, fenceText } from './fence'
-import { joinNames } from './groups'
+import { joinNames, nextInCast } from './groups'
 
 export { joinNames }
 
@@ -32,8 +32,9 @@ export function mentionedBots(text: string, bots: readonly { id: string; name: s
 export function speakersFor(input: { text: string; bots: readonly GroupBot[]; lead: string; lastSpeaker: string | null }): { speakers: string[]; skipped: string[] } {
   const { ids, everyone } = mentionedBots(input.text, input.bots)
   const inGroup = (id: string | null): id is string => id !== null && input.bots.some(bot => bot.id === id)
-  const picked = everyone ? input.bots.map(bot => bot.id) : ids.length > 0 ? ids : [inGroup(input.lastSpeaker) ? input.lastSpeaker : input.lead]
   const awake = (id: string) => input.bots.find(bot => bot.id === id)?.awake === true
+  const lead = nextInCast(input.bots.map(bot => bot.id), input.lead, awake) ?? input.lead
+  const picked = everyone ? input.bots.map(bot => bot.id) : ids.length > 0 ? ids : [inGroup(input.lastSpeaker) ? input.lastSpeaker : lead]
   return { speakers: picked.filter(awake), skipped: picked.filter(id => !awake(id)) }
 }
 

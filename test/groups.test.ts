@@ -65,10 +65,14 @@ describe('group store', () => {
     expect((await store.update(id, { name: '  Q3 launch review ' })).name).toBe('Q3 launch review')
   })
 
-  test('dropping the lead from the bots makes the first bot lead', async () => {
+  test('dropping the lead from the bots makes the next bot in cast order lead', async () => {
     const store = createGroupStore(dir)
     const { id } = await store.create({ bots: ['m', 'b', 's'] }, { userId: 'u-2', role: 'biz' }, NAMES)
     expect((await store.update(id, { bots: ['b', 's'] })).lead).toBe('b')
+    await store.update(id, { bots: ['m', 'b', 's'], lead: 'b' })
+    expect((await store.update(id, { bots: ['m', 's'] })).lead).toBe('s')
+    await store.update(id, { bots: ['m', 'b', 's'], lead: 's' })
+    expect((await store.update(id, { bots: ['m', 'b'] })).lead).toBe('m')
   })
 
   test('a group name refuses control, format and line-break characters', async () => {

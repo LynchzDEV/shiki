@@ -124,6 +124,29 @@ describe('group routes', () => {
       .toEqual({ status: 400, body: { error: 'Biz can’t use Dev only.' } })
   })
 
+  test('PUT /api/groups/:id takes as lead only an awake bot the group can use; an asleep lead doesn’t block other edits', async () => {
+    const t = await setup()
+    await createBotStore().save(botFixture({ id: 'x', name: 'New helper' }))
+    const id = await makeGroup(t)
+    await createBotStore().save(botFixture({ id: 'b', name: 'Biz grill bot', roles: ['dev'] }))
+    await createBotStore().remove('s')
+    const lead = async (bot: string) => json(await t.call('PUT', `/api/groups/${id}`, { cookie: await t.as('mai'), body: { lead: bot } }))
+    expect(await lead('b')).toEqual({ status: 400, body: { error: 'Biz can’t use Biz grill bot.' } })
+    expect((await lead('s')).status).toBe(400)
+    expect(await lead('m')).toMatchObject({ status: 200, body: { lead: 'm' } })
+    await createBotStore().save(botFixture({ id: 'm', name: 'Market research', roles: ['dev'] }))
+    expect(await json(await t.call('PUT', `/api/groups/${id}`, { cookie: await t.as('mai'), body: { bots: ['m', 'b', 's', 'x'] } }))).toMatchObject({ status: 200, body: { lead: 'm' } })
+  })
+
+  test('POST /api/groups/:id/chats with the lead asleep starts the next awake bot in cast order', async () => {
+    const t = await setup()
+    const id = await makeGroup(t)
+    await createBotStore().remove('m')
+    const started = await json(await t.call('POST', `/api/groups/${id}/chats`, { cookie: await t.as('mai'), body: { message: 'hi' } }))
+    expect(started.status).toBe(201)
+    expect(t.team.getJob(started.body.chat as string)).toMatchObject({ speaker: 'b' })
+  })
+
   test('POST /api/groups/:id/chats starts the first speaker', async () => {
     const t = await setup()
     const id = await makeGroup(t)

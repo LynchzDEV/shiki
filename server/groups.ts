@@ -69,9 +69,14 @@ export async function checkGroup(group: Pick<Group, 'bots' | 'lead' | 'people' |
   return null
 }
 
+export function nextInCast(cast: readonly string[], from: string, fits: (id: string) => boolean): string | undefined {
+  const start = Math.max(cast.indexOf(from), 0)
+  return [...cast.slice(start), ...cast.slice(0, start)].find(fits)
+}
+
 export function mergeGroup(group: Group, patch: GroupPatch): Group {
   const bots = patch.bots === undefined ? group.bots : unique(patch.bots)
-  const lead = patch.lead ?? (bots.includes(group.lead) ? group.lead : bots[0] ?? '')
+  const lead = patch.lead ?? nextInCast(group.bots, group.lead, id => bots.includes(id)) ?? bots[0] ?? ''
   const people = patch.people === undefined || group.owner === null ? group.people : unique([group.owner, ...patch.people])
   return { ...group, bots, lead, people, ...(patch.name === undefined ? {} : { name: groupName(patch.name) }) }
 }

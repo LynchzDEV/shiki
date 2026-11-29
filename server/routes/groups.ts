@@ -134,7 +134,7 @@ export function groupsRoutes(deps: GroupsDeps) {
       const patch: GroupPatch = { ...(fields.name === undefined ? {} : { name: fields.name }), ...(fields.bots === undefined ? {} : { bots: fields.bots }), ...(fields.lead === undefined ? {} : { lead: fields.lead }), ...(people === undefined ? {} : { people }) }
       try {
         const merged = mergeGroup(group, patch)
-        const error = await check({ ...merged, people: people === undefined ? [] : group.owner === null ? people : merged.people.filter(id => id !== group.owner) }, group.bots)
+        const error = await check({ ...merged, people: people === undefined ? [] : group.owner === null ? people : merged.people.filter(id => id !== group.owner) }, group.bots.filter(id => id !== fields.lead))
         if (error !== null) return refused(set, 400, error)
         const updated = await deps.groups.update(group.id, patch)
         for (const person of groupPeople(group).filter(id => !groupPeople(updated).includes(id))) {

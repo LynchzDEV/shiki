@@ -777,7 +777,11 @@ takes 2 to 8 bot ids, comma separated; the first is the lead, which answers a me
 takes emails or ids, comma separated; you are always in. The name is 1 to 80 characters on one line and defaults to the bot names. The CLI token acts as the owner, so in team mode a group made from the CLI is an Admin group and only admins can join it.
 .TP
 .BI "shiki groups edit " id " \fR[\fB\-\-name\fR \fItext\fR] [\fB\-\-bots\fR \fIids\fR] [\fB\-\-lead\fR \fIid\fR] [\fB\-\-people\fR \fIemails\fR]"
-Change a group; only the options you give change. Admins can change or delete any group; its owner can while they hold the group's role. An empty
+Change a group; only the options you give change. Admins can change or delete any group; its owner can while they hold the group's role.
+.B \-\-lead
+must be an awake bot the group's role can use; dropping the lead from
+.B \-\-bots
+makes the next bot in cast order lead. An empty
 .B \-\-people
 leaves only the owner.
 .TP
@@ -789,7 +793,7 @@ Start a chat in a group and print its id.
 .BI @ name
 picks the bots that answer, one after another;
 .B @everyone
-picks them all. With no mention, the lead answers.
+picks them all. With no mention, the lead answers, or the next awake bot in cast order while the lead is asleep.
 .B \-
 reads the message from stdin.
 .TP

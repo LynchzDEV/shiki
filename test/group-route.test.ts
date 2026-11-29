@@ -45,6 +45,11 @@ describe('speakersFor', () => {
     expect(route('and for enterprise?', BOTS, 'b').speakers).toEqual(['b'])
     expect(route('and for enterprise?', BOTS, null).speakers).toEqual(['m'])
   })
+  test('speakersFor passes an asleep lead to the next awake bot in cast order', () => {
+    expect(route('hi', asleep('m'))).toEqual({ speakers: ['b'], skipped: [] })
+    expect(speakersFor({ text: 'hi', bots: asleep('s'), lead: 's', lastSpeaker: null })).toEqual({ speakers: ['m'], skipped: [] })
+    expect(route('hi', BOTS.map(bot => ({ ...bot, awake: false })))).toEqual({ speakers: [], skipped: ['m'] })
+  })
   test('speakersFor falls back to the lead when the last speaker left the group', () => {
     expect(route('next?', BOTS, 'gone').speakers).toEqual(['m'])
   })
