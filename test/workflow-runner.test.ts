@@ -57,8 +57,13 @@ function withoutSession(): Workflow {
   graph.nodes[0]!.agent = { role: 'plan' }
   return graph
 }
+const saved = async (id: string): Promise<WorkflowRun> => JSON.parse(await readFile(join(dir, 'workflow-runs', `${id}.json`), 'utf8'))
 async function finished(id: string) {
-  for (let i = 0; i < 200; i++) { const run = runner.get(id)!; if (!['running', 'paused', 'awaiting-approval'].includes(run.status)) return run; await Bun.sleep(20) }
+  for (let i = 0; i < 200; i++) {
+    const run = runner.get(id)!
+    if (!['running', 'paused', 'awaiting-approval'].includes(run.status)) { const disk = await saved(id); if (disk.status === run.status && disk.updatedAt === run.updatedAt) return run }
+    await Bun.sleep(20)
+  }
   throw new Error('Run did not settle')
 }
 async function until(id: string, predicate: (run: WorkflowRun) => boolean) {
