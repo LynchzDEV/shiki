@@ -239,10 +239,12 @@ describe('Users list', () => {
     expect(names()).toHaveLength(6)
   })
 
-  test('without the sign-in plugin the list says so and the switch is off', async () => {
+  test('without the sign-in plugin the list says so and the switch is off, with no refused request for people', async () => {
     usersReply = () => Response.json({ error: 'Install and turn on the sign-in plugin first.' }, { status: 409 })
     status = { on: false, plugin: 'auth', pluginState: 'not-installed', users: null, admins: null, sessions: 0, firstAdmin: null }
+    const asked = usersAsked
     await show()
+    expect(usersAsked).toBe(asked)
     expect(screen().querySelector('.users-error')!.textContent).toBe('Install and turn on the sign-in plugin first.')
     const toggle = byId<HTMLButtonElement>('users-team-switch')
     expect(toggle.disabled).toBe(true)

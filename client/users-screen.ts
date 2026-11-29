@@ -23,6 +23,7 @@ const TEAM_COPY = {
 }
 const EMAIL_PATTERN = /^[^\s@<>"']+@[^\s@<>"']+\.[^\s@<>"']+$/
 const PLUGIN_FIRST = 'Install and turn on the sign-in plugin first.'
+const PLUGIN_MISSING: ReadonlySet<string> = new Set(['not-installed', 'off'])
 const OWNER_STAYS = 'The owner stays admin.'
 const NOT_YOURSELF = 'You can’t remove yourself'
 const RESET_YOURSELF = 'Change your own password from your account menu.'
@@ -210,9 +211,12 @@ async function load(): Promise<void> {
   if (mine !== loading) return
   viewer = who
   if (who.teamMode && who.role !== 'admin') { list = { kind: 'admins-only' }; render(); return }
-  const [listed, state] = await Promise.all([getJson('/api/users'), getJson('/api/auth/status')])
+  const state = await getJson('/api/auth/status')
   if (mine !== loading) return
   status = readStatus(state.ok ? state.data : {})
+  if (PLUGIN_MISSING.has(status.pluginState)) { list = { kind: 'failed', reason: PLUGIN_FIRST }; render(); return }
+  const listed = await getJson('/api/users')
+  if (mine !== loading) return
   list = listed.ok ? { kind: 'ready', users: readUsers(listed.data) } : { kind: 'failed', reason: listed.status === 409 ? refusal(listed, PLUGIN_FIRST) : null }
   render()
 }
