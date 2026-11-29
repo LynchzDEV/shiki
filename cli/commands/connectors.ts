@@ -2,6 +2,7 @@ import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
+import { showHiddenChars } from '../../server/hidden-chars'
 import { segment } from '../client'
 import { arg, emit, flag, oneOf, records, stringOpt, UsageError, type Command, type Context, type OptionSpec } from '../command'
 import { cell, table } from '../format'
@@ -133,8 +134,11 @@ async function waitingItem(ctx: Context, id: string): Promise<Record<string, unk
 const fieldsOf = (item: Record<string, unknown>): Record<string, string> => isRecord(item.fields) ? Object.fromEntries(Object.entries(item.fields).map(([name, value]) => [name, String(value)])) : {}
 
 function waitingText(item: Record<string, unknown>): string {
-  const fields = Object.entries(fieldsOf(item)).map(([name, value]) => value.includes('\n') ? `${name}:\n${value.replace(/^/gm, '  ')}` : `${name}: ${value}`)
-  return `${String(item.title)}\n\n${fields.length === 0 ? String(item.detail ?? '') : fields.join('\n')}\n`
+  const fields = Object.entries(fieldsOf(item)).map(([name, raw]) => {
+    const value = showHiddenChars(raw)
+    return value.includes('\n') ? `${name}:\n${value.replace(/^/gm, '  ')}` : `${name}: ${value}`
+  })
+  return `${showHiddenChars(String(item.title))}\n\n${fields.length === 0 ? showHiddenChars(String(item.detail ?? '')) : fields.join('\n')}\n`
 }
 
 async function editedBody(ctx: Context, id: string, field: string | undefined): Promise<Record<string, unknown>> {

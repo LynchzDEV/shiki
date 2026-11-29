@@ -356,7 +356,7 @@ describe('answering approvals', () => {
     expect(again.status).toBe(409)
     expect(await body(again)).toEqual({ error: 'This request was already answered.' })
     expect(fake.calls).toHaveLength(1)
-    expect(await body(await outcome())).toEqual({ state: 'posted', text: 'Edited', fields: { channel: 'sales', text: 'Edited' }, result: POSTED })
+    expect(await body(await outcome())).toEqual({ state: 'posted', text: 'Edited', fields: { channel: 'sales', text: 'Edited' }, hasHidden: {}, result: POSTED })
     expect((await outcome({ bearer: team.bearer })).status).toBe(404)
     expect((await outcome({ cookie: aiko! })).status).toBe(404)
     expect((await body(await team.call('GET', '/api/attention', { cookie: aiko }))).items.filter((item: { key: string }) => item.key === `approval:${chat.id}:${approval.id}`)).toEqual([])
@@ -633,6 +633,23 @@ describe('what an approval shows', () => {
     expect(posted.status).toBe(200)
     expect(fake.calls).toEqual([{ app: 'github', action: 'github_create_issue', input: { repo: 'kumo-co/site', title: 'Edited title', body: 'Edited body' } }])
     expect(await body(await team.call('GET', `/api/apps/approvals/${approval.id}`, { bearer }))).toMatchObject({ state: 'posted', text: 'Edited body', fields: { title: 'Edited title', body: 'Edited body' } })
+    await stopped(team, chat.id)
+  })
+
+  test('a field with hidden characters is flagged, and the flag follows an edit', async () => {
+    const fake = fakes()
+    const team = await teamApp({ apps: fake.apps })
+    await writeConnector('github', { token: 'ghp_test', as: 'kumo-bot', what: 'kumo-co', by: 'u-1', connectedAt: 1 })
+    await createBotStore().save({ ...researchBot(['admin']), apps: ['github'] })
+    const aiko = await team.signIn('aiko@kumo.co', 'long-password-1')
+    const chat = await startChat(team, aiko)
+    const title = 'Typo on pricing\rLEAKED list\u001b[8m\u202Eevil\u2028end'
+    const opened = await team.call('POST', '/api/apps/call', { ...viaBridge(team, chat.id), body: { tool: 'github_create_issue', input: { repo: 'kumo-co/site', title, body: 'Plain body' } } })
+    const { approval } = await body(opened)
+    expect(approval.hasHidden).toEqual({ title: true })
+    expect((await body(await team.call('GET', `/api/apps/approvals/${approval.id}`, { bearer: turnToken(chat.id, team.bearer) }))).hasHidden).toEqual({ title: true })
+    expect((await team.call('POST', `/api/apps/approvals/${approval.id}`, { cookie: aiko, body: { decision: 'post', fields: { title: 'Typo on pricing' } } })).status).toBe(200)
+    expect((await body(await team.call('GET', `/api/apps/approvals/${approval.id}`, { bearer: turnToken(chat.id, team.bearer) }))).hasHidden).toEqual({})
     await stopped(team, chat.id)
   })
 

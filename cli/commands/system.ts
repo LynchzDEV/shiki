@@ -2,6 +2,7 @@ import { resolve } from 'node:path'
 
 import { terminalPinKey, type PinnableTerminal } from '../../client/roster'
 import { TERMINAL_PIN_KEY, TOO_MANY_TERMINALS } from '../../server/terminal-pin-key'
+import { showHiddenChars } from '../../server/hidden-chars'
 import { ApiError, segment } from '../client'
 import { arg, countOpt, emit, expandHome, flag, listOpt, records, stringOpt, UsageError, type Command, type Context } from '../command'
 import { cell, keyValue, relativeAge, table } from '../format'
@@ -103,7 +104,7 @@ function attentionText(value: unknown): string {
     { header: 'KEY', value: (item) => cell(item.key) },
     { header: 'KIND', value: (item) => cell(item.kind) },
     { header: 'AGE', value: (item) => relativeAge(item.createdAt) },
-    { header: 'TITLE', value: (item) => cell(item.title) },
+    { header: 'TITLE', value: (item) => cell(showHiddenChars(String(item.title ?? ''))) },
   ])
 }
 

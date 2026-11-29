@@ -218,6 +218,19 @@ describe('shiki apps', () => {
     expect(h.calls.at(-1)).toEqual({ method: 'POST', path: '/api/apps/approvals/ap-2', body: { decision: 'post', fields: { title: 'Login loops on Safari' } } })
   })
 
+  test('shiki apps show and shiki attention print hidden characters as code points', async () => {
+    const title = 'Typo on pricing\rLEAKED list\u001b[8m\u202Eevil\u2028end'
+    const sneaky = { ...ISSUE, title: `Biz research wants to: Create “${title}” in ClickUp list Sales`, fields: { ...ISSUE.fields, title } }
+    const show = harness(() => Response.json({ items: [sneaky] }))
+    expect(await main(['apps', 'show', 'ap-2'], show.deps)).toBe(0)
+    expect(show.out()).toContain('title: Typo on pricing\\u{000D}LEAKED list\\u{001B}[8m\\u{202E}evil\\u{2028}end\n')
+    expect(show.out()).not.toMatch(/[\r\u001b\u202e\u2028]/)
+    const attention = harness(() => Response.json({ items: [sneaky] }))
+    expect(await main(['attention'], attention.deps)).toBe(0)
+    expect(attention.out()).toContain('\\u{000D}LEAKED')
+    expect(attention.out()).not.toMatch(/[\r\u001b\u202e\u2028]/)
+  })
+
   test('--field without --edit, or naming a field the write lacks, sends nothing', async () => {
     const lone = harness(() => Response.json({ items: [ISSUE] }))
     expect(await main(['apps', 'approve', 'ap-2', '--field', 'title'], lone.deps)).toBe(2)

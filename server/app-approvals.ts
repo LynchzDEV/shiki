@@ -4,6 +4,7 @@ import { CATALOG, actionOf, actionTitle } from './connectors/catalog'
 import { toolErrorText, type RunAction } from './connectors/run'
 import { NoAnswerError } from './connectors/catalog'
 import { SEND_TIMEOUT_MS } from './apps-proxy'
+import { hasHiddenChars } from './hidden-chars'
 
 export type ApprovalState = 'pending' | 'sending' | 'posted' | 'skipped' | 'failed' | 'unknown' | 'expired' | 'test'
 
@@ -15,6 +16,7 @@ export type Approval = {
   action: string
   input: Record<string, unknown>
   fields: Record<string, string>
+  hasHidden: Record<string, true>
   editFields: string[]
   extra: Record<string, string>
   title: string
@@ -28,7 +30,7 @@ export type Approval = {
   createdAt: number
 }
 
-export type ApprovalInput = Omit<Approval, 'id' | 'state' | 'createdAt' | 'result' | 'error' | 'fields' | 'editFields' | 'text'>
+export type ApprovalInput = Omit<Approval, 'id' | 'state' | 'createdAt' | 'result' | 'error' | 'fields' | 'hasHidden' | 'editFields' | 'text'>
 export type ApprovalEdit = { text?: string; fields?: Record<string, string> }
 export type Refused = { refused: 400 | 404 | 409; error: string }
 
@@ -59,6 +61,10 @@ const noAnswer = (error: unknown) => error instanceof NoAnswerError || (error in
 type Settled = { state: ApprovalState; result?: string; error?: string }
 const publishedFields = (input: Record<string, unknown>): Record<string, string> =>
   Object.fromEntries(Object.entries(input).filter(([, value]) => value !== undefined).map(([key, value]) => [key, String(value)]))
+const shown = (input: Record<string, unknown>) => {
+  const fields = publishedFields(input)
+  return { fields, hasHidden: Object.fromEntries(Object.entries(fields).filter(([, value]) => hasHiddenChars(value)).map(([key]) => [key, true as const])) }
+}
 
 export function createApprovals(options: ApprovalOptions): Approvals {
   const clock = options.clock ?? Date.now
@@ -90,7 +96,7 @@ export function createApprovals(options: ApprovalOptions): Approvals {
     const parsed = actionOf(approval.action)?.input.safeParse(input)
     if (parsed !== undefined && !parsed.success) return refuse(approval, parsed.error.issues[0]?.message ?? 'That edit doesn’t fit this request.')
     const sent = parsed === undefined ? input : parsed.data as Record<string, unknown>
-    Object.assign(approval, { fields: publishedFields(sent), text: main === undefined ? '' : String(sent[main] ?? ''), title: actionTitle(approval.action, sent, approval.extra) })
+    Object.assign(approval, { ...shown(sent), text: main === undefined ? '' : String(sent[main] ?? ''), title: actionTitle(approval.action, sent, approval.extra) })
     if (approval.test) return leave(approval, 'test')
     const send = async (): Promise<Settled> => (await options.connected(approval.app))
       ? { state: 'posted', result: await options.run(approval.app, approval.action, sent) }
@@ -109,7 +115,7 @@ export function createApprovals(options: ApprovalOptions): Approvals {
       if (pendingOf(input.jobId).length >= MAX_PENDING_PER_JOB) return null
       const editFields = actionOf(input.action)?.editFields ?? []
       const text = editFields[0] === undefined ? '' : String(input.input[editFields[0]] ?? '')
-      const approval: Approval = { ...input, fields: publishedFields(input.input), editFields, text, id: `ap-${randomBytes(8).toString('hex')}`, state: 'pending', createdAt: clock() }
+      const approval: Approval = { ...input, ...shown(input.input), editFields, text, id: `ap-${randomBytes(8).toString('hex')}`, state: 'pending', createdAt: clock() }
       all.set(approval.id, approval)
       return approval
     },
