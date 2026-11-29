@@ -619,7 +619,7 @@ function userRow(turn: Turn): HTMLElement {
   const group = threadVersions[turn.id]
   if (group !== undefined) stack.append(versionSwitch(turn, group))
   if (turn.source === 'user' && document.body.dataset.chatEngine !== 'codex') stack.append(userActions(turn))
-  const sender = senderOf(turn, shownGroup(), viewer.userId)
+  const sender = senderOf(turn.by, shownGroup(), viewer.userId)
   if (sender !== null) row.append(Object.assign(document.createElement('span'), { className: 'chat-sender', textContent: sender }))
   row.append(stack)
   return row
@@ -878,7 +878,7 @@ function permissionButton(turnId: string, permission: PermissionView, label: str
   return button
 }
 
-function permissionCard(turnId: string, permission: PermissionView, cwd: string | null): HTMLElement {
+function permissionCard(turnId: string, permission: PermissionView, cwd: string | null, waitingFor: string | null = null): HTMLElement {
   const card = document.createElement('article')
   card.className = 'chat-perm'
   card.setAttribute('aria-label', 'Permission request')
@@ -893,7 +893,7 @@ function permissionCard(turnId: string, permission: PermissionView, cwd: string 
   note.className = 'chat-perm-note'
   note.insertAdjacentHTML('afterbegin', '<svg><use href="#lock-icon"/></svg>')
   const owner = othersChat()
-  note.append(owner === null ? 'Nothing runs until you choose' : `Nothing runs until ${firstName(owner.name)} chooses`)
+  note.append(waitingFor !== null ? `Waiting for ${waitingFor}` : owner === null ? 'Nothing runs until you choose' : `Nothing runs until ${firstName(owner.name)} chooses`)
   head.append(icon, title, note)
   card.append(head)
   if (permission.plan !== null) {
@@ -929,8 +929,9 @@ function permissionCard(turnId: string, permission: PermissionView, cwd: string 
   reason.className = 'chat-reason'
   reason.textContent = permission.description
   footer.append(reason)
-  if (owner === null) footer.append(permissionButton(turnId, permission, 'Deny', 'text-button', 'deny'), permissionButton(turnId, permission, 'Allow once', 'pill', 'allow_once'))
-  if (owner === null && !permission.suppressAlways) footer.append(permissionButton(turnId, permission, 'Always allow in this chat', 'pill chat-primary', 'allow_always'))
+  const answers = owner === null && waitingFor === null
+  if (answers) footer.append(permissionButton(turnId, permission, 'Deny', 'text-button', 'deny'), permissionButton(turnId, permission, 'Allow once', 'pill', 'allow_once'))
+  if (answers && !permission.suppressAlways) footer.append(permissionButton(turnId, permission, 'Always allow in this chat', 'pill chat-primary', 'allow_always'))
   card.append(footer)
   return card
 }
@@ -1158,7 +1159,7 @@ function assistantRow(turn: Turn, rows: TeamRow[], project: string | null): HTML
   const md = document.createElement('div'); md.className = 'md'; md.append(renderMarkdown(turn.text, turn.running ? {} : { htmlPreview: turn.web ? 'auto' : 'click', strict: turn.strict === true })); body.append(md)
   for (const group of turnAsks(turn)) body.append(askCard(group, askCardBot(feed, group.bot), askActions))
   for (const permission of turn.permissions) {
-    if (permission.state === 'pending') body.append(permissionCard(turn.id, permission, rootCwd))
+    if (permission.state === 'pending') body.append(permissionCard(turn.id, permission, rootCwd, senderOf(turn.by, shownGroup(), viewer.userId)))
   }
   if (rows.length) body.append(teamCard(rows, project))
   return row
@@ -1193,7 +1194,7 @@ function paint(turns: Turn[], project: string | null): void {
       Object.assign(skips.dataset, { turn: turn.id, part: 'skipped' })
       ordered.push(skips)
     }
-    const vsig = JSON.stringify([threadVersions[turn.id] ?? null, readOnly(), askedBy, askedBy === null ? null : askCardBot(feed, askedBy.id), phone.matches, group === null ? null : [group.id, senderOf(turn, group, viewer.userId)]])
+    const vsig = JSON.stringify([threadVersions[turn.id] ?? null, readOnly(), askedBy, askedBy === null ? null : askCardBot(feed, askedBy.id), phone.matches, group === null ? null : [group.id, senderOf(turn.by, group, viewer.userId)]])
     const kept = existing.get(`${turn.id}:prompt`)
     const prompt = kept !== undefined && kept.dataset.vsig === vsig ? kept : (turn.source === 'agent' ? agentRow(turn) : askedBy !== null ? askerRow(turn, askCardBot(feed, askedBy.id), askActions.spirit) : userRow(turn))
     prompt.dataset.turn = turn.id

@@ -5,10 +5,14 @@ import { ShellPage, type Viewer } from '../server/views/shell'
 
 const VIEWERS: Record<string, Viewer> = {
   member: { teamMode: true, role: 'biz', user: { id: 'u-2', name: 'Mai Tanaka', email: 'mai@kumo.co' }, terminal: false, listen: '127.0.0.1:7777' },
+  lena: { teamMode: true, role: 'biz', user: { id: 'u-5', name: 'Lena Weber', email: 'lena@kumo.co' }, terminal: false, listen: '127.0.0.1:7777' },
   outsider: { teamMode: true, role: 'admin', user: { id: 'u-1', name: 'Aiko Sato', email: 'aiko@kumo.co' }, terminal: true, listen: '127.0.0.1:7777' },
 }
 const AS = process.env.GROUP_CHAT_AS ?? 'member'
 const member = AS === 'member'
+const lena = AS === 'lena'
+const outsider = AS === 'outsider'
+const ME = VIEWERS[AS]!.user!.id
 const virtualConsole = new VirtualConsole()
 virtualConsole.on('jsdomError', () => {})
 const { window } = new JSDOM(ShellPage({ workspaceDir: '/work', viewer: VIEWERS[AS]! }), { url: 'http://127.0.0.1:7777/', pretendToBeVisual: true, virtualConsole })
@@ -22,7 +26,7 @@ const bot = (id: string, name: string, kind: string, palette: string): Json => (
 const BOTS = [bot('shikidan', 'Shiki', 'mochi', 'lilac'), bot('m', 'Market research', 'kumo', 'sky'), bot('b', 'Biz grill bot', 'kitsune', 'peach'), bot('s', 'Super Dev', 'hoshi', 'lilac')]
 const botView = (id: string, name: string, kind: string, palette: string, awake = true) => ({ id, name, look: look(kind, palette), awake })
 const CAST = [botView('m', 'Market research', 'kumo', 'sky'), botView('b', 'Biz grill bot', 'kitsune', 'peach'), botView('s', 'Super Dev', 'hoshi', 'lilac', false)]
-const GROUP_VIEW = { id: 'g-1', name: 'Q3 launch review', bots: ['m', 'b', 's'], lead: 'm', people: ['u-2', 'u-5'], role: 'biz', owner: 'u-2', createdAt: NOW - 60 * MIN, updatedAt: NOW - 60 * MIN, botViews: CAST, peopleNames: { 'u-2': 'Mai Tanaka', 'u-5': 'Lena Weber' }, chats: 1, canEdit: member, addable: member ? ['x'] : [] }
+const GROUP_VIEW = { id: 'g-1', name: 'Q3 launch review', bots: ['m', 'b', 's'], lead: 'm', people: ['u-2', 'u-5'], role: 'biz', owner: 'u-2', createdAt: NOW - 60 * MIN, updatedAt: NOW - 60 * MIN, botViews: CAST, peopleNames: { 'u-2': 'Mai Tanaka', 'u-5': 'Lena Weber' }, chats: 1, canEdit: !lena, addable: member ? ['x'] : [] }
 const group = (extra: Json = {}): Json => ({ id: 'g-1', name: 'Q3 launch review', removed: false, owner: 'u-2', bots: CAST, people: [{ id: 'u-2', name: 'Mai' }, { id: 'u-5', name: 'Lena' }], speakers: { c1: 'm', g2: 'b', g3: 'm' }, chats: 1, ...extra })
 const HTML = '```html\n<p>hi</p>\n```'
 const MESSAGES = [
@@ -32,6 +36,7 @@ const MESSAGES = [
   { role: 'user', kind: 'prompt', jobId: 'g3', ts: NOW - 3 * MIN, text: 'grill that from a CFO’s side', by: 'u-5', web: false },
   { role: 'assistant', kind: 'text', jobId: 'g3', text: 'Done.', strictPreview: true },
   { role: 'assistant', kind: 'text', jobId: 'g2', text: 'If two rivals charge…', strictPreview: true, partial: true },
+  { role: 'assistant', kind: 'permission', jobId: 'g2', requestId: 'p1', toolName: 'WebSearch', title: 'Search the web', description: 'To check rival prices.', command: null, target: 'onboarding pricing', plan: null, suppressAlways: true, state: 'pending' },
 ]
 const JOBS = [
   { id: 'c1', threadRoot: 'c1', purpose: 'chat', bot: 'm', owner: 'u-2', status: 'done', startedAt: NOW - 5 * MIN, endedAt: NOW - 4 * MIN, engine: 'claude' },
@@ -85,7 +90,7 @@ beforeAll(async () => {
     if (url === '/api/history') return Response.json({ items: HISTORY })
     if (url === '/api/bots') return Response.json({ bots: BOTS, recent: [], lastBotId: 'm' })
     if (url === '/api/roster') return Response.json({ pinned: [] })
-    if (url === '/api/groups') return Response.json({ groups: member ? [GROUP_VIEW] : [{ ...GROUP_VIEW, canEdit: true, addable: [] }], peopleChoices: [] })
+    if (url === '/api/groups') return Response.json({ groups: outsider ? [{ ...GROUP_VIEW, canEdit: true, addable: [] }] : [GROUP_VIEW], peopleChoices: [] })
     if (url === '/api/users') return Response.json({ users: [{ id: 'u-1', name: 'Aiko Sato', email: 'aiko@kumo.co', role: 'admin' }, { id: 'u-2', name: 'Mai Tanaka', email: 'mai@kumo.co', role: 'biz' }, { id: 'u-5', name: 'Lena Weber', email: 'lena@kumo.co', role: 'biz' }], removed: [] })
     if (method === 'POST' && url === '/api/groups/g-1/chats') return newChatReply()
     if (method === 'POST' && url.endsWith('/kill')) return Response.json({ ok: true })
@@ -109,7 +114,7 @@ describe(`a group chat as ${AS}`, () => {
     expect(head.hidden).toBe(false)
     expect(head.hasAttribute('data-group')).toBe(true)
     expect(byId('chat-head-name').textContent).toBe('Q3 launch review')
-    expect(byId('chat-head-status').textContent).toBe(member ? 'Group · 3 bots · you and Lena' : 'Group · 3 bots · Mai and Lena')
+    expect(byId('chat-head-status').textContent).toBe(member ? 'Group · 3 bots · you and Lena' : lena ? 'Group · 3 bots · you and Mai' : 'Group · 3 bots · Mai and Lena')
     expect(byId('chat-head-tile').childElementCount).toBe(0)
     const boxes = [...head.querySelectorAll<HTMLElement>('.cast-bot')]
     expect(boxes.map(box => [box.dataset.bot, box.title])).toEqual([['m', 'Answered 2 min ago'], ['b', 'Writing an answer'], ['s', 'Not available']])
@@ -124,7 +129,7 @@ describe(`a group chat as ${AS}`, () => {
     expect(asked).toEqual(['g-1'])
   })
 
-  test.if(!member)('an admin outside the group sees no Add bot', () => {
+  test.if(!member)('people who can’t add a bot see no Add bot', () => {
     expect(doc.querySelector('#chat-head .cast-add')).toBeNull()
   })
 
@@ -150,7 +155,14 @@ describe(`a group chat as ${AS}`, () => {
 
   test('others’ messages carry the sender’s first name', () => {
     const senders = [...doc.querySelectorAll<HTMLElement>('#messages .msg.user')].map(row => row.querySelector('.chat-sender')?.textContent ?? null)
-    expect(senders).toEqual(member ? [null, 'Lena'] : ['Mai', 'Lena'])
+    expect(senders).toEqual(member ? [null, 'Lena'] : lena ? ['Mai', null] : ['Mai', 'Lena'])
+  })
+
+  test('only the asker answers a permission card; everyone else waits for them', () => {
+    const card = reply('g2').querySelector<HTMLElement>('.chat-perm')!
+    const buttons = [...card.querySelectorAll<HTMLElement>('.chat-perm-actions button')].map(button => button.textContent)
+    expect(buttons).toEqual(lena ? ['Deny', 'Allow once'] : [])
+    expect(card.querySelector('.chat-perm-note')!.textContent).toBe(lena ? 'Nothing runs until you choose' : 'Waiting for Lena')
   })
 
   test('edit, regenerate and branch controls are hidden in group chats', () => {
@@ -203,7 +215,7 @@ describe(`a group chat as ${AS}`, () => {
     expect(byId('chat-ended').hidden).toBe(true)
   })
 
-  test.if(!member)('an admin outside the group reads it without a composer', () => {
+  test.if(outsider)('an admin outside the group reads it without a composer', () => {
     expect(byId('composer').hidden).toBe(true)
     expect(byId('chat-notice').hidden).toBe(false)
     expect(byId('chat-notice').querySelector('.chat-notice-text > strong')!.textContent).toBe('Q3 launch review')

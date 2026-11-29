@@ -91,7 +91,8 @@ export function turnsFrom(thread: readonly ThreadMessage[], jobs: readonly TurnJ
   const speakerTurn = (jobId: string): Turn => {
     const last = turns[turns.length - 1]
     if (last?.id === jobId) return last
-    turns.push({ ...openTurn(jobId, jobs, speakers, 0), promptless: true })
+    const asker = turns.findLast(turn => turn.by !== undefined)?.by
+    turns.push({ ...openTurn(jobId, jobs, speakers, 0), promptless: true, ...(asker === undefined ? {} : { by: asker }) })
     lastResults.push('')
     return turns[turns.length - 1]!
   }

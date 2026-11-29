@@ -48,7 +48,7 @@ export function skippedRow(turn: Turn, bots: readonly CastBot[]): HTMLElement {
   return row
 }
 
-export function senderOf(turn: Turn, group: GroupHead | null, viewer: string | null): string | null {
-  if (group === null || typeof turn.by !== 'string' || turn.by === viewer) return null
-  return firstName(group.people.find(person => person.id === turn.by)?.name ?? 'Someone')
+export function senderOf(by: string | null | undefined, group: GroupHead | null, viewer: string | null): string | null {
+  if (group === null || typeof by !== 'string' || by === viewer) return null
+  return firstName(group.people.find(person => person.id === by)?.name ?? 'Someone')
 }

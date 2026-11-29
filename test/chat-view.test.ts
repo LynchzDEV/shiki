@@ -79,8 +79,8 @@ describe('turnsFrom in a group thread', () => {
     expect(turns[1]!.started).toBe(2100)
   })
 
-  test('the sender, the skipped bots and the strict preview ride on the turn', () => {
-    expect(turns.map(turn => [turn.by ?? null, turn.skipped ?? [], turn.strict === true])).toEqual([['u-5', [], true], [null, [], true], ['u-2', ['b'], true], [null, [], false]])
+  test('the sender, the skipped bots and the strict preview ride on the turn; a later speaker answers the same sender', () => {
+    expect(turns.map(turn => [turn.by ?? null, turn.skipped ?? [], turn.strict === true])).toEqual([['u-5', [], true], ['u-5', [], true], ['u-2', ['b'], true], ['u-2', [], false]])
   })
 
   test('a speaker turn with only a skipped line still opens', () => {
