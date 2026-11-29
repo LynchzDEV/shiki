@@ -7,6 +7,7 @@ import { gate, LOCAL_ONLY, principalOf, type Principal } from '../gate'
 import { closeAllUsers, closeSession, closeUser } from '../live-connections'
 import { localRequestAllowed, peerAddress } from '../local-access'
 import { Busy, type LoginTry } from '../login-limit'
+import { readRemovedUsers } from '../removed-users'
 import { readApiToken } from '../secrets'
 import { clearedCookie, loginOf, sessionCookie } from '../sessions'
 import { PEOPLE_LOCKED, turnPrincipal } from '../turn-tokens'
@@ -78,9 +79,10 @@ async function verifiedSignIn(team: Team, set: Set, email: string, password: str
       await audit({ actor: login ?? 'local', action: 'sign-in.refused', target: email, result: 'refused', detail: { why: 'unavailable' } })
       return answer(set, 503, SIGN_IN_UNAVAILABLE)
     }
-    if (checked.user === null) {
-      await audit({ actor: login ?? 'local', action: 'sign-in.refused', target: email, result: 'refused', detail: { why: 'no-match' } })
-      if (checked.locked) await audit({ actor: login ?? 'local', action: 'sign-in.locked', target: email, result: 'refused' })
+    const leaving = checked.user !== null && (await readRemovedUsers(team.dir))[checked.user.id]?.unconfirmed === true
+    if (checked.user === null || leaving) {
+      await audit({ actor: login ?? 'local', action: 'sign-in.refused', target: email, result: 'refused', detail: { why: leaving ? 'removal-unconfirmed' : 'no-match' } })
+      if ('locked' in checked && checked.locked) await audit({ actor: login ?? 'local', action: 'sign-in.locked', target: email, result: 'refused' })
       return answer(set, 401, NO_MATCH)
     }
     return checked.user

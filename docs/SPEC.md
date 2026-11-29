@@ -682,12 +682,11 @@ the sign-in plugin first.`. Once core's own checks pass, access is revoked befor
 asked, so a change the plugin refuses only makes the person sign in again: a removal signs the person
 out, closes their streams and sockets, ends their terminals and kills their running turns; a reset
 signs them out; a role change closes their streams, stops their running turns and asks, and applies
-the new role's terminal rule. A write
-the plugin may have applied without answering, or couldn't be sent because the plugin is down or
-hung, gets 503 `The change may still have gone through. Check the list.`. An unconfirmed removal keeps
-them in `users` with `removalUnconfirmed: true` (built from their `users-removed.json` entry if the
-plugin no longer lists them) until a repeated `DELETE` is confirmed, which then removes their personal
-bots; a plugin `not-found` on a role change or reset of that person confirms it the same way, and the
+the new role's terminal rule. A write the plugin may have applied without answering, or couldn't be
+sent because the plugin is down or hung, gets 503 `The change may still have gone through. Check the
+list.`. An unconfirmed removal keeps them in `users` with `removalUnconfirmed: true` (built from their
+`users-removed.json` entry if the plugin no longer lists them), and their sign-in gets the wrong-password
+answer, until a repeated `DELETE` is confirmed, which then removes their personal bots; a plugin `not-found` on a role change or reset of that person confirms it the same way, and the
 route still answers 404. The Users screen offers only Remove again on that row. An unconfirmed reset
 sets `resetUnconfirmed: true` (in memory) until a reset is confirmed.
 

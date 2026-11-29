@@ -3,6 +3,7 @@ import { mkdir, readdir, readFile, rm } from 'node:fs/promises'
 import { join } from 'node:path'
 
 import { CHANGE_UNCONFIRMED, type AuthPluginDeps } from '../server/auth-plugin'
+import { forgetRemovedUser, recordRemovedUser } from '../server/removed-users'
 import { SESSION_MS, SESSIONS_FILE } from '../server/sessions'
 import { AUTH_FILE } from '../server/team-mode'
 import { closeTeamApps, cookieOf, teamApp, type TeamApp } from './support/team-app'
@@ -165,6 +166,22 @@ describe('sign in and sign out', () => {
   test('me names the person the CLI token acts as', async () => {
     const team = await teamApp()
     expect(await (await team.call('GET', '/api/auth/me', { bearer: team.bearer })).json()).toEqual({ teamMode: true, via: 'token', role: 'admin', user: null, userId: 'u-1', terminal: true })
+  })
+})
+
+describe('sign-in while a removal is not confirmed', () => {
+  test('is refused with the wrong-password answer until the mark goes', async () => {
+    const team = await teamApp()
+    await recordRemovedUser('u-2', { name: 'Mai Tanaka', email: 'mai@kumo.co', role: 'biz', removedAt: '2026-11-29T00:00:00.000Z', unconfirmed: true }, team.dir)
+    const refused = await login(team, 'mai@kumo.co', 'long-password-2')
+    expect(refused.status).toBe(401)
+    expect(await refused.json()).toEqual({ error: NO_MATCH })
+    expect(refused.headers.get('set-cookie')).toBeNull()
+    expect(team.team.sessions.count()).toBe(0)
+    await recordRemovedUser('u-2', { name: 'Mai Tanaka', email: 'mai@kumo.co', role: 'biz', removedAt: '2026-11-29T00:00:00.000Z' }, team.dir)
+    expect((await login(team, 'mai@kumo.co', 'long-password-2')).status).toBe(200)
+    await forgetRemovedUser('u-2', team.dir)
+    expect((await login(team, 'mai@kumo.co', 'long-password-2')).status).toBe(200)
   })
 })
 
