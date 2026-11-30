@@ -213,22 +213,24 @@ describe('POST /api/bots validation', () => {
 describe('presets that take questions', () => {
   const feedEntry = async (app: Elysia, id: string) => ((await (await send(app, 'GET', '/api/bots')).json()) as { bots: Entry[] }).bots.find(bot => bot.id === id)!
 
-  test('a preset keeps its Bots switch when saved', async () => {
+  test('a preset keeps its Bots switch when saved, and one never set reads on', async () => {
     const app = buildApp()
     await createBotStore().save(storedBot({ id: 'moni', name: 'moni bot', kind: 'preset' }))
-    expect((await send(app, 'PUT', '/api/bots/moni', { botsCanAsk: true })).status).toBe(200)
-    expect((await feedEntry(app, 'moni')).botsCanAsk).toBe(true)
+    expect((await send(app, 'PUT', '/api/bots/moni', { botsCanAsk: false })).status).toBe(200)
+    expect((await feedEntry(app, 'moni')).botsCanAsk).toBe(false)
+    expect((await send(app, 'PUT', '/api/bots/moni', { name: 'moni' })).status).toBe(200)
+    expect((await feedEntry(app, 'moni')).botsCanAsk).toBe(false)
     await createBotStore().save(storedBot({ id: 'quiet', name: 'Quiet', kind: 'preset' }))
     expect((await send(app, 'PUT', '/api/bots/quiet', { name: 'Quiet one' })).status).toBe(200)
-    expect((await feedEntry(app, 'quiet')).botsCanAsk).toBe(false)
+    expect((await feedEntry(app, 'quiet')).botsCanAsk).toBe(true)
   })
 
-  test('a general bot switched to preset with no stored switch reads off', async () => {
+  test('a general bot switched to preset with no stored switch stays on', async () => {
     const app = buildApp()
     await createBotStore().save(storedBot({ id: 'reader' }))
     expect((await feedEntry(app, 'reader')).botsCanAsk).toBe(true)
     expect((await send(app, 'PUT', '/api/bots/reader', { kind: 'preset' })).status).toBe(200)
-    expect((await feedEntry(app, 'reader')).botsCanAsk).toBe(false)
+    expect((await feedEntry(app, 'reader')).botsCanAsk).toBe(true)
   })
 
   test("the bots feed lists Shiki's Can ask as every bot that takes questions", async () => {
@@ -236,9 +238,10 @@ describe('presets that take questions', () => {
     await store.save(storedBot({ id: 'super-dev', name: 'Super Dev' }))
     await store.save(storedBot({ id: 'market-research', name: 'Market research' }))
     await store.save(storedBot({ id: 'moni', name: 'moni bot', kind: 'preset', botsCanAsk: true }))
-    await store.save(storedBot({ id: 'quiet', name: 'Quiet', kind: 'preset' }))
+    await store.save(storedBot({ id: 'quiet', name: 'Quiet', kind: 'preset', botsCanAsk: false }))
+    await store.save(storedBot({ id: 'fresh', name: 'Fresh', kind: 'preset' }))
     await store.save(storedBot({ id: 'legal-check', name: 'Legal check', botsCanAsk: false, roles: ['admin', 'biz'] }))
-    expect((await feedEntry(buildApp(), 'shikidan')).canAsk).toEqual(['market-research', 'moni', 'super-dev'])
+    expect((await feedEntry(buildApp(), 'shikidan')).canAsk).toEqual(['fresh', 'market-research', 'moni', 'super-dev'])
   })
 })
 

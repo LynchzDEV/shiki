@@ -296,7 +296,7 @@ function paintLook(): void {
   const kinds: Array<[string, string]> = [['preset', 'Preset'], ['general', 'General bot']]
   const locked = form.kind === 'preset' && madeFrom().length > 0
   regions.kind.replaceChildren(...kinds.map(([value, label]) => {
-    const pick = button('', label, () => { if (form.kind === value) return; form.kind = value; form.botsCanAsk = value === saved.kind ? saved.botsCanAsk : value === 'general'; paint() })
+    const pick = button('', label, () => { if (form.kind === value) return; form.kind = value; form.botsCanAsk = value === saved.kind ? saved.botsCanAsk : value !== 'personal'; paint() })
     pick.dataset.value = value
     pick.setAttribute('aria-pressed', String(form.kind === value))
     pick.disabled = locked && value !== 'preset'

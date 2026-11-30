@@ -63,7 +63,7 @@ function fixtures(): Bot[] {
     botFixture({ id: 'market-research', name: 'Market research' }),
     botFixture({ id: 'legal-check', name: 'Legal check', botsCanAsk: false, roles: ['biz'] }),
     botFixture({ id: 'moni', name: 'moni bot', kind: 'preset', botsCanAsk: true }),
-    botFixture({ id: 'quiet', name: 'Quiet', kind: 'preset' }),
+    botFixture({ id: 'quiet', name: 'Quiet', kind: 'preset', botsCanAsk: false }),
     botFixture({ id: 'mo-mine', name: 'Mo mine', kind: 'personal', presetId: 'moni' }),
   ]
 }
@@ -138,11 +138,13 @@ describe('allowed and refused', () => {
     expect(manager.getJob(result.thread)?.bot).toBe('moni')
   })
 
-  test("a preset with Bots unset can't be asked", async () => {
-    await createBotStore().save(botFixture({ ...fixtures()[0]!, canAsk: ['quiet'] }))
+  test("a preset takes questions unless its Bots box is off", async () => {
+    await createBotStore().save(botFixture({ id: 'fresh', name: 'Fresh', kind: 'preset' }))
+    await createBotStore().save(botFixture({ ...fixtures()[0]!, canAsk: ['quiet', 'fresh'] }))
     const { manager, asks } = setup(answering())
     const root = await chatRoot(manager)
     expect(await asks.startAsk({ chatId: root.id, askTurn: root.id, targetId: 'quiet', question: 'q' })).toEqual({ ok: false, status: 403, error: "Quiet doesn't take questions from other bots." })
+    expect(await asks.startAsk({ chatId: root.id, askTurn: root.id, targetId: 'fresh', question: 'q' })).toMatchObject({ ok: true })
   })
 
   test("a general bot with Bots off can't be asked", async () => {
@@ -283,8 +285,8 @@ describe('Shiki', () => {
     const shiki = { ...SHIKIDAN_BOT, preset: null }
     const ids = (await askableBots(configDir, shiki, 'admin')).map(bot => bot.id)
     const storeOrder = (await createBotStore().list()).map(bot => bot.id)
-    expect(ids).toEqual(storeOrder.filter(id => ['market-research', 'moni', 'super-dev'].includes(id)))
-    for (const id of ['legal-check', 'quiet', 'mo-mine', 'biz-grill', 'shikidan']) expect(ids).not.toContain(id)
+    expect(ids).toEqual(storeOrder.filter(id => ['market-research', 'moni', 'super-dev', 'biz-grill'].includes(id)))
+    for (const id of ['legal-check', 'quiet', 'mo-mine', 'shikidan']) expect(ids).not.toContain(id)
   })
 
   test('a Shiki chat is told to use ask_bot only while some bot can be asked', async () => {
@@ -295,7 +297,7 @@ describe('Shiki', () => {
       return calls[0]!.coreRules ?? ''
     }
     expect(await launchedWith()).toContain('ask it with the ask_bot tool')
-    for (const id of ['market-research', 'moni', 'super-dev']) await createBotStore().remove(id)
+    for (const id of ['market-research', 'moni', 'super-dev', 'biz-grill']) await createBotStore().remove(id)
     const nobody = await launchedWith()
     expect(nobody).toContain('No bots can be asked from this chat.')
     expect(nobody).not.toContain('ask it with the ask_bot tool')

@@ -209,8 +209,7 @@ export async function resolveBot(store: ReturnType<typeof createBotStore>, id: s
 }
 
 export function takesBotQuestions(bot: Pick<Bot, 'kind' | 'botsCanAsk'>): boolean {
-  if (bot.kind === 'general') return bot.botsCanAsk !== false
-  return bot.kind === 'preset' && bot.botsCanAsk === true
+  return bot.kind !== 'personal' && bot.botsCanAsk !== false
 }
 
 export function botUsableBy(bot: ResolvedBot, role: Role): boolean {

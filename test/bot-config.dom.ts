@@ -364,7 +364,7 @@ test('a draft copy starts with an empty name and Save disabled', async () => {
   expect(byId<HTMLInputElement>('cfg-name-input').value).toBe('')
   expect(card('ai').querySelector('.cfg-engine[aria-checked="true"]')?.getAttribute('data-engine')).toBe('claude')
   expect(byId('cfg-power').textContent).toBe('Talk only')
-  expect([...card('roles').querySelectorAll('.cfg-roles button[aria-pressed="true"]')].map(entry => entry.getAttribute('data-role'))).toEqual(['admin'])
+  expect([...card('roles').querySelectorAll('.cfg-roles button[aria-pressed="true"]')].map(entry => entry.getAttribute('data-role'))).toEqual(['bots', 'admin'])
 })
 
 test('a blank preset doesn\'t open with the roles error', async () => {
@@ -838,33 +838,33 @@ test('a general bot\'s roles row starts with Bots, ticked when the bot has no Bo
   expect(of('PUT', '/api/bots/super-dev').at(-1)!.body).toMatchObject({ roles: ['admin', 'biz'], botsCanAsk: false })
 })
 
-test("a preset's roles row starts with the Bots choice, off by default", async () => {
+test("a preset's roles row starts with the Bots choice, on by default", async () => {
   await open({ blank: true })
   const first = card('roles').querySelector<HTMLButtonElement>('.cfg-role')!
   expect(first.dataset.role).toBe('bots')
   expect(first.textContent).toBe('Bots')
-  expect(first.getAttribute('aria-pressed')).toBe('false')
+  expect(first.getAttribute('aria-pressed')).toBe('true')
 })
 
-test('switching a preset to general ticks Bots, and switching back restores what it had', async () => {
+test('a preset never set reads Bots on; switching kind ticks it, switching back restores what was saved, and off saves off', async () => {
   await open({ id: 'po-preset' })
-  expect(role('bots').getAttribute('aria-pressed')).toBe('false')
+  expect(role('bots').getAttribute('aria-pressed')).toBe('true')
   const kind = (label: string): HTMLButtonElement => [...card('identity').querySelectorAll<HTMLButtonElement>('.cfg-kind button')].find(entry => entry.textContent === label)!
+  role('bots').click()
+  expect(role('bots').getAttribute('aria-pressed')).toBe('false')
   kind('General bot').click()
   expect(role('bots').getAttribute('aria-pressed')).toBe('true')
   kind('Preset').click()
-  expect(role('bots').getAttribute('aria-pressed')).toBe('false')
-  role('bots').click()
-  kind('Preset').click()
   expect(role('bots').getAttribute('aria-pressed')).toBe('true')
+  role('bots').click()
   save().click()
   await flush()
-  expect(of('PUT', '/api/bots/po-preset').at(-1)!.body).toMatchObject({ kind: 'preset', botsCanAsk: true })
+  expect(of('PUT', '/api/bots/po-preset').at(-1)!.body).toMatchObject({ kind: 'preset', botsCanAsk: false })
 })
 
 const ASKABLE = [
   bot('moni', 'moni bot', 'preset', ['tama', 'mint'], { roles: ['admin', 'biz', 'po', 'dev'], botsCanAsk: true }),
-  bot('quiet', 'Quiet preset', 'preset', ['kumo', 'paper'], { roles: ['admin', 'biz', 'po', 'dev'] }),
+  bot('quiet', 'Quiet preset', 'preset', ['kumo', 'paper'], { roles: ['admin', 'biz', 'po', 'dev'], botsCanAsk: false }),
   bot('legal-check', 'Legal check', 'general', ['ofuda', 'sky'], { roles: ['admin', 'biz', 'po', 'dev'], botsCanAsk: false }),
 ]
 

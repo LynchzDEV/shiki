@@ -4,7 +4,7 @@ import { homedir, tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { resolveBotTurn } from '../server/bot-turn'
 import { seedProject } from './support/projects'
-import { ROLES, SHIKIDAN_BOT, SHIKIDAN_BOT_ID, botSchema, botUsableBy, createBotStore, readBotRecents, readRemovedBots, readRoster, resolveBot, updateRoster, type Bot } from '../server/bots'
+import { ROLES, SHIKIDAN_BOT, SHIKIDAN_BOT_ID, botSchema, botUsableBy, createBotStore, readBotRecents, readRemovedBots, readRoster, resolveBot, takesBotQuestions, updateRoster, type Bot } from '../server/bots'
 
 let configDir: string
 beforeEach(async () => {
@@ -170,6 +170,15 @@ describe('bot store', () => {
     await expect(store.save(bot({ limits: { maxRunMinutes: 31, answersPerDay: 200, generalAsks: 3 } }))).rejects.toThrow()
     await expect(store.save(bot({ limits: { maxRunMinutes: 0, answersPerDay: 200, generalAsks: 3 } }))).rejects.toThrow()
     await expect(store.save(bot({ limits: { maxRunMinutes: 5, answersPerDay: -1, generalAsks: 3 } }))).rejects.toThrow()
+  })
+})
+
+describe('takesBotQuestions', () => {
+  test('preset and general bots take questions from bots unless their Bots box is off; personal bots never do', () => {
+    for (const kind of ['preset', 'general'] as const) {
+      expect([takesBotQuestions({ kind }), takesBotQuestions({ kind, botsCanAsk: true }), takesBotQuestions({ kind, botsCanAsk: false })]).toEqual([true, true, false])
+    }
+    expect([takesBotQuestions({ kind: 'personal' }), takesBotQuestions({ kind: 'personal', botsCanAsk: true })]).toEqual([false, false])
   })
 })
 

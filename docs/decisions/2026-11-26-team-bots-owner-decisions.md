@@ -134,7 +134,7 @@ The owner's phase 2 requirements, the answers to the eight questions ("yes"), an
 | Q1 | Nested streaming card or a small card? | One small card with the nested card's header row (tile, name, kind pill, Answering…, Stop). The question box, streamed answer and footnote live only in the opened conversation. |
 | Q2 | "Starts fresh" copy | Bots hint: `Any bot can ask these. Each chat keeps its own thread with them.` Can ask subtitle: `Bots it may ask mid-chat. They see only its questions, never this chat.` No footnote. |
 | Q3 | Shiki's ask list | Shiki may ask every bot that takes questions from bots and is shared with the chat owner's role; its Can ask section shows them on, read-only. |
-| Q4 | Which bots can be asked (changed by the owner) | Any preset or general bot whose Bots switch is on and that is shared with the chat owner's role. The switch shows for presets too and defaults off for them; general bots keep their default. |
+| Q4 | Which bots can be asked (changed by the owner) | Any preset or general bot whose Bots switch is on and that is shared with the chat owner's role. The switch shows for presets too. Presets now start with it on like general bots (owner ruling 2026-11-30, below); it was off for them. |
 | Q5 | Asks first card | The existing permission card, titled with the bot's name. The pink card comes with Slack posting in phase 4. |
 | Q6 | The same bot asked again in a later turn | A new card in that turn, counting that turn's messages. Both cards open the same conversation. |
 | Q7 | Where the conversation opens | In the chat area, read-only, with Back to chat. |
@@ -252,3 +252,9 @@ Coordinator rulings on the phase 3 UI build, 2026-11-29 (for the owner to check)
   - on a wide screen the first three other people also start open, ranked once per page load;
   - on a phone nothing else starts open, so with no chat open every group starts closed.
 - A person's open or closed toggle is kept per viewer in `skd.roster.open.<viewerId>.<personId>`, replacing the plan's per-person key, and always beats the default.
+
+## Presets take bot questions by default (owner ruling, 2026-11-30)
+
+- The owner asked why a preset like moni bot couldn't be asked. A preset's Bots switch now starts on, as a general bot's does: a missing `botsCanAsk` reads as on for both, and a new or kind-switched preset shows Bots ticked. A preset saved with the switch off stays off. Personal bots still can't be asked.
+- The Can ask list stays (owner's pick over "a ticked switch is enough"): a bot other than Shiki asks only bots on its own list; Shiki asks every bot whose switch is on.
+- A side effect worth knowing: a preset with no stored switch now takes questions. That covers presets saved while the server still dropped the field from presets (R3), and presets made from the CLI without `--bots`/`--no-bots`. Presets saved from the app since Q4 stored the switch, so they keep it.

@@ -34,7 +34,7 @@ const lookOf = (value: unknown): BotLook | null => {
   const look = value as Partial<BotLook> | null | undefined
   return typeof look?.kind === 'string' && typeof look.palette === 'string' ? { kind: look.kind, palette: look.palette } : null
 }
-export const takesQuestions = (kind: string, botsCanAsk: unknown): boolean => kind === 'general' ? botsCanAsk !== false : kind === 'preset' && botsCanAsk === true
+export const takesQuestions = (kind: string, botsCanAsk: unknown): boolean => (kind === 'general' || kind === 'preset') && botsCanAsk !== false
 
 export const basename = (path: string): string => path.replace(/\/+$/, '').split('/').pop() || path
 
