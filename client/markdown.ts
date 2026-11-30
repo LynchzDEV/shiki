@@ -110,7 +110,7 @@ function addPreview(card: HTMLElement, pre: HTMLElement, strict = false): void {
   card.classList.add('html-card')
   card.querySelector('.copy-button')!.before(toggle)
   pre.before(frame)
-  show(strict)
+  show(false)
 }
 
 export function renderMarkdown(source: string, options: { htmlPreview?: HtmlPreview; strict?: boolean; chatTitle?: () => string } = {}): DocumentFragment {

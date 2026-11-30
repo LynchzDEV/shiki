@@ -178,7 +178,7 @@ An admin connects Slack, Google Drive, ClickUp and GitHub in Tools and access, a
 - **Who may use what.** Each role has rows: `slack-read`, `slack-post`, `drive`, `clickup`, `github` and `mcp:<id>`. `shiki access` shows them and `shiki access set <role> <row> allowed|ask|off` changes one. Admin uses a bot's own switches. Codex bots get no connectors or MCP servers.
 - **Writes wait for a person.** Every connector write, for every role, shows a pink "Needs your OK" card in the chat: Post, Edit first or Don't post. In team mode only the chat's owner can answer it (in a group, the person whose message the bot is answering); others see it read-only. A card nobody answers within 10 minutes expires and nothing is sent. Test chats show the card too but never post. From the CLI: `shiki apps show <id>`, `shiki apps approve <id> [--edit]`, `shiki apps skip <id>`.
 - **Signed out.** When a connector stops accepting its token, bots can't use it until an admin signs in again in Tools and access.
-- Chats whose turns held connectors or MCP servers show HTML previews in strict mode: no scripts, no network, and they open on Code.
+- Chats whose turns held connectors or MCP servers show HTML previews in strict mode: no scripts and no network. They open on the page; Code shows the source.
 
 ### Pages
 

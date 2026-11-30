@@ -48,7 +48,7 @@ const query = new URLSearchParams(location.search)
 const opener = document.createElement('button')
 opener.id = 'opener'
 opener.textContent = 'Open'
-opener.onclick = () => openPageViewer({ title: query.get('title') ?? 'Sales board', html: query.get('html') ?? '', strict: query.get('strict') === '1', needsRun: false, startOn: query.get('strict') === '1' ? 'code' : 'preview' }, opener)
+opener.onclick = () => openPageViewer({ title: query.get('title') ?? 'Sales board', html: query.get('html') ?? '', strict: query.get('strict') === '1', needsRun: false, startOn: 'preview' }, opener)
 document.body.append(opener)
 `)
     pagesBundle = await bundle(dir, 'pages', `import { initPagesPanel } from ${JSON.stringify(join(import.meta.dir, '../client/pages-panel'))}
@@ -147,9 +147,24 @@ if (new URLSearchParams(location.search).has('open')) waitFor()
     await page.close()
   }, 30_000)
 
-  test('a strict page never runs its script', async () => {
+  test('a strict page opens on the page and never runs its script or asks the network for anything', async () => {
+    const strictHtml = `<p id="marker">untouched</p><script>document.getElementById('marker').textContent = 'ran'</script><img src="${origin}/strict-img.png"><img src="https://cdn.example/strict.png"><link rel="stylesheet" href="${origin}/strict.css">`
+    const page = await browser.newPage({ viewport: { width: 1440, height: 900 } })
+    const requested: string[] = []
+    page.on('request', request => { const url = new URL(request.url()); if (url.pathname.includes('strict') || url.hostname === 'cdn.example') requested.push(request.url()) })
+    await page.goto(`${origin}/viewer?${new URLSearchParams({ html: strictHtml, strict: '1' })}`)
+    await page.click('#opener')
+    await page.waitForSelector('#page-viewer[open]')
+    await page.waitForTimeout(1000)
+    expect(await page.evaluate(() => [document.querySelector<HTMLElement>('#page-viewer .page-viewer-frame')!.hidden, document.querySelector<HTMLElement>('#page-viewer .page-viewer-code')!.hidden])).toEqual([false, true])
+    const frame = page.frames().find(entry => entry !== page.mainFrame())!
+    expect(await frame.locator('#marker').textContent()).toBe('untouched')
+    expect(requested).toEqual([])
+    await page.close()
+  }, 30_000)
+
+  test('a strict probe page reports nothing back, because its script never runs', async () => {
     const page = await viewer(VIEWPORTS[0], { html: probe(origin), strict: '1' })
-    await page.click('#page-viewer .code-toggle')
     await page.waitForTimeout(1500)
     expect(await page.evaluate(() => (window as unknown as { probe?: unknown }).probe)).toBeUndefined()
     await page.close()

@@ -230,6 +230,9 @@ describe.skipIf(AS_BIZ)('full screen', () => {
     rows()[0]!.querySelector<HTMLButtonElement>('.pages-full')!.click()
     await flush()
     expect(dialog().querySelector('iframe')!.getAttribute('sandbox')).toBe('')
+    expect(dialog().querySelector<HTMLElement>('.page-viewer-frame')!.hidden).toBe(false)
+    expect(dialog().querySelector('.code-toggle')!.getAttribute('aria-pressed')).toBe('false')
+    expect(dialog().querySelector<HTMLElement>('.preview-run')!.hidden).toBe(true)
     dialog().close()
     pageReply = defaultReply
   })

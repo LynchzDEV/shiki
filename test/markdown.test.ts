@@ -124,7 +124,7 @@ describe('HTML previews in finished replies', () => {
     expect([toggle.getAttribute('aria-pressed'), frame.hidden, pre.hidden]).toEqual(['false', false, true])
   })
 
-  test('a strict turn’s html block has no network or scripts, and opens on Code', () => {
+  test('a strict turn’s html block has no network or scripts, and opens on the page', () => {
     for (const mode of ['auto', 'click'] as const) {
       const host = document.createElement('div')
       host.append(renderMarkdown('```html\n<p>hi</p>\n```', { htmlPreview: mode, strict: true }))
@@ -136,9 +136,9 @@ describe('HTML previews in finished replies', () => {
       expect(frame.getAttribute('sandbox')).toBe('')
       expect(host.querySelector('.preview-run')).toBeNull()
       const toggle = host.querySelector<HTMLButtonElement>('.code-toggle')!
-      expect([toggle.getAttribute('aria-pressed'), host.querySelector<HTMLElement>('.html-frame')!.hidden, host.querySelector<HTMLElement>('pre.md-code')!.hidden]).toEqual(['true', true, false])
+      expect([toggle.getAttribute('aria-pressed'), host.querySelector<HTMLElement>('.html-frame')!.hidden, host.querySelector<HTMLElement>('pre.md-code')!.hidden]).toEqual(['false', false, true])
       toggle.click()
-      expect([toggle.getAttribute('aria-pressed'), host.querySelector<HTMLElement>('.html-frame')!.hidden]).toEqual(['false', false])
+      expect([toggle.getAttribute('aria-pressed'), host.querySelector<HTMLElement>('.html-frame')!.hidden, host.querySelector<HTMLElement>('pre.md-code')!.hidden]).toEqual(['true', true, false])
     }
     const loose = document.createElement('div')
     loose.append(renderMarkdown('```html\n<p>hi</p>\n```', { htmlPreview: 'auto' }))
@@ -220,7 +220,8 @@ describe('previewFrame and Full screen', () => {
     expect(fullDetail(click)).toMatchObject({ needsRun: true, startOn: 'code', chatTitle: '' })
     click.querySelector<HTMLButtonElement>('.preview-run')!.click()
     expect(fullDetail(click)).toMatchObject({ needsRun: false, startOn: 'preview' })
-    expect(fullDetail(card(src, { htmlPreview: 'auto', strict: true }))).toMatchObject({ strict: true, needsRun: false, startOn: 'code' })
+    expect(fullDetail(card(src, { htmlPreview: 'auto', strict: true }))).toMatchObject({ strict: true, needsRun: false, startOn: 'preview' })
+    expect(fullDetail(card(src, { htmlPreview: 'click', strict: true }))).toMatchObject({ strict: true, needsRun: false, startOn: 'preview' })
   })
 
   test('only an html preview card has Full screen', () => {

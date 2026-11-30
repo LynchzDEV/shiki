@@ -120,7 +120,7 @@ async function openFull(row: Row, trigger: HTMLButtonElement): Promise<void> {
   if ('error' in loaded) { toast(loaded.error ?? 'Could not open this page.'); return }
   const { version, html } = loaded
   const clickMode = version.mode === 'click' && !version.strict
-  openPageViewer({ title: version.title ?? row.title, html, strict: version.strict, needsRun: clickMode, startOn: version.strict || version.mode === 'click' ? 'code' : 'preview' }, trigger, () => panel.querySelector<HTMLElement>(`[data-page="${CSS.escape(row.id)}"] .pages-full`))
+  openPageViewer({ title: version.title ?? row.title, html, strict: version.strict, needsRun: clickMode, startOn: clickMode ? 'code' : 'preview' }, trigger, () => panel.querySelector<HTMLElement>(`[data-page="${CSS.escape(row.id)}"] .pages-full`))
 }
 
 function buildRow(row: Row): HTMLElement {

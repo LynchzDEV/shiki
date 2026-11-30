@@ -76,7 +76,7 @@ describe('the full-screen viewer', () => {
     expect(shell.doc.activeElement).toBe(q('.code-toggle'))
   })
 
-  test('a strict page opens on Code in a frame with no scripts and no network', () => {
+  test('a strict page asked to open on Code does, in a frame with no scripts and no network', () => {
     open({ strict: true, startOn: 'code' })
     expect(frames()[0]!.getAttribute('sandbox')).toBe('')
     expect(frames()[0]!.srcdoc.startsWith(`<!doctype html>${STRICT_META}`)).toBe(true)
@@ -173,6 +173,18 @@ describe('the full-screen viewer', () => {
     expect(fire('<p>no title</p>\n', 'Q3 planning')).toBe('Q3 planning')
     expect(fire('<p>no title</p>\n', '')).toBe('Untitled page')
     expect(fire(html, 'Q3 planning')).toBe('Sales board')
+  })
+
+  test('a strict card’s Full screen button opens the viewer on the page, still locked', () => {
+    const host = shell.doc.createElement('div')
+    host.append(markdown.renderMarkdown('```html\n<p>strict</p>\n```', { htmlPreview: 'click', strict: true }))
+    shell.doc.body.append(host)
+    host.querySelector<HTMLButtonElement>('.preview-full')!.click()
+    expect(q('.code-toggle').getAttribute('aria-pressed')).toBe('false')
+    expect(q('.page-viewer-frame').hidden).toBe(false)
+    expect(frames()[0]!.getAttribute('sandbox')).toBe('')
+    expect(frames()[0]!.srcdoc.startsWith(`<!doctype html>${STRICT_META}`)).toBe(true)
+    host.remove()
   })
 
   test('the full-screen button is visible once the viewer is wired', () => {

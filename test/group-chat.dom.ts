@@ -275,10 +275,11 @@ describe(`a group chat as ${AS}`, () => {
     typeMention(message, '')
   })
 
-  test('a group turn’s html block is strict and opens on Code', () => {
+  test('a group turn’s html block is strict and opens on the page', () => {
     const frame = reply('c1').querySelector('iframe')!
     expect(frame.srcdoc).toContain("default-src 'none'; style-src 'unsafe-inline'; img-src data: blob:")
-    expect(reply('c1').querySelector('.code-toggle')!.getAttribute('aria-pressed')).toBe('true')
+    expect(reply('c1').querySelector('.code-toggle')!.getAttribute('aria-pressed')).toBe('false')
+    expect(reply('c1').querySelector<HTMLElement>('.html-frame')!.hidden).toBe(false)
   })
 
   test('the composer chip is locked with the group name and the answering bot', () => {

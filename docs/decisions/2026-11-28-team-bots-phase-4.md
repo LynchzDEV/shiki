@@ -48,7 +48,7 @@ Phase 4 adds group chats (4a) and connectors and MCP servers (4b). The plan, `.s
 | G19 | Group bots may still ask other bots; Codex speakers can't. |
 | G20 | Every role a group thread uses is the group's role. |
 | G21 | The person a turn answers is its asker; permission cards go to them. |
-| G22 | HTML previews in group turns are strict: no scripts, no network, and they open on Code. |
+| G22 | HTML previews in group turns are strict: no scripts and no network. Amended 2026-11-30: they open on the page, not on Code, in chat and in the full-screen viewer. |
 
 ## Where the group screens differ from the frames (owner rulings, 2026-11-29)
 
@@ -96,7 +96,7 @@ Phase 4 adds group chats (4a) and connectors and MCP servers (4b). The plan, `.s
 | C28 | Connect, disconnect, role picks, the Drive list and MCP changes are audited by name, never by value. |
 | C29 | `shiki connectors`, `shiki mcp`, the app rows in `shiki access`, and `shiki apps approve` and `skip`. |
 | C30 | Not built in 4b: MCP servers that need an OAuth sign-in, per-person sign-in, Slack and ClickUp search, and My Drive. |
-| C31 | A turn that held apps gets strict HTML previews, and so does its chat from then on. |
+| C31 | A turn that held apps gets strict HTML previews, and so does its chat from then on. Amended 2026-11-30: strict previews open on the page; they still run no scripts and load nothing from the network. |
 
 ## Rulings while the 4b screens were built (2026-11-29)
 
