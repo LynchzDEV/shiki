@@ -1,3 +1,4 @@
+import { SHIKIDAN_BOT_ID } from './bots'
 import { titleKey, UNTITLED_PAGE, type IndexedPage } from './html-pages'
 import type { JobRecord } from './jobs'
 import { indexable, previewStrict, threadRootOf } from './threads'
@@ -5,6 +6,7 @@ import { indexable, previewStrict, threadRootOf } from './threads'
 export type PreviewMode = 'auto' | 'click'
 export type PageVersion = { id: string; v: number; turn: string; at: number; title: string | null; mode: PreviewMode; strict: boolean }
 export type PageRow = { id: string; title: string; chat: { id: string; title: string }; updatedAt: number; versions: PageVersion[] }
+export type PageScope = { bot?: string; group?: string }
 
 export const PAGE_NOT_FOUND = 'page not found'
 export const PAGE_GONE = 'This page is no longer in its chat.'
@@ -60,6 +62,15 @@ export function pageRows(entries: ReadonlyMap<string, readonly IndexedPage[]>, g
     }
   }
   return [...groups.values()].map(rowOf).sort((left, right) => right.updatedAt - left.updatedAt || (left.id < right.id ? -1 : left.id > right.id ? 1 : 0))
+}
+
+export function inScope(root: JobRecord, scope: PageScope): boolean {
+  if (scope.group !== undefined && root.group !== scope.group) return false
+  return scope.bot === undefined || (root.group === undefined && (root.bot ?? SHIKIDAN_BOT_ID) === scope.bot)
+}
+
+export function chatFirst(rows: readonly PageRow[], chat: string | undefined): PageRow[] {
+  return chat === undefined ? [...rows] : rows.toSorted((left, right) => Number(right.chat.id === chat) - Number(left.chat.id === chat))
 }
 
 export function searchRows(rows: readonly PageRow[], q: string): PageRow[] {

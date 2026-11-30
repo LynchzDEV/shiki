@@ -119,6 +119,42 @@ describe('GET /api/pages', () => {
   })
 })
 
+describe('GET /api/pages for one bot or group', () => {
+  beforeEach(async () => {
+    const extra = [
+      job('c4', { label: 'Ana chat', threadRoot: 'c4', bot: 'ana', startedAt: 6000, endedAt: 6500 }),
+      job('c5', { label: 'Team room', threadRoot: 'c5', bot: 'ana', group: 'g1', startedAt: 7000, endedAt: 7500 }),
+    ]
+    await writeFile(join(configDir, JOBS_FILE), [...JOBS, ...extra].map((record) => JSON.stringify(record)).join('\n') + '\n')
+    await writeFile(join(configDir, LOGS_DIR, 'c4.log'), `${said('```html\n<title>Ana board</title>\n```')}\n`)
+    await writeFile(join(configDir, LOGS_DIR, 'c5.log'), `${said('```html\n<title>Team board</title>\n```')}\n`)
+    await index.flush()
+    manager = createJobManager({ home: configDir })
+    index = createPageIndex({ manager, readLog })
+    await index.backfill()
+  })
+
+  test('bot keeps that bot\'s own chats, and chats with no bot belong to Shiki', async () => {
+    expect((await list()).pages.map((row) => row.id)).toEqual(['c5.1', 'c4.1', 'c1.1', 't2.2'])
+    const ana = await list('/api/pages?bot=ana')
+    expect(ana.pages.map((row) => row.id)).toEqual(['c4.1'])
+    expect(ana.total).toBe(1)
+    expect((await list('/api/pages?bot=shikidan')).pages.map((row) => row.id)).toEqual(['c1.1', 't2.2'])
+    expect((await list('/api/pages?bot=nobody')).pages).toEqual([])
+  })
+
+  test('group keeps that group\'s chats only', async () => {
+    expect((await list('/api/pages?group=g1')).pages.map((row) => row.id)).toEqual(['c5.1'])
+    expect((await list('/api/pages?group=g2')).total).toBe(0)
+  })
+
+  test('first puts that chat\'s pages on top, before paging', async () => {
+    expect((await list('/api/pages?first=c1')).pages.map((row) => row.id)).toEqual(['c1.1', 't2.2', 'c5.1', 'c4.1'])
+    expect((await list('/api/pages?first=c1&limit=1&offset=1')).pages.map((row) => row.id)).toEqual(['t2.2'])
+    expect((await list('/api/pages?bot=shikidan&first=c4')).pages.map((row) => row.id)).toEqual(['c1.1', 't2.2'])
+  })
+})
+
 describe('GET /api/pages/:id', () => {
   test('a row id shows its newest version, reading only that turn', async () => {
     const response = await get('/api/pages/c1.1')

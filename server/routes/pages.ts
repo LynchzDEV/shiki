@@ -5,7 +5,7 @@ import type { GroupStore } from '../groups'
 import type { JobManager, JobRecord } from '../jobs'
 import { firstAdminNow, isMember, memberReadsJob } from '../ownership'
 import type { PageIndex } from '../page-index'
-import { findPage, PAGE_GONE, PAGE_NOT_FOUND, pageRows, parsePageId, searchRows, type PageRow } from '../pages'
+import { chatFirst, findPage, inScope, PAGE_GONE, PAGE_NOT_FOUND, pageRows, parsePageId, searchRows, type PageRow, type PageScope } from '../pages'
 
 export type PagesDeps = { manager: Pick<JobManager, 'getJob'>; index: Pick<PageIndex, 'entries' | 'indexing' | 'html'>; groups: Pick<GroupStore, 'listAny'> }
 
@@ -22,11 +22,11 @@ const wholeNumber = (value: string | undefined, fallback: number): number => val
 export function pagesRoutes(deps: PagesDeps) {
   const getJob = (id: string) => deps.manager.getJob(id)
 
-  async function readableRows(request: Request): Promise<PageRow[]> {
+  async function readableRows(request: Request, scope: PageScope = {}): Promise<PageRow[]> {
     const principal = principalOf(request)
     const groups = new Map((await deps.groups.listAny()).map(group => [group.id, group]))
     const firstAdmin = firstAdminNow()
-    const reads = (root: JobRecord) => !isMember(principal) || memberReadsJob(principal, root, getJob, id => groups.get(id) ?? null, firstAdmin)
+    const reads = (root: JobRecord) => inScope(root, scope) && (!isMember(principal) || memberReadsJob(principal, root, getJob, id => groups.get(id) ?? null, firstAdmin))
     return pageRows(await deps.index.entries(), getJob, reads)
   }
 
@@ -43,7 +43,8 @@ export function pagesRoutes(deps: PagesDeps) {
         set.status = 400
         return { error: BAD_OFFSET }
       }
-      const rows = searchRows(await readableRows(request), query.q ?? '')
+      const scope = { ...(query.bot ? { bot: query.bot } : {}), ...(query.group ? { group: query.group } : {}) }
+      const rows = chatFirst(searchRows(await readableRows(request, scope), query.q ?? ''), query.first || undefined)
       return { pages: rows.slice(offset, offset + limit), total: rows.length, indexing: deps.index.indexing() }
     })
     .get('/api/pages/:id', async ({ request, params, query, set }) => {
