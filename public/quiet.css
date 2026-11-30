@@ -3053,3 +3053,6 @@ body:not([data-role="admin"]) .toolbar { min-height: 82px; }
   .page-viewer-copy { margin-left: auto; }
 }
 [data-part="reply"] { scroll-margin-top: 28px; }
+body[data-pane] :is(#sidebar, .canvas > .toolbar, [data-sidebar-toggle], #backdrop) { display: none !important; }
+body[data-pane] .sb-shell { grid-template-columns: minmax(0, 1fr); }
+:root:has(body[data-pane]), body[data-pane] { background: transparent; }

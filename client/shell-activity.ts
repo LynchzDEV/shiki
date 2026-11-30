@@ -3,6 +3,7 @@ import { confirmButton } from './confirm-button'
 import { morph, morphFrom, reveal, rollText, snapshot, type Snapshot } from './morph'
 import { buildWork, type WorkItem, type WorkJob } from './work'
 import { errorText, getJson, postJson, providerName, readArray } from './shared'
+import { isPane } from './viewer'
 
 type Session = { id: string; cwd: string }
 type Scope = { kind: 'session'; session: Session } | { kind: 'chat'; chat: string }
@@ -357,6 +358,6 @@ if (document.body.dataset.chat) setActivityScope({ kind: 'chat', chat: document.
   void refresh()
 }
 ;($('reply') as HTMLTextAreaElement).placeholder = 'Message this agent…'
-setInterval(() => void refresh(), 3000)
+if (!isPane()) setInterval(() => void refresh(), 3000)
 
 export { plainActivity }

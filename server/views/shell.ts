@@ -6,7 +6,7 @@ import { USERS_DIALOG, USERS_SCREEN } from './users'
 
 export type ViewerRole = 'admin' | 'biz' | 'po' | 'dev'
 export type Viewer = { teamMode: boolean; role: ViewerRole; user: { id: string; name: string; email: string } | null; terminal: boolean; listen: string }
-export type ShellProps = { workspaceDir: string; viewer?: Viewer }
+export type ShellProps = { workspaceDir: string; viewer?: Viewer; pane?: boolean }
 
 const OPEN_VIEWER: Viewer = { teamMode: false, role: 'admin', user: null, terminal: true, listen: '127.0.0.1:7777' }
 const ROLE_LABELS: Record<ViewerRole, string> = { admin: 'Admin', biz: 'Biz', po: 'PO', dev: 'Dev' }
@@ -346,6 +346,6 @@ export function ShellPage(props: ShellProps): string {
   <script src="/js/plugins.js" type="module" defer></script>
   <script src="/js/queue.js" type="module" defer></script>
 </head>
-<body data-role="${viewer.role}" data-team="${viewer.teamMode ? 'on' : 'off'}">${remoteAccessEnabled() ? markup.replace(LOCAL_ONLY_NOTE, TAILSCALE_NOTE) : markup}</body>
+<body data-role="${viewer.role}" data-team="${viewer.teamMode ? 'on' : 'off'}"${props.pane === true ? ' data-pane' : ''}>${remoteAccessEnabled() ? markup.replace(LOCAL_ONLY_NOTE, TAILSCALE_NOTE) : markup}</body>
 </html>`
 }

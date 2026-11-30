@@ -1,6 +1,6 @@
 import { getJson, readArray } from './shared'
 import { normalizeUsage, weeklyOnly, type ProviderUsage } from './provider-usage'
-import { isAdmin } from './viewer'
+import { isAdmin, isPane } from './viewer'
 
 const VISIBLE = 3, PAUSE_MS = 5000, PIXELS_PER_SECOND = 14
 const BUILTINS = ['claude', 'glm', 'codex']
@@ -87,7 +87,7 @@ async function refresh(track: HTMLElement, viewport: HTMLElement, current: Scrol
   startScroll(track, viewport, current)
 }
 
-const track = typeof document === 'undefined' || !isAdmin() ? null : document.getElementById('usage-track')
+const track = typeof document === 'undefined' || !isAdmin() || isPane() ? null : document.getElementById('usage-track')
 if (track) {
   const viewport = track.parentElement as HTMLElement
   const current: Scroll = { animation: null, key: '' }

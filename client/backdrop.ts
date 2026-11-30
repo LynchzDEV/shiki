@@ -1,4 +1,5 @@
 import { isTouchLayout } from './shared'
+import { isPane } from './viewer'
 
 const GAP = 22
 const REACH = 150
@@ -24,7 +25,7 @@ function readPaused(): boolean {
 const canvas = document.getElementById('backdrop') as HTMLCanvasElement | null
 const motion = document.getElementById('motion') as HTMLInputElement | null
 const context = canvas?.getContext('2d')
-if (canvas && motion && context && !isTouchLayout()) {
+if (canvas && motion && context && !isTouchLayout() && !isPane()) {
   let paused = readPaused()
   let dots: Dot[] = []
   const ripples: Ripple[] = []

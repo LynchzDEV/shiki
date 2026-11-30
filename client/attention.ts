@@ -1,6 +1,6 @@
 import type { AttentionItem } from '../server/attention'
 import { ageText, alertFor, diffItems, itemText, QUEUE_HASH, requestFor, shouldAlert, tabTitle } from './attention-core'
-import { isAdmin } from './viewer'
+import { isAdmin, isPane } from './viewer'
 
 const MUTE_KEY = 'skd.alerts'
 const AGE_REFRESH_MS = 60_000
@@ -209,7 +209,7 @@ $('attention-on').addEventListener('click', async () => {
 })
 $('attention-mute').addEventListener('click', () => { setMuted(true); render() })
 
-if (isAdmin()) new EventSource('/api/attention/stream').onmessage = event => {
+if (isAdmin() && !isPane()) new EventSource('/api/attention/stream').onmessage = event => {
   const parsed = JSON.parse(event.data) as { items?: unknown }
   void onSnapshot(Array.isArray(parsed.items) ? parsed.items as AttentionItem[] : [])
 }

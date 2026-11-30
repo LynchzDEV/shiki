@@ -171,7 +171,7 @@ function signInPage(banner: SignInBanner): Response {
   return page(SignInPage({ banner }))
 }
 
-async function appShellPage(principal: Principal): Promise<Response> {
+async function appShellPage(principal: Principal, pane: boolean): Promise<Response> {
   const target = listenTarget()
   const viewer = {
     teamMode: currentTeam()?.mode().on === true,
@@ -180,7 +180,7 @@ async function appShellPage(principal: Principal): Promise<Response> {
     terminal: mayOpenTerminal(principal.role, await readPolicy()),
     listen: `${target.hostname}:${target.port}`,
   }
-  return page(ShellPage({ workspaceDir: homedir(), viewer }))
+  return page(ShellPage({ workspaceDir: homedir(), viewer, pane }))
 }
 
 const RETIRED_PAGES: Record<string, string> = {
@@ -456,7 +456,7 @@ export async function createApp(options: AppOptions = {}): Promise<Elysia> {
     .get('/', async ({ request, server, set }) => {
       const viewer = await pageViewer(request, server)
       if (viewer.kind === 'refused') { set.status = 403; return 'local access only' }
-      return viewer.kind === 'sign-in' ? signInPage(viewer.banner) : appShellPage(viewer.principal)
+      return viewer.kind === 'sign-in' ? signInPage(viewer.banner) : appShellPage(viewer.principal, new URL(request.url).searchParams.get('pane') === '1')
     })
     .get('/js/:file', async ({ params, set }) => {
       if (params.file.endsWith('.css')) {

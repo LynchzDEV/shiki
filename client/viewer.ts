@@ -26,6 +26,7 @@ export function viewer(): Viewer {
 }
 
 export const isAdmin = (): boolean => viewer().role === 'admin'
+export const isPane = (): boolean => typeof location !== 'undefined' && new URLSearchParams(location.search).get('pane') === '1'
 export const canOpenTerminal = (): boolean => viewer().terminal
 export const roleLabel = (): string => ROLE_LABELS[viewer().role]
 

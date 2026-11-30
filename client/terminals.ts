@@ -15,7 +15,7 @@ import { TERMINAL_FONT, terminalTheme } from './terminal-theme'
 import { attachTouchScroll } from './terminal-touch'
 import { createLandscape } from './terminal-landscape'
 import { typeFiles } from './terminal-files'
-import { canOpenTerminal, isAdmin } from './viewer'
+import { canOpenTerminal, isAdmin, isPane } from './viewer'
 
 type Provider = { id: string; name: string; models: string[] }
 
@@ -416,7 +416,7 @@ function publishSessions(): void { dispatchEvent(new CustomEvent('quiet:terminal
 
 let refreshGeneration = 0
 async function refreshSessions(): Promise<void> {
-  if (!canOpenTerminal()) return
+  if (!canOpenTerminal() || isPane()) return
   const generation = ++refreshGeneration
   const result = await getJson('/api/terminals')
   if (!result.ok || generation !== refreshGeneration) return

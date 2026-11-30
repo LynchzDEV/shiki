@@ -1,4 +1,4 @@
-import { isAdmin, readViewer } from './viewer'
+import { isAdmin, isPane, readViewer } from './viewer'
 
 const WATCHED = Symbol.for('skd.session-watch')
 const LEAVE_FOR = new Set(['signin', 'unavailable'])
@@ -47,5 +47,5 @@ if (scope[WATCHED] !== true) {
     return response
   }, original)
   if (typeof addEventListener === 'function') addEventListener('focus', () => void reloadIfViewerChanged())
-  if (readViewer().teamMode) setInterval(() => { if (document.visibilityState === 'visible') void reloadIfViewerChanged() }, VIEWER_CHECK_MS)
+  if (readViewer().teamMode && !isPane()) setInterval(() => { if (document.visibilityState === 'visible') void reloadIfViewerChanged() }, VIEWER_CHECK_MS)
 }

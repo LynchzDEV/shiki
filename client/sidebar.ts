@@ -7,7 +7,7 @@ import { renameValue, sessionSlot, type Session } from './terminal-state'
 import { confirmButton } from './confirm-button'
 import { botMiniElement, botOf, botRowElement, droppedPinned, groupRowElement, groupRows, keepRowlessPins, presetBots, presetRowElement, railRows, readBots, readGroups, rosterRows, sectionHead, shortTime, terminalOrder, terminalPinKey, terminalRowElement, type BotRow, type GroupRow, type RosterBot, type RosterGroup, type TerminalItem } from './roster'
 import type { TerminalDrag } from './terminals'
-import { isAdmin } from './viewer'
+import { isAdmin, isPane } from './viewer'
 import { knowOwners, me, people, seesEveryone, type Me, type Person } from './people'
 import { everyoneElements, everyoneGroups, groupSignature, isMine, openGroups, ownerOfItem, readScope, saveGroupOpen, saveScope, type Scope } from './roster-everyone'
 
@@ -711,7 +711,7 @@ if (typeof document !== 'undefined') {
   })
   guardDragClicks()
   void poll()
-  if (isAdmin()) {
+  if (isAdmin() && !isPane()) {
     void loadPlugins()
     openQueueStream(() => paint(historyItems))
     addEventListener('quiet:plugins-changed', () => void loadPlugins())
