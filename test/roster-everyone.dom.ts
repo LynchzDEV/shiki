@@ -183,6 +183,7 @@ if (VIEWER !== 'admin') {
     test('a removed person’s group is marked Removed', () => {
       expect(group('Lena Weber').querySelector('.sb-person-role')!.textContent).toBe('Removed')
       expect(rowNames('Lena Weber')).toEqual(['Removed bot'])
+      expect(groupRows('Lena Weber')[0]!.querySelector('.sb-person-row-preview')!.textContent).toBe('RFP answers draft · 6h')
     })
 
     test('a group collapses and stays collapsed', async () => {

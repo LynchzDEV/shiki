@@ -1634,8 +1634,8 @@ textarea.approve-edit { min-height: 96px; resize: vertical; outline: none; }
 .ctx-meter svg { position: absolute; inset: 0; width: 100%; height: 100%; transform: rotate(-90deg); }
 .ctx-meter .track { fill: none; stroke: var(--field); stroke-width: 2; }
 .ctx-meter .fill { fill: none; stroke: var(--accent); stroke-width: 2; stroke-linecap: round; }
-.ctx-meter::after { content: attr(aria-label); visibility: hidden; position: absolute; right: 0; bottom: calc(100% + 6px); z-index: 1; width: max-content; max-width: min(240px, calc(100vw - 100px)); padding: 5px 8px; border: 1px solid var(--line); border-radius: 8px; background: var(--paper); font-size: 11.5px; font-weight: 400; pointer-events: none; }
-.ctx-meter:is(:hover, :focus)::after { visibility: visible; }
+.ctx-tooltip { visibility: hidden; position: absolute; right: 12px; bottom: calc(100% + 6px); z-index: 1; box-sizing: border-box; width: max-content; max-width: min(240px, calc(100% - 24px)); overflow-wrap: anywhere; padding: 5px 8px; border: 1px solid var(--line); border-radius: 8px; background: var(--paper); font-size: 11.5px; pointer-events: none; }
+.ctx-meter:not([hidden]):is(:hover, :focus) + .ctx-tooltip { visibility: visible; }
 .composer-banner { flex: 0 0 100%; display: flex; align-items: center; gap: 10px; padding: 6px 10px; border-radius: var(--r-sm); corner-shape: var(--corner); background: var(--purple-bg); color: var(--purple-ink); font-size: 12px; }
 .composer-banner .text-button { margin-left: auto; padding: 3px 8px; }
 

@@ -56,7 +56,8 @@ describe.skipIf(chromiumPath === undefined)('member phone chat header in Chromiu
         await page.evaluate(openConversation)
         const composer = page.locator('#composer')
         const meter = page.locator('#ctx-meter')
-        const label = '51% of context used · $21.62 so far'
+        const tooltip = page.locator('#ctx-tooltip')
+        const label = '83% of context used · $121.62 so far · compacts soon · Excludes stopped replies'
         await page.locator('#bot-chip').evaluate(chip => {
           chip.dataset.kind = 'locked'
           chip.innerHTML = '<span class="bot-chip-name">Shiki</span>'
@@ -65,25 +66,27 @@ describe.skipIf(chromiumPath === undefined)('member phone chat header in Chromiu
         await meter.evaluate((element, text) => {
           element.hidden = false
           element.setAttribute('aria-label', text)
-          element.querySelector('#ctx-text')!.textContent = '51%'
+          element.querySelector('#ctx-text')!.textContent = '83%'
         }, label)
+        await tooltip.evaluate((element, text) => { element.textContent = text }, label)
         const box = (await meter.boundingBox())!
         expect(box.width).toBeLessThanOrEqual(36)
         expect(box.width).toBeGreaterThanOrEqual(28)
         expect((await composer.boundingBox())!.height).toBe(before)
-        expect(await page.locator('#ctx-text').innerText()).toBe('51%')
-        const tooltip = () => meter.evaluate(element => {
-          const style = getComputedStyle(element, '::after')
-          return style.visibility === 'visible' ? style.content : 'hidden'
-        })
-        expect(await tooltip()).toBe('hidden')
+        expect(await page.locator('#ctx-text').innerText()).toBe('83%')
+        expect(await tooltip.isVisible()).toBe(false)
         await page.locator('#message').focus()
         await page.keyboard.press('Tab')
-        expect(await tooltip()).toBe(JSON.stringify(label))
+        expect(await tooltip.isVisible()).toBe(true)
+        expect(await tooltip.innerText()).toBe(label)
+        const bounds = (await tooltip.boundingBox())!
+        const pane = (await page.locator('.chat-container').boundingBox())!
+        expect(bounds.x).toBeGreaterThanOrEqual(Math.max(0, pane.x))
+        expect(bounds.x + bounds.width).toBeLessThanOrEqual(Math.min(width, pane.x + pane.width))
         await page.locator('#message').focus()
-        expect(await tooltip()).toBe('hidden')
+        expect(await tooltip.isVisible()).toBe(false)
         await meter.hover()
-        expect(await tooltip()).toBe(JSON.stringify(label))
+        expect(await tooltip.isVisible()).toBe(true)
       } finally {
         await page.close()
       }

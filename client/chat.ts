@@ -1426,7 +1426,9 @@ function paintContextMeter(usage: { contextPercent: number | null; costUsd: numb
   $('ctx-text').textContent = value
   const context = percent === null ? '' : `${value} of context used`
   const warning = percent !== null && percent >= 80 ? ' · compacts soon' : ''
-  meter.setAttribute('aria-label', context + costText(percent, cost) + warning)
+  const details = `${context}${costText(percent, cost)}${warning} · Excludes stopped replies`
+  meter.setAttribute('aria-label', details)
+  $('ctx-tooltip').textContent = details
 }
 
 function schedule(): void {

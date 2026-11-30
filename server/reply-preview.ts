@@ -1,6 +1,6 @@
 import { Lexer, type MarkedToken, type Token } from 'marked'
 
-import { lastText, oneLine } from './activity'
+import { lastText } from './activity'
 import { ENGINE_NAMES, type EngineName } from './engines'
 import { logSecrets, redactAll } from './log-redaction'
 
@@ -43,6 +43,7 @@ export async function replyPreviewFrom(log: string, engine: string): Promise<str
   if (reply === '') return undefined
   const secrets = await logSecrets()
   const plain = plainText(Lexer.lex(redactAll(reply, secrets)))
-  const preview = oneLine(redactAll(plain, secrets), 159)
-  return preview || undefined
+  const flat = redactAll(plain, secrets).replace(/\s+/gu, ' ').trim()
+  const points = Array.from(flat)
+  return points.length > 159 ? `${points.slice(0, 159).join('')}…` : flat || undefined
 }

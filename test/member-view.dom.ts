@@ -451,7 +451,8 @@ test.if(AS === 'admin')('an admin’s composer shows the percentage in the ring 
   const meter = await openChatWithUsage()
   expect(meter.hidden).toBe(false)
   expect(byId('ctx-text').textContent).toBe('62%')
-  expect(meter.getAttribute('aria-label')).toBe('62% of context used · $0.42 so far')
+  expect(meter.getAttribute('aria-label')).toBe('62% of context used · $0.42 so far · Excludes stopped replies')
+  expect(byId('ctx-tooltip').textContent).toBe(meter.getAttribute('aria-label'))
   expect(meter.tabIndex).toBe(0)
 })
 
@@ -461,13 +462,13 @@ test.if(AS === 'admin')('the usage ring warns at 80 percent, shows cost alone, a
   try {
     chatUsage = { contextPercent: 80, costUsd: null }
     await openChatWithUsage()
-    expect(meter.getAttribute('aria-label')).toBe('80% of context used · compacts soon')
+    expect(meter.getAttribute('aria-label')).toBe('80% of context used · compacts soon · Excludes stopped replies')
     expect(fill.style.stroke).toBe('var(--danger)')
     chatUsage = { contextPercent: null, costUsd: 21.62 }
     await openChatWithUsage()
     expect(meter.hidden).toBe(false)
     expect(byId('ctx-text').textContent).toBe('$')
-    expect(meter.getAttribute('aria-label')).toBe('$21.62 so far')
+    expect(meter.getAttribute('aria-label')).toBe('$21.62 so far · Excludes stopped replies')
     expect(fill.style.visibility).toBe('hidden')
     chatUsage = { contextPercent: null, costUsd: null }
     await openChatWithUsage()

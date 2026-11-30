@@ -1374,3 +1374,11 @@ test('a connected agent’s reply preview uses the final reply result instead of
   expect(await replyPreviewFrom(log(progress, reply, diagnostic), 'custom-cli')).toBe('Partial reply')
   expect(await replyPreviewFrom(log(progress, diagnostic), 'custom-cli')).toBeUndefined()
 })
+
+
+test('reply previews keep emoji whole at the length limit', async () => {
+  const reply = 'a'.repeat(158) + '😀'
+  const log = (text: string) => JSON.stringify({ type: 'assistant', message: { content: [{ type: 'text', text }] } })
+  expect(await replyPreviewFrom(log(reply), 'claude')).toBe(reply)
+  expect(await replyPreviewFrom(log(reply + ' beyond the limit'), 'claude')).toBe(reply + '…')
+})

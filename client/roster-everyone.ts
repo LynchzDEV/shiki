@@ -42,7 +42,12 @@ export function everyoneGroups(items: readonly HistoryItem[], terminals: readonl
     if (owner !== undefined) owned.set(owner, [...owned.get(owner) ?? [], item])
   }
   return [...owned].map(([id, mine]): PersonGroup => {
-    const botEntries = rosterRows(mine, bots).flatMap((row): GroupEntry[] => row.latest === null ? [] : [{ key: `${id}/${row.key}`, name: row.name, preview: `${botSubtitle(row).preview} · ${shortTime(row.latest.updatedAt, now)}`, live: row.latest.running, at: row.latest.updatedAt, look: row.look, opens: row.latest }])
+    const botEntries = rosterRows(mine, bots).flatMap((row): GroupEntry[] => {
+      const chat = row.latest
+      if (chat === null) return []
+      const subtitle = row.unavailable ? chat.reply ?? chat.title : botSubtitle(row).preview
+      return [{ key: `${id}/${row.key}`, name: row.name, preview: `${subtitle} · ${shortTime(chat.updatedAt, now)}`, live: chat.running, at: chat.updatedAt, look: row.look, opens: chat }]
+    })
     const teamEntries = groupRows(mine, teams, viewer.userId, {}, true, now).flatMap((row): GroupEntry[] => row.latest === null ? [] : [{ key: `${id}/${row.key}`, name: row.name, preview: row.preview, live: row.latest.running, at: row.latest.updatedAt, look: row.looks[0] ?? null, opens: row.latest, group: true }])
     const terminalEntries = mine.flatMap((item): GroupEntry[] => item.kind === 'chat' ? [] : [{ key: `${id}/${item.kind}:${item.id}`, name: item.title, preview: `Terminal · ${shortTime(item.updatedAt, now)}`, live: false, at: item.updatedAt, look: null, opens: item }])
     const entries = [...botEntries, ...teamEntries, ...terminalEntries].sort((a, b) => b.at - a.at)
