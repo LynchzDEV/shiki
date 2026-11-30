@@ -306,3 +306,26 @@ describe('sandboxed mockup files in team mode', () => {
     }
   })
 })
+
+
+test('only admins receive usage from a chat thread', async () => {
+  const lines = [
+    { type: 'skd_context', skd: true, percentage: 51 },
+    { type: 'result', subtype: 'success', result: 'Done', total_cost_usd: 21.62 },
+  ].map(line => JSON.stringify(line)).join('\n')
+  const team = await teamApp({ spawnAs: () => ({ cmd: 'echo', args: [lines], env: {} }) })
+  const cookie = await team.signIn('mai@kumo.co', 'long-password-2')
+  const created = await team.call('POST', '/api/jobs', { cookie, body: { purpose: 'chat', engine: 'claude', cwd: team.home, prompt: 'hi' } })
+  expect(created.status).toBe(200)
+  const { id } = await created.json() as { id: string }
+  const thread = `/api/jobs/${id}/thread`
+  let admin = await (await team.call('GET', thread, { bearer: team.bearer })).json()
+  for (let tries = 0; tries < 50 && admin.running; tries++) {
+    await Bun.sleep(20)
+    admin = await (await team.call('GET', thread, { bearer: team.bearer })).json()
+  }
+  expect(admin.usage).toEqual({ contextPercent: 51, costUsd: 21.62 })
+  const member = await team.call('GET', thread, { cookie })
+  expect(member.status).toBe(200)
+  expect(await member.json()).not.toHaveProperty('usage')
+})

@@ -876,7 +876,7 @@ export function jobsRoutes(manager: JobManager, resolver: EngineResolver, option
       }
       return createLiveStreamResponse(turns, liveSignal(request, groupRootOf(head, manager.getJob)?.group), await logSecrets())
     })
-    .get('/api/jobs/:id/thread', async ({ params, query, set }) => {
+    .get('/api/jobs/:id/thread', async ({ params, query, set, request }) => {
       const job = manager.getJob(params.id)
       if (job === undefined || job.deletedAt !== undefined) {
         set.status = 404
@@ -909,7 +909,7 @@ export function jobsRoutes(manager: JobManager, resolver: EngineResolver, option
         logSize,
         ...(tree !== null ? { versions: tree.versions, branchPoints: tree.branchPoints, leaf: leaf === null ? null : leaf } : {}),
         ...(isChat && chatUsesBridge(job.engine, 'chat') ? { live: snapshots.at(-1)?.live ?? null, lives: snapshots.map((snapshot) => snapshot.live) } : {}),
-        ...(isChat ? { usage: await chatUsage(chain, manager, threadHead?.engine ?? job.engine) } : {}),
+        ...(isChat && !isMember(principalOf(request)) ? { usage: await chatUsage(chain, manager, threadHead?.engine ?? job.engine) } : {}),
         ...(isChat && options.asks !== undefined && threadHead !== undefined && !hiddenThread(threadHead) ? { asks: await options.asks.asksOfChat(rootId) } : {}),
         ...(isChat ? await askThreadFields(manager, threadHead) : {}),
         ...(isChat ? { group } : {}),

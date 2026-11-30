@@ -1421,15 +1421,12 @@ function paintContextMeter(usage: { contextPercent: number | null; costUsd: numb
   const ratio = percent === null ? 0 : Math.min(100, Math.max(0, percent)) / 100
   fill.setAttribute('stroke-dasharray', `${(ratio * circumference).toFixed(1)} ${circumference.toFixed(1)}`)
   fill.style.stroke = percent !== null && percent >= 80 ? 'var(--danger)' : ''
-  const text = $('ctx-text')
-  text.replaceChildren()
-  if (percent !== null) {
-    const value = document.createElement('b')
-    value.textContent = `${Math.round(percent)}%`
-    text.append(value, ' context')
-  }
-  text.append(costText(percent, cost))
-  meter.querySelector<SVGElement>('svg')!.style.display = percent === null ? 'none' : ''
+  fill.style.visibility = ratio === 0 ? 'hidden' : ''
+  const value = percent === null ? '$' : `${Math.round(percent)}%`
+  $('ctx-text').textContent = value
+  const context = percent === null ? '' : `${value} of context used`
+  const warning = percent !== null && percent >= 80 ? ' · compacts soon' : ''
+  meter.setAttribute('aria-label', context + costText(percent, cost) + warning)
 }
 
 function schedule(): void {

@@ -88,10 +88,6 @@ describe('shipped layout at phone width', () => {
     expect(quietNarrow).toContain('.stage { flex-direction: column; }')
     expect(quietNarrow).toContain('.welcome { margin-block: auto; }')
   })
-
-  test('the context meter drops under the phone composer instead of squeezing the message box', () => {
-    expect(quietNarrow).toContain('.composer .ctx-meter { order: 1; flex-basis: 100%; justify-content: flex-end; padding: 0 4px; }')
-  })
 })
 
 describe('chat reading layout', () => {

@@ -33,6 +33,7 @@ const streams: string[] = []
 const toasts: string[] = []
 const replaced: string[] = []
 const jobs: Array<Record<string, unknown>> = []
+let chatUsage: { contextPercent: number | null; costUsd: number | null } = { contextPercent: 62, costUsd: 0.42 }
 let passwordReply: (body: { current: string; next: string }) => Response = () => Response.json({ user: VIEWERS[AS]!.user })
 const signInFirst = (): Response => Response.json({ error: 'Sign in first.' }, { status: 401, headers: { 'x-skd-auth': 'signin' } })
 let meReply: () => Response = signInFirst
@@ -109,7 +110,7 @@ beforeAll(async () => {
     if (url === '/api/terminals') return Response.json({ sessions: [] })
     if (url === '/api/auth/logout') return Response.json({ ok: true })
     if (url === '/api/auth/password') return passwordReply(JSON.parse(String(init?.body)) as { current: string; next: string })
-    if (url === '/api/jobs/c-grill/thread') return Response.json({ messages: [], usage: { contextPercent: 62, costUsd: 0.42 } })
+    if (url === '/api/jobs/c-grill/thread') return Response.json({ messages: [], usage: chatUsage })
     if (url.startsWith('/api/jobs/')) return Response.json({ items: [], jobs: [], thread: [] })
     return Response.json({})
   }) as typeof fetch
@@ -325,7 +326,7 @@ test.if(isBiz)('a member’s phone ⋯ stays hidden on every screen', () => {
   }
 })
 
-test.if(isBiz)('a member’s composer has no context and cost line', async () => {
+test.if(isBiz)('a member’s composer hides the usage ring', async () => {
   expect((await openChatWithUsage()).hidden).toBe(true)
 })
 
@@ -446,10 +447,34 @@ test.if(AS === 'admin')('the admin account menu in team mode', () => {
   expect(forAdmins()).toBe(0)
 })
 
-test.if(AS === 'admin')('an admin’s composer keeps the context and cost line', async () => {
+test.if(AS === 'admin')('an admin’s composer shows the percentage in the ring and the full usage in its label', async () => {
   const meter = await openChatWithUsage()
   expect(meter.hidden).toBe(false)
-  expect(byId('ctx-text').textContent).toBe('62% context · $0.42 so far')
+  expect(byId('ctx-text').textContent).toBe('62%')
+  expect(meter.getAttribute('aria-label')).toBe('62% of context used · $0.42 so far')
+  expect(meter.tabIndex).toBe(0)
+})
+
+test.if(AS === 'admin')('the usage ring warns at 80 percent, shows cost alone, and hides without usage', async () => {
+  const meter = byId('ctx-meter')
+  const fill = meter.querySelector<SVGElement>('circle.fill')!
+  try {
+    chatUsage = { contextPercent: 80, costUsd: null }
+    await openChatWithUsage()
+    expect(meter.getAttribute('aria-label')).toBe('80% of context used · compacts soon')
+    expect(fill.style.stroke).toBe('var(--danger)')
+    chatUsage = { contextPercent: null, costUsd: 21.62 }
+    await openChatWithUsage()
+    expect(meter.hidden).toBe(false)
+    expect(byId('ctx-text').textContent).toBe('$')
+    expect(meter.getAttribute('aria-label')).toBe('$21.62 so far')
+    expect(fill.style.visibility).toBe('hidden')
+    chatUsage = { contextPercent: null, costUsd: null }
+    await openChatWithUsage()
+    expect(meter.hidden).toBe(true)
+  } finally {
+    chatUsage = { contextPercent: 62, costUsd: 0.42 }
+  }
 })
 
 test.if(AS === 'admin')('a demoted admin’s page reloads once', async () => {

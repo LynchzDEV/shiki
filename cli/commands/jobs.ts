@@ -245,7 +245,7 @@ export const jobCommands: Command[] = [
     path: ['job', 'thread'],
     args: ID_ONLY,
     options: LEAF_OPTION,
-    summary: 'Messages of a job’s thread',
+    summary: 'Messages and available chat usage for a job’s thread',
     run: async (ctx) => emit(ctx, await ctx.client.get(jobPath(ctx, '/thread'), { leaf: stringOpt(ctx, 'leaf') }), keyValue),
   },
   { path: ['job', 'commands'], args: ID_ONLY, summary: 'Slash commands a job’s engine offers', run: async (ctx) => emit(ctx, await ctx.client.get(jobPath(ctx, '/commands')), keyValue) },

@@ -47,6 +47,49 @@ describe.skipIf(chromiumPath === undefined)('member phone chat header in Chromiu
     expect(await header(AIKO)).toEqual({ '.chat-head': true, '#phone-sessions': false, '.phone-logo': false, '#screen-actions': false })
   })
 
+  for (const width of [320, 390, 1280]) {
+    test(`the usage ring fits in the composer and reveals its details on focus at ${width}px`, async () => {
+      const page = await browser.newPage({ viewport: { width, height: 844 } })
+      try {
+        await page.setContent(staticShell(AIKO))
+        await page.evaluate(() => document.getElementById('sb-shell')!.classList.add('collapsed'))
+        await page.evaluate(openConversation)
+        const composer = page.locator('#composer')
+        const meter = page.locator('#ctx-meter')
+        const label = '51% of context used · $21.62 so far'
+        await page.locator('#bot-chip').evaluate(chip => {
+          chip.dataset.kind = 'locked'
+          chip.innerHTML = '<span class="bot-chip-name">Shiki</span>'
+        })
+        const before = (await composer.boundingBox())!.height
+        await meter.evaluate((element, text) => {
+          element.hidden = false
+          element.setAttribute('aria-label', text)
+          element.querySelector('#ctx-text')!.textContent = '51%'
+        }, label)
+        const box = (await meter.boundingBox())!
+        expect(box.width).toBeLessThanOrEqual(36)
+        expect(box.width).toBeGreaterThanOrEqual(28)
+        expect((await composer.boundingBox())!.height).toBe(before)
+        expect(await page.locator('#ctx-text').innerText()).toBe('51%')
+        const tooltip = () => meter.evaluate(element => {
+          const style = getComputedStyle(element, '::after')
+          return style.visibility === 'visible' ? style.content : 'hidden'
+        })
+        expect(await tooltip()).toBe('hidden')
+        await page.locator('#message').focus()
+        await page.keyboard.press('Tab')
+        expect(await tooltip()).toBe(JSON.stringify(label))
+        await page.locator('#message').focus()
+        expect(await tooltip()).toBe('hidden')
+        await meter.hover()
+        expect(await tooltip()).toBe(JSON.stringify(label))
+      } finally {
+        await page.close()
+      }
+    })
+  }
+
   test('a member’s phone composer keeps the bot chip, message box, paperclip and send on one row, as 6B draws it', async () => {
     const page = await browser.newPage({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true })
     await page.setContent(staticShell(MAI))
