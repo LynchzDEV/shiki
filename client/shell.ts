@@ -1,5 +1,5 @@
 import './session-watch'
-import { fold, morph, reveal } from './morph'
+import { fold, reveal } from './morph'
 import { PHONE_QUERY, PHONE_TERMINAL_QUERY, enterIntent, isBackground } from './shared'
 import { initScreenActions } from './screen-actions'
 import { initBotChats } from './bot-chats'
@@ -116,7 +116,6 @@ $('close-flow').onclick = () => { toggleFlow(false); $('toggle-flow').focus() }
 $('new-chat').onclick = () => {
   if (leavingBotConfig(() => $('new-chat').click())) return
   dispatchEvent(new Event('quiet:new-chat'))
-  morph(composer, () => { composer.reset(); message.style.height = '' })
   showScreen('welcome')
   message.focus()
 }

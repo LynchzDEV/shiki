@@ -18,6 +18,7 @@ import { firstName } from './names'
 import { UNKNOWN_PERSON, me, people, seesEveryone, type Me, type Person } from './people'
 import { shownDropName } from '../server/drop-name'
 import { castElement, castSubline, type CastBot } from './group-cast'
+import { NEW_CHAT_DRAFT, chatDrafts, groupDraftKey, type Draft } from './chat-drafts'
 import { headOfChoice, newestAnswer, readGroupChoices, readGroupHead, senderOf, skippedRow, speakerState, writesInGroup, type GroupChoice, type GroupHead } from './group-chat'
 
 const $ = (id: string): HTMLElement => document.getElementById(id) as HTMLElement
@@ -32,6 +33,16 @@ const composer = $('composer') as HTMLFormElement
 const message = $('message') as HTMLTextAreaElement
 const send = composer.querySelector('.send') as HTMLButtonElement
 const messages = $('messages')
+const drafts = chatDrafts({
+  read: () => {
+    const snapshot = { images: [] as string[] }
+    dispatchEvent(new CustomEvent('quiet:collect-images', { detail: snapshot }))
+    return { text: message.value, images: snapshot.images }
+  },
+  clear: () => { message.value = ''; message.style.height = ''; dispatchEvent(new Event('quiet:message-clear')) },
+  restore: (draft) => restoreComposer(draft.text, draft.images),
+})
+let navigation = 0
 const easterEgg = Object.assign(document.createElement('div'), { className: 'chat' })
 messages.after(easterEgg)
 const stage = document.querySelector('.stage') as HTMLElement
@@ -1281,6 +1292,7 @@ function paint(turns: Turn[], project: string | null): void {
   }
   ordered.push(...messages.querySelectorAll<HTMLElement>(':scope > .chat-loading'))
   ordered.push(...unanswered(turns.map(turn => ({ id: turn.id, text: turn.prompt }))))
+  ordered.push(...unsentRows())
   const reordered = ordered.some((node, index) => messages.children[index] !== node) || messages.children.length !== ordered.length
   if (reordered) placeRows(ordered)
   if (detail !== null && !detail.link.isConnected) closeDetail(false)
@@ -1511,28 +1523,35 @@ function askBot(): BotAsk {
   return ask
 }
 
-async function createChat(start: ChatStart): Promise<void> {
+async function createChat(start: ChatStart, trip = navigation): Promise<string | null> {
   const result = await postJson('/api/jobs', { purpose: 'chat', ...(start.bot ? { bot: start.bot } : {}), engine: start.engine, ...(start.model ? { model: start.model } : {}), ...(start.project ? { project: start.project } : {}), ...(start.edit === undefined ? {} : { edit: start.edit }), ...(start.permissionMode ? { permissionMode: start.permissionMode } : {}), cwd: start.cwd, prompt: start.prompt, label: titleFrom(start.prompt), ...(start.images.length > 0 ? { images: start.images.map(path => ({ path })) } : {}) })
-  if (!result.ok) { chatError(errorText(result)); return }
+  if (!result.ok) { if (trip === navigation) chatError(errorText(result)); return null }
+  if (trip !== navigation) return String(result.data.id)
+  const from = drafts.owner()
   root = String(result.data.id)
+  drafts.adopt(from, root)
   document.body.dataset.chat = root
   document.body.dataset.chatEngine = start.engine
   showChatBot(start.bot ?? SHIKIDAN_BOT_ID)
   setUrl(root)
   dispatchEvent(new CustomEvent('quiet:chat-agents', { detail: root }))
   announceOpen(root)
+  const made = root
   await refresh()
+  return made
 }
 
-async function startChat(prompt: string, images: string[]): Promise<void> {
+async function startChat(prompt: string, images: string[]): Promise<string | null> {
+  const trip = navigation
   const { bot } = askBot()
-  if (bot === null) { chatError('Pick a bot to start'); return }
+  if (bot === null) { chatError('Pick a bot to start'); return null }
   const start = { bot: bot.id, engine: bot.engine, prompt, images }
-  if (bot.ownProject || !isAdmin()) { await createChat({ ...start, cwd: '' }); return }
+  if (bot.ownProject || !isAdmin()) return await createChat({ ...start, cwd: '' }, trip)
   const home = await getJson('/api/chat/home')
-  if (!home.ok) { chatError(errorText(home)); return }
-  if (home.data.ok !== true) { messages.append(chatHomeLine()); return }
-  await createChat({ ...start, cwd: String(home.data.path) })
+  if (trip !== navigation) return null
+  if (!home.ok) { chatError(errorText(home)); return null }
+  if (home.data.ok !== true) { messages.append(chatHomeLine()); return null }
+  return await createChat({ ...start, cwd: String(home.data.path) }, trip)
 }
 
 addEventListener('quiet:start-chat', (event) => {
@@ -1597,34 +1616,41 @@ async function sendMessage(prompt: string, images: string[] = []): Promise<void>
   clearEasterEgg()
   show('conversation')
   stick = true
+  const key = drafts.owner()
+  const trip = navigation
   if (!root) {
     const draft = pendingRow(prompt, images)
-    messages.replaceChildren(draft); setRunning(true); toBottom()
-    await (openGroup === null ? startChat(prompt, images) : startGroupChat(prompt))
-    if (root) { awaitTurn(draft, root); return }
-    setRunning(false)
-    messages.replaceChildren(...messages.querySelectorAll('.chat-error'))
-    restoreComposer(prompt, images)
+    messages.replaceChildren(draft, ...unsentRows()); setRunning(true); toBottom()
+    const made = await (openGroup === null ? startChat(prompt, images) : startGroupChat(prompt))
+    if (made !== null) { if (trip === navigation) awaitTurn(draft, made); return }
+    if (trip === navigation) {
+      setRunning(false)
+      messages.replaceChildren(...messages.querySelectorAll('.chat-error'), ...unsentRows())
+    }
+    recoverDraft(key, { text: prompt, images })
     return
   }
   const pending = pendingRow(prompt, images)
   messages.append(pending)
   toBottom()
-  const result = await postJson(`/api/jobs/${encodeURIComponent(root)}/reply`, {
+  const chat = root
+  const result = await postJson(`/api/jobs/${encodeURIComponent(chat)}/reply`, {
     message: prompt,
     ...(images.length > 0 ? { images: images.map(path => ({ path })) } : {}),
     ...replyChoices(),
-    ...(stored(`skd.chat.leaf.${root}`) ? { parentTurnId: stored(`skd.chat.leaf.${root}`) } : {}),
+    ...(stored(`skd.chat.leaf.${chat}`) ? { parentTurnId: stored(`skd.chat.leaf.${chat}`) } : {}),
     ...(pendingFrom === null ? {} : { from: pendingFrom }),
   })
+  const here = trip === navigation
   if (!result.ok) pending.remove()
-  if (!result.ok && result.status === 409 && result.data.error === BOT_GONE) {
-    refusedChat = root
+  if (!result.ok && result.status === 409 && result.data.error === BOT_GONE && here) {
+    refusedChat = chat
     refusedDraft = { text: prompt, images }
     repaint()
     return
   }
-  if (!result.ok) { chatError(errorText(result)); restoreComposer(prompt, images); return }
+  if (!result.ok) { if (here) chatError(errorText(result)); recoverDraft(key, { text: prompt, images }); return }
+  if (!here) return
   pendingFrom = null
   paintComposerBanner()
   if (result.status !== 202 && typeof result.data.id === 'string') storeLeaf(result.data.id)
@@ -1634,6 +1660,38 @@ async function sendMessage(prompt: string, images: string[] = []): Promise<void>
   await refresh()
   if (typeof awaited !== 'string') pending.remove()
   toBottom()
+}
+
+function recoverDraft(key: string, failed: Draft): void {
+  if (drafts.recover(key, failed) === 'unsent' && key === drafts.owner()) messages.append(...unsentRows())
+}
+
+const unsentCards = new WeakMap<Draft, HTMLElement>()
+function unsentRows(): HTMLElement[] {
+  const key = drafts.owner()
+  return drafts.unsent(key).map(draft => {
+    const card = unsentCards.get(draft) ?? notSentCard(draft)
+    unsentCards.set(draft, card)
+    return card
+  })
+}
+
+function notSentCard(draft: Draft): HTMLElement {
+  const card = document.createElement('div')
+  card.className = 'turn-error not-sent'
+  card.setAttribute('role', 'alert')
+  card.insertAdjacentHTML('afterbegin', '<svg viewBox="0 0 22 22"><circle cx="11" cy="11" r="9"/><path d="M11 6.5v5.5"/><circle cx="11" cy="15.3" r=".6" fill="currentColor"/></svg>')
+  const body = document.createElement('div')
+  const title = document.createElement('strong'); title.textContent = 'Not sent'
+  const text = document.createElement('p'); text.className = 'not-sent-text'; text.textContent = draft.text
+  const actions = document.createElement('div'); actions.className = 'error-actions'
+  const retry = document.createElement('button'); retry.type = 'button'; retry.className = 'retry-button'
+  retry.insertAdjacentHTML('afterbegin', '<svg><use href="#history-icon"/></svg>'); retry.append('Retry')
+  retry.onclick = () => { drafts.forget(draft); card.remove(); void sendMessage(draft.text, draft.images) }
+  actions.append(retry, copyButton(draft.text))
+  body.append(title, text, actions)
+  card.append(body)
+  return card
 }
 
 function awaitTurn(row: HTMLElement, id: string): void {
@@ -1718,6 +1776,8 @@ async function pollJobs(): Promise<void> {
 
 export function openChat(id: string, turn: string | null = null): void {
   clearEasterEgg()
+  navigation += 1
+  drafts.switchTo(id)
   root = id
   openGroup = null
   threadGroup = null
@@ -1738,7 +1798,7 @@ export function openChat(id: string, turn: string | null = null): void {
   askedIn = null
   closeLiveText()
   closeDetail(false)
-  messages.replaceChildren()
+  messages.replaceChildren(...unsentRows())
   readerHolds = false
   gliding = false
   pinned = true
@@ -1763,6 +1823,8 @@ function announceOpen(id: string): void {
 function openGroupChat(id: string): void {
   dispatchEvent(new Event('quiet:new-chat'))
   openGroup = id
+  drafts.switchTo(groupDraftKey(id))
+  messages.replaceChildren(...unsentRows())
   setUrl(null, id)
   show('conversation')
   dispatchEvent(new CustomEvent('quiet:group-open', { detail: id }))
@@ -1778,18 +1840,23 @@ function openGroupChat(id: string): void {
   })
 }
 
-async function startGroupChat(prompt: string): Promise<void> {
+async function startGroupChat(prompt: string): Promise<string | null> {
   const group = openGroup!
+  const trip = navigation
   const result = await postJson(`/api/groups/${encodeURIComponent(group)}/chats`, { message: prompt })
-  if (!result.ok) { chatError(errorText(result)); return }
+  if (!result.ok) { if (trip === navigation) chatError(errorText(result)); return null }
+  chatGroups.set(String(result.data.chat), group)
+  if (trip !== navigation) return String(result.data.chat)
   openGroup = null
   root = String(result.data.chat)
-  chatGroups.set(root, group)
+  drafts.adopt(groupDraftKey(group), root)
   document.body.dataset.chat = root
   setUrl(root)
   dispatchEvent(new CustomEvent('quiet:chat-agents', { detail: root }))
   announceOpen(root)
+  const made = root
   await refresh()
+  return made
 }
 
 $('composer-banner-cancel').onclick = () => {
@@ -2162,7 +2229,7 @@ message.addEventListener('keydown', event => {
 })
 
 addEventListener('quiet:chat-agents', (event) => outcomes.setSource(`chat=${encodeURIComponent((event as CustomEvent<string>).detail)}`))
-addEventListener('quiet:new-chat', () => { clearEasterEgg(); stopLoader(); outcomes.setSource(null); liveShown.clear(); liveRendered = new WeakMap(); root = null; openGroup = null; threadGroup = null; rootBot = undefined; rootOwner = undefined; refusedChat = null; refusedDraft = null; closeDetail(false); paintHead(); agents = []; shownTurns = []; asks = []; askedBy = null; askedIn = null; threadVersions = {}; branchPoints = []; pendingFrom = null; paintComposerBanner(); closeLiveText(); messages.replaceChildren(); paintQueue([]); setRunning(false); stopPolling(); setUrl(null); delete document.body.dataset.chat; delete document.body.dataset.chatEngine; delete document.body.dataset.chatBot; dispatchEvent(new CustomEvent('quiet:activity-scope', { detail: null })) })
+addEventListener('quiet:new-chat', () => { navigation += 1; drafts.switchTo(NEW_CHAT_DRAFT); clearEasterEgg(); stopLoader(); outcomes.setSource(null); liveShown.clear(); liveRendered = new WeakMap(); root = null; openGroup = null; threadGroup = null; rootBot = undefined; rootOwner = undefined; refusedChat = null; refusedDraft = null; closeDetail(false); paintHead(); agents = []; shownTurns = []; asks = []; askedBy = null; askedIn = null; threadVersions = {}; branchPoints = []; pendingFrom = null; paintComposerBanner(); closeLiveText(); messages.replaceChildren(...unsentRows()); paintQueue([]); setRunning(false); stopPolling(); setUrl(null); delete document.body.dataset.chat; delete document.body.dataset.chatEngine; delete document.body.dataset.chatBot; dispatchEvent(new CustomEvent('quiet:activity-scope', { detail: null })) })
 addEventListener('quiet:open-chat', (event) => openChat((event as CustomEvent<string>).detail))
 addEventListener('quiet:open-turn', (event) => { const { chat, turn } = (event as CustomEvent<{ chat: string; turn: string }>).detail; openChat(chat, turn) })
 addEventListener('quiet:open-group', (event) => openGroupChat((event as CustomEvent<string>).detail))
@@ -2202,7 +2269,7 @@ noticeButton.onclick = () => {
   if (asked !== null) { dispatchEvent(new CustomEvent('quiet:open-chat', { detail: asked.in.id })); return }
   const draft = refusedDraft
   $('new-chat').click()
-  if (draft !== null) restoreComposer(draft.text, draft.images)
+  if (draft !== null) recoverDraft(NEW_CHAT_DRAFT, draft)
 }
 document.addEventListener('keydown', (event) => { if (event.key === 'Escape' && detail !== null) { event.preventDefault(); closeDetail(true) } })
 document.addEventListener('click', (event) => { if (detail !== null && !(event.target instanceof Node && detail.card.contains(event.target))) closeDetail(false) })

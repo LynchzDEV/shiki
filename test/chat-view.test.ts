@@ -20,6 +20,14 @@ test('ask cards in an open chat (own process)', () => {
   expect(run.exitCode).toBe(0)
 }, 120000)
 
+test('one draft per chat, kept through switches and failed sends (own process)', () => {
+  const run = Bun.spawnSync([process.execPath, 'test', './test/chat-drafts.dom.ts'], { cwd: join(import.meta.dir, '..'), stdout: 'pipe', stderr: 'pipe' })
+  const output = `${run.stdout.toString()}${run.stderr.toString()}`
+  if (run.exitCode !== 0) console.error(output)
+  expect(output).toMatch(/\b0 fail\b/)
+  expect(run.exitCode).toBe(0)
+}, 120000)
+
 test('live replies, scrolling, sending and loading in an open chat (own process)', () => {
   const run = Bun.spawnSync([process.execPath, 'test', './test/chat-flow.dom.ts'], { cwd: join(import.meta.dir, '..'), stdout: 'pipe', stderr: 'pipe' })
   const output = `${run.stdout.toString()}${run.stderr.toString()}`

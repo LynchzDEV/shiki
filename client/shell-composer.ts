@@ -59,7 +59,7 @@ message.addEventListener('input', () => {
   for (const entry of stale) detach(entry, false)
 })
 
-addEventListener('quiet:message-sent', () => {
+for (const cleared of ['quiet:message-sent', 'quiet:message-clear']) addEventListener(cleared, () => {
   for (const entry of [...attachments]) detach(entry, false)
 })
 
