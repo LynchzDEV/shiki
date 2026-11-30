@@ -78,6 +78,8 @@ describe('quiet shell', () => {
     expect(markup).not.toContain('<dialog id="access"')
     expect(markup).toContain('id="access-host"')
     for (const id of ['access-token', 'access-reveal', 'access-rotate', 'access-home', 'access-flow-approval']) expect(markup).toContain(`id="${id}"`)
+    expect(markup).toContain('>Command prompts</span>')
+    for (const mode of ['settings', 'never-ask']) expect(markup).toContain(`name="command-prompts" type="radio" value="${mode}"`)
     expect(markup).not.toContain('href="/settings"')
     for (const placeholder of ['127.0.0.1:3000', 'Not loaded in this preview', 'Rotate token']) expect(markup).not.toContain(placeholder)
   })

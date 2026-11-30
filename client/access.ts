@@ -1,6 +1,6 @@
 import { confirmButton } from './confirm-button'
 import { morph, rollText } from './morph'
-import { errorText, getJson, postJson } from './shared'
+import { errorText, getJson, postJson, putJson } from './shared'
 import { isDarkTheme, setDarkTheme } from './theme'
 
 const $ = (id: string): HTMLElement => document.getElementById(id) as HTMLElement
@@ -14,6 +14,13 @@ const home = $('access-home') as HTMLInputElement
 const homeForm = $('access-home-form') as HTMLFormElement
 const homeNote = $('access-home-note')
 const tokenNote = $('access-token-note')
+const commandPromptsUrl = '/api/chat/command-prompts'
+const commandSettings = $('access-command-settings') as HTMLInputElement
+const commandNeverAsk = $('access-command-never-ask') as HTMLInputElement
+const commandSettingsLabel = $('access-command-settings-label')
+const commandPromptsNote = $('access-command-prompts-note')
+let commandMode = 'settings'
+let savingCommandPrompts = false
 const flowApproval = $('access-flow-approval') as HTMLInputElement
 const flowNote = $('access-flow-note')
 const themeDark = $('theme-dark') as HTMLInputElement
@@ -78,6 +85,33 @@ homeForm.onsubmit = async (event) => {
   rollText(homeNote, 'Saved.')
 }
 
+async function loadCommandPrompts(): Promise<void> {
+  if (savingCommandPrompts) return
+  commandSettings.disabled = commandNeverAsk.disabled = true
+  const result = await getJson(commandPromptsUrl)
+  if (!result.ok) { rollText(commandPromptsNote, errorText(result)); return }
+  commandMode = result.data.mode === 'never-ask' ? 'never-ask' : 'settings'
+  commandSettings.checked = commandMode === 'settings'
+  commandNeverAsk.checked = commandMode === 'never-ask'
+  commandSettingsLabel.textContent = `Use my Claude settings (now: ${String(result.data.settingsMode)})`
+  commandSettings.disabled = commandNeverAsk.disabled = false
+  rollText(commandPromptsNote, '')
+}
+
+for (const radio of [commandSettings, commandNeverAsk]) {
+  radio.onchange = async () => {
+    savingCommandPrompts = true
+    commandSettings.disabled = commandNeverAsk.disabled = true
+    const result = await putJson(commandPromptsUrl, { mode: radio.value })
+    if (result.ok) commandMode = radio.value
+    commandSettings.checked = commandMode === 'settings'
+    commandNeverAsk.checked = commandMode === 'never-ask'
+    commandSettings.disabled = commandNeverAsk.disabled = false
+    savingCommandPrompts = false
+    rollText(commandPromptsNote, result.ok ? 'Saved.' : errorText(result))
+  }
+}
+
 async function loadFlowApproval(): Promise<void> {
   const result = await getJson('/api/flow-approval')
   if (!result.ok) { rollText(flowNote, errorText(result)); return }
@@ -96,7 +130,7 @@ themeDark.checked = isDarkTheme()
 themeDark.onchange = () => setDarkTheme(themeDark.checked)
 
 dialog.addEventListener('close', () => { hideToken(); tokenNote.textContent = '' })
-new MutationObserver(() => { if (dialog.open) { void loadHome(); void loadFlowApproval() } }).observe(dialog, { attributes: true, attributeFilter: ['open'] })
+new MutationObserver(() => { if (dialog.open) { void loadHome(); void loadCommandPrompts(); void loadFlowApproval() } }).observe(dialog, { attributes: true, attributeFilter: ['open'] })
 hideToken()
 
 export {}
