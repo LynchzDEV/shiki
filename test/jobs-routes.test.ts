@@ -1848,6 +1848,11 @@ describe('versions and branches', () => {
       expect(refused.status).toBe(409)
       expect(await refused.json()).toEqual({ error: 'This reply is too old to branch from' })
 
+      await writeFile(join(transcripts, 'sess-one.jsonl'), `${JSON.stringify({ type: 'user', uuid: 'other' })}\n{"type":"assistant","uuid":"saved-one","message":{"role":"assist`)
+      const truncated = await app.handle(post(`/api/jobs/${root.id}/reply`, { message: 'cut short', from: { turnId: root.id, mode: 'after' } }))
+      expect(truncated.status).toBe(409)
+      expect(await truncated.json()).toEqual({ error: 'This reply is too old to branch from' })
+
       await rm(join(transcripts, 'sess-one.jsonl'))
       const unreadable = await app.handle(post(`/api/jobs/${root.id}/reply`, { message: 'and again', from: { turnId: root.id, mode: 'after' } }))
       expect(unreadable.status).toBe(409)

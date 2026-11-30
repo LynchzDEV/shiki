@@ -157,9 +157,18 @@ async function savedMessageUuids(turn: JobRecord | undefined, sessionId: string)
   if (turn === undefined || (turn.engine !== 'claude' && turn.engine !== 'glm')) return undefined
   try {
     const transcript = await readFile(claudeTranscriptPath(chatClaudeConfigDir(turn.engine), turn.cwd, sessionId), 'utf-8')
-    return new Set([...transcript.matchAll(/"uuid":"([^"]+)"/g)].map(match => match[1] as string))
+    return new Set(transcript.split('\n').flatMap(savedUuid))
   } catch {
     return new Set()
+  }
+}
+
+function savedUuid(line: string): string[] {
+  try {
+    const record = JSON.parse(line) as { uuid?: unknown }
+    return typeof record.uuid === 'string' && record.uuid !== '' ? [record.uuid] : []
+  } catch {
+    return []
   }
 }
 
