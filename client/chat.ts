@@ -23,6 +23,7 @@ const $ = (id: string): HTMLElement => document.getElementById(id) as HTMLElemen
 const RUNNING_POLL_MS = 700
 const STEP_FADE_MS = 300
 const IDLE_POLL_MS = 5000
+const JOINING_MS = 2000
 const LOADER_DELAY_MS = 150
 const TICK_MS = 1000
 const ENGINE_COLORS: Record<string, string> = { claude: '#d4a091', glm: '#91b0dc', codex: '#bfd38b' }
@@ -1350,6 +1351,7 @@ async function refresh(): Promise<void> {
   if (lives.length > 0) openLiveText(lives)
   else if (liveStreams.size > 0) closeLiveText()
   paintQueue(queue.ok ? readArray(queue.data.items) as unknown as QueuedItem[] : [])
+  runningSince = new Map(shownTurns.flatMap(turn => turn.running ? [[turn.id, runningSince.get(turn.id) ?? Date.now()] as const] : []))
   schedule()
 }
 
@@ -1383,10 +1385,12 @@ function schedule(): void {
   if (!root || $('conversation').hidden || document.visibilityState !== 'visible') { stopPolling(); return }
   const asking = asks.some(ask => ask.status === 'running')
   const unstreamed = shownTurns.some(turn => turn.running && !liveStreams.has(turn.id))
-  pollTimer = window.setTimeout(() => void refresh(), asking || (running && unstreamed) ? RUNNING_POLL_MS : IDLE_POLL_MS)
+  const joining = [...runningSince.values()].some(since => Date.now() - since < JOINING_MS)
+  pollTimer = window.setTimeout(() => void refresh(), asking || joining || (running && unstreamed) ? RUNNING_POLL_MS : IDLE_POLL_MS)
   tickTimer ||= window.setInterval(tickRunning, TICK_MS)
 }
 
+let runningSince = new Map<string, number>()
 type LiveTurn = { jobId: string; offset: number; partial: boolean }
 const liveStreams = new Map<string, { source: EventSource; feed: LiveFeed }>()
 let liveFrame = 0
@@ -1990,6 +1994,7 @@ const groupEntries = (): Array<{ insert: string; bot?: CastBot }> => {
 const mentionEntries = (): Array<{ insert: string }> => [...groupEntries(), ...mentionFiles.map(file => ({ insert: file.path }))]
 
 function closeMentionMenu(): void {
+  clearTimeout(mentionTimer)
   mentionMenu.hidden = true
   mentionIndex = 0
 }
@@ -2098,7 +2103,7 @@ function paintMentionMenu(): void {
 async function loadMentionFiles(query: string): Promise<void> {
   if (root === null && !isAdmin()) return
   const result = await getJson(`/api/chat/files?root=${encodeURIComponent(root ?? '')}&q=${encodeURIComponent(query)}`)
-  if (!result.ok) return
+  if (!result.ok || mentionMenu.hidden || query !== mentionQuery) return
   const payload = result.data as { files?: unknown; project?: unknown }
   mentionFiles = (readArray(payload.files) as unknown as Array<{ path: string }>).filter(file => typeof file.path === 'string')
   mentionProject = typeof payload.project === 'string' ? payload.project : ''

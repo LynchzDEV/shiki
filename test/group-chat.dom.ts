@@ -262,6 +262,18 @@ describe(`a group chat as ${AS}`, () => {
     message.value = ''
   })
 
+  test('a late file lookup never reopens the @ menu once the name is filled in', async () => {
+    const message = byId<HTMLTextAreaElement>('message')
+    const menu = doc.querySelector<HTMLElement>('.mention-menu')!
+    typeMention(message, '@ev')
+    message.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Tab', bubbles: true, cancelable: true }))
+    typeMention(message, '@everyone hi')
+    await new Promise(resolve => setTimeout(resolve, 200))
+    await flush()
+    expect(menu.hidden).toBe(true)
+    typeMention(message, '')
+  })
+
   test('a group turn’s html block is strict and opens on Code', () => {
     const frame = reply('c1').querySelector('iframe')!
     expect(frame.srcdoc).toContain("default-src 'none'; style-src 'unsafe-inline'; img-src data: blob:")
@@ -283,13 +295,14 @@ describe(`a group chat as ${AS}`, () => {
 
   test.if(member)('the composer takes no files in a group chat', () => {
     expect(doc.body.dataset.chatGroup).toBe('g-1')
+    const before = requests.length
     const paste = new window.Event('paste', { cancelable: true })
     Object.defineProperty(paste, 'clipboardData', { value: { files: [new window.File(['x'], 'shot.png', { type: 'image/png' })] } })
     byId('message').dispatchEvent(paste)
     expect(paste.defaultPrevented).toBe(true)
     expect(toasts.at(-1)).toBe('Group chats can’t take images yet.')
     expect(doc.querySelector('#attach-tray .attach-chip')).toBeNull()
-    expect(requests.some(entry => entry.url.startsWith('/api/chat/files'))).toBe(false)
+    expect(requests.slice(before)).toEqual([])
   })
 
   test.if(member)('Stop uses the same control as one-bot chats', async () => {
@@ -350,6 +363,33 @@ describe(`a group chat as ${AS}`, () => {
     expect([reply('c-pair').dataset.live, reply('p2').dataset.live]).toEqual(['1', '1'])
     const writing = [...doc.querySelectorAll<HTMLElement>('#chat-head .cast-bot')].filter(bot => bot.title === 'Writing an answer').map(bot => bot.dataset.bot)
     expect(writing).toEqual(['m', 'b'])
+  })
+
+  test('while a reply has just started, the chat checks again soon for bots still joining', async () => {
+    const polls: number[] = []
+    const realTimeout = window.setTimeout
+    const realNow = Date.now
+    let clock = realNow()
+    Date.now = () => clock
+    window.setTimeout = ((run: TimerHandler, delay?: number, ...rest: unknown[]) => { if (String(run).includes('refresh()')) polls.push(delay ?? 0); return realTimeout(run, delay, ...rest) }) as typeof window.setTimeout
+    const nextPoll = async (): Promise<number | undefined> => { polls.length = 0; await openChat('c-pair'); return polls.filter(delay => delay >= 700).at(-1) }
+    const pair = THREADS['c-pair']!
+    try {
+      await nextPoll()
+      clock += 2500
+      expect(await nextPoll()).toBe(5000)
+      PAIR_JOBS.push({ ...PAIR_JOBS[1]!, id: 'p3', bot: 's', startedAt: NOW - 1998 })
+      THREADS['c-pair'] = () => ({ ...pair(), lives: [...pair().lives, { jobId: 'p3', offset: 0, partial: false }], group: group({ speakers: { 'c-pair': 'm', p2: 'b', p3: 's' } }) })
+      expect(await nextPoll()).toBe(700)
+      expect(await nextPoll()).toBe(700)
+      clock += 2500
+      expect(await nextPoll()).toBe(5000)
+    } finally {
+      window.setTimeout = realTimeout
+      Date.now = realNow
+      PAIR_JOBS.pop()
+      THREADS['c-pair'] = pair
+    }
   })
 
   test('a one-bot chat after a group chat clears the group header', async () => {
