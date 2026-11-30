@@ -60,12 +60,14 @@ export function askCommand(): string {
   return `${process.execPath} ${join(import.meta.dir, '..', 'cli', 'shiki.ts')} bots ask`
 }
 
+export const MENTION_ASK = 'When the person writes @ and the name of a bot you may ask, ask that bot what they want and bring its answer back here.'
+
 const NO_RELAY = 'Never start, reply to or post in a chat through the cockpit API or shiki to reach a bot: the server refuses it, and it would read as if the owner wrote it.'
 
 function otherBots(askable: readonly AskTarget[] | undefined): string {
   const how = askable?.length === 0
     ? "No bots can be asked from this chat. A bot can be asked once it has Bots ticked in its settings and is shared with the person's role; a bot other than Shiki also needs it on its Can ask list. Tell the person this when they want another bot reached."
-    : 'To get help from another bot, ask it with the ask_bot tool; it lists the bots you may ask.'
+    : `To get help from another bot, ask it with the ask_bot tool; it lists the bots you may ask. ${MENTION_ASK}`
   return `## Other bots\n${how} ${NO_RELAY}`
 }
 

@@ -46,9 +46,11 @@ function refusal(asker: ResolvedBot, role: Role, target: Bot | null, targetId: s
   return null
 }
 
+export const askableAmong = (bots: readonly Bot[], asker: ResolvedBot, role: Role): AskTarget[] =>
+  bots.filter(bot => refusal(asker, role, bot, bot.id) === null).map(({ id, name, description }) => ({ id, name, description }))
+
 export async function askableBots(dir: string, asker: ResolvedBot, role: Role): Promise<AskTarget[]> {
-  const bots = await createBotStore(dir).list()
-  return bots.filter(bot => refusal(asker, role, bot, bot.id) === null).map(({ id, name, description }) => ({ id, name, description }))
+  return askableAmong(await createBotStore(dir).list(), asker, role)
 }
 
 export async function askRefusal(dir: string, asker: ResolvedBot, role: Role, targetId: string): Promise<string | null> {

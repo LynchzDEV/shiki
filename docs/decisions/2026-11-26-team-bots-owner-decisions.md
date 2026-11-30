@@ -258,3 +258,12 @@ Coordinator rulings on the phase 3 UI build, 2026-11-29 (for the owner to check)
 - The owner asked why a preset like moni bot couldn't be asked. A preset's Bots switch now starts on, as a general bot's does: a missing `botsCanAsk` reads as on for both, and a new or kind-switched preset shows Bots ticked. A preset saved with the switch off stays off. Personal bots still can't be asked.
 - The Can ask list stays (owner's pick over "a ticked switch is enough"): a bot other than Shiki asks only bots on its own list; Shiki asks every bot whose switch is on.
 - A side effect worth knowing: a preset with no stored switch now takes questions. That covers presets saved while the server still dropped the field from presets (R3), and presets made from the CLI without `--bots`/`--no-bots`. Presets saved from the app since Q4 stored the switch, so they keep it.
+
+## @ in one-bot chats (owner ruling, 2026-11-30)
+
+- The owner: "the @ mention is not only in the group too. each chat bot can be mention other bot". Picked "Chat's bot asks it": in a one-bot chat, `@` lists the bots the chat's bot may ask, and mentioning one tells the chat's bot to ask that bot with ask_bot (Codex: `shiki bots ask`) and bring the answer back. The chat stays one-bot; nobody else joins it.
+- The list is the server's, not the saved Can ask list: every bot feed entry carries `askable`, worked out with the same checks as an ask (Bots on, shared with the role, an engine that can limit its tools, not personal, not itself). A bot ticked on a Can ask list that fails a check is left out, so `@` never offers a bot whose ask would be refused. The feed lists the store once per load.
+- The menu shows "<bot> can ask", those bots, then files; no `everyone`. A new chat uses the picked bot. A bot with nobody to ask shows files only.
+- The chat's rules gain one sentence where the ask rule already lives (`MENTION_ASK`), only when the list is non-empty. Group bots never get it: in a group, `@` picks who answers.
+- CLI: a `shiki bots chat` prompt may carry `@name` the same way, and `shiki bots show` prints the list as `can ask now`.
+

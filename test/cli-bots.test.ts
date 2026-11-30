@@ -243,6 +243,16 @@ describe('shiki bots', () => {
     expect(h.out()).toContain('roles: admin, biz, po, dev\n')
   })
 
+  test('bots show lists the bots it may ask now, which are the ones @ offers in its chats', async () => {
+    const h = harness(() => Response.json({ bot: { ...BOT, canAsk: ['moni', 'quiet'], askable: ['moni'] } }))
+    expect(await main(['bots', 'show', 'bot-1'], h.deps)).toBe(0)
+    expect(h.out()).toContain('canAsk: moni, quiet\n')
+    expect(h.out()).toContain('can ask now: moni\n')
+    const none = harness(() => Response.json({ bot: { ...BOT, askable: [] } }))
+    expect(await main(['bots', 'show', 'bot-1'], none.deps)).toBe(0)
+    expect(none.out()).toContain('can ask now: none\n')
+  })
+
   test('bots show prints nested values readably', async () => {
     const h = harness(() => Response.json({ bot: { ...BOT, tools: { read: true, edit: false, web: true }, projects: ['proj-a', 'proj-b'], projectNames: ['Army', 'Backoffice'], hasRepos: true, updatedAt: '2026-11-27T06:00:00.000Z' } }))
     expect(await main(['bots', 'show', 'bot-1'], h.deps)).toBe(0)

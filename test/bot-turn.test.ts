@@ -3,9 +3,9 @@ import { mkdtemp, rm } from 'node:fs/promises'
 import { homedir, tmpdir } from 'node:os'
 import { join } from 'node:path'
 
-import { askRules, botRules, resolveBotTurn, shikiInstructions, type BotTurn } from '../server/bot-turn'
+import { askRules, botRules, groupRules, resolveBotTurn, shikiInstructions, type BotTurn } from '../server/bot-turn'
 import { createBotStore, type Bot } from '../server/bots'
-import { CHAT_RULES, CHAT_STYLE_RULES, chatRules } from '../server/chat-profile'
+import { CHAT_RULES, CHAT_STYLE_RULES, MENTION_ASK, chatRules } from '../server/chat-profile'
 import { PROJECTS_FIRST, projectsBlock, projectsSection, type TurnProject } from '../server/project-prompt'
 import type { EffectiveTools } from '../server/tool-policy'
 import { toolsSentence } from '../server/tool-guard'
@@ -91,16 +91,25 @@ describe('botRules', () => {
     expect(botRules(RULES, turn('The guide.', tools(true, false, true), true))).toBe(`${SHIKI}\n\nThe guide.\n\nYour tools are project files and web search.\n\n${CHAT_STYLE_RULES}`)
   })
 
-  test('a guarded bot that can ask is told to use ask_bot', () => {
+  test('a guarded bot that can ask is told to use ask_bot, and that @ and a bot name means ask it', () => {
     const askable = [{ id: 'super-dev', name: 'Super Dev', description: '' }]
-    expect(botRules(RULES, turn('Grill my pitch.', tools(false, false, true)), askable)).toBe(`${NAME}\n\nGrill my pitch.\n\nYour only tool is web search.\nTo ask another bot, use the ask_bot tool.\n\n${CHAT_STYLE_RULES}`)
-    expect(botRules(RULES, turn('Grill my pitch.', tools(false, false, true)))).not.toContain('ask_bot')
+    expect(botRules(RULES, turn('Grill my pitch.', tools(false, false, true)), askable)).toBe(`${NAME}\n\nGrill my pitch.\n\nYour only tool is web search.\nTo ask another bot, use the ask_bot tool. ${MENTION_ASK}\n\n${CHAT_STYLE_RULES}`)
+    const alone = botRules(RULES, turn('Grill my pitch.', tools(false, false, true)))
+    expect(alone).not.toContain('ask_bot')
+    expect(alone).not.toContain(MENTION_ASK)
+  })
+
+  test('a group bot is never told that @ means ask, since in a group @ picks who answers', () => {
+    const askable = [{ id: 'super-dev', name: 'Super Dev', description: '' }]
+    const reader = turn('Read my notes.', tools(true, false, false))
+    expect(groupRules(reader, tools(true, false, false), askable)).toContain('use the ask_bot tool')
+    expect(groupRules(reader, tools(true, false, false), askable)).not.toContain(MENTION_ASK)
   })
 
   test('a guarded bot with projects that can ask gets its projects, then its tools with the ask line', () => {
     const askable = [{ id: 'super-dev', name: 'Super Dev', description: '' }]
     const reader = turn('Read my notes.', tools(true, false, false), false, false, [KT])
-    expect(botRules(RULES, reader, askable)).toBe(`${NAME}\n\nRead my notes.\n\n${projectsBlock([KT])}\n\nYour only tool is project files.\nTo ask another bot, use the ask_bot tool.\n\n${CHAT_STYLE_RULES}`)
+    expect(botRules(RULES, reader, askable)).toBe(`${NAME}\n\nRead my notes.\n\n${projectsBlock([KT])}\n\nYour only tool is project files.\nTo ask another bot, use the ask_bot tool. ${MENTION_ASK}\n\n${CHAT_STYLE_RULES}`)
   })
 
   test('the real chat rules no longer call every bot the system chat, and every turn names its bot exactly once', () => {

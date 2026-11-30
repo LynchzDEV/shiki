@@ -19,7 +19,7 @@ import { main } from '../cli/shiki'
 import { BOT_ACCESS_LOCKED, BOTS_ASK_ONLY, BOTS_REMOVE_LOCKED, turnToken } from '../server/turn-tokens'
 import { readApiToken } from '../server/secrets'
 
-type Entry = Bot & { power: 'talk' | 'read' | 'full'; usable: boolean; unavailable: string | null }
+type Entry = Bot & { power: 'talk' | 'read' | 'full'; usable: boolean; unavailable: string | null; askable: string[] }
 
 let configDir: string
 let repo: string
@@ -242,6 +242,22 @@ describe('presets that take questions', () => {
     await store.save(storedBot({ id: 'fresh', name: 'Fresh', kind: 'preset' }))
     await store.save(storedBot({ id: 'legal-check', name: 'Legal check', botsCanAsk: false, roles: ['admin', 'biz'] }))
     expect((await feedEntry(buildApp(), 'shikidan')).canAsk).toEqual(['fresh', 'market-research', 'moni', 'super-dev'])
+  })
+
+  test('each bot lists the bots it may ask now, which its saved Can ask list alone does not decide', async () => {
+    const store = createBotStore()
+    await store.save(storedBot({ id: 'moni', name: 'moni bot', kind: 'preset' }))
+    await store.save(storedBot({ id: 'quiet', name: 'Quiet', kind: 'preset', botsCanAsk: false }))
+    await store.save(storedBot({ id: 'mo-mine', name: 'Mo mine', kind: 'personal', presetId: 'moni' }))
+    await store.save(storedBot({ id: 'grill', name: 'Grill', kind: 'preset', canAsk: ['moni', 'quiet', 'mo-mine', 'gone', 'grill'] }))
+    await store.save(storedBot({ id: 'lonely', name: 'Lonely' }))
+    const app = buildApp()
+    expect((await feedEntry(app, 'grill')).askable).toEqual(['moni'])
+    expect((await feedEntry(app, 'grill')).canAsk).toEqual(['moni', 'quiet', 'mo-mine', 'gone', 'grill'])
+    expect((await feedEntry(app, 'lonely')).askable).toEqual([])
+    expect((await feedEntry(app, 'shikidan')).askable.toSorted()).toEqual(['grill', 'lonely', 'moni'])
+    const { bot } = (await (await send(app, 'GET', '/api/bots/grill')).json()) as { bot: Entry }
+    expect(bot.askable).toEqual(['moni'])
   })
 })
 

@@ -51,7 +51,7 @@ const BOT_OPTIONS: Record<string, OptionSpec> = {
   description: { type: 'string', description: 'one-line description', placeholder: 'TEXT' },
   starter: { type: 'string', multiple: true, description: 'starter prompt shown on New chat, up to 4; an empty value clears them', placeholder: 'TEXT' },
   'allowed-model': { type: 'string', multiple: true, description: 'model people may switch to; an empty value clears them', placeholder: 'MODEL' },
-  'can-ask': { type: 'string', multiple: true, description: 'general bot it may ask mid-chat; an empty value clears them', placeholder: 'ID' },
+  'can-ask': { type: 'string', multiple: true, description: 'bot it may ask mid-chat (a preset or general bot with Bots on); an empty value clears them', placeholder: 'ID' },
   bots: { type: 'boolean', description: 'preset or general bot: other bots may ask it (presets start with it off)' },
   'no-bots': { type: 'boolean', description: 'preset or general bot: no bot may ask it' },
   'max-minutes': { type: 'string', description: 'longest answer time, 1 to 30 minutes', placeholder: 'N' },
@@ -148,7 +148,7 @@ function limitsText(limits: unknown): string {
   return `${cell(maxRunMinutes)} min · ${answersPerDay === 0 ? 'no daily cap' : `${cell(answersPerDay)} answers a day`} · ${cell(generalAsks)} asks`
 }
 
-function readable({ missingProjects, projectNames, hasRepos: _hasRepos, toolsOff, appsOff: _appsOff, botsCanAsk, ...bot }: Json): Json {
+function readable({ missingProjects, projectNames, hasRepos: _hasRepos, toolsOff, appsOff: _appsOff, botsCanAsk, askable, ...bot }: Json): Json {
   const tools = TOOLS.filter((tool) => isRecord(bot.tools) && bot.tools[tool] === true)
   const look = isRecord(bot.look) ? bot.look : {}
   const list = (value: unknown): string => strings(value).join(', ') || 'none'
@@ -160,6 +160,7 @@ function readable({ missingProjects, projectNames, hasRepos: _hasRepos, toolsOff
     allowedModels: list(bot.allowedModels), canAsk: list(bot.canAsk),
     limits: limitsText(bot.limits),
     ...(typeof botsCanAsk === 'boolean' ? { 'bots can ask': botsCanAsk ? 'yes' : 'no' } : {}),
+    ...(Array.isArray(askable) ? { 'can ask now': list(askable) } : {}),
     ...(strings(missingProjects).length > 0 ? { 'no longer exists': list(missingProjects) } : {}),
   }
 }

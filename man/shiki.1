@@ -644,6 +644,11 @@ One bot in full, with when it was last saved under
 A general bot shows
 .B "bots can ask"
 yes or no.
+.B "can ask now"
+lists the bots it may ask today: those on its Can ask list (every bot, for Shiki) that take questions and are shared with your role.
+These are the bots
+.B @
+offers in its one\-bot chats.
 .B "shiki bots show shiki"
 shows the built\-in bot, Shiki, whose id is
 .BR shikidan .
@@ -731,6 +736,11 @@ Delete a bot; chats with it become read\-only and keep its name and look.
 Start a chat with a bot
 .RB ( \- " reads stdin)."
 The server picks the folder, never the current one: the shared parent folder of the bot's projects, or its project if it has one.
+A prompt with
+.BI @ name
+of a bot it may ask (see
+.BR "can ask now" )
+has the bot ask that bot and bring the answer back into the chat.
 Shiki, bots with no projects and bots whose projects share only your home folder start in Chat home
 .RB ( "shiki chat\-home" ).
 .TP

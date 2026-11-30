@@ -2,9 +2,9 @@ import { renderMarkdown } from './markdown'
 import { blendColor, morph, reveal, rollText } from './morph'
 import { PHONE_QUERY, copyButton, enterIntent, errorText, getJson, openChatHome, postJson, readArray, showInBackground, stored } from './shared'
 import { type LaunchProvider } from './shell-launch'
-import { POWER, botCardParts, readFeed, type BotAsk, type BotLook, type BotsFeed } from './bot-picker'
+import { POWER, botCardParts, readFeed, type BotAsk, type BotLook, type BotsFeed, type PickerBot } from './bot-picker'
 import { createOutcomeStrip } from './outcome-strip'
-import { BOT_GONE, SHIKIDAN_BOT_ID, chatBot, foldLine, toolFold, turnStatus, type ChatBot, chatModeChoice, chatSignal, costText, filterSlashCommands, groupMentions, headStatus, historyAction, historyDay, historyLabel, historyOpen, mentionMarks, mentionToken, parseAgentReport, runningLabel, WAITING_FOR_OK, slashQuery, teamRows, titleFrom, turnTime, turnsFrom, type AgentJob, type ChatCommand, type HistoryItem, type PermissionView, type TeamRow, type ThreadMessage, type Turn, type TurnJob } from './chat-view'
+import { BOT_GONE, SHIKIDAN_BOT_ID, chatBot, foldLine, toolFold, turnStatus, type ChatBot, chatModeChoice, chatSignal, costText, filterSlashCommands, groupMentions, headStatus, historyAction, historyDay, historyLabel, historyOpen, botMentions, mentionMarks, mentionToken, parseAgentReport, runningLabel, WAITING_FOR_OK, slashQuery, teamRows, titleFrom, turnTime, turnsFrom, type AgentJob, type ChatCommand, type HistoryItem, type PermissionView, type TeamRow, type ThreadMessage, type Turn, type TurnJob } from './chat-view'
 import { ansiHtml, capOutput, type ToolCard, type ToolCardKind } from './tool-cards'
 import { collectRowStates, rowScrollOf, setRowScroll, trackRowScroll, type RowState } from './tool-row-scroll'
 import { createLiveFeed, steadyLiveText, type LiveFeed } from './live-text'
@@ -1991,11 +1991,18 @@ let mentionIndex = 0
 let mentionTimer = 0
 let mentionProject = ''
 
-const groupEntries = (): Array<{ insert: string; bot?: CastBot }> => {
-  const group = shownGroup()
-  return group === null || group.removed ? [] : groupMentions(group.bots, mentionQuery)
+const mentionAsker = (): PickerBot | undefined => {
+  const bot = root === null ? askBot().bot?.id : rootBot === undefined ? historyBot : rootBot ?? SHIKIDAN_BOT_ID
+  return feed?.bots.find(entry => entry.id === bot)
 }
-const mentionEntries = (): Array<{ insert: string }> => [...groupEntries(), ...mentionFiles.map(file => ({ insert: file.path }))]
+const botEntries = (): Array<{ insert: string; bot?: CastBot }> => {
+  const group = shownGroup()
+  if (group !== null) return group.removed ? [] : groupMentions(group.bots, mentionQuery)
+  const asker = mentionAsker()
+  const askable = feed?.bots.filter(bot => asker?.askable.includes(bot.id)) ?? []
+  return botMentions(askable.map(bot => ({ id: bot.id, name: bot.name, look: bot.look, awake: true })), mentionQuery)
+}
+const mentionEntries = (): Array<{ insert: string }> => [...botEntries(), ...mentionFiles.map(file => ({ insert: file.path }))]
 
 function closeMentionMenu(): void {
   clearTimeout(mentionTimer)
@@ -2075,12 +2082,12 @@ function memberRow(entry: { insert: string; bot?: CastBot }): HTMLButtonElement 
 
 function paintMentionMenu(): void {
   const matches = mentionFiles
-  const members = groupEntries()
+  const members = botEntries()
   const nodes: HTMLElement[] = []
   if (members.length > 0) {
     const label = document.createElement('div')
     label.className = 'group-label'
-    label.append(Object.assign(document.createElement('span'), { textContent: 'In this group' }))
+    label.append(Object.assign(document.createElement('span'), { textContent: shownGroup() === null ? `${mentionAsker()?.name ?? 'This bot'} can ask` : 'In this group' }))
     nodes.push(label, ...members.map(memberRow))
   }
   if (matches.length === 0 && members.length === 0) {

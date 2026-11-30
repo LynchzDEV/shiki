@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'bun:test'
 import { join } from 'node:path'
 import { askGroups } from '../client/ask-groups'
-import { TOOLS_SHOWN_INLINE, chatBot, chatModeChoice, chatSignal, costText, foldLine, settledLine, toolFold, turnStatus, filterSlashCommands, groupMentions, headStatus, historyAction, historyDay, historyLabel, historyOpen, mentionMarks, mentionToken, parseAgentReport, runningLabel, slashQuery, stepText, teamRows, titleFrom, turnTime, turnsFrom } from '../client/chat-view'
+import { TOOLS_SHOWN_INLINE, chatBot, chatModeChoice, chatSignal, costText, foldLine, settledLine, toolFold, turnStatus, filterSlashCommands, botMentions, groupMentions, headStatus, historyAction, historyDay, historyLabel, historyOpen, mentionMarks, mentionToken, parseAgentReport, runningLabel, slashQuery, stepText, teamRows, titleFrom, turnTime, turnsFrom } from '../client/chat-view'
 
 // Own process: client/shell.ts and chat.ts bind to the shell markup when they load, so they need their own DOM and module cache.
 test('bot header, tool cards, Blocked card and the unavailable notice in an open chat (own process)', () => {
@@ -574,6 +574,14 @@ describe('mention token detection', () => {
     expect(groupMentions(bots, 'ev').map(entry => entry.insert)).toEqual(['everyone'])
     expect(groupMentions(bots, 'bot').map(entry => entry.insert)).toEqual(['moni bot'])
     expect(groupMentions(bots, 'oni')).toEqual([])
+  })
+
+  test('a one-bot chat offers only the bots it may ask, with no everyone', () => {
+    const bots = [{ id: 'b1', name: 'moni bot' }, { id: 'b2', name: 'Shiki' }]
+    expect(botMentions(bots, '')).toEqual([{ insert: 'moni bot', bot: bots[0] }, { insert: 'Shiki', bot: bots[1] }])
+    expect(botMentions(bots, 'ev')).toEqual([])
+    expect(botMentions(bots, 'B').map(entry => entry.insert)).toEqual(['moni bot'])
+    expect(botMentions([], '')).toEqual([])
   })
 
   test('marks the matched characters for bolding', () => {

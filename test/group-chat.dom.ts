@@ -23,7 +23,7 @@ const NOW = Date.now()
 const MIN = 60_000
 const look = (kind: string, palette: string) => ({ kind, palette })
 const bot = (id: string, name: string, kind: string, palette: string): Json => ({ id, name, description: '', kind: 'preset', look: look(kind, palette), engine: 'claude', model: null, allowedModels: [], projects: [], presetId: null, roles: ['biz'], tools: { read: false, edit: false, web: false }, power: 'talk', usable: true, unavailable: null })
-const BOTS = [bot('shikidan', 'Shiki', 'mochi', 'lilac'), bot('m', 'Market research', 'kumo', 'sky'), bot('b', 'Biz grill bot', 'kitsune', 'peach'), bot('s', 'Super Dev', 'hoshi', 'lilac')]
+const BOTS = [bot('shikidan', 'Shiki', 'mochi', 'lilac'), { ...bot('m', 'Market research', 'kumo', 'sky'), canAsk: ['s', 'b', 'shikidan'], askable: ['s', 'shikidan'] }, bot('b', 'Biz grill bot', 'kitsune', 'peach'), bot('s', 'Super Dev', 'hoshi', 'lilac')]
 const botView = (id: string, name: string, kind: string, palette: string, awake = true) => ({ id, name, look: look(kind, palette), awake })
 const CAST = [botView('m', 'Market research', 'kumo', 'sky'), botView('b', 'Biz grill bot', 'kitsune', 'peach'), botView('s', 'Super Dev', 'hoshi', 'lilac', false)]
 const GROUP_VIEW = { id: 'g-1', name: 'Q3 launch review', bots: ['m', 'b', 's'], lead: 'm', people: ['u-2', 'u-5'], role: 'biz', owner: 'u-2', createdAt: NOW - 60 * MIN, updatedAt: NOW - 60 * MIN, botViews: CAST, peopleNames: { 'u-2': 'Mai Tanaka', 'u-5': 'Lena Weber' }, chats: 1, canEdit: !lena, addable: member ? ['x'] : [] }
@@ -46,6 +46,7 @@ const JOBS = [
 const HISTORY = [
   { kind: 'chat', id: 'c1', title: 'how do competitors price', updatedAt: NOW - MIN, project: null, running: true, agents: [], bot: 'm', owner: 'u-2', group: { id: 'g-1', name: 'Q3 launch review', bots: ['m', 'b', 's'], people: ['u-2', 'u-5'], answering: 'b', last: null } },
   { kind: 'chat', id: 'c-solo', title: 'A one-bot chat', updatedAt: NOW - 30 * MIN, project: null, running: false, agents: [], bot: 'm', owner: 'u-2' },
+  { kind: 'chat', id: 'c-biz', title: 'Nobody to ask', updatedAt: NOW - 40 * MIN, project: null, running: false, agents: [], bot: 'b', owner: 'u-2' },
 ]
 const THREADS: Record<string, () => Json> = {
   c1: () => ({ rootId: 'c1', running: true, canReply: true, messages: MESSAGES, group: group() }),
@@ -436,10 +437,45 @@ describe(`a group chat as ${AS}`, () => {
     expect(byId('chat-ended').hidden).toBe(true)
     expect(doc.body.dataset.chatGroup).toBeUndefined()
     expect(byId('bot-chip').querySelector('.bot-chip-name')!.textContent).toBe('Market research')
+  })
+
+  test('@ in a one-bot chat lists only the bots its bot may ask now, with no everyone, and Tab fills one in', async () => {
+    await openChat('c-solo')
+    const message = byId<HTMLTextAreaElement>('message')
+    const menu = doc.querySelector<HTMLElement>('.mention-menu')!
+    typeMention(message, '@')
+    await flush()
+    expect(menu.hidden).toBe(false)
+    expect(menu.querySelector('.group-label span')!.textContent).toBe('Market research can ask')
+    expect([...menu.querySelectorAll('.row .mention-name')].map(name => name.textContent)).toEqual(['Shiki', 'Super Dev'])
+    expect(menu.querySelectorAll('.row .mention-face shiki-spirit')).toHaveLength(2)
+    typeMention(message, 'ask @su')
+    await flush()
+    message.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Tab', bubbles: true, cancelable: true }))
+    expect(message.value).toBe('ask @Super Dev ')
+    expect(menu.hidden).toBe(true)
+    typeMention(message, '')
+  })
+
+  test('@ in a new chat lists the bots the picked bot may ask', async () => {
+    dispatchEvent(new window.CustomEvent('quiet:new-chat'))
+    await flush(12)
+    expect(byId('bot-chip').querySelector('.bot-chip-name')!.textContent).toBe('Market research')
+    typeMention(byId<HTMLTextAreaElement>('message'), '@')
+    await flush()
+    expect([...doc.querySelectorAll('.mention-menu .row .mention-name')].map(name => name.textContent)).toEqual(['Shiki', 'Super Dev'])
+    typeMention(byId<HTMLTextAreaElement>('message'), '')
+  })
+
+  test('@ in a one-bot chat whose bot may ask nobody lists no bots', async () => {
+    THREADS['c-biz'] = () => ({ rootId: 'c-biz', running: false, canReply: true, messages: [{ role: 'user', kind: 'prompt', jobId: 'c-biz', ts: NOW, text: 'hi', web: false }] })
+    await openChat('c-biz')
+    expect(byId('chat-head-name').textContent).toBe('Biz grill bot')
     typeMention(byId<HTMLTextAreaElement>('message'), '@')
     await flush()
     expect(doc.querySelectorAll('.mention-menu .mention-name')).toHaveLength(0)
-    byId<HTMLTextAreaElement>('message').value = ''
+    expect(doc.querySelector('.mention-menu')!.textContent).not.toContain('can ask')
+    typeMention(byId<HTMLTextAreaElement>('message'), '')
   })
 
   test.if(member)('?group= opens an empty group chat whose first send posts to the group', async () => {

@@ -5,6 +5,7 @@ import { join } from 'node:path'
 
 import { askableBots, askingByChat, createBotAsks, type AskDeps } from '../server/bot-asks'
 import { SHIKIDAN_BOT, createBotStore, readBotRecents, type Bot } from '../server/bots'
+import { MENTION_ASK } from '../server/chat-profile'
 import { createJobManager, type JobManager, type JobRecord, type OwnerRole } from '../server/jobs'
 import type { EngineResolver, EngineResolverParams } from '../server/jobs-engine-iface'
 import { logEvent } from '../server/log-events'
@@ -296,11 +297,14 @@ describe('Shiki', () => {
       if (!created.ok) throw new Error(created.error)
       return calls[0]!.coreRules ?? ''
     }
-    expect(await launchedWith()).toContain('ask it with the ask_bot tool')
+    const some = await launchedWith()
+    expect(some).toContain('ask it with the ask_bot tool')
+    expect(some).toContain(MENTION_ASK)
     for (const id of ['market-research', 'moni', 'super-dev', 'biz-grill']) await createBotStore().remove(id)
     const nobody = await launchedWith()
     expect(nobody).toContain('No bots can be asked from this chat.')
     expect(nobody).not.toContain('ask it with the ask_bot tool')
+    expect(nobody).not.toContain(MENTION_ASK)
   })
 
   test('Shiki can be asked and starts in Chat home', async () => {

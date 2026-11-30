@@ -3,7 +3,7 @@ import { existsSync } from 'node:fs'
 import { mkdtemp, readFile, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { CHAT_RULES, askCommand, chatEnv, chatRules, ensureChatProfile } from '../server/chat-profile'
+import { CHAT_RULES, MENTION_ASK, askCommand, chatEnv, chatRules, ensureChatProfile } from '../server/chat-profile'
 import { PSTACK_FLOW_IDS } from '../server/pstack-flows'
 import { flowDesignRules } from '../server/flow-design'
 import { engineArgs, realEngineResolver } from '../server/jobs-engine-iface'
@@ -83,6 +83,7 @@ describe('chat rules', () => {
   test('a chat with bots to ask is told to reach them only with ask_bot', () => {
     const text = chatRules({ chatId: 'r', home: '/h', project: null, edit: false, memory: '', askable: [{ id: 'moni', name: 'moni bot', description: '' }] })
     expect(text).toContain('## Other bots\nTo get help from another bot, ask it with the ask_bot tool')
+    expect(text).toContain(MENTION_ASK)
     expect(text).toContain('the server refuses it')
     expect(text).not.toContain('No bots can be asked')
   })
@@ -98,6 +99,7 @@ describe('chat rules', () => {
     expect(text).toContain('Can ask list')
     expect(text).toContain('the server refuses it')
     expect(text).not.toContain('ask_bot')
+    expect(text).not.toContain(MENTION_ASK)
   })
 })
 

@@ -7,8 +7,7 @@ import { BOT_UNAVAILABLE } from '../bot-turn'
 import { NOT_SHARED_ROLE, duplicateName, engineStatus, failureBody, isFailure, testRoleOf, toolNotInPreset, usableNow, validateBotInput, type EngineStatus } from '../bot-validation'
 import { DEFAULT_LIMITS, RECENT_BOTS_MAX, SHIKIDAN_BOT, createBotStore, readBotRecents, readRemovedBots, readRoster, recordRecentBot, resolveBot, resolveDraftBot, takesBotQuestions, updateRoster, toolSwitches, engineTools, type Bot, type Role, type Roster } from '../bots'
 import { hiddenThread, type JobManager } from '../jobs'
-import { askableBots, type BotAsks } from '../bot-asks'
-import { configDir } from '../secrets'
+import { askableAmong, type BotAsks } from '../bot-asks'
 import { engineSupportsResume, type EngineResolver } from '../jobs-engine-iface'
 import { createProjectStore } from '../projects'
 import { PolicyError, effectiveTools, powerTag, readPolicy, readProjectsSchema, setAccess, setReadProjects, type Access, type Policy } from '../tool-policy'
@@ -37,7 +36,7 @@ function rosterError(body: unknown, issue: { path: PropertyKey[] } | undefined):
   return issue?.path[0] === 'terminals' ? TERMINALS_SHAPE : PINNED_SHAPE
 }
 
-async function entryFor(bot: Bot, store: ReturnType<typeof createBotStore>, policy: Policy, status: EngineStatus, known: ReadonlySet<string>, role: Role) {
+async function entryFor(bot: Bot, store: ReturnType<typeof createBotStore>, policy: Policy, status: EngineStatus, known: ReadonlySet<string>, role: Role, everyBot: readonly Bot[]) {
   const resolved = await resolveBot(store, bot.id)
   const unavailable = 'unavailable' in resolved ? resolved.unavailable : null
   const tools = 'unavailable' in resolved
@@ -45,10 +44,11 @@ async function entryFor(bot: Bot, store: ReturnType<typeof createBotStore>, poli
     : effectiveTools(resolved, role, policy)
   const usable = usableNow(resolved, status, role)
   const { botsCanAsk, ...shown } = 'unavailable' in resolved ? bot : { ...bot, engine: resolved.engine, model: resolved.model, tools: resolved.tools, apps: resolved.apps, projects: resolved.projects }
-  const canAsk = bot.id === SHIKIDAN_BOT.id && !('unavailable' in resolved) ? { canAsk: (await askableBots(configDir(), resolved, role)).map(target => target.id).sort() } : {}
+  const askable = 'unavailable' in resolved ? [] : askableAmong(everyBot, resolved, role).map(target => target.id)
+  const canAsk = bot.id === SHIKIDAN_BOT.id ? { canAsk: askable.toSorted() } : {}
   const details = 'unavailable' in resolved ? [] : resolved.projectDetails
   return {
-    ...shown, ...canAsk, ...(bot.kind === 'personal' ? {} : { botsCanAsk: takesBotQuestions({ kind: bot.kind, botsCanAsk }) }), power: powerTag(tools), usable, unavailable,
+    ...shown, ...canAsk, askable, ...(bot.kind === 'personal' ? {} : { botsCanAsk: takesBotQuestions({ kind: bot.kind, botsCanAsk }) }), power: powerTag(tools), usable, unavailable,
     projectNames: details.map(project => project.name), hasRepos: details.some(project => project.repos.length > 0), missingProjects: shown.projects.filter(id => !known.has(id)),
   }
 }
@@ -89,10 +89,10 @@ export function botsRoutes(manager: JobManager, resolver: EngineResolver, knownD
     return { pinned: pinned.filter(id => stored.has(id) || (!isMember(principal) && Object.hasOwn(removed, id) && chatting.has(id))), terminals }
   }
   async function entries(bots: Bot[], principal: Principal) {
-    const [policy, status, known] = await Promise.all([readPolicy(), engineStatus(), knownProjects()])
+    const [policy, status, known, everyBot] = await Promise.all([readPolicy(), engineStatus(), knownProjects(), store().list()])
     const firstAdmin = firstAdminNow()
     return Promise.all(bots.map(async bot => {
-      const entry = await entryFor(bot, store(), policy, status, known, principal.role)
+      const entry = await entryFor(bot, store(), policy, status, known, principal.role, everyBot)
       if (principal.via === 'open') return entry
       const owner = botOwnerOf(bot, firstAdmin)
       return { ...entry, owner, mine: owner === principal.userId }

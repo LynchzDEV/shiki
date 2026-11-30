@@ -3,7 +3,7 @@ import { join } from 'node:path'
 import { APPS_RULE, appGrantFor, type AppGrant, type AppsAvailable } from './app-grant'
 import { ROLE_NAMES, SHIKIDAN_BOT_ID, botUsableBy, createBotStore, resolveBot, resolveDraftBot, type Bot, type ResolvedBot, type Role } from './bots'
 import type { AskTarget } from './bot-asks'
-import { CHAT_STYLE_RULES } from './chat-profile'
+import { CHAT_STYLE_RULES, MENTION_ASK } from './chat-profile'
 import type { EngineName } from './engines'
 import { GROUP_RULE } from './group-route'
 import { BRIDGE_ENGINES } from './jobs-engine-iface'
@@ -63,7 +63,7 @@ export function botRules(rules: string, turn: BotTurn | null, askable: AskTarget
   const name = `${turn.builtIn ? 'You are Shiki, the built-in guide to Shikidan' : `You are ${turn.bot.name}, a bot in Shikidan`}, talking with ${withWhom}.`
   const instructions = turn.bot.instructions.trim()
   const parts = turn.guard !== null && !turn.guard.webOnly
-    ? [name, instructions, projectsBlock(turn.projects), `${toolsSentence(turn.guard.tools, 'you')}${askable.length === 0 ? '' : '\nTo ask another bot, use the ask_bot tool.'}`, appsPart(turn.grant), CHAT_STYLE_RULES]
+    ? [name, instructions, projectsBlock(turn.projects), `${toolsSentence(turn.guard.tools, 'you')}${askable.length === 0 ? '' : `\nTo ask another bot, use the ask_bot tool. ${MENTION_ASK}`}`, appsPart(turn.grant), CHAT_STYLE_RULES]
     : [name, rules, instructions === '' ? '' : `## This bot\n${turn.bot.instructions}`, projectsSection(turn.projects), appsPart(turn.grant)]
   return parts.filter(part => part !== '').join('\n\n')
 }

@@ -35,10 +35,14 @@ export function mentionToken(value: string, caret: number): string | null {
 
 export type GroupMention<B> = { insert: string; bot?: B }
 
+const mentionFits = (name: string, query: string): boolean => name.toLowerCase().split(/\s+/).some(word => word.startsWith(query.toLowerCase()))
+
+export function botMentions<B extends { name: string }>(bots: readonly B[], query: string): GroupMention<B>[] {
+  return bots.map(bot => ({ insert: bot.name, bot })).filter(entry => mentionFits(entry.insert, query))
+}
+
 export function groupMentions<B extends { name: string }>(bots: readonly B[], query: string): GroupMention<B>[] {
-  const wanted = query.toLowerCase()
-  const fits = (name: string): boolean => name.toLowerCase().split(/\s+/).some(word => word.startsWith(wanted))
-  return [{ insert: 'everyone' }, ...bots.map(bot => ({ insert: bot.name, bot }))].filter(entry => fits(entry.insert))
+  return [...(mentionFits('everyone', query) ? [{ insert: 'everyone' }] : []), ...botMentions(bots, query)]
 }
 
 export function mentionMarks(path: string, query: string): number[] {
