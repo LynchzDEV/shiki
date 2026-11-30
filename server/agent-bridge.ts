@@ -73,7 +73,7 @@ export async function runAgentBridge(raw: unknown): Promise<number> {
       const sessionId = connection.output === 'text' ? null : parseSessionId(running.output())
       if (sessionId) emit({ type: 'system', session_id: sessionId, resumeSupported: connection.args.some(arg => arg.includes('{{session}}')) })
       const output = connection.output === 'text' ? running.output() : parseThread(running.output()).filter(event => event.kind === 'text' || event.kind === 'result').map(event => event.detail).join('\n')
-      emit({ type: 'result', is_error: exit !== 0, result: output, subtype: exit === 0 ? 'success' : 'error' })
+      emit({ type: 'result', is_error: exit !== 0, result: output, replyResult: true, subtype: exit === 0 ? 'success' : 'error' })
       if (exit) emit({ type: 'result', is_error: true, result: running.errors() || `Agent exited ${exit}` })
       return exit === 0 ? 0 : 1
     }
@@ -171,7 +171,7 @@ export async function runAgentBridge(raw: unknown): Promise<number> {
       clearTimeout(setupTimer)
       const result = await agent.request('session/prompt', { sessionId, prompt: [{ type: 'text', text: input.prompt }] })
       const success = result.stopReason === 'end_turn' && !denied
-      emit({ type: 'result', session_id: sessionId, is_error: !success, result: denied ? 'SKD_RESULT {"outcome":"blocked","summary":"Tool approval required","evidence":[]}' : text, subtype: success ? 'success' : 'error', stopReason: result.stopReason })
+      emit({ type: 'result', session_id: sessionId, is_error: !success, replyResult: !denied, result: denied ? 'SKD_RESULT {"outcome":"blocked","summary":"Tool approval required","evidence":[]}' : text, subtype: success ? 'success' : 'error', stopReason: result.stopReason })
       return success ? 0 : 2
     })
   } catch (error) {

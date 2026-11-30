@@ -16,7 +16,7 @@ test('ACP bridge negotiates a session, selects a model and normalizes output', a
   const result = await bridge({}, { model: 'fixture-model' })
   expect(result).toMatchObject({ exit: 0 })
   expect(result.output).toContain('fixture-session')
-  expect(parseThread(result.output).some(event => event.detail.includes('Fixture ran'))).toBe(true)
+  expect(parseThread(result.output).some(event => event.replyResult === true && event.detail.includes('Fixture ran'))).toBe(true)
 })
 
 test('permission refusal and incomplete protocol stops cannot look successful', async () => {
@@ -34,7 +34,7 @@ test('an ACP terminal command given as one shell line runs through the shell', a
 test('plain CLI output is normalized and nonzero exits remain failures', async () => {
   const result = await bridge({ adapter: 'cli', command: '/bin/echo', args: ['{{prompt}}'] }, { prompt: 'hello' })
   expect(result).toMatchObject({ exit: 0 })
-  expect(parseThread(result.output).some(event => event.detail === 'hello')).toBe(true)
+  expect(parseThread(result.output).some(event => event.replyResult === true && event.detail === 'hello')).toBe(true)
   expect((await bridge({ adapter: 'cli', command: '/usr/bin/false', args: ['{{prompt}}'] })).exit).not.toBe(0)
 })
 

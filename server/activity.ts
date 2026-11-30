@@ -17,6 +17,7 @@ export type ActivityEvent = {
   input?: string
   result?: string
   resultIsError?: boolean
+  replyResult?: true
   partial?: true
   requestId?: string
   toolName?: string
@@ -172,7 +173,7 @@ function assistantEvents(message: unknown, ts: number | undefined, limits: Limit
 function resultEvent(raw: Record<string, unknown>, ts: number | undefined, limits: Limits): ActivityEvent[] {
   const failed = raw.is_error === true || asString(raw.subtype).includes('error')
   const detail = clip(asString(raw.result) || asString(raw.subtype), limits.result)
-  return [withTs({ kind: failed ? 'error' : 'result', title: failed ? 'ERROR' : 'RESULT', detail }, ts)]
+  return [withTs({ kind: failed ? 'error' : 'result', title: failed ? 'ERROR' : 'RESULT', detail, ...(raw.replyResult === true && asString(raw.result).trim() !== '' ? { replyResult: true as const } : {}) }, ts)]
 }
 
 function codexEvents(msg: Record<string, unknown>, ts: number | undefined, limits: Limits): ActivityEvent[] {
@@ -434,8 +435,8 @@ export function parseActivity(logText: string, max: number = DEFAULT_ACTIVITY_MA
   return parseStream(logText, max, TICKER_LIMITS)
 }
 
-export function lastText(log: string): string {
-  return parseThread(log).filter(event => event.kind === 'text').at(-1)?.detail.trim() ?? ''
+export function lastText(log: string, source: 'assistant' | 'reply-result' = 'assistant'): string {
+  return parseThread(log).findLast(event => source === 'assistant' ? event.kind === 'text' : event.replyResult === true)?.detail.trim() ?? ''
 }
 
 export function parseThread(logText: string): ActivityEvent[] {

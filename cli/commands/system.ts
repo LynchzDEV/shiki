@@ -298,7 +298,7 @@ export const systemCommands: Command[] = [
   {
     path: ['history'],
     options: { limit: { type: 'string', description: 'show only the first N items', placeholder: 'N' }, ...OWNER_OPTION },
-    summary: 'Recent chats, jobs, terminals and sessions',
+    summary: 'Recent chats, jobs, terminals and sessions (reply previews in JSON)',
     run: async (ctx) => {
       const history = await ctx.client.get('/api/history')
       const owners = await ownersOf(ctx, records(history, 'items'))

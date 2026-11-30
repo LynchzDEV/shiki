@@ -286,15 +286,24 @@ describe('terminals belong to a person', () => {
 })
 
 describe('history and alerts belong to a person', () => {
-  test('member history holds only their chats', async () => {
-    const team = await teamApp()
+  test('member history holds only their chats and their reply previews', async () => {
+    const replies = ['Aiko’s private reply', 'Mai’s reply']
+    const team = await teamApp({ spawnAs: () => {
+      const event = JSON.stringify({ type: 'assistant', message: { content: [{ type: 'text', text: replies.shift() }] } })
+      return { cmd: 'echo', args: [event], env: {} }
+    } })
     const aikoChat = await (await team.call('POST', '/api/jobs', { cookie: await signInAs(team, 'aiko'), body: { purpose: 'chat', engine: 'claude', cwd: team.home, prompt: 'hi' } })).json() as JobRecord
     const mai = await signInAs(team, 'mai')
     const maiChat = await (await team.call('POST', '/api/jobs', { cookie: mai, body: { purpose: 'chat', engine: 'claude', cwd: team.home, prompt: 'hi' } })).json() as JobRecord
-    const items = ((await (await team.call('GET', '/api/history', { cookie: mai })).json()) as { items: Array<{ kind: string; id: string }> }).items
-    expect(items.map(item => item.id)).toEqual([maiChat.id])
-    expect(items.some(item => item.kind === 'claude-history')).toBe(false)
-    expect(((await (await team.call('GET', '/api/history', { bearer: team.bearer })).json()) as { items: Array<{ id: string }> }).items.map(item => item.id)).toContain(aikoChat.id)
+    const history = async (init: Init) => ((await (await team.call('GET', '/api/history', init)).json()) as { items: Array<{ kind: string; id: string; running?: boolean; reply?: string }> }).items
+    let all = await history({ bearer: team.bearer })
+    for (let tries = 0; tries < 50 && all.some(item => item.running); tries++) {
+      await Bun.sleep(20)
+      all = await history({ bearer: team.bearer })
+    }
+    expect(all.find(item => item.id === aikoChat.id)?.reply).toBe('Aiko’s private reply')
+    const items = await history({ cookie: mai })
+    expect(items).toEqual([expect.objectContaining({ id: maiChat.id, kind: 'chat', reply: 'Mai’s reply' })])
   })
 
   test('history items name their owner for the Mine and Everyone lists', async () => {

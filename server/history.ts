@@ -11,7 +11,7 @@ export type HistoryAgent = { id: string; label: string; status: string; chatId: 
 export type HistoryGroup = { id: string; name: string; bots: string[]; people: string[]; answering: string | null; spoke: string | null; last: { from: string | null; text: string } | null }
 
 export type HistoryItem =
-  | { kind: 'chat'; id: string; title: string; updatedAt: number; project: string | null; bot: string; pinned?: boolean; waiting?: true; waitingFor?: string; asking?: string; running: boolean; agents: HistoryAgent[]; owner?: string; group?: HistoryGroup }
+  | { kind: 'chat'; id: string; title: string; reply?: string; updatedAt: number; project: string | null; bot: string; pinned?: boolean; waiting?: true; waitingFor?: string; asking?: string; running: boolean; agents: HistoryAgent[]; owner?: string; group?: HistoryGroup }
   | { kind: 'terminal'; id: string; title: string; updatedAt: number; cwd: string; engine: string; sessionId: string | null; live: boolean; owner?: string }
   | { kind: 'claude-history'; id: string; title: string; updatedAt: number; cwd: string; bytes: number }
 
@@ -50,6 +50,10 @@ function chatItems(jobs: readonly JobRecord[], waiting: ReadonlySet<string>, wai
   return roots.map(root => {
     const turns = jobs.filter(job => job.purpose === 'chat' && job.threadRoot === root.id)
     const agents = jobs.filter(job => job.chatId === root.id)
+    let latestReply: JobRecord | undefined
+    for (const turn of turns) {
+      if (turn.replyPreview && (latestReply === undefined || turn.startedAt > latestReply.startedAt)) latestReply = turn
+    }
     return {
       kind: 'chat',
       id: root.id,
@@ -64,6 +68,7 @@ function chatItems(jobs: readonly JobRecord[], waiting: ReadonlySet<string>, wai
       running: [...turns, ...agents].some(job => job.status === 'running'),
       agents: agents.map(agent => ({ id: agent.id, label: agent.label, status: agent.status, chatId: root.id, startedAt: agent.startedAt, landedAt: agent.landedAt ?? null, stoppedAt: agent.stoppedAt ?? null, reviewOf: agent.reviewOf ?? null })),
       ...(root.group === undefined ? {} : { group: groupSummary(root.group, turns, groups) }),
+      ...(latestReply === undefined ? {} : { reply: latestReply.replyPreview }),
     }
   })
 }

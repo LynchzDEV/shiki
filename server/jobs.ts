@@ -12,6 +12,7 @@ import {
   reportedJobOutcome,
 } from './activity'
 import { DIR_MODE, FILE_MODE, configDir, listenTarget, readApiToken, readConfig } from './secrets'
+import { replyPreviewFrom } from './reply-preview'
 import { chatRules } from './chat-profile'
 import { isOwnClaudeChild, readProcessInfo, type ProcessInfoReader } from './process-info'
 import { workspaceDiffStat, workspaceRepos } from './repo-workspace'
@@ -53,6 +54,7 @@ export type JobRecord = {
   baseBranch: string | null
   label: string
   prompt: string
+  replyPreview?: string
   pid: number
   status: JobStatus
   startedAt: number
@@ -626,11 +628,9 @@ export function createJobManager(options: JobManagerOptions = {}): JobManager {
     })().catch(() => {})
   }
 
-  async function mergeChatAllowRules(record: JobRecord): Promise<void> {
-    if (record.purpose !== 'chat') return
+  async function mergeChatAllowRules(record: JobRecord, log: string): Promise<void> {
     const rootId = record.threadRoot === '' ? record.id : record.threadRoot
     if (!jobs.has(rootId)) return
-    const log = await readLogFile(logPath(record.id))
     const found: string[] = []
     for (const line of log.split('\n')) {
       if (!mentionsLogEvent(line, 'permission_resolved')) continue
@@ -682,7 +682,7 @@ export function createJobManager(options: JobManagerOptions = {}): JobManager {
     }
   }
 
-  async function settleJob(id: string, record: JobRecord, exitCode: number | null, status: JobStatus): Promise<void> {
+  async function settleJob(id: string, record: JobRecord, exitCode: number | null, status: JobStatus, log?: string): Promise<void> {
     const current = jobs.get(id) ?? record
     if (current.status !== 'running') return
     processes.delete(id)
@@ -692,10 +692,12 @@ export function createJobManager(options: JobManagerOptions = {}): JobManager {
     clearPendingActivityTimer(id)
     tails.delete(id)
     const diffStat = status === 'done' ? await captureDiffStat(current.cwd) : null
-    const settled = { ...(jobs.get(id) ?? current), status, endedAt: Date.now(), exitCode, diffStat }
+    const chatLog = current.purpose === 'chat' ? log ?? await readLogFile(logPath(id)) : undefined
+    const replyPreview = chatLog === undefined ? undefined : await replyPreviewFrom(chatLog, current.engine).catch(() => undefined)
+    const settled = { ...(jobs.get(id) ?? current), status, endedAt: Date.now(), exitCode, diffStat, ...(replyPreview === undefined ? {} : { replyPreview }) }
     try {
       await persist(settled)
-      await mergeChatAllowRules(settled).catch(() => {})
+      if (chatLog !== undefined) await mergeChatAllowRules(settled, chatLog).catch(() => {})
     } finally {
       killOrphanChildren(id)
       options.onJobSettled?.(settled)
@@ -734,7 +736,7 @@ export function createJobManager(options: JobManagerOptions = {}): JobManager {
     const subAgents = Math.max(current.subAgents ?? 0, new Set(progress.subAgentIds).size)
     await persist({ ...current, turns: Math.max(current.turns, progress.turns), lastTool: progress.lastTool ?? current.lastTool, ...(subAgents > 0 ? { subAgents } : {}) })
     const done = reportedJobOutcome(log) === 'done'
-    await settleJob(record.id, record, null, done ? 'done' : 'failed')
+    await settleJob(record.id, record, null, done ? 'done' : 'failed', log)
   }
 
   function adoptOrphan(record: JobRecord): void {

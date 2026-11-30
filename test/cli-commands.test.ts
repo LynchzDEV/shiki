@@ -234,6 +234,17 @@ describe('command table', () => {
     expect(JSON.parse(h.out()).jobs.map((job: { id: string }) => job.id)).toEqual(['job-3', 'job-2'])
   })
 
+  test('history exposes reply previews in JSON and keeps the bot column in text', async () => {
+    const item = { kind: 'chat', id: 'chat-1', title: 'Prompt', updatedAt: 1, project: null, bot: 'shikidan', reply: 'Latest reply' }
+    const json = harness(() => Response.json({ items: [item] }))
+    expect(await main(['history', '--json'], json.deps)).toBe(0)
+    expect(JSON.parse(json.out()).items).toEqual([item])
+    const text = harness(() => Response.json({ items: [item] }))
+    expect(await main(['history'], text.deps)).toBe(0)
+    expect(text.out()).toContain('BOT')
+    expect(text.out()).toContain('shikidan')
+  })
+
   test('history --limit keeps the first N items', async () => {
     const h = harness(() => Response.json({ items: [{ id: 'a' }, { id: 'b' }, { id: 'c' }] }))
     expect(await main(['history', '--limit', '1', '--json'], h.deps)).toBe(0)
