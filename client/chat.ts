@@ -1540,13 +1540,14 @@ function askBot(): BotAsk {
   return ask
 }
 
-async function createChat(start: ChatStart, trip = navigation): Promise<string | null> {
+async function createChat(start: ChatStart, trip = navigation, carryDraft = false): Promise<string | null> {
   const result = await postJson('/api/jobs', { purpose: 'chat', ...(start.bot ? { bot: start.bot } : {}), engine: start.engine, ...(start.model ? { model: start.model } : {}), ...(start.project ? { project: start.project } : {}), ...(start.edit === undefined ? {} : { edit: start.edit }), ...(start.permissionMode ? { permissionMode: start.permissionMode } : {}), cwd: start.cwd, prompt: start.prompt, label: titleFrom(start.prompt), ...(start.images.length > 0 ? { images: start.images.map(path => ({ path })) } : {}) })
   if (!result.ok) { if (trip === navigation) chatError(errorText(result)); return null }
   if (trip !== navigation) return String(result.data.id)
   const from = drafts.owner()
   root = String(result.data.id)
-  drafts.adopt(from, root)
+  if (carryDraft) drafts.adopt(from, root)
+  else drafts.switchTo(root)
   document.body.dataset.chat = root
   document.body.dataset.chatEngine = start.engine
   showChatBot(start.bot ?? SHIKIDAN_BOT_ID)
@@ -1563,12 +1564,12 @@ async function startChat(prompt: string, images: string[]): Promise<string | nul
   const { bot } = askBot()
   if (bot === null) { chatError('Pick a bot to start'); return null }
   const start = { bot: bot.id, engine: bot.engine, prompt, images }
-  if (bot.ownProject || !isAdmin()) return await createChat({ ...start, cwd: '' }, trip)
+  if (bot.ownProject || !isAdmin()) return await createChat({ ...start, cwd: '' }, trip, true)
   const home = await getJson('/api/chat/home')
   if (trip !== navigation) return null
   if (!home.ok) { chatError(errorText(home)); return null }
   if (home.data.ok !== true) { messages.append(chatHomeLine()); return null }
-  return await createChat({ ...start, cwd: String(home.data.path) }, trip)
+  return await createChat({ ...start, cwd: String(home.data.path) }, trip, true)
 }
 
 addEventListener('quiet:start-chat', (event) => {

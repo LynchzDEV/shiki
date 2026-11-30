@@ -252,3 +252,16 @@ test('Retry on a Not sent card that moved into a new chat sends once and the car
   await openChat('c-made')
   expect(notSent()).toHaveLength(0)
 })
+
+test('a chat started from a plugin opens with an empty box and leaves the open chat its draft', async () => {
+  await openChat('c-a')
+  type('still writing in A')
+  answerStart = async () => Response.json({ id: 'c-made' })
+  dispatchEvent(new window.CustomEvent('quiet:start-chat', { detail: { engine: 'claude', cwd: '/work/app', prompt: 'Read the task context first.' } }))
+  await flush()
+  expect(openedChat()).toBe('c-made')
+  expect(message().value).toBe('')
+  await openChat('c-a')
+  expect(message().value).toBe('still writing in A')
+  type('')
+})
