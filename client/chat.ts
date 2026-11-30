@@ -88,6 +88,7 @@ let openGroup: string | null = null
 let chipSignature = ''
 let refusedChat: string | null = null
 let refusedDraft: { text: string; images: string[] } | null = null
+let refusedFrom = NEW_CHAT_DRAFT
 let headSignature = ''
 let detail: { card: HTMLElement; link: HTMLButtonElement } | null = null
 let stick = true
@@ -1552,7 +1553,7 @@ async function createChat(start: ChatStart, trip = navigation, carryDraft = fals
   const from = drafts.owner()
   root = String(result.data.id)
   if (carryDraft) drafts.adopt(from, root)
-  else drafts.switchTo(root)
+  else { keepRefusedDraft(); drafts.switchTo(root) }
   document.body.dataset.chat = root
   document.body.dataset.chatEngine = start.engine
   showChatBot(start.bot ?? SHIKIDAN_BOT_ID)
@@ -1669,6 +1670,7 @@ async function sendMessage(prompt: string, images: string[] = []): Promise<void>
   if (!result.ok && result.status === 409 && result.data.error === BOT_GONE && here) {
     refusedChat = chat
     refusedDraft = { text: prompt, images }
+    refusedFrom = key
     repaint()
     return
   }
@@ -1687,7 +1689,7 @@ async function sendMessage(prompt: string, images: string[] = []): Promise<void>
 
 function keepRefusedDraft(): void {
   if (refusedDraft === null) return
-  recoverDraft(drafts.owner(), refusedDraft)
+  recoverDraft(refusedFrom, refusedDraft)
   refusedDraft = null
 }
 
