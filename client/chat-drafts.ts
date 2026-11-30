@@ -1,9 +1,9 @@
-export type Draft = { text: string; images: string[] }
+export type Draft = { text: string; images: string[]; files: string[] }
 export type Composer = { read(): Draft; clear(): void; restore(draft: Draft): void }
 
 export const NEW_CHAT_DRAFT = 'new'
 export const groupDraftKey = (group: string): string => `group:${group}`
-const isBlank = (draft: Draft | undefined): boolean => draft === undefined || (draft.text.trim() === '' && draft.images.length === 0)
+const isBlank = (draft: Draft | undefined): boolean => draft === undefined || (draft.text.trim() === '' && draft.images.length === 0 && draft.files.length === 0)
 
 export type ChatDrafts = ReturnType<typeof chatDrafts>
 
@@ -44,9 +44,9 @@ export function chatDrafts(composer: Composer) {
   }
 
   const append = (key: string, extra: Draft): void => {
-    const current = key === owner ? composer.read() : saved.get(key) ?? { text: '', images: [] }
-    const gap = current.text === '' || /\s$/.test(current.text) ? '' : ' '
-    const merged = { text: `${current.text}${gap}${extra.text}`, images: [...current.images, ...extra.images] }
+    const current = key === owner ? composer.read() : saved.get(key) ?? { text: '', images: [], files: [] }
+    const gap = current.text === '' || extra.text === '' || /\s$/.test(current.text) ? '' : ' '
+    const merged = { text: `${current.text}${gap}${extra.text}`, images: [...current.images, ...extra.images], files: [...current.files, ...extra.files] }
     if (key !== owner) { saved.set(key, merged); return }
     composer.clear()
     composer.restore(merged)

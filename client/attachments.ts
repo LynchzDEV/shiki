@@ -2,7 +2,7 @@ import { shownDropName } from '../server/drop-name'
 
 export type AttachmentKind = 'image' | 'file'
 
-export type AttachmentChip = { chip: HTMLElement; token: string; url: string | null; path: string; kind: AttachmentKind }
+export type AttachmentChip = { chip: HTMLElement; url: string | null; path: string; kind: AttachmentKind }
 
 const IMAGE_EXTENSIONS = new Set(['png', 'jpg', 'jpeg', 'gif', 'webp'])
 
@@ -20,12 +20,12 @@ export function formatSize(bytes: number): string {
   return `${(kilobytes / 1024).toFixed(1)} MB`
 }
 
-export function attachmentChip(path: string, file: File | null, quote: (path: string) => string): AttachmentChip {
+export function attachmentChip(path: string, file: File | null, kind = attachmentKind(path, file)): AttachmentChip {
   const chip = document.createElement('span')
   chip.className = 'attach-chip'
   const name = file?.name ?? shownDropName(path)
   let url: string | null = null
-  if (file !== null && file.type.startsWith('image/')) {
+  if (file !== null && kind === 'image') {
     const thumb = document.createElement('img')
     thumb.className = 'attach-thumb'
     thumb.alt = ''
@@ -54,5 +54,5 @@ export function attachmentChip(path: string, file: File | null, quote: (path: st
   remove.setAttribute('aria-label', `Remove ${name}`)
   remove.insertAdjacentHTML('afterbegin', '<svg><use href="#close-icon"/></svg>')
   chip.append(remove)
-  return { chip, token: quote(path), url, path, kind: attachmentKind(path, file) }
+  return { chip, url, path, kind }
 }

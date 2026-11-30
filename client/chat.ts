@@ -1,6 +1,6 @@
 import { renderMarkdown } from './markdown'
 import { blendColor, morph, reveal, rollText } from './morph'
-import { PHONE_QUERY, copyButton, enterIntent, errorText, getJson, openChatHome, postJson, readArray, showInBackground, stored } from './shared'
+import { PHONE_QUERY, copyButton, enterIntent, errorText, getJson, openChatHome, postJson, readArray, shellQuote, showInBackground, stored } from './shared'
 import { type LaunchProvider } from './shell-launch'
 import { POWER, botCardParts, readFeed, type BotAsk, type BotLook, type BotsFeed, type PickerBot } from './bot-picker'
 import { createOutcomeStrip } from './outcome-strip'
@@ -33,14 +33,16 @@ const composer = $('composer') as HTMLFormElement
 const message = $('message') as HTMLTextAreaElement
 const send = composer.querySelector('.send') as HTMLButtonElement
 const messages = $('messages')
+function readComposer(): Draft {
+  const draft: Draft = { text: message.value, images: [], files: [] }
+  dispatchEvent(new CustomEvent('quiet:collect-images', { detail: draft }))
+  return draft
+}
+
 const drafts = chatDrafts({
-  read: () => {
-    const snapshot = { images: [] as string[] }
-    dispatchEvent(new CustomEvent('quiet:collect-images', { detail: snapshot }))
-    return { text: message.value, images: snapshot.images }
-  },
+  read: readComposer,
   clear: () => { message.value = ''; message.style.height = ''; dispatchEvent(new Event('quiet:message-clear')) },
-  restore: (draft) => restoreComposer(draft.text, draft.images),
+  restore: (draft) => dispatchEvent(new CustomEvent('quiet:message-restore', { detail: draft })),
 })
 let navigation = 0
 addEventListener('quiet:draft-key', (event) => { (event as CustomEvent<{ key: string }>).detail.key = drafts.owner() })
@@ -87,7 +89,7 @@ let threadGroup: GroupHead | null = null
 let openGroup: string | null = null
 let chipSignature = ''
 let refusedChat: string | null = null
-let refusedDraft: { text: string; images: string[] } | null = null
+let refusedDraft: Draft | null = null
 let refusedFrom = NEW_CHAT_DRAFT
 let headSignature = ''
 let detail: { card: HTMLElement; link: HTMLButtonElement } | null = null
@@ -1109,7 +1111,7 @@ function turnErrorNode(turn: Turn): HTMLElement {
   const actions = document.createElement('div'); actions.className = 'error-actions'
   const retry = document.createElement('button'); retry.type = 'button'; retry.className = 'retry-button'
   retry.insertAdjacentHTML('afterbegin', '<svg><use href="#history-icon"/></svg>'); retry.append('Retry')
-  retry.onclick = () => { retry.disabled = true; void sendMessage(turn.prompt).finally(() => { retry.disabled = false }) }
+  retry.onclick = () => { retry.disabled = true; void sendMessage({ text: turn.prompt, images: [], files: [] }).finally(() => { retry.disabled = false }) }
   if (!readOnly() && shownGroup() === null) actions.append(retry)
   if (turn.errorDetail !== '') {
     const detail = document.createElement('pre'); detail.className = 'term-out'; detail.textContent = turn.errorDetail; detail.hidden = true
@@ -1585,10 +1587,6 @@ addEventListener('quiet:start-chat', (event) => {
   void createChat({ engine: detail.engine, model: detail.model, cwd: detail.cwd, prompt: detail.prompt, images: [], project: detail.project, edit: detail.edit, permissionMode: detail.permissionMode })
 })
 
-function restoreComposer(text: string, images: string[]): void {
-  dispatchEvent(new CustomEvent('quiet:message-restore', { detail: { text, images } }))
-}
-
 function draftTurn(prompt: string, images: string[]): Turn {
   return { id: 'pending', source: 'user', prompt, text: '', tools: 0, edits: [], steps: [], cards: [], permissions: [], approvals: [], images, thinking: false, started: Date.now(), ended: null, running: true, failed: false, stopped: false, error: '', errorDetail: '', versionOf: null, branchFrom: null, web: false }
 }
@@ -1637,7 +1635,13 @@ function startEasterEgg(prompt: string): void {
   void playBadApple(reply.querySelector('.msg-body') as HTMLElement, easterEggRun.signal, () => toBottom())
 }
 
-async function sendMessage(prompt: string, images: string[] = []): Promise<void> {
+function promptFromDraft(draft: Draft): string {
+  return [draft.text, ...draft.files.map(shellQuote)].filter(Boolean).join(' ')
+}
+
+async function sendMessage(outgoing: Draft): Promise<void> {
+  const prompt = promptFromDraft(outgoing)
+  const { images } = outgoing
   clearEasterEgg()
   show('conversation')
   stick = true
@@ -1652,7 +1656,7 @@ async function sendMessage(prompt: string, images: string[] = []): Promise<void>
       setRunning(false)
       messages.replaceChildren(...messages.querySelectorAll('.chat-error'), ...unsentRows())
     }
-    recoverDraft(key, { text: prompt, images })
+    recoverDraft(key, outgoing)
     return
   }
   const pending = pendingRow(prompt, images)
@@ -1670,12 +1674,12 @@ async function sendMessage(prompt: string, images: string[] = []): Promise<void>
   if (!result.ok) pending.remove()
   if (!result.ok && result.status === 409 && result.data.error === BOT_GONE && here) {
     refusedChat = chat
-    refusedDraft = { text: prompt, images }
+    refusedDraft = outgoing
     refusedFrom = key
     repaint()
     return
   }
-  if (!result.ok) { if (here) chatError(errorText(result)); recoverDraft(key, { text: prompt, images }); return }
+  if (!result.ok) { if (here) chatError(errorText(result)); recoverDraft(key, outgoing); return }
   if (!here) return
   pendingFrom = null
   paintComposerBanner()
@@ -1715,12 +1719,13 @@ function notSentCard(draft: Draft): HTMLElement {
   card.insertAdjacentHTML('afterbegin', '<svg viewBox="0 0 22 22"><circle cx="11" cy="11" r="9"/><path d="M11 6.5v5.5"/><circle cx="11" cy="15.3" r=".6" fill="currentColor"/></svg>')
   const body = document.createElement('div')
   const title = document.createElement('strong'); title.textContent = 'Not sent'
-  const text = document.createElement('p'); text.className = 'not-sent-text'; text.textContent = draft.text
+  const prompt = promptFromDraft(draft)
+  const text = document.createElement('p'); text.className = 'not-sent-text'; text.textContent = prompt
   const actions = document.createElement('div'); actions.className = 'error-actions'
   const retry = document.createElement('button'); retry.type = 'button'; retry.className = 'retry-button'
   retry.insertAdjacentHTML('afterbegin', '<svg><use href="#history-icon"/></svg>'); retry.append('Retry')
-  retry.onclick = () => { drafts.forget(draft); card.remove(); void sendMessage(draft.text, draft.images) }
-  actions.append(retry, copyButton(draft.text))
+  retry.onclick = () => { drafts.forget(draft); card.remove(); void sendMessage(draft) }
+  actions.append(retry, copyButton(prompt))
   body.append(title, text, actions)
   card.append(body)
   return card
@@ -1901,8 +1906,11 @@ $('composer-banner-cancel').onclick = () => {
 
 composer.onsubmit = (event) => {
   event.preventDefault()
-  const prompt = message.value.trim()
-  if (!prompt || (running && !root) || readOnly()) return
+  if ((running && !root) || readOnly()) return
+  const draft = readComposer()
+  draft.text = draft.text.trim()
+  const hasAttachments = draft.images.length > 0 || draft.files.length > 0
+  if (!draft.text && !hasAttachments) return
   if (!root && openGroup === null) {
     const ask = askBot()
     if (ask.bot === null) {
@@ -1913,17 +1921,15 @@ composer.onsubmit = (event) => {
   }
   closeSlashMenu()
   closeMentionMenu()
-  if (isBadApple(prompt)) {
+  if (!hasAttachments && isBadApple(draft.text)) {
     morph(composer, () => { message.value = ''; message.style.height = '' })
-    startEasterEgg(prompt)
+    startEasterEgg(draft.text)
     message.focus()
     return
   }
-  const snapshot = { images: [] as string[] }
-  dispatchEvent(new CustomEvent('quiet:collect-images', { detail: snapshot }))
   morph(composer, () => { message.value = ''; message.style.height = '' })
   dispatchEvent(new Event('quiet:message-sent'))
-  void sendMessage(prompt, snapshot.images)
+  void sendMessage(draft)
   message.focus()
 }
 

@@ -35,8 +35,22 @@ const openGroup = async (id: string): Promise<void> => { dispatchEvent(new windo
 const send = async (text: string): Promise<void> => { type(text); (byId('composer') as HTMLFormElement).requestSubmit(); await flush() }
 const notSent = (): HTMLElement[] => [...doc.querySelectorAll<HTMLElement>('#messages .not-sent')]
 const openedChat = (): string | undefined => doc.body.dataset.chat
-const attachImage = (path: string): void => { dispatchEvent(new window.CustomEvent('quiet:message-restore', { detail: { text: `${message().value}${path} `, images: [path] } })) }
-const trayImages = (): string[] => { const snapshot = { images: [] as string[] }; dispatchEvent(new window.CustomEvent('quiet:collect-images', { detail: snapshot })); return snapshot.images }
+const chipNames = (): string[] => [...doc.querySelectorAll('#attach-tray .attach-name')].map(chip => chip.textContent ?? '')
+const removeAttachment = (): void => doc.querySelector<HTMLButtonElement>('#attach-tray .attach-remove')?.click()
+const pasteFiles = async (...files: File[]): Promise<void> => {
+  const paste = new window.Event('paste', { bubbles: true, cancelable: true })
+  Object.defineProperty(paste, 'clipboardData', { value: { files } })
+  message().dispatchEvent(paste)
+  await flush()
+}
+const imageFile = (): File => new File(['x'], 'shot.png', { type: 'image/png' })
+const pasteImage = (): Promise<void> => pasteFiles(imageFile())
+const filePath = '/drops/meeting notes.pdf'
+const dropFile = (): void => {
+  const drop = new window.Event('drop', { bubbles: true, cancelable: true })
+  Object.defineProperty(drop, 'dataTransfer', { value: { types: ['text/uri-list'], files: [], getData: () => 'file:///drops/meeting%20notes.pdf' } })
+  byId('composer').dispatchEvent(drop)
+}
 
 beforeAll(async () => {
   Object.assign(globalThis, {
@@ -92,17 +106,89 @@ test('text typed in one chat stays with that chat when another chat opens', asyn
   type('')
 })
 
-test('an attached image stays with its chat across a switch', async () => {
+test('pasting an image adds a chip and keeps the selected text intact', async () => {
   await openChat('c-a')
-  attachImage('/drops/a.png')
-  expect(trayImages()).toEqual(['/drops/a.png'])
-  await openChat('c-b')
-  expect(trayImages()).toEqual([])
-  expect(message().value).toBe('')
+  try {
+    type('Keep this text')
+    message().setSelectionRange(5, 9)
+    await pasteImage()
+    expect(chipNames()).toEqual(['shot.png'])
+    expect(message().value).toBe('Keep this text')
+  } finally {
+    removeAttachment()
+    type('')
+  }
+})
+
+test('a dropped file stays out of the textarea and its quoted path reaches the bot', async () => {
   await openChat('c-a')
-  expect(trayImages()).toEqual(['/drops/a.png'])
-  type('')
-  expect(trayImages()).toEqual([])
+  try {
+    type('Read this')
+    dropFile()
+    expect(chipNames()).toEqual(['meeting notes.pdf'])
+    expect(message().value).toBe('Read this')
+    posts.length = 0
+    await send('Read this')
+    expect(posts.at(-1)?.body.message).toBe(`Read this '${filePath}'`)
+  } finally {
+    removeAttachment()
+    type('')
+  }
+})
+
+test('an image-only message sends the image with empty text', async () => {
+  await openChat('c-a')
+  try {
+    await pasteImage()
+    posts.length = 0
+    byId('composer').querySelector<HTMLButtonElement>('.send')!.click()
+    await flush()
+    expect(posts.at(-1)?.body).toMatchObject({ message: '', images: [{ path: '/drops/shot.png' }] })
+    expect(chipNames()).toEqual([])
+  } finally {
+    removeAttachment()
+    type('')
+  }
+})
+
+test('both kinds of chip survive a chat switch and editing, and × removes them', async () => {
+  await openChat('c-a')
+  try {
+    await pasteImage()
+    dropFile()
+    await openChat('c-b')
+    expect(chipNames()).toEqual([])
+    await openChat('c-a')
+    expect(chipNames()).toEqual(['shot.png', 'meeting notes.pdf'])
+    expect(message().value).toBe('')
+    type('New text')
+    expect(chipNames()).toEqual(['shot.png', 'meeting notes.pdf'])
+    removeAttachment()
+    removeAttachment()
+    expect(chipNames()).toEqual([])
+    expect(message().value).toBe('New text')
+  } finally {
+    removeAttachment()
+    removeAttachment()
+    type('')
+  }
+})
+
+test('a failed send restores both chips and the original text', async () => {
+  await openChat('c-a')
+  try {
+    await pasteImage()
+    dropFile()
+    answerReply = async () => Response.json({ error: 'Busy' }, { status: 500 })
+    await send('Try again')
+    expect(chipNames()).toEqual(['shot.png', 'meeting notes.pdf'])
+    expect(message().value).toBe('Try again')
+  } finally {
+    answerReply = async () => Response.json({ ok: true, id: 'turn-2' })
+    removeAttachment()
+    removeAttachment()
+    type('')
+  }
 })
 
 test('the new-chat screen keeps its own draft apart from open chats', async () => {
@@ -268,30 +354,37 @@ test('a chat started from a plugin opens with an empty box and leaves the open c
   type('')
 })
 
-test('an upload that finishes after switching chats lands in the chat it was added to', async () => {
-  URL.createObjectURL = () => 'blob:shot'
-  URL.revokeObjectURL = () => {}
+test('uploads that finish after switching chats add both chips to the chat they came from', async () => {
   await openChat('c-a')
-  type('see the shot ')
-  const slow = deferred()
-  answerDrop = () => slow.promise
-  const paste = new window.Event('paste', { bubbles: true, cancelable: true })
-  Object.defineProperty(paste, 'clipboardData', { value: { files: [new File(['x'], 'shot.png', { type: 'image/png' })] } })
-  message().dispatchEvent(paste)
-  await flush()
-  await openChat('c-b')
-  type('typing in B')
-  slow.resolve(Response.json({ path: '/drops/shot.png' }))
-  await flush()
-  expect(message().value).toBe('typing in B')
-  expect(trayImages()).toEqual([])
-  await openChat('c-a')
-  expect(message().value).toBe('see the shot /drops/shot.png ')
-  expect(trayImages()).toEqual(['/drops/shot.png'])
-  answerDrop = async () => Response.json({ path: '/drops/shot.png' })
-  type('')
-  await openChat('c-b')
-  type('')
+  const image = deferred()
+  const file = deferred()
+  const uploads = [image, file]
+  answerDrop = () => uploads.shift()!.promise
+  try {
+    type('See these')
+    await pasteFiles(imageFile(), new File(['x'], 'meeting notes.pdf', { type: 'application/pdf' }))
+    await openChat('c-b')
+    type('typing in B')
+    image.resolve(Response.json({ path: '/drops/shot.png' }))
+    file.resolve(Response.json({ path: filePath }))
+    await flush()
+    expect(message().value).toBe('typing in B')
+    expect(chipNames()).toEqual([])
+    type('')
+    await openChat('c-a')
+    expect(chipNames()).toEqual(['shot.png', 'meeting notes.pdf'])
+    expect(message().value).toBe('See these')
+  } finally {
+    image.resolve(Response.json({ path: '/drops/shot.png' }))
+    file.resolve(Response.json({ path: filePath }))
+    answerDrop = async () => Response.json({ path: '/drops/shot.png' })
+    await openChat('c-b')
+    type('')
+    await openChat('c-a')
+    removeAttachment()
+    removeAttachment()
+    type('')
+  }
 })
 
 test('a message refused because the bot is gone comes back with its chat after a switch', async () => {

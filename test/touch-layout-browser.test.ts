@@ -159,13 +159,15 @@ describe.skipIf(chromiumPath === undefined)('touch layouts in Chromium', () => {
     await page.context().close()
   }, 60000)
 
-  test('on an iPhone the composer paperclip opens the file picker and types the uploaded path into the message', async () => {
+  test('on an iPhone the composer paperclip adds a chip and leaves the message text intact', async () => {
     const page = await open(IPHONE)
     await page.keyboard.press('Escape')
+    await page.locator('#message').fill('Read this')
     const [chooser] = await Promise.all([page.waitForEvent('filechooser'), page.click('#attach-files')])
     expect(chooser.isMultiple()).toBe(true)
     await chooser.setFiles({ name: 'notes.txt', mimeType: 'text/plain', buffer: Buffer.from('hello') })
-    await page.waitForFunction(() => (document.getElementById('message') as HTMLTextAreaElement).value.includes('notes.txt'))
+    await page.locator('#attach-tray .attach-name').getByText('notes.txt', { exact: true }).waitFor()
+    expect(await page.locator('#message').inputValue()).toBe('Read this')
     expect(await page.locator('#toast').textContent()).toBe('Added 1 file')
     await page.context().close()
   }, 60000)

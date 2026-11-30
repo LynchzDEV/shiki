@@ -23,7 +23,7 @@ import type { ChatQueue } from '../chat-queue'
 import { chatQueuePath, createChatQueue } from '../chat-queue'
 import { attentionKey, type AttentionStore } from '../attention'
 import { returnedOriginals } from '../drops'
-import { shownDropName } from '../drop-name'
+import { shellQuote, shownDropName } from '../drop-name'
 import { plainFolderError, validateWorkspaceCwd } from '../workspace'
 import { APP_TOOL_PREFIX } from '../apps-proxy'
 import type { BridgeImage, BridgeImageMedia, ChatPermissionMode } from '../chat-bridge-core'
@@ -121,11 +121,15 @@ export function stripImageTokens(text: string, tokens: readonly string[]): strin
   return next.replace(/[ \t]{2,}/g, ' ').trim()
 }
 
-function chatPromptWithImages(payload: Record<string, unknown>, prompt: string, images: readonly BridgeImage[], tokens: readonly string[]): string {
-  if (images.length === 0 || !chatUsesBridge(String(payload.engine ?? ''), payload.purpose === 'chat' ? 'chat' : undefined)) return prompt
-  return stripImageTokens(prompt, tokens)
+function imagePathsAsText(prompt: string, images: unknown): string {
+  if (!Array.isArray(images)) return prompt
+  const paths = images.flatMap((entry: { path?: unknown } | null) => {
+    if (typeof entry?.path !== 'string' || entry.path === '') return []
+    const quoted = shellQuote(entry.path)
+    return prompt.includes(quoted) ? [] : [quoted]
+  })
+  return [prompt, ...paths].filter(Boolean).join(' ')
 }
-
 
 type Placement = { prevTurnId: string | null; versionOf?: string; branchFrom?: string; rootless?: boolean } | Failure
 
@@ -754,7 +758,7 @@ export function jobsRoutes(manager: JobManager, resolver: EngineResolver, option
         {
           engine: payload.engine,
           cwd: payload.cwd,
-          prompt: chatPromptWithImages(payload, payload.prompt, images, imageTokens),
+          prompt: images.length > 0 ? stripImageTokens(payload.prompt, imageTokens) : isChat ? imagePathsAsText(payload.prompt, payload.images) : payload.prompt,
           label,
           worktree: payload.worktree === true,
           ...(typeof payload.terminalId === 'string' ? { terminalId: payload.terminalId } : {}),
@@ -912,9 +916,10 @@ export function jobsRoutes(manager: JobManager, resolver: EngineResolver, option
       }
     })
     .post('/api/jobs/:id/reply', async ({ params, body, set, request }) => {
-      const payload = body as { message?: unknown } | null
+      const payload = body as { message?: unknown; images?: unknown } | null
+      const hasImages = Array.isArray(payload?.images) && payload.images.length > 0
       const message = typeof payload?.message === 'string' ? payload.message.trim() : ''
-      if (message === '') {
+      if (message === '' && (!hasImages || typeof payload?.message !== 'string')) {
         set.status = 400
         return { error: 'message is required' }
       }
@@ -938,6 +943,10 @@ export function jobsRoutes(manager: JobManager, resolver: EngineResolver, option
 
       const threadHead = manager.getJob(rootId)
       const isChat = parent.purpose === 'chat' || threadHead?.purpose === 'chat'
+      if (!isChat && message === '') {
+        set.status = 400
+        return { error: 'message is required' }
+      }
       if (isChat && (await turnOfRequest(request)) !== null) {
         set.status = 403
         return { error: BOTS_ASK_ONLY }
@@ -971,7 +980,12 @@ export function jobsRoutes(manager: JobManager, resolver: EngineResolver, option
           set.status = 409
           return { error: 'Wait for the reply to finish' }
         }
-        const item = await queue.add(rootId, message)
+        const queuedText = imagePathsAsText(message, payload?.images)
+        if (queuedText === '') {
+          set.status = 400
+          return { error: 'message is required' }
+        }
+        const item = await queue.add(rootId, queuedText)
         set.status = 202
         return { queued: true, item }
       }
@@ -1002,6 +1016,11 @@ export function jobsRoutes(manager: JobManager, resolver: EngineResolver, option
         }
         replyImages = resolved.images
         replyTokens = resolved.tokens
+      }
+      const replyText = isChat && !chatUsesBridge(parent.engine, 'chat') ? imagePathsAsText(message, payload?.images) : message
+      if (replyText === '' && replyImages.length === 0) {
+        set.status = 400
+        return { error: 'message is required' }
       }
       const newest = chain[chain.length - 1]
       const payloadModel = typeof (body as { model?: unknown } | null)?.model === 'string' ? String((body as { model: string }).model).trim() : ''
@@ -1037,6 +1056,7 @@ export function jobsRoutes(manager: JobManager, resolver: EngineResolver, option
         return { error: NOT_SHARED_ROLE }
       }
       const earlier = isChat ? await queue.take(rootId) : []
+      const prompt = [...earlier.map((item) => item.text), replyText].filter(Boolean).join('\n\n')
       const created = manager.createJob(
         {
           ...(draftBot === undefined ? {} : { draftBot }),
@@ -1049,7 +1069,7 @@ export function jobsRoutes(manager: JobManager, resolver: EngineResolver, option
           } : {}),
           engine: parent.engine,
           cwd: parent.cwd,
-          prompt: replyImages.length > 0 ? stripImageTokens([...earlier.map((item) => item.text), message].join('\n\n'), replyTokens) : [...earlier.map((item) => item.text), message].join('\n\n'),
+          prompt: replyImages.length > 0 ? stripImageTokens(prompt, replyTokens) : prompt,
           label: parent.label,
           parentJobId: parent.id,
           threadRoot: rootId,

@@ -1,3 +1,4 @@
+export { shellQuote } from '../server/drop-name'
 import { isPane } from './viewer'
 
 export type JsonRecord = Record<string, unknown>
@@ -114,11 +115,6 @@ export function token(name: string): string {
 export function text(selector: string, value: string): void {
   const element = document.querySelector<HTMLElement>(selector)
   if (element !== null) element.textContent = value
-}
-
-export function shellQuote(path: string): string {
-  if (/^[A-Za-z0-9_.\/~+=:@%,-]+$/.test(path)) return path
-  return `'${path.replace(/'/g, "'\\''")}'`
 }
 
 const COPY_FLASH_MS = 1500

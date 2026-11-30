@@ -1,5 +1,6 @@
-import { pathsFromUriList, shellQuote, uploadChatFile } from './shared'
-import { attachmentChip, attachmentKind, type AttachmentChip } from './attachments'
+import type { Draft } from './chat-drafts'
+import { pathsFromUriList, uploadChatFile } from './shared'
+import { attachmentChip, attachmentKind, type AttachmentChip, type AttachmentKind } from './attachments'
 
 const $ = (id: string): HTMLElement => document.getElementById(id) as HTMLElement
 const composer = $('composer')
@@ -9,29 +10,26 @@ const toast = (text: string): void => { dispatchEvent(new CustomEvent('quiet:toa
 const hasFiles = (transfer: DataTransfer | null): boolean => !!transfer && (transfer.types.includes('Files') || transfer.types.includes('text/uri-list'))
 const fileCount = (count: number): string => `${count} file${count === 1 ? '' : 's'}`
 
-type Attachment = AttachmentChip
-const attachments: Attachment[] = []
+const attachments: AttachmentChip[] = []
 
 function paintTray(): void {
   tray.replaceChildren(...attachments.map(entry => entry.chip))
-  tray.hidden = attachments.length === 0
-  composer.classList.toggle('has-tray', attachments.length > 0)
+  const hasAttachments = attachments.length > 0
+  tray.hidden = !hasAttachments
+  message.required = !hasAttachments
+  composer.classList.toggle('has-tray', hasAttachments)
 }
 
-function detach(entry: Attachment, removeFromMessage: boolean): void {
-  if (removeFromMessage) message.value = message.value.replace(entry.token, '')
+function detach(entry: AttachmentChip): void {
   if (entry.url !== null) URL.revokeObjectURL(entry.url)
   attachments.splice(attachments.indexOf(entry), 1)
   paintTray()
 }
 
-function attachChips(paths: string[], files: File[]): void {
+function attachChips(paths: string[], files: File[], kind?: AttachmentKind): void {
   paths.forEach((path, index) => {
-    const entry = attachmentChip(path, files[index] ?? null, shellQuote)
-    entry.chip.querySelector('.attach-remove')?.addEventListener('click', () => {
-      detach(entry, true)
-      message.dispatchEvent(new Event('input', { bubbles: true }))
-    })
+    const entry = attachmentChip(path, files[index] ?? null, kind)
+    entry.chip.querySelector('.attach-remove')?.addEventListener('click', () => detach(entry))
     attachments.push(entry)
   })
   paintTray()
@@ -43,9 +41,13 @@ function openDraft(): string {
   return ask.key
 }
 
-function handOver(key: string, paths: string[], files: File[]): void {
-  const images = paths.filter((path, index) => attachmentKind(path, files[index] ?? null) === 'image')
-  dispatchEvent(new CustomEvent('quiet:draft-append', { detail: { key, draft: { text: `${paths.map(shellQuote).join(' ')} `, images } } }))
+function handOver(key: string, paths: string[], uploaded: File[]): void {
+  const draft = { text: '', images: [] as string[], files: [] as string[] }
+  paths.forEach((path, index) => {
+    const list = attachmentKind(path, uploaded[index] ?? null) === 'image' ? draft.images : draft.files
+    list.push(path)
+  })
+  dispatchEvent(new CustomEvent('quiet:draft-append', { detail: { key, draft } }))
   toast(`Added ${fileCount(paths.length)} to the chat you left`)
 }
 
@@ -61,31 +63,27 @@ async function attach(files: File[], dropped: string[]): Promise<void> {
   }
   if (openDraft() !== key) { handOver(key, paths, uploaded ? files : []); return }
   message.focus()
-  message.setRangeText(`${paths.map(shellQuote).join(' ')} `, message.selectionStart, message.selectionEnd, 'end')
   attachChips(paths, uploaded ? files : [])
-  message.dispatchEvent(new Event('input', { bubbles: true }))
   toast(`Added ${fileCount(paths.length)}`)
 }
 
-message.addEventListener('input', () => {
-  const stale = attachments.filter(entry => !message.value.includes(entry.token))
-  if (stale.length === 0) return
-  for (const entry of stale) detach(entry, false)
-})
-
 for (const cleared of ['quiet:message-sent', 'quiet:message-clear']) addEventListener(cleared, () => {
-  for (const entry of [...attachments]) detach(entry, false)
+  for (const entry of [...attachments]) detach(entry)
 })
 
 addEventListener('quiet:collect-images', (event) => {
-  const detail = (event as CustomEvent<{ images: string[] }>).detail
-  for (const entry of attachments) if (entry.kind === 'image') detail.images.push(entry.path)
+  const detail = (event as CustomEvent<{ images: string[]; files: string[] }>).detail
+  for (const entry of attachments) {
+    const list = entry.kind === 'image' ? detail.images : detail.files
+    list.push(entry.path)
+  }
 })
 
 addEventListener('quiet:message-restore', (event) => {
-  const { text, images } = (event as CustomEvent<{ text: string; images: string[] }>).detail
+  const { text, images, files } = (event as CustomEvent<Draft>).detail
   message.value = text
-  attachChips(images, [])
+  attachChips(images, [], 'image')
+  attachChips(files, [], 'file')
   message.dispatchEvent(new Event('input', { bubbles: true }))
 })
 
@@ -104,6 +102,7 @@ $('attach-files').addEventListener('click', () => attachInput.click())
 attachInput.addEventListener('change', () => {
   const files = Array.from(attachInput.files ?? [])
   attachInput.value = ''
+  if (inGroup()) { toast(GROUP_NO_FILES); return }
   void attach(files, [])
 })
 composer.addEventListener('dragover', (event) => {

@@ -1284,6 +1284,20 @@ describe('chat images', () => {
     expect(turn.images[0]?.mediaType).toBe('image/png')
     expect(turn.prompt).toBe('check')
   })
+
+  test('an image-only reply reaches the engine with an empty prompt', async () => {
+    const drops = await makeDrops()
+    const path = join(drops, 'only.png')
+    await writeFile(path, pngBytes)
+    const sessionResolver: EngineResolver = () => ({ cmd: '/bin/sh', args: ['-c', `echo '${JSON.stringify({ type: 'system', subtype: 'init', session_id: 'sess-img', resumeSupported: true })}'`], env: {} })
+    const app = buildApp(createJobManager(), sessionResolver)
+    const created = await app.handle(post('/api/jobs', { engine: 'claude', cwd: repo, prompt: 'hi', purpose: 'chat' }))
+    const { id } = (await created.json()) as { id: string }
+    await pollUntilDone(app, id)
+    const reply = await app.handle(post(`/api/jobs/${id}/reply`, { message: '', images: [{ path }] }))
+    expect(reply.status).toBe(200)
+    expect(await reply.json()).toMatchObject({ prompt: '', images: [{ path: await realpath(path), mediaType: 'image/png' }] })
+  })
 })
 
 describe('reply model and permission mode', () => {
