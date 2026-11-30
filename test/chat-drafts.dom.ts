@@ -22,6 +22,7 @@ const GROUP = { groups: [{ id: 'g-1', name: 'Launch', bots: ['shikidan'], lead: 
 let answerReply: () => Promise<Response> = async () => Response.json({ ok: true, id: 'turn-2' })
 let answerStart: () => Promise<Response> = async () => Response.json({ id: 'c-made' })
 let answerGroup: () => Promise<Response> = async () => Response.json({ chat: 'c-group' }, { status: 201 })
+let answerDrop: () => Promise<Response> = async () => Response.json({ path: '/drops/shot.png' })
 const posts: { url: string; body: Record<string, unknown> }[] = []
 
 const flush = async (times = 16): Promise<void> => { for (let index = 0; index < times; index++) await new Promise(resolve => setTimeout(resolve, 0)) }
@@ -57,6 +58,7 @@ beforeAll(async () => {
   Object.defineProperty(globalThis, 'navigator', { configurable: true, value: { userAgent: '', clipboard: { writeText: async () => {} }, serviceWorker: { register: async () => ({}), ready: new Promise(() => {}), addEventListener() {} } } })
   globalThis.fetch = (async (input: string, init?: RequestInit) => {
     const url = String(input)
+    if (init?.method === 'POST' && url === '/api/chat/drops') return await answerDrop()
     if (init?.method === 'POST') posts.push({ url, body: JSON.parse(String(init.body ?? '{}')) as Record<string, unknown> })
     if (init?.method === 'POST' && url.endsWith('/reply')) return await answerReply()
     if (init?.method === 'POST' && url === '/api/jobs') return await answerStart()
@@ -263,5 +265,31 @@ test('a chat started from a plugin opens with an empty box and leaves the open c
   expect(message().value).toBe('')
   await openChat('c-a')
   expect(message().value).toBe('still writing in A')
+  type('')
+})
+
+test('an upload that finishes after switching chats lands in the chat it was added to', async () => {
+  URL.createObjectURL = () => 'blob:shot'
+  URL.revokeObjectURL = () => {}
+  await openChat('c-a')
+  type('see the shot ')
+  const slow = deferred()
+  answerDrop = () => slow.promise
+  const paste = new window.Event('paste', { bubbles: true, cancelable: true })
+  Object.defineProperty(paste, 'clipboardData', { value: { files: [new File(['x'], 'shot.png', { type: 'image/png' })] } })
+  message().dispatchEvent(paste)
+  await flush()
+  await openChat('c-b')
+  type('typing in B')
+  slow.resolve(Response.json({ path: '/drops/shot.png' }))
+  await flush()
+  expect(message().value).toBe('typing in B')
+  expect(trayImages()).toEqual([])
+  await openChat('c-a')
+  expect(message().value).toBe('see the shot /drops/shot.png ')
+  expect(trayImages()).toEqual(['/drops/shot.png'])
+  answerDrop = async () => Response.json({ path: '/drops/shot.png' })
+  type('')
+  await openChat('c-b')
   type('')
 })

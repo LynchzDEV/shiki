@@ -43,6 +43,11 @@ const drafts = chatDrafts({
   restore: (draft) => restoreComposer(draft.text, draft.images),
 })
 let navigation = 0
+addEventListener('quiet:draft-key', (event) => { (event as CustomEvent<{ key: string }>).detail.key = drafts.owner() })
+addEventListener('quiet:draft-append', (event) => {
+  const { key, draft } = (event as CustomEvent<{ key: string; draft: Draft }>).detail
+  drafts.append(key, draft)
+})
 const easterEgg = Object.assign(document.createElement('div'), { className: 'chat' })
 messages.after(easterEgg)
 const stage = document.querySelector('.stage') as HTMLElement

@@ -43,6 +43,15 @@ export function chatDrafts(composer: Composer) {
     return 'unsent'
   }
 
+  const append = (key: string, extra: Draft): void => {
+    const current = key === owner ? composer.read() : saved.get(key) ?? { text: '', images: [] }
+    const gap = current.text === '' || /\s$/.test(current.text) ? '' : ' '
+    const merged = { text: `${current.text}${gap}${extra.text}`, images: [...current.images, ...extra.images] }
+    if (key !== owner) { saved.set(key, merged); return }
+    composer.clear()
+    composer.restore(merged)
+  }
+
   const forget = (draft: Draft): void => {
     for (const [key, waiting] of unsent) {
       const left = waiting.filter(entry => entry !== draft)
@@ -51,5 +60,5 @@ export function chatDrafts(composer: Composer) {
     }
   }
 
-  return { owner: (): string => owner, switchTo, adopt, recover, unsent: (key: string): readonly Draft[] => unsent.get(key) ?? [], forget }
+  return { owner: (): string => owner, switchTo, adopt, recover, append, unsent: (key: string): readonly Draft[] => unsent.get(key) ?? [], forget }
 }

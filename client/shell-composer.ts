@@ -1,5 +1,5 @@
 import { pathsFromUriList, shellQuote, uploadChatFile } from './shared'
-import { attachmentChip, type AttachmentChip } from './attachments'
+import { attachmentChip, attachmentKind, type AttachmentChip } from './attachments'
 
 const $ = (id: string): HTMLElement => document.getElementById(id) as HTMLElement
 const composer = $('composer')
@@ -37,8 +37,21 @@ function attachChips(paths: string[], files: File[]): void {
   paintTray()
 }
 
+function openDraft(): string {
+  const ask = { key: '' }
+  dispatchEvent(new CustomEvent('quiet:draft-key', { detail: ask }))
+  return ask.key
+}
+
+function handOver(key: string, paths: string[], files: File[]): void {
+  const images = paths.filter((path, index) => attachmentKind(path, files[index] ?? null) === 'image')
+  dispatchEvent(new CustomEvent('quiet:draft-append', { detail: { key, draft: { text: `${paths.map(shellQuote).join(' ')} `, images } } }))
+  toast(`Added ${fileCount(paths.length)} to the chat you left`)
+}
+
 async function attach(files: File[], dropped: string[]): Promise<void> {
   if (files.length === 0 && dropped.length === 0) { toast('Nothing to add'); return }
+  const key = openDraft()
   let paths = dropped
   let uploaded = false
   if (paths.length === 0) {
@@ -46,6 +59,7 @@ async function attach(files: File[], dropped: string[]): Promise<void> {
     try { paths = await Promise.all(files.map(uploadChatFile)); uploaded = true }
     catch (error) { toast(error instanceof Error ? error.message : 'Upload failed'); return }
   }
+  if (openDraft() !== key) { handOver(key, paths, uploaded ? files : []); return }
   message.focus()
   message.setRangeText(`${paths.map(shellQuote).join(' ')} `, message.selectionStart, message.selectionEnd, 'end')
   attachChips(paths, uploaded ? files : [])
