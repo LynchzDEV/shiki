@@ -172,6 +172,12 @@ Set Chat home, as the Chat home field in Settings does.
 .I folder
 is resolved from the current folder and must sit under your home folder, never be the home folder itself.
 .TP
+.B shiki chat\-mode
+Show the server's Command prompts setting and the current Claude settings mode.
+.TP
+.BI "shiki chat\-mode set " "never\-ask|settings"
+Change command prompts for unguarded admin chats. The default uses Claude settings.
+.TP
 .B shiki notify status
 The webhook url, whether a key is set, how many events still wait to be delivered,
 and how many were dropped because more than 200 were waiting (the oldest go first).

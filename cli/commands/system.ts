@@ -23,6 +23,11 @@ function chatHomeText(value: unknown): string {
   return `Chat home: ${cell(value.path)} (${value.source === 'config' ? 'set by you' : 'worked out from your projects'})\n`
 }
 
+function chatModeText(value: unknown): string {
+  const config = isRecord(value) ? value : {}
+  return `Command prompts: ${cell(config.mode)}\nClaude settings mode: ${cell(config.settingsMode)}\n`
+}
+
 function isRecord(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === 'object' && !Array.isArray(value)
 }
@@ -429,5 +434,16 @@ export const systemCommands: Command[] = [
     args: ['folder'],
     summary: 'Set Chat home to a folder under your home folder',
     run: async (ctx) => emit(ctx, await ctx.client.put('/api/chat/home', { path: resolve(ctx.cwd, expandHome(arg(ctx, 'folder'))) }), (saved) => `Chat home set to ${cell(isRecord(saved) ? saved.path : '')}.\n`),
+  },
+  { path: ['chat-mode'], summary: 'Show command prompts and the Claude settings mode', run: async (ctx) => emit(ctx, await ctx.client.get('/api/chat/command-prompts'), chatModeText) },
+  {
+    path: ['chat-mode', 'set'],
+    args: ['mode'],
+    summary: 'Set command prompts to settings or never-ask',
+    run: async (ctx) => {
+      const mode = arg(ctx, 'mode')
+      if (mode !== 'settings' && mode !== 'never-ask') throw new UsageError('mode must be settings or never-ask')
+      emit(ctx, await ctx.client.put('/api/chat/command-prompts', { mode }), chatModeText)
+    },
   },
 ]
