@@ -1,6 +1,7 @@
 import { parseThread, type ActivityEvent, type ApprovalDetail, type PermissionState } from './activity'
 import { shownDropName } from './drop-name'
 import type { JobRecord } from './jobs'
+import { failedBeforeOutput } from './thread-tree'
 
 export type ThreadMessagePermission = {
   requestId: string
@@ -171,8 +172,9 @@ export function threadIsRunning(chain: readonly JobRecord[]): boolean {
 
 export function replySessionId(chain: readonly JobRecord[]): string | null {
   for (let index = chain.length - 1; index >= 0; index -= 1) {
-    const found = chain[index]?.sessionId
-    if (found !== undefined && found !== null && found !== '') return found
+    const turn = chain[index]
+    if (turn === undefined || failedBeforeOutput(turn)) continue
+    if (turn.sessionId !== null && turn.sessionId !== '') return turn.sessionId
   }
   return null
 }

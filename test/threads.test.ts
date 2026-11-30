@@ -231,6 +231,7 @@ describe('threadChain', () => {
     expect(replySessionId([job({ sessionId: 'old' }), job({ id: 'b', sessionId: 'new' })])).toBe('new')
     expect(replySessionId([job({ sessionId: 'old' }), job({ id: 'b', sessionId: null })])).toBe('old')
     expect(replySessionId([job({ sessionId: null })])).toBeNull()
+    expect(replySessionId([job({ sessionId: 'old', turns: 2 }), job({ id: 'b', sessionId: 'never-started', status: 'failed', turns: 0 })])).toBe('old')
   })
 })
 

@@ -55,6 +55,21 @@ describe('buildTurnTree', () => {
     expect(nearestSessionId(tree, 't3')).toBe('s1')
     expect(nearestSessionId(tree, 't1')).toBe('s1')
   })
+
+  test('a turn that failed before its session started is skipped by the resume', () => {
+    const turns = [
+      turn('t1', 100, { sessionId: 'sA', turns: 3 }),
+      turn('t2', 200, { prevTurnId: 't1', sessionId: 'sB', status: 'failed', exitCode: 1, turns: 0 }),
+      turn('t3', 300, { prevTurnId: 't2' }),
+      turn('t4', 400, { prevTurnId: 't1', sessionId: 'sC', status: 'failed', exitCode: 1, turns: 2 }),
+    ]
+    const tree = buildTurnTree('root', turns)
+    expect(nearestSessionId(tree, 't3')).toBe('sA')
+    expect(nearestSessionId(tree, 't2')).toBe('sA')
+    expect(nearestSessionId(tree, 't4')).toBe('sC')
+    const stopped = buildTurnTree('root', [turn('t1', 100, { sessionId: 'sA', turns: 3 }), turn('t2', 200, { prevTurnId: 't1', sessionId: 'sB', status: 'failed', exitCode: 143, turns: 0, stoppedAt: 250 })])
+    expect(nearestSessionId(stopped, 't2')).toBe('sB')
+  })
 })
 
 describe('forkPointUuid', () => {

@@ -102,6 +102,10 @@ export function newestLeaf(tree: TurnTree): string | null {
   return newest === undefined ? null : newest.id
 }
 
+export function failedBeforeOutput(turn: JobRecord): boolean {
+  return turn.status === 'failed' && turn.turns === 0 && turn.stoppedAt === undefined
+}
+
 export function nearestSessionId(tree: TurnTree, turnId: string): string | null {
   let cursor: string | undefined = turnId
   const seen = new Set<string>()
@@ -109,7 +113,7 @@ export function nearestSessionId(tree: TurnTree, turnId: string): string | null 
     seen.add(cursor)
     const turn = tree.byId.get(cursor)
     if (turn === undefined) return null
-    if (turn.sessionId !== null && turn.sessionId !== '') return turn.sessionId
+    if (turn.sessionId !== null && turn.sessionId !== '' && !failedBeforeOutput(turn)) return turn.sessionId
     cursor = tree.prev.get(cursor) ?? undefined
   }
   return null
