@@ -159,7 +159,7 @@ async function savedMessageUuids(turn: JobRecord | undefined, sessionId: string)
     const transcript = await readFile(claudeTranscriptPath(chatClaudeConfigDir(turn.engine), turn.cwd, sessionId), 'utf-8')
     return new Set([...transcript.matchAll(/"uuid":"([^"]+)"/g)].map(match => match[1] as string))
   } catch {
-    return undefined
+    return new Set()
   }
 }
 

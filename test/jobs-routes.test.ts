@@ -1678,14 +1678,28 @@ describe('thread usage meter', () => {
 
 describe('versions and branches', () => {
   const line = (value: unknown): string => `printf '%s\\n' '${JSON.stringify(value).replace(/'/g, "'\\''")}'`
+  let claudeDir = ''
+  let ambientClaudeDir: string | undefined
+  beforeEach(async () => {
+    ambientClaudeDir = process.env.CLAUDE_CONFIG_DIR
+    claudeDir = await mkdtemp(join(tmpdir(), 'mc-tree-claude-'))
+    process.env.CLAUDE_CONFIG_DIR = claudeDir
+  })
+  afterEach(async () => {
+    if (ambientClaudeDir === undefined) delete process.env.CLAUDE_CONFIG_DIR
+    else process.env.CLAUDE_CONFIG_DIR = ambientClaudeDir
+    await rm(claudeDir, { recursive: true, force: true })
+  })
+  const savedByClaude = (prompt: string): string => `dir="$CLAUDE_CONFIG_DIR/projects/$(printf %s "$PWD" | sed 's/[^A-Za-z0-9-]/-/g')"; mkdir -p "$dir"; printf '%s\\n' '${JSON.stringify({ type: 'assistant', uuid: `u-${prompt}` })}' >> "$dir/sess-${prompt}.jsonl"`
   const treeResolver: EngineResolver = ({ prompt }) => ({
     cmd: '/bin/sh',
     args: ['-c', [
       line({ type: 'system', subtype: 'init', session_id: `sess-${prompt}`, resumeSupported: true }),
       line({ type: 'assistant', message: { role: 'assistant', content: [{ type: 'text', text: `reply ${prompt}` }] }, uuid: `u-${prompt}`, parent_tool_use_id: null }),
+      savedByClaude(prompt),
       line({ type: 'result', subtype: 'success', is_error: false, result: `reply ${prompt}`, total_cost_usd: 0.1 }),
     ].join('; ')],
-    env: {},
+    env: { CLAUDE_CONFIG_DIR: claudeDir },
   })
   const bareResolver: EngineResolver = ({ prompt }) => ({
     cmd: '/bin/sh',
@@ -1833,6 +1847,11 @@ describe('versions and branches', () => {
       const refused = await app.handle(post(`/api/jobs/${root.id}/reply`, { message: 'once more', from: { turnId: root.id, mode: 'after' } }))
       expect(refused.status).toBe(409)
       expect(await refused.json()).toEqual({ error: 'This reply is too old to branch from' })
+
+      await rm(join(transcripts, 'sess-one.jsonl'))
+      const unreadable = await app.handle(post(`/api/jobs/${root.id}/reply`, { message: 'and again', from: { turnId: root.id, mode: 'after' } }))
+      expect(unreadable.status).toBe(409)
+      expect(await unreadable.json()).toEqual({ error: 'This reply is too old to branch from' })
     } finally {
       if (previous === undefined) delete process.env.CLAUDE_CONFIG_DIR
       else process.env.CLAUDE_CONFIG_DIR = previous
