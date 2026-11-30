@@ -62,6 +62,11 @@ const flush = async (times = 16): Promise<void> => { for (let index = 0; index <
 const byId = <T extends HTMLElement = HTMLElement>(id: string): T => doc.getElementById(id) as T
 const reply = (turn: string): HTMLElement => doc.querySelector<HTMLElement>(`#messages [data-turn="${turn}"][data-part="reply"]`)!
 const posted = (url: string): unknown[] => requests.filter(entry => entry.method === 'POST' && entry.url === url).map(entry => entry.body)
+function typeMention(message: HTMLTextAreaElement, text: string): void {
+  message.value = text
+  message.setSelectionRange(text.length, text.length)
+  message.dispatchEvent(new window.Event('input', { bubbles: true }))
+}
 async function openChat(id: string): Promise<void> {
   dispatchEvent(new window.CustomEvent('quiet:open-chat', { detail: id }))
   await flush(24)
@@ -219,6 +224,28 @@ describe(`a group chat as ${AS}`, () => {
     expect(doc.querySelectorAll('#messages [aria-label="Copy"]')).toHaveLength(2)
   })
 
+  test('@ lists everyone and the group’s bots, and Tab fills in the whole name', async () => {
+    const message = byId<HTMLTextAreaElement>('message')
+    const menu = doc.querySelector<HTMLElement>('.mention-menu')!
+    const names = (): string[] => [...menu.querySelectorAll('.row .mention-name')].map(name => name.textContent!)
+    typeMention(message, '@')
+    await flush()
+    expect(menu.hidden).toBe(false)
+    expect(names()).toEqual(['everyone', 'Market research', 'Biz grill bot', 'Super Dev'])
+    expect(menu.querySelectorAll('.row .mention-face shiki-spirit')).toHaveLength(3)
+    typeMention(message, 'hi @gr')
+    await flush()
+    expect(names()).toEqual(['Biz grill bot'])
+    message.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Tab', bubbles: true, cancelable: true }))
+    expect(message.value).toBe('hi @Biz grill bot ')
+    expect(menu.hidden).toBe(true)
+    typeMention(message, '@ev')
+    await flush()
+    message.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }))
+    expect(message.value).toBe('@everyone ')
+    message.value = ''
+  })
+
   test('a group turn’s html block is strict and opens on Code', () => {
     const frame = reply('c1').querySelector('iframe')!
     expect(frame.srcdoc).toContain("default-src 'none'; style-src 'unsafe-inline'; img-src data: blob:")
@@ -306,6 +333,10 @@ describe(`a group chat as ${AS}`, () => {
     expect(byId('chat-ended').hidden).toBe(true)
     expect(doc.body.dataset.chatGroup).toBeUndefined()
     expect(byId('bot-chip').querySelector('.bot-chip-name')!.textContent).toBe('Market research')
+    typeMention(byId<HTMLTextAreaElement>('message'), '@')
+    await flush()
+    expect(doc.querySelectorAll('.mention-menu .mention-name')).toHaveLength(0)
+    byId<HTMLTextAreaElement>('message').value = ''
   })
 
   test.if(member)('?group= opens an empty group chat whose first send posts to the group', async () => {

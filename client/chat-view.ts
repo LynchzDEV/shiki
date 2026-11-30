@@ -29,8 +29,16 @@ export function filterSlashCommands(commands: readonly ChatCommand[], query: str
 
 export function mentionToken(value: string, caret: number): string | null {
   const before = value.slice(0, caret)
-  const match = /(?:^|\s)@([\w./-]*)$/.exec(before)
+  const match = /(?:^|\s)@([\p{L}\p{M}\p{N}_./-]*)$/u.exec(before)
   return match === null ? null : (match[1] ?? '')
+}
+
+export type GroupMention<B> = { insert: string; bot?: B }
+
+export function groupMentions<B extends { name: string }>(bots: readonly B[], query: string): GroupMention<B>[] {
+  const wanted = query.toLowerCase()
+  const fits = (name: string): boolean => name.toLowerCase().split(/\s+/).some(word => word.startsWith(wanted))
+  return [{ insert: 'everyone' }, ...bots.map(bot => ({ insert: bot.name, bot }))].filter(entry => fits(entry.insert))
 }
 
 export function mentionMarks(path: string, query: string): number[] {

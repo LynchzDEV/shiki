@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'bun:test'
 import { join } from 'node:path'
 import { askGroups } from '../client/ask-groups'
-import { TOOLS_SHOWN_INLINE, chatBot, chatModeChoice, chatSignal, costText, foldLine, settledLine, toolFold, turnStatus, filterSlashCommands, headStatus, historyAction, historyDay, historyLabel, historyOpen, mentionMarks, mentionToken, parseAgentReport, runningLabel, slashQuery, stepText, teamRows, titleFrom, turnTime, turnsFrom } from '../client/chat-view'
+import { TOOLS_SHOWN_INLINE, chatBot, chatModeChoice, chatSignal, costText, foldLine, settledLine, toolFold, turnStatus, filterSlashCommands, groupMentions, headStatus, historyAction, historyDay, historyLabel, historyOpen, mentionMarks, mentionToken, parseAgentReport, runningLabel, slashQuery, stepText, teamRows, titleFrom, turnTime, turnsFrom } from '../client/chat-view'
 
 // Own process: client/shell.ts and chat.ts bind to the shell markup when they load, so they need their own DOM and module cache.
 test('bot header, tool cards, Blocked card and the unavailable notice in an open chat (own process)', () => {
@@ -560,6 +560,20 @@ describe('mention token detection', () => {
     expect(mentionToken('hi@cha', 6)).toBeNull()
     expect(mentionToken('@', 1)).toBe('')
     expect(mentionToken('plain text', 10)).toBeNull()
+  })
+
+  test('reads names in any script', () => {
+    expect(mentionToken('@มณี', 4)).toBe('มณี')
+    expect(mentionToken('hi @Café', 8)).toBe('Café')
+  })
+
+  test('a group offers everyone, then its bots, by the start of any word in the name', () => {
+    const bots = [{ id: 'b1', name: 'moni bot' }, { id: 'b2', name: 'Shiki' }]
+    expect(groupMentions(bots, '')).toEqual([{ insert: 'everyone' }, { insert: 'moni bot', bot: bots[0] }, { insert: 'Shiki', bot: bots[1] }])
+    expect(groupMentions(bots, 'SH').map(entry => entry.insert)).toEqual(['Shiki'])
+    expect(groupMentions(bots, 'ev').map(entry => entry.insert)).toEqual(['everyone'])
+    expect(groupMentions(bots, 'bot').map(entry => entry.insert)).toEqual(['moni bot'])
+    expect(groupMentions(bots, 'oni')).toEqual([])
   })
 
   test('marks the matched characters for bolding', () => {

@@ -1615,6 +1615,8 @@ textarea.approve-edit { min-height: 96px; resize: vertical; outline: none; }
 .mention-menu .row.current > svg:first-child { color: var(--accent); }
 .mention-menu .row > span { font-family: Menlo, monospace; font-size: 12.5px; overflow-wrap: anywhere; }
 .mention-menu .row b { font-weight: 700; color: var(--text-strong); }
+.mention-menu .mention-face { display: grid; place-items: center; flex: none; width: 20px; height: 20px; }
+.mention-menu .row > .mention-name { font-family: inherit; font-size: 13px; }
 .mention-menu .row .rtn { flex: none; font-size: 10.5px; color: var(--muted); padding: 1px 6px; border-radius: var(--r-xs); corner-shape: var(--corner); background: var(--paper); }
 .mention-menu .row.current { background: color-mix(in srgb, var(--accent) 13%, var(--paper)); }
 .mention-token { color: var(--accent); }

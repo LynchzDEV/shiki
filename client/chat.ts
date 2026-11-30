@@ -4,7 +4,7 @@ import { PHONE_QUERY, copyButton, enterIntent, errorText, getJson, openChatHome,
 import { type LaunchProvider } from './shell-launch'
 import { POWER, botCardParts, readFeed, type BotAsk, type BotLook, type BotsFeed } from './bot-picker'
 import { createOutcomeStrip } from './outcome-strip'
-import { BOT_GONE, SHIKIDAN_BOT_ID, chatBot, foldLine, toolFold, turnStatus, type ChatBot, chatModeChoice, chatSignal, costText, filterSlashCommands, headStatus, historyAction, historyDay, historyLabel, historyOpen, mentionMarks, mentionToken, parseAgentReport, runningLabel, WAITING_FOR_OK, slashQuery, teamRows, titleFrom, turnTime, turnsFrom, type AgentJob, type ChatCommand, type HistoryItem, type PermissionView, type TeamRow, type ThreadMessage, type Turn, type TurnJob } from './chat-view'
+import { BOT_GONE, SHIKIDAN_BOT_ID, chatBot, foldLine, toolFold, turnStatus, type ChatBot, chatModeChoice, chatSignal, costText, filterSlashCommands, groupMentions, headStatus, historyAction, historyDay, historyLabel, historyOpen, mentionMarks, mentionToken, parseAgentReport, runningLabel, WAITING_FOR_OK, slashQuery, teamRows, titleFrom, turnTime, turnsFrom, type AgentJob, type ChatCommand, type HistoryItem, type PermissionView, type TeamRow, type ThreadMessage, type Turn, type TurnJob } from './chat-view'
 import { ansiHtml, capOutput, type ToolCard, type ToolCardKind } from './tool-cards'
 import { collectRowStates, rowScrollOf, setRowScroll, trackRowScroll, type RowState } from './tool-row-scroll'
 import { createLiveFeed, steadyLiveText, type LiveFeed } from './live-text'
@@ -16,7 +16,7 @@ import { approvalCard, expireApprovals, mayAnswer, type ApprovalDeps } from './a
 import { firstName } from './names'
 import { UNKNOWN_PERSON, me, people, seesEveryone, type Me, type Person } from './people'
 import { shownDropName } from '../server/drop-name'
-import { castElement, castSubline } from './group-cast'
+import { castElement, castSubline, type CastBot } from './group-cast'
 import { headOfChoice, newestAnswer, readGroupChoices, readGroupHead, senderOf, skippedRow, speakerState, writesInGroup, type GroupChoice, type GroupHead } from './group-chat'
 
 const $ = (id: string): HTMLElement => document.getElementById(id) as HTMLElement
@@ -1930,7 +1930,7 @@ composer.addEventListener('keydown', (event) => {
     }
     return
   }
-  const mentionMatches = mentionFiles
+  const mentionMatches = mentionEntries()
   if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
     event.preventDefault()
     event.stopImmediatePropagation()
@@ -1944,8 +1944,8 @@ composer.addEventListener('keydown', (event) => {
   if (event.key === 'Enter' || event.key === 'Tab') {
     event.preventDefault()
     event.stopImmediatePropagation()
-    const file = mentionMatches[mentionIndex]
-    if (file !== undefined) insertMention(file.path)
+    const entry = mentionMatches[mentionIndex]
+    if (entry !== undefined) insertMention(entry.insert)
     else if (event.key === 'Enter') composer.requestSubmit()
     return
   }
@@ -1967,6 +1967,12 @@ let mentionQuery = ''
 let mentionIndex = 0
 let mentionTimer = 0
 let mentionProject = ''
+
+const groupEntries = (): Array<{ insert: string; bot?: CastBot }> => {
+  const group = shownGroup()
+  return group === null || group.removed ? [] : groupMentions(group.bots, mentionQuery)
+}
+const mentionEntries = (): Array<{ insert: string }> => [...groupEntries(), ...mentionFiles.map(file => ({ insert: file.path }))]
 
 function closeMentionMenu(): void {
   mentionMenu.hidden = true
@@ -2020,14 +2026,45 @@ function mentionRow(file: { path: string }): HTMLButtonElement {
   return button
 }
 
-function paintMentionMenu(matches: ReadonlyArray<{ path: string }>): void {
+function memberRow(entry: { insert: string; bot?: CastBot }): HTMLButtonElement {
+  const button = document.createElement('button')
+  button.type = 'button'
+  button.className = 'row'
+  button.setAttribute('role', 'option')
+  if (entry.bot === undefined) button.insertAdjacentHTML('afterbegin', '<svg viewBox="0 0 20 20"><use href="#users-icon"/></svg>')
+  else {
+    const face = document.createElement('span')
+    face.className = 'mention-face'
+    setSpirit(face, entry.bot.look, 20, entry.bot.awake ? 'idle' : 'sleep')
+    button.append(face)
+  }
+  const name = document.createElement('span')
+  name.className = 'mention-name'
+  name.textContent = entry.insert
+  const caret = document.createElement('kbd')
+  caret.className = 'rtn'
+  caret.textContent = 'Enter'
+  button.append(name, caret)
+  button.onclick = () => insertMention(entry.insert)
+  return button
+}
+
+function paintMentionMenu(): void {
+  const matches = mentionFiles
+  const members = groupEntries()
   const nodes: HTMLElement[] = []
-  if (matches.length === 0) {
+  if (members.length > 0) {
+    const label = document.createElement('div')
+    label.className = 'group-label'
+    label.append(Object.assign(document.createElement('span'), { textContent: 'In this group' }))
+    nodes.push(label, ...members.map(memberRow))
+  }
+  if (matches.length === 0 && members.length === 0) {
     const empty = document.createElement('div')
     empty.className = 'row muted'
     empty.textContent = mentionQuery === '' ? 'No files in this project yet' : `Nothing matches ${mentionQuery}`
     nodes.push(empty)
-  } else {
+  } else if (matches.length > 0) {
     const label = document.createElement('div')
     label.className = 'group-label'
     const scope = document.createElement('span')
@@ -2050,7 +2087,7 @@ async function loadMentionFiles(query: string): Promise<void> {
   const payload = result.data as { files?: unknown; project?: unknown }
   mentionFiles = (readArray(payload.files) as unknown as Array<{ path: string }>).filter(file => typeof file.path === 'string')
   mentionProject = typeof payload.project === 'string' ? payload.project : ''
-  paintMentionMenu(mentionFiles)
+  paintMentionMenu()
 }
 
 function updateMentionMenu(): void {
@@ -2062,7 +2099,7 @@ function updateMentionMenu(): void {
   mentionQuery = token
   clearTimeout(mentionTimer)
   mentionTimer = window.setTimeout(() => { void loadMentionFiles(token) }, 120)
-  paintMentionMenu(mentionFiles)
+  paintMentionMenu()
 }
 
 message.addEventListener('input', () => updateMentionMenu())
