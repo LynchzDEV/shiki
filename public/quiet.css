@@ -749,7 +749,9 @@ body[data-chat-group] #attach-files { display: none; }
 .chat .md { font-size: 15.5px; }
 .chat .md:empty { display: none; }
 #conversation { margin-top: auto; }
-.chat :is(.tool-card, .tool-fold-list) { display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; padding: 0; border-radius: 0; background: none; box-shadow: none; }
+.chat :is(.tool-card, .tool-fold-list) { display: grid; grid-template-columns: minmax(0, 1fr); gap: 0; padding: 0; box-shadow: none; }
+.chat :is(.tool-card, .tool-fold) { border: 1px solid var(--line); border-radius: 12px; corner-shape: var(--corner); background: var(--paper); }
+.chat .tool-card:empty { display: none; }
 .chat :is(.tool-row, .tool-fold, .blocked-card) * { text-shadow: none; }
 .blocked-card { display: grid; gap: 8px; padding: 12px 14px; border-radius: 12px; corner-shape: var(--corner); background: var(--red-bg); line-height: normal; }
 .blocked-head { display: flex; align-items: center; gap: 8px; min-width: 0; }
@@ -1042,8 +1044,13 @@ a.pill:hover { color: var(--accent); }
 .step-tick.out { opacity: 0; }
 .step-tick:empty { display: none; }
 .tool-card { border-radius: var(--r-md); corner-shape: var(--corner); background: var(--paper); box-shadow: var(--raised); padding: 4px 0; }
+:is(.tool-card, .tool-fold) { --tool-pad: 9px; --tool-line: 22px; --tool-divider: 1px; }
 .tool-card:empty { display: none; }
-:is(.tool-row, .tool-fold) { --tool-tone: var(--tone-paper); padding: 9px 12px; line-height: normal; border: 1px solid color-mix(in srgb, var(--tool-tone) 34%, transparent); border-radius: 12px; corner-shape: var(--corner); background: color-mix(in srgb, var(--tool-tone) 15%, var(--paper)); }
+:is(.tool-row, .tool-fold) { --tool-tone: var(--tone-paper); padding: var(--tool-pad) 12px; line-height: normal; }
+.tool-row { border-top: var(--tool-divider) solid var(--line); }
+.tool-row:first-child { border-top-color: transparent; }
+.tool-row > summary { min-height: var(--tool-line); }
+.tool-verb { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 16em; }
 .tool-row[data-kind="read"] { --tool-tone: var(--tone-mint); }
 .tool-row[data-kind="search"] { --tool-tone: var(--tone-sky); }
 .tool-row > summary { display: grid; grid-template-columns: 22px auto minmax(0, 1fr) auto 12px; align-items: center; column-gap: 9px; padding: 0; font-size: 12.5px; font-weight: 400; line-height: normal; color: var(--text-strong); }

@@ -1,0 +1,67 @@
+import { existsSync, readFileSync } from 'node:fs'
+import { join } from 'node:path'
+
+import { afterAll, beforeAll, describe, expect, test } from 'bun:test'
+import type { Browser, Page } from 'playwright'
+
+import { ShellPage } from '../server/views/shell'
+
+const chromiumPath = process.env.CHROMIUM_PATH ?? (existsSync('/usr/bin/chromium') ? '/usr/bin/chromium' : undefined)
+const CSS = readFileSync(join(import.meta.dir, '..', 'public', 'quiet.css'), 'utf8')
+const shell = ShellPage({ workspaceDir: '/work' })
+  .replace('<link rel="stylesheet" href="/quiet.css">', () => `<style>${CSS}</style>`)
+  .replace(/<script\b[^>]*src=[^>]*><\/script>/g, '')
+const WIDTHS = [1280, 390] as const
+
+function row(index: number, extra = ''): string {
+  const target = index === 4 ? 'a/very/long/path/that/would/wrap/onto/a/second/line/without/an/ellipsis/'.repeat(4) : `client/file-${index}.ts`
+  return `<details class="tool-row" data-kind="bash" data-key="${index}" data-status="${index === 5 ? 'failed' : 'done'}"${extra}><summary><span class="tool-tile"><svg></svg></span><span class="tool-verb">Bash</span><span class="tool-target">${target}</span><span class="tool-status">exit 0<svg></svg></span><svg class="tool-caret"></svg>${index === 5 ? '<span class="tool-err">command not found: frobnicate</span>' : ''}</summary><div class="tool-detail"><pre class="term-out">${'output line\n'.repeat(40)}</pre></div></details>`
+}
+
+const reply = (rows: number): string => `<div class="msg assistant" data-part="reply"><div class="msg-body"><div class="tool-card">${Array.from({ length: rows }, (_, index) => row(index)).join('')}</div><div class="md"><p>Done.</p></div></div></div>`
+
+describe.skipIf(chromiumPath === undefined)('tool calls in a reply, in Chromium', () => {
+  let browser: Browser
+
+  beforeAll(async () => { browser = await (await import('playwright')).chromium.launch({ headless: true, executablePath: chromiumPath }) })
+  afterAll(async () => { await browser?.close() })
+
+  async function chatWith(width: number, rows: number): Promise<Page> {
+    const page = await browser.newPage({ viewport: { width, height: 900 } })
+    await page.setContent(shell)
+    await page.evaluate((html) => {
+      document.querySelector<HTMLElement>('.canvas')!.dataset.screen = 'conversation'
+      for (const section of document.querySelectorAll<HTMLElement>('.stage > section')) section.hidden = section.id !== 'conversation'
+      document.getElementById('messages')!.innerHTML = html
+    }, reply(rows))
+    return page
+  }
+
+  for (const width of WIDTHS) {
+    test(`rows share one card split by divider lines at ${width}px`, async () => {
+      const page = await chatWith(width, 3)
+      const look = await page.evaluate(() => {
+        const list = document.querySelector<HTMLElement>('#messages .tool-card')!
+        const rows = [...list.querySelectorAll<HTMLElement>(':scope > .tool-row')].map(entry => getComputedStyle(entry))
+        const card = getComputedStyle(list)
+        return {
+          rowRadius: rows.map(style => style.borderTopLeftRadius),
+          rowSides: rows.map(style => [style.borderLeftWidth, style.borderRightWidth, style.borderBottomWidth]),
+          rowBackground: rows.map(style => style.backgroundColor),
+          dividers: rows.map(style => [style.borderTopWidth, style.borderTopColor === 'rgba(0, 0, 0, 0)' ? 'clear' : 'line']),
+          cardRadius: parseFloat(card.borderTopLeftRadius),
+          cardBorder: card.borderTopWidth,
+          cardGap: card.rowGap,
+        }
+      })
+      expect(look.rowRadius).toEqual(['0px', '0px', '0px'])
+      expect(look.rowSides).toEqual(Array(3).fill(['0px', '0px', '0px']))
+      expect(look.rowBackground).toEqual(Array(3).fill('rgba(0, 0, 0, 0)'))
+      expect(look.dividers).toEqual([['1px', 'clear'], ['1px', 'line'], ['1px', 'line']])
+      expect(look.cardRadius).toBeGreaterThan(0)
+      expect(look.cardBorder).toBe('1px')
+      expect(['0px', 'normal']).toContain(look.cardGap)
+      await page.close()
+    })
+  }
+})
