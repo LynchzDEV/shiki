@@ -840,9 +840,9 @@ Delete a group. Its chats stay readable, to its people who still hold its role a
 .BI "shiki groups chat " "id message"
 Start a chat in a group and print its id.
 .BI @ name
-picks the bots that answer, one after another;
+picks the bots that answer;
 .B @everyone
-picks them all. With no mention, the lead answers, or the next awake bot in cast order while the lead is asleep.
+picks them all. Bots named together answer at the same time, and none sees the others\(aq answers until the next message. With no mention, the lead answers, or the next awake bot in cast order while the lead is asleep.
 .B \-
 reads the message from stdin.
 .TP

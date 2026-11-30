@@ -35,7 +35,7 @@ Phase 4 adds group chats (4a) and connectors and MCP servers (4b). The plan, `.s
 | G6 | Each speaker gets a packet of the messages since it last spoke, fenced so other bots' answers read as information, not instructions. |
 | G7 | A speaker turn resumes its own session, runs as the group's role, and has no API token. |
 | G8 | Group turns get group rules: answer only what is asked, and no agents or workflows. |
-| G9 | One bot answers at a time; a restart finishes a cut round; Stop clears the round first. |
+| G9 | Replaced 2026-11-30, see below: bots named together answer at once. Was: one bot answers at a time; a restart finishes a cut round; Stop clears the round first. |
 | G10 | Replies are always queued. Edit, regenerate, branch and images are refused with 409. |
 | G11 | `POST /api/groups/:id/chats` starts a chat in one write. |
 | G12 | Who reads, writes, stops and deletes, always checked against the person's current role. |
@@ -116,6 +116,15 @@ Phase 4 adds group chats (4a) and connectors and MCP servers (4b). The plan, `.s
 - **People who can't answer a card** see no `Needs your OK` pill, only `Waiting for <name>`.
 - **An approve card hides one tool row**: the nearest earlier call of the same tool whose input matches the approval's. Every other row shows, refused calls included.
 - **Edit first on a field with hidden characters** posts what the box shows, so the escaped `\u{XXXX}` text is sent as written. Removing the characters is up to the person editing.
+
+## Bots answer together (owner ruling, 2026-11-30)
+
+- The owner compared groups with Grok, where every bot answers at once. A message naming several bots, or `@everyone`, now starts all of them together instead of queueing them. G9 is replaced.
+- Each bot gets its own turn, chained in start order so the thread stays one line; the first carries the message. A bot doesn't see the answers written alongside its own; on its next turn its packet includes them, because they ended after it started.
+- Every running turn streams: the thread answers with `lives`, one live turn each, and `live` stays as the newest for older clients. The client polls fast while any running turn has no stream.
+- Stop on any running turn of a group chat ends all of them. A round already queued by an older build still runs one bot after another after the restart.
+- Typing `@` in a group lists everyone and the group's bots before files.
+- Known limit: bots answering together run in the same start folder at the same time, as two separate chats would.
 
 ## Where the 4b screens differ from the frames
 
