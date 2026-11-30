@@ -46,4 +46,44 @@ describe.skipIf(chromiumPath === undefined)('a queued message in Chromium', () =
       await page.close()
     })
   }
+  for (const width of [1280, 390]) {
+    test(`a queued balloon sits flush right like a sent one at ${width}px`, async () => {
+      const page = await browser.newPage({ viewport: { width, height: 900 } })
+      await page.setContent(shell)
+      const box = await page.evaluate((html) => {
+        document.querySelector<HTMLElement>('.canvas')!.dataset.screen = 'conversation'
+        for (const section of document.querySelectorAll<HTMLElement>('.stage > section')) section.hidden = section.id !== 'conversation'
+        const queued = document.getElementById('queued')!
+        queued.innerHTML = html
+        const bubble = queued.querySelector('.user-message')!
+        const range = document.createRange(); range.selectNodeContents(bubble)
+        const tops = new Set([...range.getClientRects()].map(rect => Math.round(rect.top)))
+        return { bubble: bubble.getBoundingClientRect().right, lane: queued.getBoundingClientRect().right, lines: tops.size, gap: queued.querySelector('.queued-meta')!.getBoundingClientRect().top - bubble.getBoundingClientRect().bottom }
+      }, queuedRow('and ballon is bug'))
+      expect(box.lane - box.bubble).toBeLessThanOrEqual(1)
+      expect(box.lines).toBe(1)
+      expect(box.gap).toBeLessThanOrEqual(12)
+      await page.close()
+    })
+  }
+
+  test('text in a balloon with images keeps a readable width', async () => {
+    const page = await browser.newPage({ viewport: { width: 1280, height: 900 } })
+    await page.setContent(shell)
+    const box = await page.evaluate(() => {
+      document.querySelector<HTMLElement>('.canvas')!.dataset.screen = 'conversation'
+      for (const section of document.querySelectorAll<HTMLElement>('.stage > section')) section.hidden = section.id !== 'conversation'
+      const figure = (name: string): string => `<figure class="chat-attach"><span class="attach-icon"></span><figcaption>${name} · sent as image</figcaption></figure>`
+      const long = 'three more 1. left side, under the bot name show first message instead of latest message 2. the image is snipped but the link is still there'
+      document.getElementById('messages')!.innerHTML = `<div class="chat"><div class="msg user"><div class="u-stack"><div class="user-message chat-user-with-image"><span>${long}\nsecond line</span>${figure('Screenshot 2569-11-30 at 23.32.53.png')}${figure('Screenshot 2569-11-30 at 23.33.02.png')}${figure('Screenshot 2569-11-30 at 23.34.00.png')}</div></div></div></div>`
+      const bubble = document.querySelector('.user-message')!.getBoundingClientRect()
+      const text = document.querySelector('.chat-user-with-image > span')!.getBoundingClientRect()
+      const figures = [...document.querySelectorAll('.chat-attach')].map(node => node.getBoundingClientRect())
+      return { textWidth: text.width, bubbleRight: bubble.right, figureRights: figures.map(rect => rect.right), lines: Math.round(text.height / parseFloat(getComputedStyle(document.querySelector('.chat-user-with-image > span')!).lineHeight)) }
+    })
+    expect(box.textWidth).toBeGreaterThan(240)
+    for (const right of box.figureRights) expect(right).toBeLessThanOrEqual(box.bubbleRight + 1)
+    expect(box.lines).toBeGreaterThanOrEqual(2)
+    await page.close()
+  })
 })
