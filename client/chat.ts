@@ -1225,7 +1225,7 @@ function assistantRow(turn: Turn, rows: TeamRow[], project: string | null): HTML
   row.querySelector('time')!.textContent = others === null ? turnTime(turn.started, Date.now()) : `${others.name} · ${turnTime(turn.started, Date.now())}`
   paintAvatar(row, turn)
   const body = row.querySelector('.msg-body')!
-  body.append(activityNode(turn))
+  if (!turn.running) body.append(activityNode(turn))
   if (turn.failed) body.append(turnErrorNode(turn))
   const resolvedSteps = resolvedPermissionSteps(turn)
   if (resolvedSteps !== null) body.append(resolvedSteps)
@@ -1235,6 +1235,7 @@ function assistantRow(turn: Turn, rows: TeamRow[], project: string | null): HTML
   body.append(card, apart)
   paintTools(body, turn)
   const md = document.createElement('div'); md.className = 'md'; md.append(renderMarkdown(turn.text, turn.running ? {} : { htmlPreview: turn.web ? 'auto' : 'click', strict: turn.strict === true, chatTitle: () => chatTitle })); body.append(md)
+  if (turn.running) body.append(activityNode(turn))
   for (const group of turnAsks(turn)) body.append(askCard(group, askCardBot(feed, group.bot), askActions))
   for (const permission of turn.permissions) {
     if (permission.state === 'pending') body.append(permissionCard(turn.id, permission, rootCwd, senderOf(turn.by, shownGroup(), viewer.userId)))

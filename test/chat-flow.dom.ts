@@ -502,11 +502,12 @@ test('Full screen in a chat card carries the chat title', async () => {
   expect(detail.chatTitle).toBe('c-chart')
 })
 
-test('a running reply shows one live status line that carries the current step', async () => {
+test('a running reply ends with one live status line that carries the current step', async () => {
   await openChat('c-steps')
   const reply = liveReply()
   const body = reply.querySelector('.msg-body')!
   const line = body.querySelector<HTMLElement>('.activity-line')!
+  expect([...body.children].indexOf(line)).toBeGreaterThan([...body.children].indexOf(body.querySelector('.md')!))
   expect(line.textContent).toMatch(/^Writing · [\dms ]+ · Running bun test$/)
   expect(reply.querySelector('.step-tick')).toBeNull()
   await sleep(1100)
