@@ -111,6 +111,12 @@ async function finishRunning(h: Harness, rootId: string): Promise<JobRecord> {
   return settled(h.manager, turn.id)
 }
 
+async function finishAll(h: Harness, rootId: string): Promise<JobRecord[]> {
+  const turns = running(h.manager, rootId)
+  for (let index = 0; index < h.resolver.calls.length; index++) await h.resolver.release(index)
+  return Promise.all(turns.map(turn => settled(h.manager, turn.id)))
+}
+
 async function openChat(h: Harness, text = 'hi', by: string | null = 'u-2'): Promise<string> {
   const started = await startGroupChat(group, { text, by }, h.deps)
   if (!started.ok) throw new Error(started.error)
@@ -136,35 +142,40 @@ describe('group flush', () => {
     expect(cast.map(entry => [entry.id, entry.awake])).toEqual([['m', true], ['p', false]])
   })
 
-  test('a mention of two bots runs them one after the other', async () => {
+  test('a mention of two bots starts both at once; the first carries the message', async () => {
     const h = harness()
     const chat = await openChat(h)
     await queue.add(chat, '@Market research @Biz grill bot compare', 'u-4')
     await h.flusher.kick(chat)
-    const first = running(h.manager, chat)
-    expect(first.map(job => job.speaker)).toEqual(['m'])
-    expect(first[0]!.said).toEqual({ by: 'u-4', text: '@Market research @Biz grill bot compare' })
-    expect(h.manager.getJob(chat)?.queueBots).toEqual(['b'])
-    await finishRunning(h, chat)
-    await h.flusher.kick(chat)
-    const second = running(h.manager, chat)
-    expect(second.map(job => job.speaker)).toEqual(['b'])
-    expect(second[0]!.said).toBeUndefined()
+    const both = running(h.manager, chat)
+    expect(both.map(job => job.speaker)).toEqual(['m', 'b'])
+    expect(both[0]!.said).toEqual({ by: 'u-4', text: '@Market research @Biz grill bot compare' })
+    expect(both[1]!.said).toBeUndefined()
+    expect(both[1]!.parentJobId).toBe(both[0]!.id)
     expect(h.manager.getJob(chat)?.queueBots).toEqual([])
+    await h.flusher.kick(chat)
+    expect(running(h.manager, chat)).toHaveLength(2)
   })
 
-  test("the second speaker's packet holds the first speaker's answer, and the message once", async () => {
+  test("bots answering together don't see each other's answer that round, and do on their next turn", async () => {
     const h = harness()
-    h.resolver.texts.m = 'Two of three charge for it.'
     const chat = await openChat(h)
+    h.resolver.texts.m = 'Two of three charge for it.'
+    h.resolver.texts.b = 'That is a trap.'
     await queue.add(chat, '@Market research @Biz grill bot compare', 'u-4')
     await h.flusher.kick(chat)
-    await finishRunning(h, chat)
+    const second = h.resolver.calls.at(-1)!.prompt
+    expect(second).toContain('<answer from="Market research">Answer from m</answer>')
+    expect(second).not.toContain('Two of three charge for it.')
+    expect(second.split('@Market research @Biz grill bot compare')).toHaveLength(2)
+    expect(second).toContain('Answer this message from Ken:\n<message from="Ken">@Market research @Biz grill bot compare</message>')
+    await finishAll(h, chat)
+    await queue.add(chat, '@Biz grill bot @Market research and now?', 'u-4')
     await h.flusher.kick(chat)
-    const prompt = h.resolver.calls.at(-1)!.prompt
-    expect(prompt).toContain('<answer from="Market research">Two of three charge for it.</answer>')
-    expect(prompt.split('@Market research @Biz grill bot compare')).toHaveLength(2)
-    expect(prompt).toContain('Answer this message from Ken:\n<message from="Ken">@Market research @Biz grill bot compare</message>')
+    const [toBiz, toMarket] = h.resolver.calls.slice(-2).map(call => call.prompt)
+    expect(toBiz).toContain('<answer from="Market research">Two of three charge for it.</answer>')
+    expect(toMarket).toContain('<answer from="Biz grill bot">That is a trap.</answer>')
+    expect(toMarket!.split('<answer from="Biz grill bot">')).toHaveLength(2)
   })
 
   test('a follow-up without a mention goes to the last speaker, and each speaker resumes its own session', async () => {
@@ -172,16 +183,25 @@ describe('group flush', () => {
     const chat = await openChat(h)
     await queue.add(chat, '@Market research @Biz grill bot compare', 'u-4')
     await h.flusher.kick(chat)
-    expect(running(h.manager, chat)[0]!.speaker).toBe('m')
-    expect(h.resolver.calls.at(-1)!.resumeSessionId).toBe('sess-m-1')
-    await finishRunning(h, chat)
-    await h.flusher.kick(chat)
-    expect(h.resolver.calls.at(-1)!.resumeSessionId).toBeUndefined()
-    await finishRunning(h, chat)
+    const [toMarket, toBiz] = h.resolver.calls.slice(-2)
+    expect(toMarket!.resumeSessionId).toBe('sess-m-1')
+    expect(toBiz!.resumeSessionId).toBeUndefined()
+    await finishAll(h, chat)
     await queue.add(chat, 'and for enterprise?', 'u-4')
     await h.flusher.kick(chat)
-    expect(running(h.manager, chat)[0]!.speaker).toBe('b')
+    expect(running(h.manager, chat).map(job => job.speaker)).toEqual(['b'])
     expect(h.resolver.calls.at(-1)!.resumeSessionId).toBe('sess-b-1')
+  })
+
+  test('a later bot that cannot start says so, and the others keep answering', async () => {
+    const h = harness()
+    const chat = await openChat(h)
+    const refusingBiz: JobManager = { ...h.manager, createJob: async (params, resolver) => params.speaker === 'b' ? { ok: false, status: 409, error: 'Biz grill bot has no projects folder.' } : h.manager.createJob(params, resolver) }
+    const partly = harness(refusingBiz, h.resolver)
+    await queue.add(chat, '@Market research @Biz grill bot @Super Dev go', 'u-4')
+    await partly.flusher.kick(chat)
+    expect(running(h.manager, chat).map(job => job.speaker)).toEqual(['m', 's'])
+    expect(partly.needs).toEqual(['Needs you: Biz grill bot has no projects folder.'])
   })
 
   test('queued messages from two people are answered one at a time', async () => {
@@ -219,13 +239,15 @@ describe('group flush', () => {
     expect(h.needs).toEqual(['Needs you: no bot in Market research, Biz grill bot and Super Dev could answer'])
   })
 
-  test('startGroupChat makes the root and queues the rest', async () => {
+  test('startGroupChat makes the root and starts the rest with it', async () => {
     const h = harness()
     const updates: string[] = []
     const watched: JobManager = { ...h.manager, updateJob: async (id, patch) => { updates.push(id); return h.manager.updateJob(id, patch) } }
     const started = await startGroupChat(group, { text: '@Biz grill bot @Super Dev go', by: 'u-2' }, { ...h.deps, manager: watched })
     if (!started.ok) throw new Error(started.error)
-    expect(h.manager.getJob(started.chat)).toMatchObject({ group: group.id, speaker: 'b', bot: 'b', queueBots: ['s'], label: '@Biz grill bot @Super Dev go', owner: 'u-2', said: { by: 'u-2', text: '@Biz grill bot @Super Dev go' } })
+    expect(h.manager.getJob(started.chat)).toMatchObject({ group: group.id, speaker: 'b', bot: 'b', queueBots: [], label: '@Biz grill bot @Super Dev go', owner: 'u-2', said: { by: 'u-2', text: '@Biz grill bot @Super Dev go' } })
+    const rest = running(h.manager, started.chat).filter(job => job.id !== started.chat)
+    expect(rest.map(job => [job.speaker, job.said, job.parentJobId])).toEqual([['s', undefined, started.chat]])
     expect(updates).toEqual([])
   })
 
@@ -235,13 +257,11 @@ describe('group flush', () => {
     expect(await startGroupChat(group, { text: 'hi', by: 'u-2' }, h.deps)).toEqual({ ok: false, status: 409, error: 'No bot in this group can answer right now.' })
   })
 
-  test('a bot dropped mid-round is skipped on the next turn', async () => {
+  test('a round queued by an older build skips a bot dropped since', async () => {
     const h = harness()
     const chat = await openChat(h)
-    await queue.add(chat, '@Market research @Biz grill bot @Super Dev go', 'u-4')
-    await h.flusher.kick(chat)
+    await h.manager.updateJob(chat, { queueBots: ['b', 's'] })
     group = await groups.update(group.id, { bots: ['m', 's'] })
-    await finishRunning(h, chat)
     await h.flusher.kick(chat)
     expect(running(h.manager, chat)[0]).toMatchObject({ speaker: 's', skipped: ['b'] })
   })

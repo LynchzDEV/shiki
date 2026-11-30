@@ -1368,6 +1368,21 @@ describe('live thread and stream offsets', () => {
     await manager.killJob(id).catch(() => undefined)
   }, 10000)
 
+  test('every running turn of a chat gets its own live turn, newest last', async () => {
+    const manager = createJobManager()
+    const app = buildApp(manager, linesResolver)
+    const created = await app.handle(post('/api/jobs', { engine: 'claude', cwd: repo, prompt: 'hi', label: 'live-pair', purpose: 'chat' }))
+    const { id } = (await created.json()) as { id: string }
+    const alongside = await manager.createJob({ engine: 'claude', cwd: repo, prompt: 'hi too', label: 'live-pair', purpose: 'chat', threadRoot: id, parentJobId: id }, linesResolver)
+    if (!alongside.ok) throw new Error(alongside.error)
+    await new Promise((resolve) => setTimeout(resolve, 300))
+    const thread = await (await app.handle(get(`/api/jobs/${id}/thread`))).json() as { live: { jobId: string } | null; lives: Array<{ jobId: string; offset: number; partial: boolean }> }
+    expect(thread.lives.map((live) => live.jobId)).toEqual([id, alongside.job.id])
+    expect(thread.live?.jobId).toBe(alongside.job.id)
+    for (const live of thread.lives) expect((await readFile(manager.logPath(live.jobId), 'utf8'))[live.offset - 1]).toBe('\n')
+    await Promise.all([id, alongside.job.id].map((job) => manager.killJob(job).catch(() => undefined)))
+  }, 10000)
+
   test('an offset stream never emits a partial line and rejects bad offsets', async () => {
     const manager = createJobManager()
     const app = buildApp(manager, linesResolver)

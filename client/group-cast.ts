@@ -2,7 +2,7 @@ import { firstName } from './names'
 import type { BotLook } from './roster'
 
 export type CastBot = { id: string; name: string; look: BotLook; awake: boolean }
-export type CastInput = { bots: readonly CastBot[]; answering: string | null; lastSpeaker: string | null; lastAnsweredAt: number | null; now: number; phone: boolean; canAdd: boolean }
+export type CastInput = { bots: readonly CastBot[]; answering: readonly string[]; lastSpeaker: string | null; lastAnsweredAt: number | null; now: number; phone: boolean; canAdd: boolean }
 
 const MINUTE = 60_000
 const HOUR = 60 * MINUTE
@@ -23,7 +23,7 @@ function answeredAgo(at: number | null, now: number): string {
 }
 
 function castState(bot: CastBot, input: CastInput): { state: string; doing: string } {
-  if (bot.id === input.answering) return { state: 'talking', doing: 'Writing an answer' }
+  if (input.answering.includes(bot.id)) return { state: 'talking', doing: 'Writing an answer' }
   if (!bot.awake) return { state: 'sleep', doing: 'Not available' }
   if (bot.id === input.lastSpeaker) return { state: 'happy', doing: answeredAgo(input.lastAnsweredAt, input.now) }
   return { state: 'idle', doing: 'Idle' }
@@ -32,7 +32,7 @@ function castState(bot: CastBot, input: CastInput): { state: string; doing: stri
 const tag = <K extends keyof HTMLElementTagNameMap>(name: K, className: string, text?: string): HTMLElementTagNameMap[K] => Object.assign(document.createElement(name), { className, ...(text === undefined ? {} : { textContent: text }) })
 
 function castBot(bot: CastBot, input: CastInput): HTMLElement {
-  const on = bot.id === input.answering
+  const on = input.answering.includes(bot.id)
   const { state, doing } = castState(bot, input)
   const wrap = tag('span', 'cast-bot')
   wrap.dataset.bot = bot.id

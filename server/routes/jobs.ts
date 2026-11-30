@@ -191,9 +191,12 @@ export type LogBytesReader = (path: string) => Promise<Uint8Array>
 
 const readWholeLog: LogBytesReader = async (path) => new Uint8Array(await Bun.file(path).arrayBuffer())
 
-async function liveSnapshot(chain: readonly JobRecord[], manager: JobManager, readLogBytes: LogBytesReader): Promise<LiveSnapshot | null> {
-  const running = [...chain].reverse().find((turn) => turn.status === 'running')
-  if (running === undefined) return null
+async function liveSnapshots(chain: readonly JobRecord[], manager: JobManager, readLogBytes: LogBytesReader): Promise<LiveSnapshot[]> {
+  const snapshots = await Promise.all(chain.filter((turn) => turn.status === 'running').map((turn) => liveSnapshot(turn, manager, readLogBytes)))
+  return snapshots.filter((snapshot): snapshot is LiveSnapshot => snapshot !== null)
+}
+
+async function liveSnapshot(running: JobRecord, manager: JobManager, readLogBytes: LogBytesReader): Promise<LiveSnapshot | null> {
   const bytes = await readLogBytes(manager.logPath(running.id)).catch(() => null)
   if (bytes === null) return null
   const { content, byteLength } = completeLinesPrefix(bytes)
@@ -758,8 +761,9 @@ export function jobsRoutes(manager: JobManager, resolver: EngineResolver, option
       const leaf = tree === null ? null : activeLeaf(tree, query.leaf) ?? newestLeaf(tree)
       const chain = tree !== null && leaf !== null ? tree.pathToLeaf(leaf) : threadChain(manager.listJobs(), rootId)
       const logSize = (await stat(manager.logPath(job.id)).catch(() => null))?.size ?? 0
-      const snapshot = isChat && chatUsesBridge(job.engine, 'chat') ? await liveSnapshot(chain, manager, readLogBytes) : null
-      const assembled = await assembleThread(chain, (jobId) => (snapshot !== null && jobId === snapshot.live.jobId ? Promise.resolve(snapshot.log) : readRedactedLog(manager.logPath(jobId))))
+      const snapshots = isChat && chatUsesBridge(job.engine, 'chat') ? await liveSnapshots(chain, manager, readLogBytes) : []
+      const snapshotLog = new Map(snapshots.map((snapshot) => [snapshot.live.jobId, snapshot.log]))
+      const assembled = await assembleThread(chain, (jobId) => { const log = snapshotLog.get(jobId); return log !== undefined ? Promise.resolve(log) : readRedactedLog(manager.logPath(jobId)) })
       const strictPreview = (jobId: string) => previewStrict(threadHead, manager.getJob(jobId))
       const approvers = [...new Set(assembled.flatMap(message => message.kind === 'approval' && message.approver !== null ? [message.approver] : []))]
       const approverNames = new Map(await Promise.all(approvers.map(async id => [id, await firstNameOf(id) ?? 'the person who asked'] as const)))
@@ -776,7 +780,7 @@ export function jobsRoutes(manager: JobManager, resolver: EngineResolver, option
         messages,
         logSize,
         ...(tree !== null ? { versions: tree.versions, branchPoints: tree.branchPoints, leaf: leaf === null ? null : leaf } : {}),
-        ...(isChat && chatUsesBridge(job.engine, 'chat') ? { live: snapshot?.live ?? null } : {}),
+        ...(isChat && chatUsesBridge(job.engine, 'chat') ? { live: snapshots.at(-1)?.live ?? null, lives: snapshots.map((snapshot) => snapshot.live) } : {}),
         ...(isChat ? { usage: await chatUsage(chain, manager, threadHead?.engine ?? job.engine) } : {}),
         ...(isChat && options.asks !== undefined && threadHead !== undefined && !hiddenThread(threadHead) ? { asks: await options.asks.asksOfChat(rootId) } : {}),
         ...(isChat ? await askThreadFields(manager, threadHead) : {}),
@@ -1181,7 +1185,11 @@ export function jobsRoutes(manager: JobManager, resolver: EngineResolver, option
         await options.onRoundEnded?.(root.id)
         return { ok: true }
       }
-      if (root?.group !== undefined && job?.status === 'running') await manager.updateJob(root.id, { queueBots: [] })
+      if (root?.group !== undefined && job?.status === 'running') {
+        await manager.updateJob(root.id, { queueBots: [] })
+        const together = threadChain(manager.listJobs(), root.id).filter(turn => turn.status === 'running' && turn.id !== job.id)
+        await Promise.all(together.map(turn => manager.killJob(turn.id)))
+      }
       const result = await manager.killJob(params.id)
       if (!result.ok) {
         set.status = result.status

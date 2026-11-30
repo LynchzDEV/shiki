@@ -87,11 +87,17 @@ export function lastSpeaker(chain: readonly JobRecord[]): string | null {
 export async function groupItems(chain: readonly JobRecord[], speaker: string, current: GroupAsk, readLog: (id: string) => Promise<string>, name: (userId: string | null) => Promise<string>, botName: (id: string) => string): Promise<PacketItem[]> {
   const isCurrent = (said: GroupSaid, job: JobRecord) => said.by === current.by && said.text === current.text && job.startedAt >= current.at
   const items: PacketItem[] = []
-  for (const job of chain.slice(chain.findLastIndex(job => job.speaker === speaker) + 1)) {
-    if (job.said !== undefined && !isCurrent(job.said, job)) items.push({ kind: 'person', from: await name(job.said.by), text: job.said.text })
-    if (job.speaker === undefined || job.speaker === speaker || job.status === 'running') continue
+  const answer = async (job: JobRecord) => {
+    if (job.speaker === undefined || job.speaker === speaker || job.status === 'running') return
     const text = lastText(await readLog(job.id))
     if (text !== '') items.push({ kind: 'bot', from: botName(job.speaker), text })
+  }
+  const lastOwn = chain.findLastIndex(job => job.speaker === speaker)
+  const own = chain[lastOwn]
+  if (own !== undefined) for (const job of chain.slice(0, lastOwn)) if ((job.endedAt ?? Infinity) > own.startedAt) await answer(job)
+  for (const job of chain.slice(lastOwn + 1)) {
+    if (job.said !== undefined && !isCurrent(job.said, job)) items.push({ kind: 'person', from: await name(job.said.by), text: job.said.text })
+    await answer(job)
   }
   return items
 }
@@ -100,7 +106,7 @@ async function packetPeople(group: Group, name: GroupFlushDeps['name']): Promise
   return group.owner === null ? null : Promise.all(group.people.map(name))
 }
 
-type Turn = { root: JobRecord | null; group: Group; cast: CastBot[]; speaker: string; ask: GroupAsk; said?: GroupSaid; skipped: string[]; queueBots?: string[] }
+type Turn = { root: JobRecord | null; group: Group; cast: CastBot[]; speaker: string; ask: GroupAsk; said?: GroupSaid; skipped: string[] }
 
 async function startSpeaker(turn: Turn, deps: GroupFlushDeps): Promise<CreateJobResult | Failure> {
   const created = await createSpeaker(turn, deps)
@@ -130,7 +136,7 @@ async function createSpeaker(turn: Turn, deps: GroupFlushDeps): Promise<CreateJo
   const fields = { engine: bot.engine, cwd: start.path, prompt, purpose: 'chat' as const, source: 'user' as const, speaker: turn.speaker, skipped: turn.skipped, ...(turn.said === undefined ? {} : { said: turn.said }) }
   if (turn.root === null) {
     const label = (turn.ask.text.split('\n')[0] ?? '').trim().slice(0, LABEL_MAX)
-    return deps.manager.createJob({ ...fields, label, group: turn.group.id, bot: turn.speaker, groupAsk: turn.ask, queueBots: turn.queueBots ?? [], ...(turn.ask.by === null ? {} : { owner: turn.ask.by }), ...(start.project === undefined ? {} : { project: start.project }) }, deps.resolver)
+    return deps.manager.createJob({ ...fields, label, group: turn.group.id, bot: turn.speaker, groupAsk: turn.ask, queueBots: [], ...(turn.ask.by === null ? {} : { owner: turn.ask.by }), ...(start.project === undefined ? {} : { project: start.project }) }, deps.resolver)
   }
   const last = buildTurnTree(turn.root.id, jobs).turns.at(-1)
   const session = engineSupportsResume(bot.engine) ? speakerSession(chain, turn.speaker) : null
@@ -145,14 +151,25 @@ async function createSpeaker(turn: Turn, deps: GroupFlushDeps): Promise<CreateJo
   }, deps.resolver)
 }
 
+async function startTogether(root: JobRecord, group: Group, cast: CastBot[], speakers: readonly string[], ask: GroupAsk, deps: GroupFlushDeps): Promise<void> {
+  for (const speaker of speakers) {
+    const created = await startSpeaker({ root, group, cast, speaker, ask, skipped: [] }, deps)
+    if (created.ok) continue
+    if (created.error === GROUP_REMOVED || created.error === GROUP_PEOPLE_ONLY) return
+    await deps.needsYou?.(root, `Needs you: ${created.error}`)
+  }
+}
+
 export async function startGroupChat(group: Group, input: { text: string; by: string | null }, deps: GroupFlushDeps): Promise<{ ok: true; chat: string } | Failure> {
   const cast = await groupCast(group, deps.bots)
   const { speakers, skipped } = speakersFor({ text: input.text, bots: cast, lead: group.lead, lastSpeaker: null })
   const [first, ...rest] = speakers
   if (first === undefined) return { ok: false, status: 409, error: NO_BOT_AWAKE }
   const ask = { by: input.by, text: input.text, at: Date.now() }
-  const created = await startSpeaker({ root: null, group, cast, speaker: first, ask, said: { by: input.by, text: input.text }, skipped, queueBots: rest }, deps)
-  return created.ok ? { ok: true, chat: created.job.id } : created
+  const created = await startSpeaker({ root: null, group, cast, speaker: first, ask, said: { by: input.by, text: input.text }, skipped }, deps)
+  if (!created.ok) return created
+  await startTogether(created.job, group, cast, rest, ask, deps)
+  return { ok: true, chat: created.job.id }
 }
 
 export async function flushGroup(root: JobRecord, deps: GroupFlushDeps): Promise<'waiting' | 'started' | 'idle'> {
@@ -200,9 +217,12 @@ export async function flushGroup(root: JobRecord, deps: GroupFlushDeps): Promise
   }
   const by = item.by ?? null
   const ask = { by, text: item.text, at: Date.now() }
-  await deps.manager.updateJob(root.id, { groupAsk: ask, queueBots: rest })
+  await deps.manager.updateJob(root.id, { groupAsk: ask, queueBots: [] })
   const created = await startSpeaker({ root: current, group, cast, speaker: first, ask, said: { by, text: item.text }, skipped }, deps)
-  if (created.ok) return 'started'
+  if (created.ok) {
+    await startTogether(deps.manager.getJob(root.id) ?? current, group, cast, rest, ask, deps)
+    return 'started'
+  }
   if (created.error === GROUP_REMOVED) return gone(root.id, deps)
   if (created.error === GROUP_PEOPLE_ONLY) return askerLeft(by!)
   await deps.queue.restore(root.id, [item])

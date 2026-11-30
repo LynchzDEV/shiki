@@ -138,7 +138,7 @@ describe('job write routes', () => {
     const forged = { groupAsk: { by: 'u-5', text: 'y', at: 2 }, queueBots: ['s'] }
     expect((await t.call('PATCH', `/api/jobs/${chat}`, { cookie: await t.as('mai'), body: { pinned: true, ...forged } })).status).toBe(403)
     expect((await t.call('PATCH', `/api/jobs/${chat}`, { cookie: await t.as('aiko'), body: { pinned: true, ...forged } })).status).toBe(200)
-    expect(t.team.getJob(chat)).toMatchObject({ pinned: true, groupAsk: before.groupAsk, queueBots: ['b'] })
+    expect(t.team.getJob(chat)).toMatchObject({ pinned: true, groupAsk: before.groupAsk, queueBots: before.queueBots })
   })
 })
 
@@ -349,10 +349,11 @@ describe('stop', () => {
     expect((await t.call('POST', `/api/jobs/${chat}/kill`, { cookie: await t.as('ken') })).status).toBe(200)
   }, 20_000)
 
-  test('stop clears a round whose next speaker can not start, so later messages flow', async () => {
+  test('stop clears a round queued by an older build whose next speaker can not start, so later messages flow', async () => {
     const t = await setup()
-    const chat = await startGroupChat(t, 'ken', '@Market research @Biz grill bot fixture:hold')
+    const chat = await startGroupChat(t, 'ken', '@Market research fixture:hold')
     await until(async () => t.team.getJob(chat)?.pid ? true : undefined, 'the first turn to run')
+    Object.assign(t.team.getJob(chat)!, { queueBots: ['b'] })
     t.fake.users.delete('u-4')
     t.team.users.drop('u-4')
     process.kill(t.team.getJob(chat)!.pid!, 'SIGKILL')
@@ -366,15 +367,17 @@ describe('stop', () => {
     await until(async () => (await allJobs(t)).some(job => job.threadRoot === chat && job.said?.text === '@Super Dev lena question') ? true : undefined, "Lena's message to be answered")
   }, 30_000)
 
-  test('stop clears the round before the kill', async () => {
+  test('stop ends every bot answering at once', async () => {
     const t = await setup()
     const chat = await startGroupChat(t, 'mai', '@Market research @Biz grill bot fixture:hold')
-    expect(t.team.getJob(chat)?.queueBots).toEqual(['b'])
-    expect((await t.call('POST', `/api/jobs/${chat}/kill`, { cookie: await t.as('ken') })).status).toBe(200)
+    const biz = await until(async () => (await allJobs(t)).find(job => job.threadRoot === chat && job.speaker === 'b' && job.status === 'running'), 'Biz grill bot to answer alongside')
+    expect(t.team.getJob(chat)?.status).toBe('running')
     expect(t.team.getJob(chat)?.queueBots).toEqual([])
+    expect((await t.call('POST', `/api/jobs/${chat}/kill`, { cookie: await t.as('ken') })).status).toBe(200)
+    expect([typeof t.team.getJob(chat)?.stoppedAt, typeof t.team.getJob(biz.id)?.stoppedAt]).toEqual(['number', 'number'])
     await until(async () => (await allJobs(t)).some(job => job.threadRoot === chat && job.status === 'running') ? undefined : true, 'the stop to settle')
     await Bun.sleep(300)
-    expect((await allJobs(t)).filter(job => job.threadRoot === chat && job.speaker === 'b')).toEqual([])
+    expect((await allJobs(t)).filter(job => job.threadRoot === chat).map(job => job.speaker).sort()).toEqual(['b', 'm'])
   })
 })
 
@@ -549,7 +552,7 @@ describe('askers', () => {
     expect(t.team.getJob(chat)?.queueBots).toEqual([])
     expect(((await (await t.call('GET', `/api/jobs/${chat}/queue`, { bearer: t.bearer })).json()) as { items: unknown[] }).items).toEqual([])
     await until(async () => (await allJobs(t)).some(job => job.threadRoot === chat && job.status === 'running') ? undefined : true, 'the turns to end')
-    expect((await allJobs(t)).filter(job => job.threadRoot === chat).map(job => job.speaker)).toEqual(['b'])
+    expect((await allJobs(t)).filter(job => job.threadRoot === chat).map(job => job.speaker).sort()).toEqual(['b', 'm'])
   }, 20_000)
 
   const kenWaitsOnACard = async (t: Setup): Promise<{ chat: string; turn: string }> => {
@@ -591,17 +594,19 @@ describe('askers', () => {
     expect((await t.call('POST', `/api/jobs/${chat}/reply`, { cookie: await t.as('ken'), body: { message: '@Market research @Biz grill bot fixture:hold' } })).status).toBe(202)
     const kens = await until(async () => (await allJobs(t)).find(job => job.threadRoot === chat && job.said?.by === 'u-4' && job.status === 'running'), "Ken's turn")
     await spawned(t, kens.id)
-    expect(t.team.getJob(chat)?.queueBots).toEqual(['b'])
+    const kensBiz = await until(async () => (await allJobs(t)).find(job => job.threadRoot === chat && job.speaker === 'b' && job.status === 'running'), "Biz grill bot answering Ken alongside")
+    expect(t.team.getJob(chat)?.queueBots).toEqual([])
     await t.call('POST', `/api/jobs/${chat}/reply`, { cookie: await t.as('lena'), body: { message: 'lena asks' } })
     await t.call('POST', `/api/jobs/${chat}/reply`, { cookie: await t.as('ken'), body: { message: 'ken asks again' } })
     expect((await t.call('DELETE', '/api/users/u-4', { bearer: t.bearer })).status).toBe(200)
     expect(t.team.getJob(kens.id)?.stoppedAt).toBeNumber()
+    expect(t.team.getJob(kensBiz.id)?.stoppedAt).toBeNumber()
     expect(t.team.getJob(chat)?.queueBots).toEqual([])
     const queued = ((await (await t.call('GET', `/api/jobs/${chat}/queue`, { bearer: t.bearer })).json()) as { items: Array<{ text: string }> }).items
     expect(queued.map(item => item.text)).not.toContain('ken asks again')
     await until(async () => (await allJobs(t)).some(job => job.threadRoot === chat && job.said?.text === 'lena asks') ? true : undefined, "Lena's message")
     const turns = (await allJobs(t)).filter(job => job.threadRoot === chat)
-    expect(turns.filter(job => job.said?.text === 'ken asks again' || job.speaker === 'b')).toEqual([])
+    expect(turns.filter(job => job.said?.text === 'ken asks again' || (job.speaker === 'b' && job.id !== kensBiz.id && job.said?.text !== 'lena asks'))).toEqual([])
   })
 
   test("a removal the plugin can't confirm still stops what that person asked in groups", async () => {

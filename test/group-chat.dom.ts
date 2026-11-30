@@ -54,6 +54,21 @@ const THREADS: Record<string, () => Json> = {
   'c-fail': () => ({ rootId: 'c-fail', running: false, canReply: true, messages: [{ role: 'user', kind: 'prompt', jobId: 'c-fail', ts: NOW - 2 * MIN, text: '@Market research go', by: 'u-2', web: false }, { role: 'assistant', kind: 'result', jobId: 'c-fail', text: 'The engine stopped.', isError: true, strictPreview: true }], group: group({ speakers: { 'c-fail': 'm' } }) }),
   'c-2': () => ({ rootId: 'c-2', running: true, canReply: true, messages: [{ role: 'user', kind: 'prompt', jobId: 'c-2', ts: NOW, text: 'hi', by: 'u-2', web: false }], group: group({ speakers: { 'c-2': 'm' } }) }),
 }
+const PAIR_JOBS = [
+  { id: 'c-pair', threadRoot: 'c-pair', purpose: 'chat', bot: 'm', owner: 'u-2', status: 'running', startedAt: NOW - 2000, endedAt: null, engine: 'claude' },
+  { id: 'p2', threadRoot: 'c-pair', purpose: 'chat', bot: 'b', owner: 'u-2', status: 'running', startedAt: NOW - 1999, endedAt: null, engine: 'claude' },
+]
+THREADS['c-pair'] = () => ({
+  rootId: 'c-pair', running: true, canReply: true,
+  messages: [
+    { role: 'user', kind: 'prompt', jobId: 'c-pair', ts: NOW - 2000, text: '@everyone hello', by: 'u-2', web: false },
+    { role: 'assistant', kind: 'text', jobId: 'c-pair', text: 'Hi from Market', strictPreview: true, partial: true },
+    { role: 'assistant', kind: 'text', jobId: 'p2', text: 'Hi from Biz', strictPreview: true, partial: true },
+  ],
+  group: group({ speakers: { 'c-pair': 'm', p2: 'b' } }),
+  live: { jobId: 'p2', offset: 7, partial: true },
+  lives: [{ jobId: 'c-pair', offset: 5, partial: true }, { jobId: 'p2', offset: 7, partial: true }],
+})
 const requests: Array<{ method: string; url: string; body: unknown }> = []
 let queueItems: Json[] = []
 const toasts: string[] = []
@@ -104,6 +119,7 @@ beforeAll(async () => {
     if (method === 'POST' && url.endsWith('/kill')) return Response.json({ ok: true })
     const thread = /^\/api\/jobs\/([^/?]+)\/thread/.exec(url)?.[1]
     if (thread !== undefined) return THREADS[thread] === undefined ? Response.json({ error: 'job not found' }, { status: 404 }) : Response.json(THREADS[thread]!())
+    if (url.startsWith('/api/jobs?chat=c-pair')) return Response.json({ jobs: PAIR_JOBS })
     if (url.startsWith('/api/jobs?chat=')) return Response.json({ jobs: url.endsWith('c-2') ? [{ ...JOBS[0], id: 'c-2', threadRoot: 'c-2', status: 'running', endedAt: null }] : JOBS.map(job => url.endsWith('c-del') ? { ...job, threadRoot: 'c-del', id: job.id === 'c1' ? 'c-del' : job.id } : job) })
     if (url === '/api/jobs/c1/queue') return Response.json({ items: queueItems })
     if (url.startsWith('/api/jobs/')) return Response.json({ items: [] })
@@ -322,6 +338,18 @@ describe(`a group chat as ${AS}`, () => {
     expect(toasts.at(-1)).toBe('That group isn’t available.')
     expect(doc.body.dataset.chatGroup).toBeUndefined()
     expect(byId('composer').hidden).toBe(false)
+  })
+
+  test('bots answering at once each stream live, and the header shows them all writing', async () => {
+    const opened: string[] = []
+    const stub = (globalThis as { EventSource: unknown }).EventSource
+    ;(globalThis as { EventSource: unknown }).EventSource = class { onmessage = null; onerror = null; constructor(url: string) { opened.push(url) } close(): void {} }
+    await openChat('c-pair')
+    ;(globalThis as { EventSource: unknown }).EventSource = stub
+    expect(opened.slice(-2)).toEqual(['/api/jobs/c-pair/stream?offset=5', '/api/jobs/p2/stream?offset=7'])
+    expect([reply('c-pair').dataset.live, reply('p2').dataset.live]).toEqual(['1', '1'])
+    const writing = [...doc.querySelectorAll<HTMLElement>('#chat-head .cast-bot')].filter(bot => bot.title === 'Writing an answer').map(bot => bot.dataset.bot)
+    expect(writing).toEqual(['m', 'b'])
   })
 
   test('a one-bot chat after a group chat clears the group header', async () => {

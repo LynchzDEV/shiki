@@ -193,7 +193,7 @@ function clearGroupHead(): void {
 }
 
 function paintGroupHead(group: GroupHead): void {
-  const answering = shownTurns.find(turn => turn.running)?.speaker ?? null
+  const answering = shownTurns.flatMap(turn => turn.running && turn.speaker !== undefined && turn.speaker !== null ? [turn.speaker] : [])
   const newest = newestAnswer(shownTurns)
   const choice = groupChoices.find(entry => entry.id === group.id)
   const canAdd = !group.removed && choice?.canEdit === true && choice.addable.length > 0
@@ -360,11 +360,12 @@ function setRunning(on: boolean): void {
 }
 
 async function stopReply(): Promise<void> {
-  const runningTurn = [...shownTurns].reverse().find(turn => turn.running)
+  const runningTurns = shownTurns.filter(turn => turn.running)
+  const runningTurn = runningTurns.at(-1)
   if (runningTurn === undefined) return
-  const restoreApprovals = expireApprovals(runningTurn.id)
+  const restores = runningTurns.map(turn => expireApprovals(turn.id))
   const result = await postJson(`/api/jobs/${encodeURIComponent(runningTurn.id)}/kill`, {})
-  if (!result.ok) { restoreApprovals(); chatError(`Could not stop the reply: ${errorText(result)}`); return }
+  if (!result.ok) { for (const restore of restores) restore(); chatError(`Could not stop the reply: ${errorText(result)}`); return }
   await refresh()
 }
 
@@ -1248,7 +1249,7 @@ function paint(turns: Turn[], project: string | null): void {
       reply = assistantRow(turn, rows, project)
       Object.assign(reply.dataset, { turn: turn.id, part: 'reply', sig, text: String(turn.text.length) })
       const shown = liveShown.get(turn.id)
-      if (turn.running && liveSource !== null) {
+      if (turn.running && liveStreams.has(turn.id)) {
         reply.dataset.live = '1'
         if (shown !== undefined) reply.querySelector('.md')!.replaceChildren(renderMarkdown(steadyLiveText(shown, turn.text)))
       }
@@ -1345,9 +1346,9 @@ async function refresh(): Promise<void> {
   if (wasRunning && !nowRunning) void loadCommands()
   wasRunning = nowRunning
   paintContextMeter(thread.data.usage as { contextPercent: number | null; costUsd: number | null } | undefined)
-  const live = thread.data.live as { jobId: string; offset: number; partial: boolean } | null | undefined
-  if (live !== null && live !== undefined) openLiveText(live)
-  else if (liveSource !== null) closeLiveText()
+  const lives = readLives(thread.data)
+  if (lives.length > 0) openLiveText(lives)
+  else if (liveStreams.size > 0) closeLiveText()
   paintQueue(queue.ok ? readArray(queue.data.items) as unknown as QueuedItem[] : [])
   schedule()
 }
@@ -1381,12 +1382,13 @@ function schedule(): void {
   clearTimeout(pollTimer)
   if (!root || $('conversation').hidden || document.visibilityState !== 'visible') { stopPolling(); return }
   const asking = asks.some(ask => ask.status === 'running')
-  pollTimer = window.setTimeout(() => void refresh(), asking || (running && liveSource === null) ? RUNNING_POLL_MS : IDLE_POLL_MS)
+  const unstreamed = shownTurns.some(turn => turn.running && !liveStreams.has(turn.id))
+  pollTimer = window.setTimeout(() => void refresh(), asking || (running && unstreamed) ? RUNNING_POLL_MS : IDLE_POLL_MS)
   tickTimer ||= window.setInterval(tickRunning, TICK_MS)
 }
 
-let liveSource: EventSource | null = null
-let liveFeed: LiveFeed | null = null
+type LiveTurn = { jobId: string; offset: number; partial: boolean }
+const liveStreams = new Map<string, { source: EventSource; feed: LiveFeed }>()
 let liveFrame = 0
 let liveRefreshTimer = 0
 const liveShown = new Map<string, string>()
@@ -1397,45 +1399,58 @@ function scheduleLiveRefresh(): void {
   liveRefreshTimer = window.setTimeout(() => void refresh(), 150)
 }
 
+function readLives(data: Record<string, unknown>): LiveTurn[] {
+  const valid = (entry: unknown): entry is LiveTurn => typeof (entry as LiveTurn | null)?.jobId === 'string' && typeof (entry as LiveTurn).offset === 'number'
+  if (Array.isArray(data.lives)) return data.lives.filter(valid)
+  return valid(data.live) ? [data.live] : []
+}
+
+const liveReply = (jobId: string): HTMLElement | null => messages.querySelector<HTMLElement>(`[data-turn="${CSS.escape(jobId)}"][data-part="reply"]`)
+
+function closeLiveStream(jobId: string): void {
+  liveStreams.get(jobId)?.source.close()
+  liveStreams.delete(jobId)
+  const reply = liveReply(jobId)
+  if (reply !== null) delete reply.dataset.live
+}
+
 function closeLiveText(): void {
-  if (liveSource !== null) {
-    liveSource.close()
-    liveSource = null
-  }
+  for (const { source } of liveStreams.values()) source.close()
+  liveStreams.clear()
   cancelAnimationFrame(liveFrame)
-  liveFeed = null
   for (const node of messages.querySelectorAll<HTMLElement>('[data-live]')) delete node.dataset.live
 }
 
 function paintLiveFrame(): void {
-  if (liveSource === null || liveFeed === null) return
+  if (liveStreams.size === 0) return
   liveFrame = requestAnimationFrame(paintLiveFrame)
-  const turn = [...shownTurns].reverse().find(item => item.running)
-  if (turn === undefined) return
-  const reply = messages.querySelector<HTMLElement>(`[data-turn="${CSS.escape(turn.id)}"][data-part="reply"]`)
-  const md = reply?.querySelector('.md')
-  if (md === undefined || md === null) return
-  reply!.dataset.live = '1'
-  const text = steadyLiveText(liveShown.get(turn.id), liveFeed.text(turn.text))
-  liveShown.set(turn.id, text)
-  if (liveRendered.get(md) !== text) {
+  for (const [jobId, { feed }] of liveStreams) {
+    const turn = shownTurns.find(item => item.id === jobId && item.running)
+    const reply = turn === undefined ? null : liveReply(jobId)
+    const md = reply?.querySelector('.md')
+    if (turn === undefined || md === undefined || md === null) continue
+    reply!.dataset.live = '1'
+    const text = steadyLiveText(liveShown.get(jobId), feed.text(turn.text))
+    liveShown.set(jobId, text)
+    if (liveRendered.get(md) === text) continue
     growText(md, text)
     liveRendered.set(md, text)
     if (following()) toBottom('auto')
   }
 }
 
-function openLiveText(live: { jobId: string; offset: number; partial: boolean }): void {
+function openLiveText(lives: readonly LiveTurn[]): void {
   closeLiveText()
-  liveFeed = createLiveFeed(scheduleLiveRefresh)
-  liveFeed.setPartial(live.partial)
-  liveSource = new EventSource(`/api/jobs/${encodeURIComponent(live.jobId)}/stream?offset=${live.offset}`)
-  liveSource.onmessage = (event) => liveFeed?.push(`${event.data}\n`)
-  liveSource.onerror = () => closeLiveText()
-  const turn = [...shownTurns].reverse().find(item => item.running)
-  const reply = turn === undefined ? null : messages.querySelector<HTMLElement>(`[data-turn="${CSS.escape(turn.id)}"][data-part="reply"]`)
-  if (reply !== null) reply.dataset.live = '1'
-  cancelAnimationFrame(liveFrame)
+  for (const live of lives) {
+    const feed = createLiveFeed(scheduleLiveRefresh)
+    feed.setPartial(live.partial)
+    const source = new EventSource(`/api/jobs/${encodeURIComponent(live.jobId)}/stream?offset=${live.offset}`)
+    source.onmessage = (event) => feed.push(`${event.data}\n`)
+    source.onerror = () => { closeLiveStream(live.jobId); schedule() }
+    liveStreams.set(live.jobId, { source, feed })
+    const reply = liveReply(live.jobId)
+    if (reply !== null) reply.dataset.live = '1'
+  }
   liveFrame = requestAnimationFrame(paintLiveFrame)
 }
 
