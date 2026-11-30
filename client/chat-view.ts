@@ -167,6 +167,11 @@ export function runningLabel(turn: Turn, now: number, asking?: string): string {
   return `${turn.text ? 'Writing' : 'Thinking'} · ${duration(now - turn.started)}`
 }
 
+export function liveStep(turn: Turn, asking?: string): string {
+  if (!turn.running || asking !== undefined) return ''
+  return turn.steps.at(-1) ?? ''
+}
+
 const count = (n: number, one: string): string => `${n} ${one}${n === 1 ? '' : 's'}`
 const worked = (turn: Turn, now: number): string => duration((turn.ended ?? now) - turn.started)
 const distinctTargets = (cards: readonly ToolCard[]): number => new Set(cards.map(card => card.target)).size

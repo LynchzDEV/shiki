@@ -4,7 +4,7 @@ import { PHONE_QUERY, copyButton, enterIntent, errorText, getJson, openChatHome,
 import { type LaunchProvider } from './shell-launch'
 import { POWER, botCardParts, readFeed, type BotAsk, type BotLook, type BotsFeed, type PickerBot } from './bot-picker'
 import { createOutcomeStrip } from './outcome-strip'
-import { BOT_GONE, SHIKIDAN_BOT_ID, chatBot, foldLine, toolFold, turnStatus, type ChatBot, chatModeChoice, chatSignal, costText, filterSlashCommands, groupMentions, headStatus, historyAction, historyDay, historyLabel, historyOpen, botMentions, mentionMarks, mentionToken, parseAgentReport, runningLabel, WAITING_FOR_OK, slashQuery, teamRows, titleFrom, turnTime, turnsFrom, type AgentJob, type ChatCommand, type HistoryItem, type PermissionView, type TeamRow, type ThreadMessage, type Turn, type TurnJob } from './chat-view'
+import { BOT_GONE, SHIKIDAN_BOT_ID, chatBot, foldLine, toolFold, turnStatus, type ChatBot, chatModeChoice, chatSignal, costText, filterSlashCommands, groupMentions, headStatus, historyAction, historyDay, historyLabel, historyOpen, botMentions, liveStep, mentionMarks, mentionToken, parseAgentReport, runningLabel, WAITING_FOR_OK, slashQuery, teamRows, titleFrom, turnTime, turnsFrom, type AgentJob, type ChatCommand, type HistoryItem, type PermissionView, type TeamRow, type ThreadMessage, type Turn, type TurnJob } from './chat-view'
 import { ansiHtml, capOutput, type ToolCard, type ToolCardKind } from './tool-cards'
 import { collectRowStates, followList, listStateOf, rowScrollOf, setListState, setRowScroll, trackListScroll, trackRowScroll, type ListState, type RowState } from './tool-row-scroll'
 import { createLiveFeed, steadyLiveText, type LiveFeed } from './live-text'
@@ -1122,7 +1122,15 @@ function activityNode(turn: Turn): HTMLElement {
   const waiting = okLabel(turn)
   line.dataset.running = String(turn.running && waiting === null)
   line.toggleAttribute('data-waiting', waiting !== null)
-  line.textContent = waiting ?? turnStatus(turn, Date.now(), askingName(turn))
+  const label = document.createElement('span'); label.className = 'activity-label'
+  label.textContent = waiting ?? turnStatus(turn, Date.now(), askingName(turn))
+  line.append(label)
+  if (turn.running && waiting === null) {
+    const step = document.createElement('span'); step.className = 'activity-step'
+    step.dataset.step = liveStep(turn, askingName(turn))
+    step.textContent = stepPart(step.dataset.step)
+    line.append(step)
+  }
   if (turn.failed) {
     const pill = document.createElement('span'); pill.className = 'outcome-pill'; pill.dataset.tone = 'failed'; pill.textContent = 'Failed'
     line.append(pill)
@@ -1155,12 +1163,14 @@ function paintAvatar(row: HTMLElement, turn: Turn): void {
   setSpirit(avatar, bot.look, phone.matches ? 27 : 32, spiritState(turn, bot))
 }
 
+const stepPart = (step: string): string => step === '' ? '' : ` · ${step}`
+
 function fadeStep(tick: HTMLElement, step: string): void {
   if (tick.dataset.step === step) return
   tick.dataset.step = step
-  if (!tick.textContent) { tick.textContent = step; return }
+  if (!tick.textContent) { tick.textContent = stepPart(step); return }
   tick.classList.add('out')
-  setTimeout(() => { tick.textContent = tick.dataset.step ?? ''; tick.classList.remove('out') }, STEP_FADE_MS)
+  setTimeout(() => { tick.textContent = stepPart(tick.dataset.step ?? ''); tick.classList.remove('out') }, STEP_FADE_MS)
 }
 
 function growText(md: Element, text: string): void {
@@ -1170,9 +1180,10 @@ function growText(md: Element, text: string): void {
 }
 
 function patchReply(reply: HTMLElement, turn: Turn): boolean {
-  if (turn.running) reply.querySelector('.activity-line')!.textContent = liveLabel(turn, Date.now())
-  const tick = reply.querySelector<HTMLElement>('.step-tick')
-  const step = turn.steps.at(-1)
+  const label = reply.querySelector('.activity-label')
+  if (turn.running && label !== null) label.textContent = liveLabel(turn, Date.now())
+  const tick = reply.querySelector<HTMLElement>('.activity-step')
+  const step = liveStep(turn, askingName(turn))
   if (tick && step) fadeStep(tick, step)
   paintTools(reply, turn)
   if (reply.dataset.live === '1') return false
@@ -1186,7 +1197,7 @@ function tickRunning(): void {
   const now = Date.now()
   for (const turn of shownTurns) {
     if (!turn.running) continue
-    const line = messages.querySelector(`[data-turn="${CSS.escape(turn.id)}"][data-part="reply"] .activity-line`)
+    const line = messages.querySelector(`[data-turn="${CSS.escape(turn.id)}"][data-part="reply"] .activity-label`)
     if (line) line.textContent = liveLabel(turn, now)
   }
 }
@@ -1218,10 +1229,6 @@ function assistantRow(turn: Turn, rows: TeamRow[], project: string | null): HTML
   if (turn.failed) body.append(turnErrorNode(turn))
   const resolvedSteps = resolvedPermissionSteps(turn)
   if (resolvedSteps !== null) body.append(resolvedSteps)
-  if (turn.running) {
-    const tick = document.createElement('p'); tick.className = 'step-tick'; tick.textContent = tick.dataset.step = turn.steps.at(-1) ?? ''
-    body.append(tick)
-  }
   const card = document.createElement('div'); card.className = 'tool-card'
   trackListScroll(card)
   const apart = document.createElement('div'); apart.className = 'tool-blocked'

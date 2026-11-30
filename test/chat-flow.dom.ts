@@ -24,6 +24,7 @@ const chats: Record<string, Chat> = {
   'c-chart-no-web': { thread: [prompt('c-chart-no-web', 'Chart sales', false), chart('c-chart-no-web')], jobs: [job('c-chart-no-web', 'c-chart-no-web', 'done')] },
   'c-chart-old': { thread: [prompt('c-chart-old', 'Chart sales'), chart('c-chart-old')], jobs: [job('c-chart-old', 'c-chart-old', 'done')] },
   'c-chart-live': { thread: [prompt('c-chart-live', 'Chart sales')], jobs: [job('c-chart-live', 'c-chart-live', 'running')], running: true, live: { jobId: 'c-chart-live', offset: 0, partial: false } },
+  'c-steps': { thread: [prompt('c-steps', 'Check the tests'), { role: 'assistant', kind: 'text', jobId: 'c-steps', text: 'Looking now.' }, { role: 'assistant', kind: 'tool', jobId: 'c-steps', title: 'Bash', detail: 'bun test', input: '{"command":"bun test"}', result: '' }], jobs: [job('c-steps', 'c-steps', 'running')], running: true },
   'c-two': { thread: [prompt('t1', 'First'), { role: 'assistant', kind: 'text', jobId: 't1', text: 'One.' }, prompt('t2', 'Second'), { role: 'assistant', kind: 'text', jobId: 't2', text: 'Two.' }], jobs: [job('c-two', 'c-two', 'done'), job('t1', 'c-two', 'done'), job('t2', 'c-two', 'done')] },
   'c-shots': { thread: [{ ...prompt('c-shots', 'Look'), images: ['/var/cfg/drops/u-2/0a1b2c3d-gone.png', 'busy.png'] }], jobs: [job('c-shots', 'c-shots', 'done')] },
 }
@@ -499,4 +500,21 @@ test('Full screen in a chat card carries the chat title', async () => {
   addEventListener('quiet:page-full', (event) => { detail = (event as CustomEvent).detail }, { once: true })
   liveReply().querySelector<HTMLButtonElement>('.preview-full')!.click()
   expect(detail.chatTitle).toBe('c-chart')
+})
+
+test('a running reply shows one live status line that carries the current step', async () => {
+  await openChat('c-steps')
+  const reply = liveReply()
+  const body = reply.querySelector('.msg-body')!
+  const line = body.querySelector<HTMLElement>('.activity-line')!
+  expect(line.textContent).toMatch(/^Writing · [\dms ]+ · Running bun test$/)
+  expect(reply.querySelector('.step-tick')).toBeNull()
+  await sleep(1100)
+  expect(line.querySelector('.activity-step')?.textContent).toBe(' · Running bun test')
+})
+
+test('a finished reply keeps its summary line at the top', async () => {
+  await openChat('c-idle')
+  const body = liveReply().querySelector('.msg-body')!
+  expect(body.querySelector('.msg-meta + .activity-line')).not.toBeNull()
 })
