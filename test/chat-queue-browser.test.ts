@@ -86,4 +86,44 @@ describe.skipIf(chromiumPath === undefined)('a queued message in Chromium', () =
     expect(box.lines).toBeGreaterThanOrEqual(2)
     await page.close()
   })
+  const balloonWithImages = async (width: number, prompt: string, images: number): Promise<{ bubble: DOMRect; text: { width: number; lines: number } | null; figures: DOMRect[] }> => {
+    const page = await browser.newPage({ viewport: { width, height: 900 } })
+    await page.setContent(shell)
+    const box = await page.evaluate(({ prompt, images }) => {
+      document.querySelector<HTMLElement>('.canvas')!.dataset.screen = 'conversation'
+      for (const section of document.querySelectorAll<HTMLElement>('.stage > section')) section.hidden = section.id !== 'conversation'
+      const figure = '<figure class="chat-attach"><span class="attach-icon"></span><figcaption>Screenshot 2569-11-30 at 23.32.53.png · sent as image</figcaption></figure>'
+      const plain = (rect: DOMRect) => ({ left: rect.left, right: rect.right, top: rect.top, bottom: rect.bottom, width: rect.width })
+      const text = document.createElement('span')
+      text.textContent = prompt
+      const bubble = document.createElement('div')
+      bubble.className = 'user-message chat-user-with-image'
+      bubble.append(text)
+      bubble.insertAdjacentHTML('beforeend', figure.repeat(images))
+      document.getElementById('messages')!.innerHTML = '<div class="chat"><div class="msg user"><div class="u-stack"></div></div></div>'
+      document.querySelector('.u-stack')!.append(bubble)
+      const range = document.createRange(); range.selectNodeContents(text)
+      const tops = new Set([...range.getClientRects()].map(rect => Math.round(rect.top)))
+      return { bubble: plain(bubble.getBoundingClientRect()), text: prompt === '' ? null : { width: text.getBoundingClientRect().width, lines: tops.size }, figures: [...bubble.querySelectorAll('.chat-attach')].map(node => plain(node.getBoundingClientRect())) }
+    }, { prompt, images })
+    await page.close()
+    return box as never
+  }
+
+  test('a line break in a balloon with images stays a line break', async () => {
+    const box = await balloonWithImages(1280, 'one\ntwo', 1)
+    expect(box.text!.lines).toBe(2)
+  })
+
+  test('an image-only balloon has no blank line above the image', async () => {
+    const box = await balloonWithImages(390, '', 1)
+    expect(box.figures[0]!.top - box.bubble.top).toBeLessThanOrEqual(13)
+  })
+
+  for (const width of [1280, 240]) {
+    test(`images stay inside their balloon at ${width}px`, async () => {
+      const box = await balloonWithImages(width, 'look at these', 5)
+      for (const figure of box.figures) expect(figure.right).toBeLessThanOrEqual(box.bubble.right + 0.5)
+    })
+  }
 })
