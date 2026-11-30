@@ -126,4 +126,19 @@ describe.skipIf(chromiumPath === undefined)('a queued message in Chromium', () =
       for (const figure of box.figures) expect(figure.right).toBeLessThanOrEqual(box.bubble.right + 0.5)
     })
   }
+  for (const [label, shot, name] of [['a large image', '<img class="chat-shot" width="2000" height="1500" src="data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 width=%222000%22 height=%221500%22/%3E">', 'a.png'], ['a very long file name', '<span class="attach-icon"></span>', `${'W'.repeat(240)}.png`]] as const) {
+    test(`a balloon with only ${label} hugs its image`, async () => {
+      const page = await browser.newPage({ viewport: { width: 1280, height: 900 } })
+      await page.setContent(shell)
+      const box = await page.evaluate(({ shot, name }) => {
+        document.querySelector<HTMLElement>('.canvas')!.dataset.screen = 'conversation'
+        for (const section of document.querySelectorAll<HTMLElement>('.stage > section')) section.hidden = section.id !== 'conversation'
+        document.getElementById('messages')!.innerHTML = `<div class="chat"><div class="msg user"><div class="u-stack"><div class="user-message chat-user-with-image"><span></span><figure class="chat-attach">${shot}<figcaption>${name} · sent as image</figcaption></figure></div></div></div></div>`
+        return { bubble: document.querySelector('.user-message')!.getBoundingClientRect().width, figure: document.querySelector('.chat-attach')!.getBoundingClientRect().width }
+      }, { shot, name })
+      expect(box.figure).toBe(172)
+      expect(box.bubble).toBeLessThanOrEqual(box.figure + 48)
+      await page.close()
+    })
+  }
 })

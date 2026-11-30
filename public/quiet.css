@@ -1498,7 +1498,7 @@ body:has(#welcome:not([hidden])) :is(.phone-logo, .sb-strip-logo) { display: non
 .chat-user-with-image { display: flex; flex-wrap: wrap; gap: 12px; }
 .chat-user-with-image > span { flex: 0 0 100%; white-space: pre-wrap; }
 .chat-user-with-image > span:empty { display: none; }
-.chat-attach { margin: 0; display: grid; gap: 5px; width: min(172px, 100%); flex: none; min-width: 0; }
+.chat-attach { margin: 0; display: grid; gap: 5px; width: 172px; max-width: 100%; flex: none; min-width: 0; }
 .chat-shot { display: block; width: 100%; height: auto; border-radius: var(--r-sm); corner-shape: var(--corner); border: 1px solid var(--line); }
 .chat-attach figcaption { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: 11px; color: var(--muted); }
 .chat-attach figcaption svg { display: inline-block; width: 12px; height: 12px; margin-right: 6px; vertical-align: -2px; }
