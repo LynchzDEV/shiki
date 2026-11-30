@@ -141,7 +141,7 @@ export function turnsFrom(thread: readonly ThreadMessage[], jobs: readonly TurnJ
       if (message.isError) { turn.failed = true; turn.errorDetail = message.text; turn.error = firstLine(message.text) }
     }
   }
-  for (const job of jobs) if (job.status === 'running' && speakers[job.id] !== undefined && !turns.some(turn => turn.id === job.id)) speakerTurn(job.id)
+  for (const job of jobs.toSorted((left, right) => left.startedAt - right.startedAt)) if (job.status === 'running' && speakers[job.id] !== undefined && !turns.some(turn => turn.id === job.id)) speakerTurn(job.id)
   turns.forEach((turn, index) => {
     const job = jobs.find(item => item.id === turn.id)
     if (job?.stoppedAt != null) { turn.stopped = true; turn.failed = false; return }

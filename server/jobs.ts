@@ -396,6 +396,8 @@ export function createJobManager(options: JobManagerOptions = {}): JobManager {
   const home = options.home
   const activityIntervalMs = options.activityIntervalMs ?? ACTIVITY_THROTTLE_MS
   const clock = options.now ?? Date.now
+  let lastStart = 0
+  const nextStart = (): number => (lastStart = Math.max(clock(), lastStart + 1))
   const processInfo = options.processInfo ?? readProcessInfo
   const ownerRole: OwnerRole = options.ownerRole ?? (async () => 'admin')
   const ownerName = options.ownerName ?? (async () => null)
@@ -995,7 +997,7 @@ export function createJobManager(options: JobManagerOptions = {}): JobManager {
       prompt: params.prompt,
       pid: proc.pid,
       status: 'running',
-      startedAt: clock(),
+      startedAt: nextStart(),
       turns: 0,
       slowAt: null,
       lastTool: null,

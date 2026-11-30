@@ -308,7 +308,7 @@ describe('job lifecycle', () => {
     expect(served).not.toContain(TOKEN)
   })
 
-  test('listJobs returns newest first, even for jobs started in the same millisecond', async () => {
+  test('jobs created in the same millisecond get rising start times, listed newest first', async () => {
     const repo = join(home, 'repo')
     await initGitRepo(repo)
     const sameMillisecond = () => 1_700_000_000_000
@@ -328,7 +328,7 @@ describe('job lifecycle', () => {
     await waitForStatus(manager, second.job.id)
 
     const order = (jobs: JobRecord[]) => jobs.map((job) => job.id).filter((id) => id === first.job.id || id === second.job.id)
-    expect(manager.getJob(first.job.id)!.startedAt).toBe(manager.getJob(second.job.id)!.startedAt)
+    expect(manager.getJob(second.job.id)!.startedAt).toBe(manager.getJob(first.job.id)!.startedAt + 1)
     expect(order(manager.listJobs())).toEqual([second.job.id, first.job.id])
     expect(order(createJobManager({ home, now: sameMillisecond }).listJobs())).toEqual([second.job.id, first.job.id])
   })
