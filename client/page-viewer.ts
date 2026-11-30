@@ -103,6 +103,7 @@ export function openPageViewer(view: PageView, from: HTMLElement, back?: () => H
   let frame: HTMLElement | null = null
   const show = (showCode: boolean): void => {
     viewer.toggle.setAttribute('aria-pressed', String(showCode))
+    viewer.toggle.textContent = showCode ? 'Preview' : 'Code'
     source.hidden = !showCode
     if (frame !== null) frame.hidden = showCode
   }

@@ -76,6 +76,17 @@ describe('the full-screen viewer', () => {
     expect(shell.doc.activeElement).toBe(q('.code-toggle'))
   })
 
+  test('the toggle names where it goes: Code over the page, Preview over the code', () => {
+    open()
+    expect(q('.code-toggle').textContent).toBe('Code')
+    q<HTMLButtonElement>('.code-toggle').click()
+    expect(q('.code-toggle').textContent).toBe('Preview')
+    q<HTMLButtonElement>('.code-toggle').click()
+    expect(q('.code-toggle').textContent).toBe('Code')
+    open({ startOn: 'code' })
+    expect(q('.code-toggle').textContent).toBe('Preview')
+  })
+
   test('a strict page asked to open on Code does, in a frame with no scripts and no network', () => {
     open({ strict: true, startOn: 'code' })
     expect(frames()[0]!.getAttribute('sandbox')).toBe('')

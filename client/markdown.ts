@@ -103,6 +103,7 @@ function addPreview(card: HTMLElement, pre: HTMLElement, strict = false): void {
   toggle.textContent = 'Code'
   const show = (code: boolean): void => {
     toggle.setAttribute('aria-pressed', String(code))
+    toggle.textContent = code ? 'Preview' : 'Code'
     pre.hidden = !code
     frame.hidden = code
   }

@@ -642,8 +642,7 @@ body[data-live="true"] #agents > .activity-empty, body[data-live="true"] #agents
 .code-lang { padding: 1px 7px; border-radius: var(--r-xs); corner-shape: var(--corner); background: var(--purple-bg); color: var(--purple-ink); font-family: Menlo, ui-monospace, monospace; font-size: 11px; font-weight: 500; }
 .md .code-card pre { box-shadow: none; border-radius: 0; margin: 0; padding: 12px 16px 14px; }
 .md .code-card pre code { font-size: 12px; }
-.code-toggle { margin-left: auto; font-size: 12px; color: var(--text-soft); }
-.code-toggle[aria-pressed="true"] { color: var(--purple-ink); }
+.code-toggle, .code-toggle[aria-pressed="true"] { margin-left: auto; font-size: 12px; color: var(--text-soft); background: transparent; box-shadow: none; }
 .html-card .code-toggle + .copy-button { margin-left: 0; }
 .preview-full { display: none; align-items: center; padding: 3px 0; color: var(--text-soft); }
 .preview-full svg { width: 14px; height: 14px; }

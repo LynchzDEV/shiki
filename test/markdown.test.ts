@@ -137,8 +137,12 @@ describe('HTML previews in finished replies', () => {
       expect(host.querySelector('.preview-run')).toBeNull()
       const toggle = host.querySelector<HTMLButtonElement>('.code-toggle')!
       expect([toggle.getAttribute('aria-pressed'), host.querySelector<HTMLElement>('.html-frame')!.hidden, host.querySelector<HTMLElement>('pre.md-code')!.hidden]).toEqual(['false', false, true])
+      expect(toggle.textContent).toBe('Code')
       toggle.click()
       expect([toggle.getAttribute('aria-pressed'), host.querySelector<HTMLElement>('.html-frame')!.hidden, host.querySelector<HTMLElement>('pre.md-code')!.hidden]).toEqual(['true', true, false])
+      expect(toggle.textContent).toBe('Preview')
+      toggle.click()
+      expect(toggle.textContent).toBe('Code')
     }
     const loose = document.createElement('div')
     loose.append(renderMarkdown('```html\n<p>hi</p>\n```', { htmlPreview: 'auto' }))
