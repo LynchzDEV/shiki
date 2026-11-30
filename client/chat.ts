@@ -1550,6 +1550,7 @@ async function createChat(start: ChatStart, trip = navigation, carryDraft = fals
   const result = await postJson('/api/jobs', { purpose: 'chat', ...(start.bot ? { bot: start.bot } : {}), engine: start.engine, ...(start.model ? { model: start.model } : {}), ...(start.project ? { project: start.project } : {}), ...(start.edit === undefined ? {} : { edit: start.edit }), ...(start.permissionMode ? { permissionMode: start.permissionMode } : {}), cwd: start.cwd, prompt: start.prompt, label: titleFrom(start.prompt), ...(start.images.length > 0 ? { images: start.images.map(path => ({ path })) } : {}) })
   if (!result.ok) { if (trip === navigation) chatError(errorText(result)); return null }
   if (trip !== navigation) return String(result.data.id)
+  navigation += 1
   const from = drafts.owner()
   root = String(result.data.id)
   if (carryDraft) drafts.adopt(from, root)
@@ -1646,7 +1647,7 @@ async function sendMessage(prompt: string, images: string[] = []): Promise<void>
     const draft = pendingRow(prompt, images)
     messages.replaceChildren(draft, ...unsentRows()); setRunning(true); toBottom()
     const made = await (openGroup === null ? startChat(prompt, images) : startGroupChat(prompt))
-    if (made !== null) { if (trip === navigation) awaitTurn(draft, made); return }
+    if (made !== null) { if (root === made) awaitTurn(draft, made); return }
     if (trip === navigation) {
       setRunning(false)
       messages.replaceChildren(...messages.querySelectorAll('.chat-error'), ...unsentRows())
@@ -1879,6 +1880,7 @@ async function startGroupChat(prompt: string): Promise<string | null> {
   if (!result.ok) { if (trip === navigation) chatError(errorText(result)); return null }
   chatGroups.set(String(result.data.chat), group)
   if (trip !== navigation) return String(result.data.chat)
+  navigation += 1
   openGroup = null
   root = String(result.data.chat)
   drafts.adopt(groupDraftKey(group), root)
