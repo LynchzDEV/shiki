@@ -287,6 +287,20 @@ describe('Shiki', () => {
     for (const id of ['legal-check', 'quiet', 'mo-mine', 'biz-grill', 'shikidan']) expect(ids).not.toContain(id)
   })
 
+  test('a Shiki chat is told to use ask_bot only while some bot can be asked', async () => {
+    const launchedWith = async (): Promise<string> => {
+      const calls: EngineResolverParams[] = []
+      const created = await setup(answering()).manager.createJob({ purpose: 'chat', bot: 'shikidan', engine: 'claude', cwd: chatHomePath, prompt: 'message moni bot', label: 'reach moni' }, slow(calls))
+      if (!created.ok) throw new Error(created.error)
+      return calls[0]!.coreRules ?? ''
+    }
+    expect(await launchedWith()).toContain('ask it with the ask_bot tool')
+    for (const id of ['market-research', 'moni', 'super-dev']) await createBotStore().remove(id)
+    const nobody = await launchedWith()
+    expect(nobody).toContain('No bots can be asked from this chat.')
+    expect(nobody).not.toContain('ask it with the ask_bot tool')
+  })
+
   test('Shiki can be asked and starts in Chat home', async () => {
     const { manager, asks } = setup(answering())
     const root = await chatRoot(manager)

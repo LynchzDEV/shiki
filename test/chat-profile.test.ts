@@ -80,17 +80,24 @@ describe('chat rules', () => {
       expect(text).not.toContain('read-only for direct edits')
     }
   })
-  test('the chat rules tell unguarded bots to reach other bots only with ask_bot', () => {
-    expect(CHAT_RULES).toContain('## Other bots')
-    expect(CHAT_RULES).toContain('the server refuses it')
+  test('a chat with bots to ask is told to reach them only with ask_bot', () => {
+    const text = chatRules({ chatId: 'r', home: '/h', project: null, edit: false, memory: '', askable: [{ id: 'moni', name: 'moni bot', description: '' }] })
+    expect(text).toContain('## Other bots\nTo get help from another bot, ask it with the ask_bot tool')
+    expect(text).toContain('the server refuses it')
+    expect(text).not.toContain('No bots can be asked')
   })
   test('a Codex chat is told the ask command, its timeout and the bots it may ask', () => {
     const text = chatRules({ chatId: 'r', home: '/h', project: null, edit: false, memory: '', engine: 'codex', askable: [{ id: 'super-dev', name: 'Super Dev', description: '' }] })
     for (const phrase of [`${askCommand()} <bot id> "<question>"`, 'bots ask <bot id> "<question>"', 'timeout of 1900000 ms', '--turn <turn id>', 'super-dev (Super Dev)']) expect(text).toContain(phrase)
     expect(chatRules({ chatId: 'r', home: '/h', project: null, edit: false, memory: '', engine: 'claude', askable: [{ id: 'super-dev', name: 'Super Dev', description: '' }] })).not.toContain('bots ask')
   })
-  test('a chat with nothing to ask is told so', () => {
-    expect(chatRules({ chatId: 'r', home: '/h', project: null, edit: false, memory: '', askable: [] })).toContain('No bots can be asked from this chat.')
+  test('a chat with nothing to ask is told so once, how a bot becomes askable, and never told to use ask_bot', () => {
+    const text = chatRules({ chatId: 'r', home: '/h', project: null, edit: false, memory: '', askable: [] })
+    expect(text.split('No bots can be asked from this chat.')).toHaveLength(2)
+    expect(text).toContain('Bots ticked in its settings')
+    expect(text).toContain('Can ask list')
+    expect(text).toContain('the server refuses it')
+    expect(text).not.toContain('ask_bot')
   })
 })
 
