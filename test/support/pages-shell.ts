@@ -20,6 +20,7 @@ export async function loadShell(viewer: Viewer, handler: Handler): Promise<Pages
   const clipboard: string[] = []
   const dialogProto = window.HTMLDialogElement.prototype as unknown as Record<string, unknown>
   dialogProto.showModal = function (this: HTMLDialogElement): void { this.open = true }
+  dialogProto.show = function (this: HTMLDialogElement): void { this.open = true }
   dialogProto.close = function (this: HTMLDialogElement): void {
     if (!this.open) return
     this.open = false

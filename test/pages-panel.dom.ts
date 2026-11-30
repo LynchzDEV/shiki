@@ -28,10 +28,20 @@ const blobs: Blob[] = []
 let anchors: string[] = []
 let clicked: string[] = []
 
-const rows = (): HTMLElement[] => [...shell.doc.querySelectorAll<HTMLElement>('#pages .pages-row')]
+const rows = (): HTMLElement[] => [...shell.doc.querySelectorAll<HTMLElement>('#pages-panel .pages-row')]
 const titles = (): string[] => rows().map(entry => entry.querySelector('.pages-open')!.textContent!)
-const empties = (): string[] => [...shell.doc.querySelectorAll('#pages .users-empty')].map(entry => entry.textContent!)
-const show = async (): Promise<void> => { dispatchEvent(new shell.window.CustomEvent('quiet:screen', { detail: 'pages' })); await flush() }
+const empties = (): string[] => [...shell.doc.querySelectorAll('#pages-panel .users-empty')].map(entry => entry.textContent!)
+const SCOPE = { chat: 'c1', bot: 'ana', group: null, live: false }
+const LIST_URL = '/api/pages?limit=50&bot=ana&first=c1'
+const panel = (): HTMLDialogElement => shell.doc.getElementById('pages-panel') as HTMLDialogElement
+const pagesButton = (): HTMLButtonElement => shell.doc.getElementById('chat-pages') as HTMLButtonElement
+const scope = async (detail: unknown): Promise<void> => { dispatchEvent(new shell.window.CustomEvent('quiet:chat-scope', { detail })); await flush() }
+const show = async (): Promise<void> => {
+  panel().close()
+  await scope(SCOPE)
+  pagesButton().click()
+  await flush()
+}
 const pick = (n: number): void => { const select = rows()[0]!.querySelector<HTMLSelectElement>('.pages-version')!; select.value = String(n); select.dispatchEvent(new shell.window.Event('change')) }
 const dialog = (): HTMLDialogElement => shell.doc.getElementById('page-viewer') as HTMLDialogElement
 const menus = (): HTMLElement[] => [...shell.doc.querySelectorAll<HTMLElement>('.row-menu.anchored')]
@@ -62,23 +72,81 @@ beforeEach(() => {
 })
 
 describe.skipIf(AS_BIZ)('detecting Pages', () => {
-  test('with the routes, the link, the icon and the section appear after Bots', async () => {
-    expect(shell.doc.getElementById('pages')).not.toBeNull()
-    expect([...shell.doc.querySelectorAll('.sb-foot > *')].map(entry => entry.id)).toEqual(['open-bots', 'open-pages', 'open-connectors', 'open-marketplace', 'open-account'])
-    const strip = [...shell.doc.querySelectorAll<HTMLElement>('.sb-strip .sb-icon')].map(icon => icon.dataset.click ?? (icon.hasAttribute('data-account') ? 'account' : icon.getAttribute('aria-label')))
-    expect(strip.slice(-5)).toEqual(['open-bots', 'open-pages', 'open-connectors', 'open-marketplace', 'account'])
-    expect(shell.doc.getElementById('open-pages')!.dataset.show).toBe('pages')
+  test('with the routes, the button sits in the chat header and the panel beside the chat; the sidebar has no Pages', () => {
+    expect(panel().parentElement!.classList.contains('workspace')).toBe(true)
+    expect(panel().classList.contains('drawer')).toBe(true)
+    expect(pagesButton().closest('#chat-head')).not.toBeNull()
+    expect(pagesButton().parentElement!.nextElementSibling!.classList.contains('chat-head-more')).toBe(true)
+    expect(shell.doc.getElementById('open-pages')).toBeNull()
+    expect(shell.doc.querySelector('.sb-strip [data-click="open-pages"]')).toBeNull()
+    expect(shell.doc.getElementById('pages')).toBeNull()
+  })
+})
+
+describe.skipIf(AS_BIZ)('the header button', () => {
+  test('it counts the open chat\'s bot or group, and hides at zero or with no chat', async () => {
+    await scope(null)
+    expect(pagesButton().hidden).toBe(true)
+    requests.length = 0
+    await scope(SCOPE)
+    expect(requests).toEqual(['/api/pages?limit=1&bot=ana'])
+    expect([pagesButton().hidden, pagesButton().textContent, pagesButton().getAttribute('aria-label')]).toEqual([false, '2 pages', 'Pages, 2 pages'])
+    list = () => Response.json({ pages: [], total: 0, indexing: false })
+    await scope({ chat: 'c7', bot: null, group: 'g1', live: false })
+    expect(requests.at(-1)).toBe('/api/pages?limit=1&group=g1')
+    expect(pagesButton().hidden).toBe(true)
+    await scope(null)
+    list = () => Response.json({ pages: [SALES, UNTITLED], total: 2, indexing: false })
   })
 
-  test('the strip icon asks for the screen, and the link follows the current screen', async () => {
-    let shown = ''
-    addEventListener('quiet:show', (event) => { shown = String((event as CustomEvent).detail) }, { once: true })
-    shell.doc.querySelector<HTMLElement>('.sb-strip [data-click="open-pages"]')!.click()
-    expect(shown).toBe('pages')
-    dispatchEvent(new shell.window.CustomEvent('quiet:screen', { detail: 'pages' }))
-    expect(shell.doc.getElementById('open-pages')!.getAttribute('aria-current')).toBe('page')
+  test('a reply that finishes recounts; a new turn starting does not', async () => {
+    await scope(null)
+    await scope(SCOPE)
+    requests.length = 0
+    await scope({ ...SCOPE, live: true })
+    expect(requests).toEqual([])
+    await scope(SCOPE)
+    expect(requests).toEqual(['/api/pages?limit=1&bot=ana'])
+  })
+
+  test('it opens the panel and closes Agents, toggles, and Escape closes it back to the button', async () => {
+    const agents = shell.doc.getElementById('agents') as HTMLDialogElement
+    agents.showModal()
+    await show()
+    expect([agents.open, panel().open, pagesButton().getAttribute('aria-expanded')]).toEqual([false, true, 'true'])
+    pagesButton().click()
+    await flush()
+    expect([panel().open, pagesButton().getAttribute('aria-expanded')]).toEqual([false, 'false'])
+    await show()
+    const input = shell.doc.getElementById('pages-search') as HTMLInputElement
+    input.focus()
+    input.dispatchEvent(new shell.window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }))
+    await flush()
+    expect(panel().open).toBe(false)
+    expect(shell.doc.activeElement).toBe(pagesButton())
+  })
+
+  test('another bot reloads the open panel, and leaving the chat screen closes it', async () => {
+    await show()
+    requests.length = 0
+    await scope({ chat: 'c8', bot: 'kai', group: null, live: false })
+    expect(requests).toContain('/api/pages?limit=50&bot=kai&first=c8')
+    expect(panel().open).toBe(true)
     dispatchEvent(new shell.window.CustomEvent('quiet:screen', { detail: 'bots' }))
-    expect(shell.doc.getElementById('open-pages')!.hasAttribute('aria-current')).toBe(false)
+    expect(panel().open).toBe(false)
+    await scope(SCOPE)
+  })
+
+  test('a group lists its pages, and rows from other chats name their chat', async () => {
+    list = () => Response.json({ pages: [row('g1.1', 'Board')], total: 1, indexing: false })
+    panel().close()
+    await scope({ chat: 'c7', bot: null, group: 'g1', live: false })
+    pagesButton().click()
+    await flush()
+    expect(requests).toContain('/api/pages?limit=50&group=g1&first=c7')
+    expect(rows()[0]!.querySelector('.pages-sub')!.textContent!.startsWith('Many · ')).toBe(true)
+    panel().close()
+    await scope(SCOPE)
   })
 })
 
@@ -86,17 +154,19 @@ describe.skipIf(AS_BIZ)('the list', () => {
   test('it loads the rows, the count and the sub line', async () => {
     await show()
     expect(titles()).toEqual(['Sales board', 'Q3 planning'])
-    expect(shell.doc.querySelector('#pages .pages-count')!.textContent).toBe('2 pages')
-    expect(rows()[0]!.querySelector('.pages-sub')!.textContent!.startsWith('Q3 planning · ')).toBe(true)
-    expect(requests).toContain('/api/pages?limit=50')
+    expect(shell.doc.querySelector('#pages-panel .pages-count')!.textContent).toBe('2 pages')
+    expect(rows()[0]!.querySelector('.pages-sub')!.textContent!.startsWith('This chat · ')).toBe(true)
+    expect(requests).toContain(LIST_URL)
   })
 
   test('it says Loading pages… while it waits', async () => {
     let release: () => void = () => {}
     const held = new Promise<void>(done => { release = done })
     const real = globalThis.fetch
-    globalThis.fetch = (async (input: string, init?: RequestInit) => { if (String(input) === '/api/pages?limit=50') await held; return real(input, init) }) as typeof fetch
-    dispatchEvent(new shell.window.CustomEvent('quiet:screen', { detail: 'pages' }))
+    globalThis.fetch = (async (input: string, init?: RequestInit) => { if (String(input) === LIST_URL) await held; return real(input, init) }) as typeof fetch
+    panel().close()
+    await scope(SCOPE)
+    pagesButton().click()
     await flush(2)
     expect(empties()).toEqual(['Loading pages…'])
     release()
@@ -110,7 +180,7 @@ describe.skipIf(AS_BIZ)('the list', () => {
     list = () => Response.json({ pages: [row('e1', evil)], total: 1, indexing: false })
     await show()
     expect(titles()).toEqual([evil])
-    expect(shell.doc.querySelector('#pages img')).toBeNull()
+    expect(shell.doc.querySelector('#pages-panel img')).toBeNull()
     expect((shell.window as unknown as { pwned?: number }).pwned).toBeUndefined()
   })
 
@@ -252,7 +322,7 @@ describe.skipIf(AS_BIZ)('search, more and empty states', () => {
     typeInto('sales')
     await sleep(250)
     await flush()
-    expect(requests).toEqual(['/api/pages?limit=50&q=sales'])
+    expect(requests).toEqual([`${LIST_URL}&q=sales`])
   })
 
   test('Show more appends new rows only, and a failure toasts', async () => {
@@ -260,16 +330,16 @@ describe.skipIf(AS_BIZ)('search, more and empty states', () => {
     list = (url) => url.includes('offset=50') ? Response.json({ pages: [fifty[49], row('extra')], total: 51, indexing: false }) : Response.json({ pages: fifty, total: 51, indexing: false })
     await show()
     expect(rows()).toHaveLength(50)
-    shell.doc.querySelector<HTMLButtonElement>('#pages .pages-more')!.click()
+    shell.doc.querySelector<HTMLButtonElement>('#pages-panel .pages-more')!.click()
     await flush()
-    expect(requests.at(-1)).toBe('/api/pages?limit=50&offset=50')
+    expect(requests.at(-1)).toBe('/api/pages?limit=50&offset=50&bot=ana&first=c1')
     expect(titles().filter(title => title === 'p49')).toHaveLength(1)
     expect(rows()).toHaveLength(51)
     list = () => Response.json({ error: 'boom' }, { status: 500 })
     await show()
     list = (url) => url.includes('offset=') ? Response.json({ error: 'boom' }, { status: 500 }) : Response.json({ pages: fifty, total: 51, indexing: false })
     await show()
-    shell.doc.querySelector<HTMLButtonElement>('#pages .pages-more')!.click()
+    shell.doc.querySelector<HTMLButtonElement>('#pages-panel .pages-more')!.click()
     await flush()
     expect(shell.toasts.at(-1)).toBe('boom')
   })
@@ -277,7 +347,7 @@ describe.skipIf(AS_BIZ)('search, more and empty states', () => {
   test('each empty state has its own line', async () => {
     list = () => Response.json({ pages: [], total: 0, indexing: false })
     await show()
-    expect(empties()).toEqual(['No pages yet. When a bot writes an HTML page in a chat, it shows here.'])
+    expect(empties()).toEqual(['No pages yet. When this bot writes an HTML page in a chat, it shows here.'])
     typeInto('zzz')
     await sleep(250)
     await flush()
@@ -300,7 +370,7 @@ describe.skipIf(AS_BIZ)('indexing', () => {
     }
     await show()
     while (rows().length < 260) {
-      shell.doc.querySelector<HTMLButtonElement>('#pages .pages-more')!.click()
+      shell.doc.querySelector<HTMLButtonElement>('#pages-panel .pages-more')!.click()
       await flush()
     }
     requests.length = 0
@@ -323,7 +393,7 @@ describe.skipIf(AS_BIZ)('indexing', () => {
     }
     await show()
     while (rows().length < 260) {
-      shell.doc.querySelector<HTMLButtonElement>('#pages .pages-more')!.click()
+      shell.doc.querySelector<HTMLButtonElement>('#pages-panel .pages-more')!.click()
       await flush()
     }
     shifted = true
@@ -339,7 +409,7 @@ describe.skipIf(AS_BIZ)('indexing', () => {
   test('with nothing yet, only the note shows; the poll widens the limit; the note leaves when done', async () => {
     list = () => Response.json({ pages: [], total: 0, indexing: true })
     await show()
-    const note = shell.doc.querySelector<HTMLElement>('#pages .pages-note')!
+    const note = shell.doc.querySelector<HTMLElement>('#pages-panel .pages-note')!
     expect([note.hidden, note.textContent, empties()]).toEqual([false, 'Still looking through older chats…', []])
     const sixty = Array.from({ length: 60 }, (_, index) => row(`q${index}`))
     list = () => Response.json({ pages: sixty, total: 60, indexing: true })
@@ -350,7 +420,7 @@ describe.skipIf(AS_BIZ)('indexing', () => {
     requests.length = 0
     await sleep(2100)
     await flush()
-    expect(requests).toEqual(['/api/pages?limit=60'])
+    expect(requests).toEqual(['/api/pages?limit=60&bot=ana&first=c1'])
     list = () => Response.json({ pages: sixty, total: 60, indexing: false })
     await sleep(2100)
     await flush()
@@ -359,9 +429,9 @@ describe.skipIf(AS_BIZ)('indexing', () => {
   }, 15000)
 })
 
-test.if(AS_BIZ)('a biz member gets the link too', () => {
+test.if(AS_BIZ)('a biz member gets the button too, and no sidebar link', () => {
   const visible = [...shell.doc.querySelectorAll<HTMLElement>('.sb-foot > :not([hidden])')].map(child => child.id)
-  expect(visible).toEqual(['open-bots', 'open-pages', 'open-account'])
-  const strip = [...shell.doc.querySelectorAll<HTMLElement>('.sb-strip .sb-icon:not([hidden])')].map(icon => icon.dataset.click ?? (icon.hasAttribute('data-account') ? 'account' : icon.getAttribute('aria-label')))
-  expect(strip.slice(-3)).toEqual(['open-bots', 'open-pages', 'account'])
+  expect(visible).toEqual(['open-bots', 'open-account'])
+  expect(pagesButton()).not.toBeNull()
+  expect(panel()).not.toBeNull()
 })

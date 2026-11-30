@@ -1,18 +1,21 @@
 import { historyDay } from './chat-view'
 import { downloadHtml, copyLater, openPageViewer } from './page-viewer'
 import { actionRow, closeMenu, openMenu } from './screen-actions'
-import { getJson, readArray, readRecord, type ApiResult, type JsonRecord } from './shared'
+import { getJson, PHONE_QUERY, readArray, readRecord, type ApiResult, type JsonRecord } from './shared'
 import { icon, tag } from './bot-picker'
 
 export const PAGES_LIMIT = 50
 export const MAX_LIMIT = 200
 export const INDEXING_POLL_MS = 2000
 export const PAGE_ICON = '<svg viewBox="0 0 20 20" aria-hidden="true"><rect x="3" y="4" width="14" height="12" rx="2"/><path d="M3 7.5h14M5.5 5.8h.1M7.5 5.8h.1"/></svg>'
+export const THIS_CHAT = 'This chat'
 
 const SEARCH_DEBOUNCE_MS = 200
-const EMPTY = 'No pages yet. When a bot writes an HTML page in a chat, it shows here.'
+const EMPTY = 'No pages yet. When this bot writes an HTML page in a chat, it shows here.'
+const GROUP_EMPTY = 'No pages yet. When a bot writes an HTML page in this group, it shows here.'
 const INDEXING_NOTE = 'Still looking through older chats…'
 
+export type PagesScope = { chat: string | null; bot: string | null; group: string | null; live: boolean }
 type Version = { id: string; v: number; turn: string; at: number; title: string | null; mode: 'auto' | 'click'; strict: boolean }
 type Row = { id: string; title: string; chat: { id: string; title: string }; updatedAt: number; versions: Version[] }
 type Listing = { rows: Row[]; total: number; indexing: boolean }
@@ -42,45 +45,58 @@ async function fetchPage(row: Row, version: Version): Promise<Loaded | { error: 
   return { version: readVersion(readRecord(result.data.version)) ?? version, html }
 }
 
-let section: HTMLElement
+let panel: HTMLDialogElement
+let button: HTMLButtonElement | null = null
 let card: HTMLElement
 let count: HTMLElement
 let note: HTMLElement
 let more: HTMLButtonElement
 let search: HTMLInputElement
+let scope: PagesScope | null = null
 let rows: Row[] = []
 let total = 0
 let indexing = false
 let failure: string | null = null
 let loading = true
-let shown = false
 let generation = 0
+let countGeneration = 0
 let signature = ''
 let pollTimer = 0
+let countTimer = 0
 let searchTimer = 0
 const picked = new Map<string, number>()
 const busy = new Set<string>()
+const phone = matchMedia(PHONE_QUERY)
 
+const scopeKey = (value: PagesScope | null): string => value === null ? '' : JSON.stringify([value.bot, value.group])
+const filterParam = (): string => scope === null ? '' : scope.group !== null ? `&group=${encodeURIComponent(scope.group)}` : `&bot=${encodeURIComponent(scope.bot ?? '')}`
+const firstParam = (): string => scope?.chat == null ? '' : `&first=${encodeURIComponent(scope.chat)}`
 const queryText = (): string => search.value.trim()
-const queryParam = (): string => queryText() === '' ? '' : `&q=${encodeURIComponent(queryText())}`
+const queryParam = (): string => `${filterParam()}${firstParam()}${queryText() === '' ? '' : `&q=${encodeURIComponent(queryText())}`}`
 const versionOf = (row: Row): Version => row.versions.find(version => version.v === picked.get(row.id)) ?? row.versions.at(-1)!
 const plural = (value: number): string => `${value} ${value === 1 ? 'page' : 'pages'}`
+const chatName = (row: Row): string => row.chat.id === scope?.chat ? THIS_CHAT : row.chat.title
 
 function emptyLine(): string | null {
   if (failure !== null) return `Could not load pages: ${failure}`
   if (loading) return 'Loading pages…'
-  if (rows.length > 0) return null
-  if (indexing) return null
-  return queryText() === '' ? EMPTY : `No pages match “${queryText()}”.`
+  if (rows.length > 0 || indexing) return null
+  if (queryText() !== '') return `No pages match “${queryText()}”.`
+  return scope?.group != null ? GROUP_EMPTY : EMPTY
 }
 
 const signatureOf = (list: Row[]): string => JSON.stringify(list.map(row => [row.id, row.title, row.chat, row.updatedAt, row.versions.length]))
+
+function goToChat(row: Row, version: Version): void {
+  if (phone.matches) panel.close()
+  dispatchEvent(new CustomEvent('quiet:open-turn', { detail: { chat: row.chat.id, turn: version.turn } }))
+}
 
 function menuFor(row: Row, anchor: HTMLElement): void {
   const version = versionOf(row)
   const load = (): Promise<Loaded | { error: string | null }> => fetchPage(row, version)
   openMenu(anchor, [
-    actionRow('Go to chat', 'session-icon', () => dispatchEvent(new CustomEvent('quiet:open-turn', { detail: { chat: row.chat.id, turn: version.turn } }))),
+    actionRow('Go to chat', 'session-icon', () => goToChat(row, version)),
     actionRow('Copy', 'copy-icon', () => void copyLater(async () => {
       const loaded = await load()
       if ('error' in loaded) throw new Error(loaded.error ?? 'copy failed')
@@ -96,15 +112,15 @@ function menuFor(row: Row, anchor: HTMLElement): void {
 async function openFull(row: Row, trigger: HTMLButtonElement): Promise<void> {
   if (busy.has(row.id)) return
   busy.add(row.id)
-  const buttons = [...section.querySelectorAll<HTMLButtonElement>(`[data-page="${CSS.escape(row.id)}"] .pages-full, [data-page="${CSS.escape(row.id)}"] .pages-open`)]
-  for (const button of buttons) { button.setAttribute('aria-busy', 'true'); button.disabled = true }
+  const buttons = [...panel.querySelectorAll<HTMLButtonElement>(`[data-page="${CSS.escape(row.id)}"] .pages-full, [data-page="${CSS.escape(row.id)}"] .pages-open`)]
+  for (const each of buttons) { each.setAttribute('aria-busy', 'true'); each.disabled = true }
   const loaded = await fetchPage(row, versionOf(row))
   busy.delete(row.id)
-  for (const button of buttons) { button.removeAttribute('aria-busy'); button.disabled = false }
+  for (const each of buttons) { each.removeAttribute('aria-busy'); each.disabled = false }
   if ('error' in loaded) { toast(loaded.error ?? 'Could not open this page.'); return }
   const { version, html } = loaded
   const clickMode = version.mode === 'click' && !version.strict
-  openPageViewer({ title: version.title ?? row.title, html, strict: version.strict, needsRun: clickMode, startOn: version.strict || version.mode === 'click' ? 'code' : 'preview' }, trigger, () => section.querySelector<HTMLElement>(`[data-page="${CSS.escape(row.id)}"] .pages-full`))
+  openPageViewer({ title: version.title ?? row.title, html, strict: version.strict, needsRun: clickMode, startOn: version.strict || version.mode === 'click' ? 'code' : 'preview' }, trigger, () => panel.querySelector<HTMLElement>(`[data-page="${CSS.escape(row.id)}"] .pages-full`))
 }
 
 function buildRow(row: Row): HTMLElement {
@@ -116,14 +132,14 @@ function buildRow(row: Row): HTMLElement {
   const open = tag('button', 'pages-open', row.title)
   open.type = 'button'
   const sub = tag('span', 'pages-sub')
-  const paintSub = (): void => { sub.textContent = `${row.chat.title} · ${historyDay(versionOf(row).at, Date.now())}` }
+  const paintSub = (): void => { sub.textContent = `${chatName(row)} · ${historyDay(versionOf(row).at, Date.now())}` }
   paintSub()
   text.append(open, sub)
   const full = tag('button', 'text-button pages-full')
   full.type = 'button'
   full.setAttribute('aria-label', 'Full screen')
+  full.title = 'Full screen'
   full.insertAdjacentHTML('afterbegin', icon('expand-icon'))
-  full.append(tag('span', '', 'Full screen'))
   const menu = tag('button', 'round pages-menu')
   menu.type = 'button'
   menu.setAttribute('aria-label', `More for ${row.title}`)
@@ -165,7 +181,7 @@ function render(): void {
 
 function schedulePoll(): void {
   window.clearTimeout(pollTimer)
-  if (!indexing || !shown) return
+  if (!indexing || !panel.open) return
   pollTimer = window.setTimeout(() => void load('poll'), INDEXING_POLL_MS)
 }
 
@@ -204,6 +220,7 @@ async function load(kind: 'fresh' | 'poll'): Promise<void> {
   total = listing.total
   indexing = listing.indexing
   if (changed) render()
+  if (queryText() === '') paintButton(total)
   schedulePoll()
 }
 
@@ -225,14 +242,65 @@ async function loadMore(): Promise<void> {
 
 const errorText = (result: ApiResult): string => serverError(result) ?? (result.status === 0 ? 'server unreachable' : `request failed (${result.status})`)
 
+function paintButton(pages: number): void {
+  if (button === null) return
+  button.hidden = pages === 0 && !panel.open
+  button.replaceChildren()
+  button.insertAdjacentHTML('afterbegin', PAGE_ICON)
+  const label = tag('span', 'chat-pages-label', String(pages))
+  label.append(tag('span', 'chat-pages-word', pages === 1 ? ' page' : ' pages'))
+  button.append(label)
+  button.setAttribute('aria-label', `Pages, ${plural(pages)}`)
+}
+
+async function recount(): Promise<void> {
+  const mine = ++countGeneration
+  window.clearTimeout(countTimer)
+  if (scope === null) { paintButton(0); return }
+  const result = await getJson(`/api/pages?limit=1${filterParam()}`)
+  if (mine !== countGeneration || !result.ok) return
+  const listing = readListing(result.data)
+  paintButton(listing.total)
+  if (listing.indexing && !panel.open) countTimer = window.setTimeout(() => void recount(), INDEXING_POLL_MS)
+}
+
+function openPanel(): void {
+  const agents = document.getElementById('agents') as HTMLDialogElement | null
+  if (agents?.open) agents.close()
+  window.clearTimeout(countTimer)
+  if (phone.matches) panel.showModal()
+  else panel.show()
+  button?.setAttribute('aria-expanded', 'true')
+  void load('fresh')
+}
+
+function takeScope(next: PagesScope | null): void {
+  const moved = scopeKey(next) !== scopeKey(scope)
+  const finished = scope !== null && scope.live && next !== null && !next.live
+  const chatChanged = next?.chat !== scope?.chat
+  scope = next
+  if (next === null) { if (panel.open) panel.close(); void recount(); return }
+  if (moved) { picked.clear(); search.value = '' }
+  if (moved || finished) void recount()
+  if (panel.open && (moved || finished || chatChanged)) void load('fresh')
+}
+
 function build(): void {
-  const stage = document.querySelector('.stage')
-  section = tag('section', 'studio pages')
-  section.id = 'pages'
-  section.setAttribute('aria-label', 'Pages')
-  section.hidden = true
-  const head = tag('header', 'bots-head')
-  count = tag('span', 'bots-count pages-count')
+  panel = tag('dialog', 'drawer pages-panel')
+  panel.id = 'pages-panel'
+  panel.setAttribute('aria-labelledby', 'pages-panel-title')
+  const head = tag('header', 'ag-header pages-panel-head')
+  const title = tag('h2', '', 'Pages')
+  title.id = 'pages-panel-title'
+  count = tag('span', 'ag-count pages-count')
+  const form = tag('form', '')
+  form.method = 'dialog'
+  const close = tag('button', 'round ag-x')
+  close.setAttribute('aria-label', 'Close pages')
+  close.autofocus = true
+  close.insertAdjacentHTML('afterbegin', icon('close-icon'))
+  form.append(close)
+  head.append(title, count, form)
   const label = tag('label', 'bots-search pages-search')
   label.insertAdjacentHTML('afterbegin', icon('search-icon'))
   search = tag('input', '')
@@ -243,37 +311,49 @@ function build(): void {
   search.autocomplete = 'off'
   search.spellcheck = false
   label.append(search)
-  head.append(tag('h1', '', 'Pages'), count, label)
   note = tag('p', 'pages-note')
   note.hidden = true
-  card = tag('div', 'users-card pages-card')
+  card = tag('div', 'pages-card')
   more = tag('button', 'text-button pages-more', 'Show more')
   more.type = 'button'
   more.hidden = true
   more.onclick = () => void loadMore()
   search.addEventListener('input', () => { window.clearTimeout(searchTimer); searchTimer = window.setTimeout(() => void load('fresh'), SEARCH_DEBOUNCE_MS) })
-  section.append(head, note, card, more)
-  stage?.append(section)
+  panel.append(head, label, note, card, more)
+  panel.addEventListener('keydown', (event) => {
+    if (event.key !== 'Escape' || event.defaultPrevented || phone.matches || !(event.target as Node).isConnected) return
+    event.preventDefault()
+    panel.close()
+  })
+  panel.addEventListener('close', () => {
+    const hadFocus = panel.contains(document.activeElement) || document.activeElement === document.body
+    window.clearTimeout(pollTimer)
+    generation++
+    button?.setAttribute('aria-expanded', 'false')
+    void recount()
+    if (hadFocus && button !== null && !button.hidden) button.focus()
+  })
+  ;(document.querySelector('.workspace') ?? document.body).append(panel)
 
-  const link = tag('button', 'sb-link')
-  link.type = 'button'
-  link.id = 'open-pages'
-  link.dataset.show = 'pages'
-  link.insertAdjacentHTML('afterbegin', PAGE_ICON)
-  link.append('Pages')
-  document.getElementById('open-bots')?.after(link)
-  const strip = tag('button', 'sb-icon')
-  strip.type = 'button'
-  strip.dataset.click = 'open-pages'
-  strip.setAttribute('aria-label', 'Pages')
-  strip.title = 'Pages'
-  strip.insertAdjacentHTML('afterbegin', PAGE_ICON)
-  strip.onclick = () => dispatchEvent(new CustomEvent('quiet:show', { detail: 'pages' }))
-  document.querySelector('.sb-strip [data-click="open-bots"]')?.after(strip)
+  const headMore = document.querySelector('#chat-head .chat-head-more')
+  if (headMore === null) return
+  const holder = tag('span', 'chat-pages')
+  button = tag('button', 'chat-chats-button chat-pages-button')
+  button.type = 'button'
+  button.id = 'chat-pages'
+  button.title = 'Pages'
+  button.hidden = true
+  button.setAttribute('aria-haspopup', 'dialog')
+  button.setAttribute('aria-controls', 'pages-panel')
+  button.setAttribute('aria-expanded', 'false')
+  button.onclick = () => { if (panel.open) panel.close(); else openPanel() }
+  holder.append(button)
+  headMore.before(holder)
 }
 
 type Detection = 'unknown' | 'building' | 'built' | 'absent'
 let detection: Detection = 'unknown'
+let waiting: PagesScope | null = null
 
 async function detect(): Promise<void> {
   if (detection !== 'unknown') return
@@ -282,22 +362,22 @@ async function detect(): Promise<void> {
   if (result.ok && Array.isArray(result.data.pages)) {
     build()
     detection = 'built'
+    takeScope(waiting)
     return
   }
   detection = result.status === 0 || result.status >= 500 ? 'unknown' : 'absent'
 }
 
-export function initPagesScreen(): void {
+export function initPagesPanel(): void {
   void detect()
+  phone.addEventListener('change', () => { if (detection === 'built' && panel.open) panel.close() })
+  addEventListener('quiet:chat-scope', (event) => {
+    const next = (event as CustomEvent<PagesScope | null>).detail
+    if (detection === 'built') takeScope(next)
+    else waiting = next
+  })
   addEventListener('quiet:screen', (event) => {
-    const name = String((event as CustomEvent<string>).detail)
     if (detection === 'unknown') void detect()
-    if (detection !== 'built') return
-    const link = document.getElementById('open-pages')
-    if (name === 'pages') link?.setAttribute('aria-current', 'page')
-    else link?.removeAttribute('aria-current')
-    shown = name === 'pages'
-    if (shown) void load('fresh')
-    else { window.clearTimeout(pollTimer); generation++ }
+    if (detection === 'built' && String((event as CustomEvent<string>).detail) !== 'conversation' && panel.open) panel.close()
   })
 }

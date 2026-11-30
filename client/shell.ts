@@ -14,7 +14,7 @@ import { initAccountMenu } from './account-menu'
 import { ADMIN_SCREENS, FOR_ADMINS, adminLink, canOpenTerminal, isAdmin } from './viewer'
 import { initUsersScreen } from './users-screen'
 import { initPageViewer } from './page-viewer'
-import { initPagesScreen } from './pages-screen'
+import { initPagesPanel } from './pages-panel'
 
 initBotPicker()
 initBotsScreen()
@@ -22,10 +22,10 @@ initBotConfig()
 initToolsAccess()
 initUsersScreen()
 initPageViewer()
-initPagesScreen()
+initPagesPanel()
 
 const $ = (id: string): HTMLElement => document.getElementById(id) as HTMLElement
-const screens = ['welcome', 'history', 'conversation', 'studio', 'plugin', 'marketplace', 'queue', 'queue-review', 'bots', 'bot-config', 'tools-access', 'users', 'pages'] as const
+const screens = ['welcome', 'history', 'conversation', 'studio', 'plugin', 'marketplace', 'queue', 'queue-review', 'bots', 'bot-config', 'tools-access', 'users'] as const
 const agents = $('agents') as HTMLDialogElement
 const flow = $('flow')
 const message = $('message') as HTMLTextAreaElement
@@ -48,7 +48,7 @@ if (!isAdmin() && adminLink(new URL(location.href), canOpenTerminal())) {
   else addEventListener('load', forAdmins, { once: true })
 }
 
-const STUDIO_LAYOUT = new Set<string>(['plugin', 'marketplace', 'queue', 'queue-review', 'bots', 'bot-config', 'tools-access', 'users', 'pages'])
+const STUDIO_LAYOUT = new Set<string>(['plugin', 'marketplace', 'queue', 'queue-review', 'bots', 'bot-config', 'tools-access', 'users'])
 const layoutOf = (name: (typeof screens)[number]): string => STUDIO_LAYOUT.has(name) ? 'studio' : name
 
 const leavingBotConfig = (retry: () => void): boolean => !$('bot-config').hidden && leaveGuard(retry)
@@ -84,6 +84,7 @@ function toggleFlow(open: boolean): void {
 
 const mobileAgents = matchMedia(PHONE_QUERY)
 function showAgents(): void {
+  (document.getElementById('pages-panel') as HTMLDialogElement | null)?.close()
   if (mobileAgents.matches) agents.showModal()
   else agents.show()
 }

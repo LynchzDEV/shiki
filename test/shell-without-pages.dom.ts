@@ -24,9 +24,8 @@ beforeAll(async () => { shell = await loadShell(ADMIN, answer) })
 describe.skipIf(FLAKY.has(PROBE))('a server that has no Pages routes', () => {
   test('it raises no error and builds no Pages UI', () => {
     expect(shell.errors).toEqual([])
-    expect(shell.doc.getElementById('pages')).toBeNull()
-    expect(shell.doc.getElementById('open-pages')).toBeNull()
-    expect(shell.doc.querySelector('[data-click="open-pages"]')).toBeNull()
+    expect(shell.doc.getElementById('pages-panel')).toBeNull()
+    expect(shell.doc.getElementById('chat-pages')).toBeNull()
   })
 
   test('it is not asked again on later screens', async () => {
@@ -35,7 +34,7 @@ describe.skipIf(FLAKY.has(PROBE))('a server that has no Pages routes', () => {
     expect(probes).toBe(1)
   })
 
-  test('asking for the Pages screen changes nothing, and other screens still switch', async () => {
+  test('asking for the old Pages screen changes nothing, and other screens still switch', async () => {
     window.dispatchEvent(new CustomEvent('quiet:show', { detail: 'pages' }))
     await shell.flush()
     expect(shell.doc.getElementById('welcome')!.hidden).toBe(false)
@@ -49,12 +48,13 @@ describe.skipIf(FLAKY.has(PROBE))('a server that has no Pages routes', () => {
 })
 
 describe.skipIf(!FLAKY.has(PROBE))('a server that was briefly down', () => {
-  test('there is no Pages link yet, then the next screen opens and tries again', async () => {
-    expect(shell.doc.getElementById('open-pages')).toBeNull()
+  test('there is no Pages button yet, then the next screen opens and tries again', async () => {
+    expect(shell.doc.getElementById('chat-pages')).toBeNull()
     window.dispatchEvent(new CustomEvent('quiet:screen', { detail: 'bots' }))
     await shell.flush()
     expect(probes).toBe(2)
-    expect(shell.doc.getElementById('open-pages')).not.toBeNull()
+    expect(shell.doc.getElementById('chat-pages')).not.toBeNull()
+    expect(shell.doc.getElementById('pages-panel')).not.toBeNull()
     expect(shell.errors).toEqual([])
   })
 })

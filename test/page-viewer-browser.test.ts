@@ -30,7 +30,7 @@ async function bundle(dir: string, name: string, source: string): Promise<string
   return built.outputs[0]!.text()
 }
 
-describe.skipIf(chromiumPath === undefined)('the full-screen viewer and the Pages screen in real Chromium', () => {
+describe.skipIf(chromiumPath === undefined)('the full-screen viewer and the Pages panel in real Chromium', () => {
   let dir = ''
   let browser: Browser
   let server: ReturnType<typeof Bun.serve>
@@ -51,18 +51,21 @@ opener.textContent = 'Open'
 opener.onclick = () => openPageViewer({ title: query.get('title') ?? 'Sales board', html: query.get('html') ?? '', strict: query.get('strict') === '1', needsRun: false, startOn: query.get('strict') === '1' ? 'code' : 'preview' }, opener)
 document.body.append(opener)
 `)
-    pagesBundle = await bundle(dir, 'pages', `import { initPagesScreen } from ${JSON.stringify(join(import.meta.dir, '../client/pages-screen'))}
+    pagesBundle = await bundle(dir, 'pages', `import { initPagesPanel } from ${JSON.stringify(join(import.meta.dir, '../client/pages-panel'))}
 const rows = ${JSON.stringify([SALES, DRAFT])}
 window.fetch = (async (input: string) => String(input).startsWith('/api/pages') ? Response.json({ pages: rows, total: rows.length, indexing: false }) : Response.json({})) as typeof fetch
-initPagesScreen()
+initPagesPanel()
 const waitFor = (): void => {
-  const section = document.getElementById('pages')
-  if (section === null) { setTimeout(waitFor, 20); return }
-  document.querySelector<HTMLElement>('.canvas')!.dataset.screen = 'studio'
-  for (const other of document.querySelectorAll<HTMLElement>('.stage > section')) other.hidden = other.id !== 'pages'
-  dispatchEvent(new CustomEvent('quiet:screen', { detail: 'pages' }))
+  const button = document.getElementById('chat-pages')
+  if (button === null) { setTimeout(waitFor, 20); return }
+  document.querySelector<HTMLElement>('.canvas')!.dataset.screen = 'conversation'
+  for (const other of document.querySelectorAll<HTMLElement>('.stage > section')) other.hidden = other.id !== 'conversation'
+  document.getElementById('chat-head')!.hidden = false
+  dispatchEvent(new CustomEvent('quiet:chat-scope', { detail: { chat: 'c1', bot: 'ana', group: null, live: false } }))
+  const click = (): void => { if (button.hidden) setTimeout(click, 20); else button.click() }
+  click()
 }
-waitFor()
+if (new URLSearchParams(location.search).has('open')) waitFor()
 `)
     server = Bun.serve({
       port: 0,
@@ -212,18 +215,20 @@ waitFor()
   }, 30_000)
 
   for (const size of [{ width: 390, height: 844 }, { width: 320, height: 640 }, { width: 1440, height: 900 }]) {
-    test(`the Pages screen at ${size.width}px keeps its search, count and tile`, async () => {
+    test(`the Pages panel at ${size.width}px keeps its button, search, count and tile`, async () => {
       for (const theme of THEMES) {
         const page = await browser.newPage({ viewport: size, isMobile: size.width < 900, hasTouch: size.width < 900 })
-        await page.goto(`${origin}/pages?theme=${theme}`)
-        await page.waitForSelector('#pages .pages-row')
+        await page.goto(`${origin}/pages?theme=${theme}&open=1`)
+        await page.waitForSelector('#pages-panel[open] .pages-row')
+        await page.waitForFunction(() => Math.round(document.getElementById('pages-panel')!.getBoundingClientRect().right) <= innerWidth)
         const seen = await page.evaluate(() => {
           const shown = (selector: string): boolean => document.querySelector(selector)!.getClientRects().length > 0
           const tile = document.querySelector('.pages-tile')!.getBoundingClientRect()
           const open = document.querySelector('.pages-open')!.getBoundingClientRect()
-          return { search: shown('#pages-search'), count: shown('.pages-count'), tile: shown('.pages-tile'), openRight: open.left >= tile.right, scrollWidth: document.documentElement.scrollWidth }
+          const panel = document.getElementById('pages-panel')!.getBoundingClientRect()
+          return { button: shown('#chat-pages'), search: shown('#pages-search'), count: shown('.pages-count'), tile: shown('.pages-tile'), openRight: open.left >= tile.right, panelRight: Math.round(panel.right), scrollWidth: document.documentElement.scrollWidth }
         })
-        expect(seen).toMatchObject({ search: true, count: true, tile: true, openRight: true })
+        expect(seen).toMatchObject({ button: true, search: true, count: true, tile: true, openRight: true, panelRight: size.width })
         expect(seen.scrollWidth).toBeLessThanOrEqual(size.width)
         await shot(page, `pages-${size.width}-${theme}`)
         await page.close()

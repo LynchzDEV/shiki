@@ -39,6 +39,7 @@ const toast = (detail: string): void => { dispatchEvent(new CustomEvent('quiet:t
 const NO_CHAT_HOME = 'Set your projects folder in Chat home first.'
 
 let root: string | null = null
+let scopeSignature = ''
 let rootBot: string | null | undefined
 let historyBot: string | undefined
 let rootOwner: string | null | undefined
@@ -244,6 +245,16 @@ function paintHead(): void {
   if (group !== null) paintGroupHead(group)
   else paintBotHead()
   announceChip()
+  announceScope(group)
+}
+
+function announceScope(group: GroupHead | null): void {
+  const bot = group === null ? shownBot() : null
+  const detail = group === null && bot === null ? null : { chat: root, bot: bot?.id ?? null, group: group?.id ?? null, live: shownTurns.some(turn => turn.running) }
+  const signature = JSON.stringify(detail)
+  if (signature === scopeSignature) return
+  scopeSignature = signature
+  dispatchEvent(new CustomEvent('quiet:chat-scope', { detail }))
 }
 
 function paintBotHead(): void {
