@@ -3,7 +3,7 @@ import { JSDOM } from 'jsdom'
 
 const { window } = new JSDOM('')
 Object.assign(globalThis, { window, document: window.document, requestAnimationFrame: (cb: FrameRequestCallback): number => { cb(0); return 0 } })
-const { collectRowStates, rowScrollOf, setRowScroll, trackRowScroll } = await import('../client/tool-row-scroll')
+const { collectRowStates, followList, listStateOf, rowScrollOf, setListState, setRowScroll, trackListScroll, trackRowScroll } = await import('../client/tool-row-scroll')
 afterAll(() => { window.close(); Reflect.deleteProperty(globalThis, 'window'); Reflect.deleteProperty(globalThis, 'document') })
 
 function toolReply(rowOpen: boolean, stepsOpen = true): { reply: HTMLElement; steps: HTMLDetailsElement; row: HTMLDetailsElement; out: HTMLElement } {
@@ -122,5 +122,77 @@ describe('pending restorations under repeated updates', () => {
     fresh.row.open = true
     fresh.row.dispatchEvent(new window.Event('toggle'))
     expect(fresh.out.scrollTop).toBe(70)
+  })
+})
+
+describe('a running reply\'s tool list follows the newest call', () => {
+  const ROW = 41
+  function toolList(rows: number): { reply: HTMLElement; list: HTMLElement; grow: (more: number) => void } {
+    const reply = document.createElement('div')
+    const list = document.createElement('div')
+    list.className = 'tool-card'
+    let count = rows
+    let top = 0
+    Object.defineProperty(list, 'clientHeight', { get: () => 3 * ROW })
+    Object.defineProperty(list, 'scrollHeight', { get: () => Math.max(3 * ROW, count * ROW) })
+    Object.defineProperty(list, 'scrollTop', { get: () => top, set: (value: number) => { top = Math.max(0, Math.min(value, Math.max(0, count * ROW - 3 * ROW))) } })
+    reply.append(list)
+    trackListScroll(list)
+    return { reply, list, grow: (more) => { count += more } }
+  }
+  const readerScrolls = (list: HTMLElement, top: number): void => { list.scrollTop = top; list.dispatchEvent(new window.Event('scroll')) }
+
+  test('a new call while the list sits at its end scrolls the newest call into view', () => {
+    const { list, grow } = toolList(3)
+    grow(7)
+    followList(list)
+    expect(list.scrollTop).toBe(7 * ROW)
+  })
+
+  test('a reader who scrolled up inside the list stays put while calls arrive', () => {
+    const { list, grow } = toolList(10)
+    followList(list)
+    readerScrolls(list, ROW)
+    grow(1)
+    followList(list)
+    expect(list.scrollTop).toBe(ROW)
+  })
+
+  test('a reader who scrolls back to the end is followed again', () => {
+    const { list, grow } = toolList(10)
+    readerScrolls(list, ROW)
+    readerScrolls(list, 7 * ROW)
+    grow(1)
+    followList(list)
+    expect(list.scrollTop).toBe(8 * ROW)
+  })
+
+  test('a row the reader opened holds the list in place while calls arrive', () => {
+    const { list, grow } = toolList(10)
+    followList(list)
+    readerScrolls(list, 7 * ROW)
+    const row = document.createElement('details')
+    row.className = 'tool-row'
+    row.open = true
+    list.append(row)
+    grow(1)
+    followList(list)
+    expect(list.scrollTop).toBe(7 * ROW)
+    row.open = false
+    followList(list)
+    expect(list.scrollTop).toBe(8 * ROW)
+  })
+
+  test('a rebuilt reply keeps the reader\'s place, or follows when they were at the end', () => {
+    const old = toolList(10)
+    readerScrolls(old.list, 2 * ROW)
+    const fresh = toolList(11)
+    setListState(fresh.reply, listStateOf(old.reply))
+    expect(fresh.list.scrollTop).toBe(2 * ROW)
+    const following = toolList(10)
+    followList(following.list)
+    const next = toolList(11)
+    setListState(next.reply, listStateOf(following.reply))
+    expect(next.list.scrollTop).toBe(8 * ROW)
   })
 })

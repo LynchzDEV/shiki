@@ -64,3 +64,37 @@ export function collectRowStates(reply: HTMLElement): Map<string, RowState> {
   }
   return states
 }
+
+export type ListState = { scrollTop: number; reader: boolean }
+
+const wiredLists = new WeakSet<HTMLElement>()
+const listAtEnd = (list: HTMLElement): boolean => list.scrollHeight - list.scrollTop - list.clientHeight < 2
+
+export function trackListScroll(list: HTMLElement): void {
+  if (wiredLists.has(list)) return
+  wiredLists.add(list)
+  list.addEventListener('scroll', () => { list.toggleAttribute('data-reader', !listAtEnd(list)) }, { passive: true })
+  list.addEventListener('toggle', (event) => {
+    const row = event.target
+    if (!(row instanceof HTMLDetailsElement) || !row.open || row.parentElement !== list) return
+    list.scrollTop += row.getBoundingClientRect().top - list.getBoundingClientRect().top - list.clientTop
+  }, true)
+}
+
+export function followList(list: HTMLElement): void {
+  if (list.hasAttribute('data-reader') || list.querySelector(':scope > .tool-row[open]') !== null) return
+  list.scrollTop = list.scrollHeight
+}
+
+export function listStateOf(reply: HTMLElement): ListState | null {
+  const list = reply.querySelector<HTMLElement>('.tool-card')
+  return list === null ? null : { scrollTop: list.scrollTop, reader: list.hasAttribute('data-reader') }
+}
+
+export function setListState(reply: HTMLElement, state: ListState | null): void {
+  const list = reply.querySelector<HTMLElement>('.tool-card')
+  if (list === null || state === null) return
+  list.toggleAttribute('data-reader', state.reader)
+  if (state.reader) list.scrollTop = state.scrollTop
+  else followList(list)
+}

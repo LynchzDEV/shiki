@@ -318,24 +318,26 @@ describe('folding a finished turn\'s tool cards', () => {
 
   test('up to three tool calls stay inline; more fold into one summary', () => {
     const three = turnOf(...many.slice(0, TOOLS_SHOWN_INLINE))
-    expect(toolFold(three)).toEqual({ folded: [], inline: three.cards })
+    expect(toolFold(three)).toEqual({ folded: [], inline: three.cards, blocked: [] })
     const four = turnOf(...many)
-    expect(toolFold(four)).toEqual({ folded: four.cards, inline: [] })
+    expect(toolFold(four)).toEqual({ folded: four.cards, inline: [], blocked: [] })
     expect(foldLine(four, toolFold(four).folded.length, 20_000)).toBe('Worked 18s · used 4 tools')
   })
 
-  test('blocked calls never fold and do not count toward the threshold', () => {
+  test('blocked calls never fold, never join the tool list and do not count toward the threshold', () => {
     const blocked = tool('Bash', 'Blocked: no')
     const four = turnOf(...many, blocked)
     expect(toolFold(four).folded.map(card => card.blocked)).toEqual([null, null, null, null])
-    expect(toolFold(four).inline.map(card => card.blocked?.reason)).toEqual(['no'])
+    expect(toolFold(four).inline).toEqual([])
+    expect(toolFold(four).blocked.map(card => card.blocked?.reason)).toEqual(['no'])
     const three = turnOf(...many.slice(0, TOOLS_SHOWN_INLINE), blocked)
-    expect(toolFold(three)).toEqual({ folded: [], inline: three.cards })
+    expect(toolFold(three)).toEqual({ folded: [], inline: three.cards.slice(0, TOOLS_SHOWN_INLINE), blocked: three.cards.slice(TOOLS_SHOWN_INLINE) })
   })
 
-  test('a running turn keeps every card inline', () => {
-    const running = { ...turnOf(...many), running: true }
-    expect(toolFold(running)).toEqual({ folded: [], inline: running.cards })
+  test('a running turn keeps its calls in one list and its blocked calls apart', () => {
+    const blocked = tool('Bash', 'Blocked: no')
+    const running = { ...turnOf(...many, blocked), running: true }
+    expect(toolFold(running)).toEqual({ folded: [], inline: running.cards.slice(0, many.length), blocked: running.cards.slice(many.length) })
   })
 })
 

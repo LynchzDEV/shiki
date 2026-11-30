@@ -6,7 +6,7 @@ import { POWER, botCardParts, readFeed, type BotAsk, type BotLook, type BotsFeed
 import { createOutcomeStrip } from './outcome-strip'
 import { BOT_GONE, SHIKIDAN_BOT_ID, chatBot, foldLine, toolFold, turnStatus, type ChatBot, chatModeChoice, chatSignal, costText, filterSlashCommands, groupMentions, headStatus, historyAction, historyDay, historyLabel, historyOpen, botMentions, mentionMarks, mentionToken, parseAgentReport, runningLabel, WAITING_FOR_OK, slashQuery, teamRows, titleFrom, turnTime, turnsFrom, type AgentJob, type ChatCommand, type HistoryItem, type PermissionView, type TeamRow, type ThreadMessage, type Turn, type TurnJob } from './chat-view'
 import { ansiHtml, capOutput, type ToolCard, type ToolCardKind } from './tool-cards'
-import { collectRowStates, rowScrollOf, setRowScroll, trackRowScroll, type RowState } from './tool-row-scroll'
+import { collectRowStates, followList, listStateOf, rowScrollOf, setListState, setRowScroll, trackListScroll, trackRowScroll, type ListState, type RowState } from './tool-row-scroll'
 import { createLiveFeed, steadyLiveText, type LiveFeed } from './live-text'
 import { isBadApple, playBadApple } from './badapple'
 import { askCardBot, askGroups, runningAsk, type AskTurnView } from './ask-groups'
@@ -1076,7 +1076,7 @@ function foldCard(): HTMLDetailsElement {
 function paintTools(body: Element, turn: Turn): void {
   const list = body.querySelector<HTMLElement>('.tool-card')
   if (list === null) return
-  const { folded, inline } = toolFold(turn)
+  const { folded, inline, blocked } = toolFold(turn)
   let fold = body.querySelector<HTMLDetailsElement>('.tool-fold')
   if (folded.length === 0) fold?.remove()
   else {
@@ -1085,6 +1085,9 @@ function paintTools(body: Element, turn: Turn): void {
     paintToolList(fold.querySelector<HTMLElement>('.tool-fold-list')!, folded, turn)
   }
   paintToolList(list, inline, turn)
+  const apart = body.querySelector<HTMLElement>('.tool-blocked')
+  if (apart !== null) paintToolList(apart, blocked, turn)
+  if (turn.running) followList(list)
 }
 
 function turnErrorNode(turn: Turn): HTMLElement {
@@ -1220,7 +1223,9 @@ function assistantRow(turn: Turn, rows: TeamRow[], project: string | null): HTML
     body.append(tick)
   }
   const card = document.createElement('div'); card.className = 'tool-card'
-  body.append(card)
+  trackListScroll(card)
+  const apart = document.createElement('div'); apart.className = 'tool-blocked'
+  body.append(card, apart)
   paintTools(body, turn)
   const md = document.createElement('div'); md.className = 'md'; md.append(renderMarkdown(turn.text, turn.running ? {} : { htmlPreview: turn.web ? 'auto' : 'click', strict: turn.strict === true, chatTitle: () => chatTitle })); body.append(md)
   for (const group of turnAsks(turn)) body.append(askCard(group, askCardBot(feed, group.bot), askActions))
@@ -1246,7 +1251,7 @@ function paint(turns: Turn[], project: string | null): void {
   const existing = new Map([...messages.querySelectorAll<HTMLElement>('[data-turn]')].map(node => [`${node.dataset.turn}:${node.dataset.part}`, node]))
   const firstPaint = messages.childElementCount === 0
   const ordered: HTMLElement[] = []
-  const rebuilt: { reply: HTMLElement; rowStates: Map<string, RowState> }[] = []
+  const rebuilt: { reply: HTMLElement; rowStates: Map<string, RowState>; listState: ListState | null }[] = []
   let grew = false
   shownTurns = turns
   shownProject = project
@@ -1273,6 +1278,7 @@ function paint(turns: Turn[], project: string | null): void {
     if (!reply || reply.dataset.sig !== sig) {
       const foldOpen = reply?.querySelector<HTMLDetailsElement>('.tool-fold')?.open === true
       const rowStates = reply ? collectRowStates(reply) : new Map<string, RowState>()
+      const listState = reply ? listStateOf(reply) : null
       reply = assistantRow(turn, rows, project)
       Object.assign(reply.dataset, { turn: turn.id, part: 'reply', sig, text: String(turn.text.length) })
       const shown = liveShown.get(turn.id)
@@ -1286,7 +1292,7 @@ function paint(turns: Turn[], project: string | null): void {
         const state = rowStates.get(row.dataset.key ?? '')
         if (state) row.open = state.open
       }
-      rebuilt.push({ reply, rowStates })
+      rebuilt.push({ reply, rowStates, listState })
     } else if (patchReply(reply, turn)) grew = true
     ordered.push(reply)
   }
@@ -1298,7 +1304,8 @@ function paint(turns: Turn[], project: string | null): void {
   if (detail !== null && !detail.link.isConnected) closeDetail(false)
   if (rebuilt.length > 0) {
     requestAnimationFrame(() => {
-      for (const { reply, rowStates } of rebuilt) {
+      for (const { reply, rowStates, listState } of rebuilt) {
+        setListState(reply, listState)
         for (const row of reply.querySelectorAll<HTMLDetailsElement>('.tool-row')) {
           const state = rowStates.get(row.dataset.key ?? '')
           if (state) setRowScroll(row, state.scrollTop)

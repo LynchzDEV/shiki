@@ -206,10 +206,11 @@ export function headStatus(turns: readonly Turn[], now: number, asking?: string,
 
 export const TOOLS_SHOWN_INLINE = 3
 
-export function toolFold(turn: Turn): { folded: ToolCard[]; inline: ToolCard[] } {
+export function toolFold(turn: Turn): { folded: ToolCard[]; inline: ToolCard[]; blocked: ToolCard[] } {
   const ran = turn.cards.filter(card => card.blocked === null)
-  if (turn.running || ran.length <= TOOLS_SHOWN_INLINE) return { folded: [], inline: turn.cards }
-  return { folded: ran, inline: turn.cards.filter(card => card.blocked !== null) }
+  const blocked = turn.cards.filter(card => card.blocked !== null)
+  if (turn.running || ran.length <= TOOLS_SHOWN_INLINE) return { folded: [], inline: ran, blocked }
+  return { folded: ran, inline: [], blocked }
 }
 
 export function foldLine(turn: Turn, tools: number, now: number): string {
