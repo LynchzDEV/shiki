@@ -3,11 +3,12 @@ import { FitAddon } from '@xterm/addon-fit'
 import { SearchAddon } from '@xterm/addon-search'
 import { WebLinksAddon } from '@xterm/addon-web-links'
 import { ClipboardAddon } from '@xterm/addon-clipboard'
-import { errorText, getJson, pathsFromUriList, postJson, providerName, readArray, readRecord, store, stored, terminalEngineName } from './shared'
+import { PHONE_QUERY, errorText, getJson, pathsFromUriList, postJson, providerName, readArray, readRecord, store, stored, terminalEngineName } from './shared'
 import { RECENT_CWD_KEY, launchChoice, readRecentDirectories, restoreRequested } from './shell-launch'
 import { launchWorkflowOptions, launchWorkflowRequest } from './workflow-options'
-import { writeOnlyClipboard, dragKind, dropCopy, findCount, findKeys, restoreTarget, nextActive, sessionSlot, sessionState, splitPlan, statusPill, terminalKeys, type Session, type TerminalKey, type SessionState } from './terminal-state'
+import { writeOnlyClipboard, dragKind, dropCopy, findCount, findKeys, restoreTarget, nextActive, sessionSlot, sessionState, statusPill, terminalKeys, type Session, type TerminalKey, type SessionState } from './terminal-state'
 import { createPanes, type PaneHeader } from './terminal-panes'
+import { SPLIT_FULL, SPLIT_KEY, chatDropPlan, chatOfPane, chatPaneCount, chatPaneId, lostPanes, paneChips, readSplit, type ChatPaneHead, type PaneDrag } from './chat-split'
 import { createOutcomeStrip } from './outcome-strip'
 import type { ResumeRequest } from './chat-view'
 import { morph, reveal, rollText } from './morph'
@@ -32,7 +33,11 @@ const submit = $('live-submit') as HTMLButtonElement
 const stage = $('live-stage')
 const park = $('term-park')
 const dropStage = $('drop-stage')
-const panes = createPanes(stage)
+const chatDrop = $('chat-drop')
+const chips = $('split-chips')
+const phone = matchMedia(PHONE_QUERY)
+const chatHosts = new Map<string, HTMLElement>()
+const panes = createPanes(stage, id => chatOfPane(id) === null ? views.get(id)?.host : chatHost(id))
 const views = new Map<string, TerminalView>()
 document.addEventListener('mc:theme', () => { for (const view of views.values()) view.terminal.options.theme = terminalTheme() })
 let sessions: Session[] = []
@@ -186,13 +191,18 @@ function visible(on: boolean): void {
   else $('live').hidden = true
   const active = on && activeId ? views.get(activeId)?.session ?? null : null
   if (changed) dispatchEvent(new CustomEvent('quiet:activity-scope', { detail: active }))
-  const url = new URL(location.href)
-  url.hash = on ? 'terminal' : ''
-  if (!on) url.searchParams.delete('terminal')
-  if (on && activeId) url.searchParams.set('terminal', activeId)
-  history.replaceState(null, '', url)
+  history.replaceState(null, '', liveUrl(on))
   if (on) requestAnimationFrame(() => { activeId && views.get(activeId)?.resize(); if (!(document.activeElement instanceof HTMLInputElement)) activeId && views.get(activeId)?.terminal.focus() })
   else { const newChat = $('new-chat'); (newChat.offsetParent !== null ? newChat : $('message')).focus() }
+}
+
+function liveUrl(on: boolean): URL {
+  const url = new URL(location.href)
+  const split = on && hasChats()
+  url.hash = split ? 'split' : on ? 'terminal' : ''
+  for (const name of split ? ['terminal', 'chat', 'group'] : on ? [] : ['terminal']) url.searchParams.delete(name)
+  if (on && !split && activeId) url.searchParams.set('terminal', activeId)
+  return url
 }
 
 function ensureView(session: Session): TerminalView {
@@ -223,7 +233,7 @@ function setActiveState(id: string): void {
   store(savedKey, id)
   if (!findBar.hidden) { view.bar.append(findBar); findStep('next') }
   if (canvas.dataset.live === 'true') {
-    const url = new URL(location.href); url.searchParams.set('terminal', id); url.hash = 'terminal'; history.replaceState(null, '', url)
+    history.replaceState(null, '', liveUrl(true))
     dispatchEvent(new CustomEvent('quiet:activity-scope', { detail: view.session }))
   }
   $('live').setAttribute('aria-label', `Live ${engineName(view.session.engine)} terminal`)
@@ -240,45 +250,188 @@ export function activate(id: string): void {
   view.outcomes.refresh()
 }
 
-panes.onActive(id => { if (id !== activeId) setActiveState(id) })
+const hasChats = (): boolean => chatPaneCount(panes.shown()) > 0
+let shownChat: ChatPaneHead | null = null
+let restoring = false
+addEventListener('quiet:chat-head', (event) => { shownChat = (event as CustomEvent<ChatPaneHead | null>).detail })
+
+function chatHost(id: string): HTMLElement {
+  const made = chatHosts.get(id)
+  if (made) return made
+  const host = Object.assign(document.createElement('div'), { className: 'chat-pane' })
+  host.dataset.id = id
+  const frame = Object.assign(document.createElement('iframe'), { src: `/?chat=${encodeURIComponent(chatOfPane(id) ?? '')}&pane=1`, title: 'Chat' })
+  frame.addEventListener('load', () => { for (const type of ['pointerdown', 'focusin']) frame.contentWindow?.addEventListener(type, () => panes.focus(id), true) })
+  host.append(frame)
+  chatHosts.set(id, host)
+  return host
+}
+
+addEventListener('message', (event) => {
+  const data = event.data as { type?: unknown; head?: ChatPaneHead } | null
+  if (event.origin !== location.origin || data?.type !== 'skd:pane-head' || typeof data.head?.title !== 'string') return
+  const id = [...chatHosts].find(([, host]) => host.querySelector('iframe')?.contentWindow === event.source)?.[0]
+  if (id === undefined) return
+  const { chat: _chat, ...header } = data.head
+  panes.retitle(id, header)
+  paintChips()
+  saveSplit()
+})
+
+const headerOf = (id: string, given?: PaneHeader): PaneHeader => given ?? panes.header(id) ?? (views.get(id) ? paneHeader(views.get(id)!.session) : { title: 'Chat', caption: '' })
+
+function paintActive(): void {
+  const active = panes.active()
+  for (const [id, host] of chatHosts) host.dataset.active = String(id === active)
+  $('live').dataset.active = active !== null && chatOfPane(active) !== null ? 'chat' : 'terminal'
+  paintChips()
+}
+
+function paintChips(): void {
+  const shown = panes.shown()
+  const list = phone.matches ? paneChips(shown, Object.fromEntries(shown.flatMap(id => { const header = panes.header(id); return header ? [[id, header]] : [] })), panes.active()) : []
+  chips.hidden = list.length === 0
+  chips.replaceChildren(...list.map(chip => {
+    const button = Object.assign(document.createElement('button'), { type: 'button' })
+    button.setAttribute('aria-pressed', String(chip.active))
+    const face = chip.header.face ? document.createElement('shiki-spirit') : Object.assign(document.createElement('img'), { src: chip.header.logo ?? '', alt: '' })
+    if (chip.header.face) for (const [name, value] of Object.entries({ kind: chip.header.face.kind, palette: chip.header.face.palette, size: '18', calm: '1' })) face.setAttribute(name, value)
+    button.append(face, chip.header.title)
+    button.onclick = () => panes.focus(chip.id)
+    return button
+  }))
+  panes.maximize(list.length > 0 ? panes.active() : null)
+}
+phone.addEventListener('change', paintChips)
+
+function saveSplit(): void {
+  if (restoring || isPane()) return
+  store(SPLIT_KEY, hasChats() && panes.shown().length > 1 ? JSON.stringify(panes.save()) : null)
+}
+panes.onLayout(saveSplit)
+
+function afterClose(): void {
+  const shown = panes.shown()
+  const single = shown.length === 1 ? chatOfPane(shown[0]!) : null
+  if (single === null) { saveSplit(); paintActive(); if (canvas.dataset.live === 'true') history.replaceState(null, '', liveUrl(true)); return }
+  panes.clear()
+  store(SPLIT_KEY, null)
+  visible(false)
+  dispatchEvent(new CustomEvent('quiet:open-chat', { detail: single }))
+}
+
+function focusPane(id: string): void {
+  panes.focus(id)
+  if (views.has(id)) setActiveState(id)
+  if (canvas.dataset.live !== 'true') visible(true)
+}
+
+panes.onActive(id => { if (id !== activeId && views.has(id)) setActiveState(id); paintActive() })
 panes.onHide(id => {
+  const host = chatHosts.get(id)
+  if (host) { host.remove(); chatHosts.delete(id) }
   const view = views.get(id)
   if (view) park.append(view.host)
-  if (id === activeId) { const next = panes.active() ?? panes.shown()[0] ?? null; if (next) setActiveState(next) }
+  if (id === activeId) { const next = [panes.active(), ...panes.shown()].find(candidate => candidate !== null && views.has(candidate)); if (next) setActiveState(next) }
+  queueMicrotask(afterClose)
 })
 
 type Zone = 'right' | 'bottom' | null
-export type TerminalDrag = { id: string; x: number; y: number; drop: boolean }
 
-function paintZones(zone: Zone, show: boolean): void {
-  dropStage.dataset.dragging = String(show)
-  for (const name of ['right', 'bottom'] as const) $(`drop-${name}`).dataset.hot = String(show && zone === name)
+function paintZones(target: HTMLElement, zone: Zone, show: boolean): void {
+  target.dataset.dragging = String(show)
+  for (const name of ['right', 'bottom'] as const) (target.querySelector(`.drop-zone.${name}`) as HTMLElement).dataset.hot = String(show && zone === name)
 }
+
+const zoneIn = (box: DOMRect, x: number, y: number): Zone => x > box.left + box.width * 0.52 ? 'right' : y > box.top + box.height * 0.6 ? 'bottom' : null
 
 function stageZone(x: number, y: number): Zone | undefined {
-  if (!dropStage.contains(document.elementFromPoint(x, y))) return undefined
-  const box = dropStage.getBoundingClientRect()
-  return x > box.left + box.width * 0.52 ? 'right' : y > box.top + box.height * 0.6 ? 'bottom' : null
+  if (phone.matches || !dropStage.contains(document.elementFromPoint(x, y))) return undefined
+  return zoneIn(dropStage.getBoundingClientRect(), x, y)
 }
 
-function previewTerminalDrop(x: number, y: number): boolean {
-  const zone = stageZone(x, y)
-  paintZones(zone ?? null, zone !== undefined)
-  return zone !== undefined
+function chatZone(x: number, y: number): Zone | undefined {
+  if (phone.matches || canvas.dataset.live === 'true' || canvas.dataset.screen !== 'conversation' || shownChat === null) return undefined
+  const box = chatDrop.getBoundingClientRect()
+  if (x < box.left || x > box.right || y < box.top || y > box.bottom || !chatDrop.parentElement!.contains(document.elementFromPoint(x, y))) return undefined
+  return zoneIn(box, x, y)
 }
 
-function dropTerminal(id: string, x: number, y: number): boolean {
-  const zone = stageZone(x, y)
-  paintZones(null, false)
-  if (zone === undefined) return false
-  const view = views.get(id)
-  if (!view) return true
-  const plan = splitPlan(id, panes.shown(), zone)
-  if (!plan) { if (panes.shown().includes(id)) activate(id); return true }
-  panes.split(id, view.host, paneHeader(view.session), plan.direction)
-  setActiveState(id)
+function previewPaneDrop(x: number, y: number): boolean {
+  document.body.dataset.paneDrag = ''
+  const live = stageZone(x, y)
+  const chat = live === undefined ? chatZone(x, y) : undefined
+  paintZones(dropStage, live ?? null, live !== undefined)
+  paintZones(chatDrop, chat ?? null, chat !== undefined)
+  return live !== undefined || chat !== undefined
+}
+
+function dropPane(drag: PaneDrag): boolean {
+  delete document.body.dataset.paneDrag
+  const live = stageZone(drag.x, drag.y)
+  const chat = live === undefined ? chatZone(drag.x, drag.y) : undefined
+  paintZones(dropStage, null, false)
+  paintZones(chatDrop, null, false)
+  if (live !== undefined) return intoSplit(drag, live)
+  if (chat !== undefined) return splitFromChat(drag, chat)
+  return false
+}
+
+function intoSplit(drag: PaneDrag, zone: Zone): true {
+  const plan = chatDropPlan(drag.id, panes.shown(), zone)
+  if (plan === 'full') { toast(SPLIT_FULL, 4000); return true }
+  if (!plan) { if (panes.shown().includes(drag.id)) focusPane(drag.id); return true }
+  const host = chatOfPane(drag.id) === null ? views.get(drag.id)?.host : chatHost(drag.id)
+  if (!host) return true
+  panes.split(drag.id, host, headerOf(drag.id, drag.header), plan.direction)
+  if (views.has(drag.id)) setActiveState(drag.id)
+  visible(true)
+  saveSplit()
   return true
 }
+
+function splitFromChat(drag: PaneDrag, zone: Zone): true {
+  if (shownChat === null) return true
+  const { chat, ...header } = shownChat
+  const first = chatPaneId(chat)
+  if (drag.id === first) return true
+  if (chatOfPane(drag.id) === null && !views.has(drag.id)) return true
+  panes.clear()
+  panes.show(first, chatHost(first), header)
+  dispatchEvent(new Event('quiet:new-chat'))
+  return intoSplit(drag, zone)
+}
+
+async function restoreSplit(): Promise<void> {
+  if (isPane() || location.hash !== '#split') return
+  const saved = readSplit(stored(SPLIT_KEY))
+  const ids = saved === null ? [] : Object.keys(saved.panels)
+  const feed = ids.length === 0 ? null : await getJson('/api/history')
+  const chats = feed?.ok === true ? readArray(feed.data.items).flatMap(item => item.kind === 'chat' && typeof item.id === 'string' ? [item.id] : []) : null
+  const lost = lostPanes(ids, [...views.keys()], chats)
+  const kept = ids.filter(id => !lost.includes(id))
+  if (saved === null || kept.length < 2) {
+    store(SPLIT_KEY, null)
+    const single = kept.length === 1 ? chatOfPane(kept[0]!) : null
+    if (single !== null) dispatchEvent(new CustomEvent('quiet:open-chat', { detail: single }))
+    else if (kept.length === 1) activate(kept[0]!)
+    else history.replaceState(null, '', liveUrl(false))
+    return
+  }
+  restoring = true
+  try { panes.load(saved as unknown as Parameters<typeof panes.load>[0]); for (const id of lost) panes.hide(id) } finally { restoring = false }
+  activeId = [panes.active(), ...panes.shown()].find(id => id !== null && views.has(id)) ?? activeId
+  visible(true)
+  paintActive()
+  saveSplit()
+}
+
+addEventListener('quiet:open-chat', (event) => {
+  const id = chatPaneId(String((event as CustomEvent<string>).detail))
+  if (panes.shown().length < 2 || !panes.shown().includes(id)) return
+  event.stopImmediatePropagation()
+  focusPane(id)
+}, true)
 const MATCH_DECORATIONS = { matchBackground: '#8062bd33', activeMatchBackground: '#8062bd88', matchOverviewRuler: '#8062bd88', activeMatchColorOverviewRuler: '#8062bd' }
 function findStep(direction: 'next' | 'prev'): void {
   const view = activeId ? views.get(activeId) : null
@@ -384,9 +537,9 @@ dropStage.addEventListener('drop', (event) => {
   const view = dropTarget(event)
   if (view) void dropFiles(event.dataTransfer, view)
 })
-addEventListener('quiet:terminal-drag', (event) => {
-  const { id, x, y, drop } = (event as CustomEvent<TerminalDrag>).detail
-  if (drop ? dropTerminal(id, x, y) : previewTerminalDrop(x, y)) event.preventDefault()
+addEventListener('quiet:pane-drag', (event) => {
+  const drag = (event as CustomEvent<PaneDrag>).detail
+  if (drag.drop ? dropPane(drag) : previewPaneDrop(drag.x, drag.y)) event.preventDefault()
 })
 
 async function endSession(id: string): Promise<void> {
@@ -566,4 +719,4 @@ async function reconnect(id: string): Promise<void> {
 }
 setInterval(() => { if (!document.hidden) void refreshSessions() }, POLL_MS)
 if (restoreRequested(location)) void openTerminal(true)
-else void refreshSessions()
+else void refreshSessions().then(restoreSplit)

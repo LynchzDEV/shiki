@@ -1,7 +1,10 @@
-import type { DockviewApi, GroupPanelPartInitParameters, IContentRenderer, ITabRenderer, TabPartInitParameters } from 'dockview-core'
+import type { DockviewApi, GroupPanelPartInitParameters, IContentRenderer, ITabRenderer, SerializedDockview, TabPartInitParameters } from 'dockview-core'
 import { createDockview, themeLight } from 'dockview-core/dist/dockview-core.js'
 import { MORPH_MS, settleIn } from './morph'
 import { dividerPair } from './terminal-state'
+import { chatOfPane, type PaneHeader } from './chat-split'
+
+export type { PaneHeader } from './chat-split'
 
 function withPaneMotion(root: Element | null, change: () => void): void {
   root?.classList.add('panes-morph')
@@ -9,31 +12,39 @@ function withPaneMotion(root: Element | null, change: () => void): void {
   setTimeout(() => root?.classList.remove('panes-morph'), MORPH_MS + 80)
 }
 
-export type PaneHeader = { logo: string; title: string; caption: string }
 export type PaneDirection = 'right' | 'below'
 export type Panes = {
   show(id: string, host: HTMLElement, header: PaneHeader): void
   split(id: string, host: HTMLElement, header: PaneHeader, direction: PaneDirection): void
   hide(id: string): void
+  clear(): void
+  focus(id: string): void
   retitle(id: string, header: PaneHeader): void
+  header(id: string): PaneHeader | null
   shown(): string[]
   active(): string | null
+  maximize(id: string | null): void
+  save(): SerializedDockview
+  load(layout: SerializedDockview): void
   onHide(callback: (id: string) => void): void
   onActive(callback: (id: string) => void): void
+  onLayout(callback: () => void): void
 }
-type PaneParams = { host: HTMLElement; header: PaneHeader }
+type PaneParams = { header: PaneHeader }
 
 class Content implements IContentRenderer {
   readonly element = document.createElement('div')
-  constructor() { this.element.className = 'pane-content' }
-  init(parameters: GroupPanelPartInitParameters): void {
-    this.element.append((parameters.params as PaneParams).host)
+  constructor(private readonly host: () => HTMLElement | undefined) { this.element.className = 'pane-content' }
+  init(_parameters: GroupPanelPartInitParameters): void {
+    const host = this.host()
+    if (host) this.element.append(host)
   }
 }
 
 class Tab implements ITabRenderer {
   readonly element = document.createElement('div')
   private readonly logo = document.createElement('img')
+  private face: HTMLElement | null = null
   private readonly title = document.createElement('span')
   private readonly caption = document.createElement('small')
   constructor() {
@@ -54,26 +65,35 @@ class Tab implements ITabRenderer {
     this.element.append(close)
   }
   paint(header: PaneHeader): void {
-    this.logo.src = header.logo
+    this.face?.remove()
+    this.face = null
+    this.logo.hidden = header.face !== undefined
+    if (header.face) {
+      const face = document.createElement('shiki-spirit')
+      for (const [name, value] of Object.entries({ kind: header.face.kind, palette: header.face.palette, size: '18', calm: '1', 'aria-hidden': 'true' })) face.setAttribute(name, value)
+      this.face = face
+      this.logo.before(face)
+    } else this.logo.src = header.logo ?? ''
     this.title.textContent = header.title
     this.caption.textContent = header.caption
   }
 }
 
-export function createPanes(root: HTMLElement): Panes {
+export function createPanes(root: HTMLElement, hostFor: (id: string) => HTMLElement | undefined = () => undefined): Panes {
   const tabs = new Map<string, Tab>()
+  const hosts = new Map<string, HTMLElement>()
   const api: DockviewApi = createDockview(root, {
     className: 'skd-panes',
     theme: { ...themeLight, gap: 14 },
     disableDnd: true,
     hideBorders: true,
     singleTabMode: 'fullwidth',
-    createComponent: () => new Content(),
+    createComponent: (options) => new Content(() => hosts.get(options.id) ?? hostFor(options.id)),
     createTabComponent: (options) => { const tab = new Tab(); tabs.set(options.id, tab); return tab },
   })
   const paintSingle = (): void => { root.dataset.single = String(api.panels.length <= 1) }
   api.onDidAddPanel(paintSingle)
-  api.onDidRemovePanel(paintSingle)
+  api.onDidRemovePanel(panel => { hosts.delete(panel.id); paintSingle() })
   paintSingle()
   const layout = (): void => { if (root.clientWidth > 0 && root.clientHeight > 0) api.layout(root.clientWidth, root.clientHeight) }
   new ResizeObserver(layout).observe(root)
@@ -91,9 +111,11 @@ export function createPanes(root: HTMLElement): Panes {
     resize(half + half - target[pair.axis])
   })
   layout()
-  const params = (host: HTMLElement, header: PaneHeader): PaneParams => ({ host, header })
   const add = (id: string, host: HTMLElement, header: PaneHeader, position?: { referencePanel: string; direction: PaneDirection | 'within' }) => {
-    const panel = api.addPanel<PaneParams>({ id, component: 'terminal', tabComponent: 'terminal', title: header.title, params: params(host, header), ...(position ? { position } : {}) })
+    hosts.set(id, host)
+    // a chat pane is an iframe: moving it in the DOM would reload it, so it stays in dockview's overlay
+    const renderer = chatOfPane(id) === null ? {} : { renderer: 'always' as const }
+    const panel = api.addPanel<PaneParams>({ id, component: 'terminal', tabComponent: 'terminal', title: header.title, params: { header }, ...renderer, ...(position ? { position } : {}) })
     panel.api.setActive()
   }
   return {
@@ -113,10 +135,27 @@ export function createPanes(root: HTMLElement): Panes {
       settleIn(host)
     },
     hide(id) { if (api.panels.length > 1) withPaneMotion(root, () => api.getPanel(id)?.api.close()) },
-    retitle(id, header) { api.getPanel(id)?.api.setTitle(header.title); tabs.get(id)?.paint(header) },
+    clear() { api.clear() },
+    focus(id) { api.getPanel(id)?.api.setActive() },
+    retitle(id, header) {
+      const panel = api.getPanel(id)
+      if (!panel) return
+      panel.api.setTitle(header.title)
+      panel.api.updateParameters({ header })
+      tabs.get(id)?.paint(header)
+    },
+    header: (id) => (api.getPanel(id)?.params as PaneParams | undefined)?.header ?? null,
     shown: () => api.panels.map(panel => panel.id),
     active: () => api.activePanel?.id ?? null,
+    maximize(id) {
+      const panel = id === null ? undefined : api.getPanel(id)
+      if (panel) api.maximizeGroup(panel)
+      else if (api.hasMaximizedGroup()) api.exitMaximizedGroup()
+    },
+    save: () => api.toJSON(),
+    load(saved) { api.fromJSON(saved) },
     onHide(callback) { api.onDidRemovePanel(panel => { tabs.delete(panel.id); callback(panel.id) }) },
     onActive(callback) { api.onDidActivePanelChange(event => { if (event.panel) callback(event.panel.id) }) },
+    onLayout(callback) { api.onDidLayoutChange(callback) },
   }
 }

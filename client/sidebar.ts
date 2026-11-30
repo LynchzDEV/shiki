@@ -6,12 +6,14 @@ import { historyDay, historyOpen, type HistoryItem } from './chat-view'
 import { renameValue, sessionSlot, type Session } from './terminal-state'
 import { confirmButton } from './confirm-button'
 import { botMiniElement, botOf, botRowElement, droppedPinned, groupRowElement, groupRows, keepRowlessPins, presetBots, presetRowElement, railRows, readBots, readGroups, rosterRows, sectionHead, shortTime, terminalOrder, terminalPinKey, terminalRowElement, type BotRow, type GroupRow, type RosterBot, type RosterGroup, type TerminalItem } from './roster'
-import type { TerminalDrag } from './terminals'
+import { botCaption, chatPaneId, groupCaption, type PaneDrag, type PaneHeader } from './chat-split'
 import { isAdmin, isPane } from './viewer'
 import { knowOwners, me, people, seesEveryone, type Me, type Person } from './people'
 import { everyoneElements, everyoneGroups, groupSignature, isMine, openGroups, ownerOfItem, readScope, saveGroupOpen, saveScope, type Scope } from './roster-everyone'
 
 type PinField = 'pinned' | 'terminals'
+type DragBox = PinField | 'groups'
+type PaneSource = { id: string; header?: PaneHeader }
 type PinRow = { key: string; pin: string; name: string; pinned: boolean; liveId?: string; unknown?: true }
 
 const POLL_MS = 5000
@@ -70,7 +72,8 @@ let historyLoaded = false
 let numbered: Array<() => void> = []
 const pins: Record<PinField, string[]> = { pinned: [], terminals: [] }
 const shownPins: Record<PinField, PinRow[]> = { pinned: [], terminals: [] }
-const sortableBoxes: Partial<Record<PinField, HTMLElement>> = {}
+const sortableBoxes: Partial<Record<DragBox, HTMLElement>> = {}
+const paneSources = new Map<string, PaneSource>()
 let pinVersion = 0
 let pinSaves = 0
 let menuKey: string | null = null
@@ -79,7 +82,7 @@ let dragStarted = false
 let pressed = false
 let chosenByTouch = false
 let swallowClickUntil = 0
-let draggedTerminal: string | null = null
+let draggedPane: { source: PaneSource; box: HTMLElement } | null = null
 let dragPoint = { x: 0, y: 0 }
 let hidden: Record<string, number> = readHidden()
 let viewer: Me = { teamMode: false, role: 'admin', userId: null }
@@ -326,6 +329,14 @@ function groupItem(row: GroupRow, now: number): HTMLElement {
   return element
 }
 
+function groupBox(rows: readonly GroupRow[], now: number): HTMLElement {
+  const box = sortableBox('groups')
+  box.replaceChildren(...rows.map(row => wrapItem(groupItem(row, now))))
+  return box
+}
+
+const wrapItem = (row: HTMLElement): HTMLElement => { const wrap = Object.assign(document.createElement('div'), { className: 'sb-item' }); wrap.append(row); return wrap }
+
 function botItem(row: BotRow, now: number): HTMLElement {
   const wrap = Object.assign(document.createElement('div'), { className: 'sb-item' })
   wrap.append(opensRow(botRowElement(row, now), row), ...(row.known ? [moreButton(row.key, row.name)] : []))
@@ -432,33 +443,35 @@ function dropRow(field: PinField, from: number | undefined, to: number | undefin
   else repaint()
 }
 
-const rowKeyAt = (target: EventTarget | null): string | null => target instanceof Element ? target.closest<HTMLElement>('.sb-bots .sb-row, .sb-terms .sb-row')?.dataset.key ?? null : null
+const rowKeyAt = (target: EventTarget | null): string | null => target instanceof Element ? target.closest<HTMLElement>('.sb-bots .sb-row, .sb-terms .sb-row, .sb-groups .sb-row')?.dataset.key ?? null : null
 const isTouch = (event: Event | undefined): boolean => event?.type.startsWith('touch') === true || (event as PointerEvent | undefined)?.pointerType === 'touch'
 const pointerAt = (event: Event | undefined): { x: number; y: number } => {
   const point = event !== undefined && 'touches' in event ? (event as TouchEvent).touches[0] : event as MouseEvent | undefined
   return { x: point?.clientX ?? 0, y: point?.clientY ?? 0 }
 }
 
-const handToStage = (drop: boolean): boolean => draggedTerminal !== null && !dispatchEvent(new CustomEvent<TerminalDrag>('quiet:terminal-drag', { cancelable: true, detail: { id: draggedTerminal, ...dragPoint, drop } }))
+const handToStage = (drop: boolean): boolean => draggedPane !== null && !dispatchEvent(new CustomEvent<PaneDrag>('quiet:pane-drag', { cancelable: true, detail: { ...draggedPane.source, ...dragPoint, drop } }))
 
-function followTerminalDrag(event: Event): void {
+function followPaneDrag(event: Event): void {
   dragPoint = pointerAt(event)
-  sortableBoxes.terminals?.classList.toggle('sb-on-stage', handToStage(false))
+  draggedPane?.box.classList.toggle('sb-on-stage', handToStage(false))
 }
 
-function startTerminalDrag(item: HTMLElement, start?: Event): void {
-  draggedTerminal = shownPins.terminals.find(row => row.key === rowKeyAt(item.querySelector('.sb-row')))?.liveId ?? null
-  if (draggedTerminal === null) return
+function startPaneDrag(box: HTMLElement, item: HTMLElement | undefined, start?: Event): void {
+  const key = rowKeyAt(item?.querySelector('.sb-row') ?? null)
+  const source = key === null ? undefined : paneSources.get(key)
+  if (source === undefined) return
+  draggedPane = { source, box }
   dragPoint = pointerAt(start)
-  for (const type of ['pointermove', 'touchmove']) addEventListener(type, followTerminalDrag, true)
+  for (const type of ['pointermove', 'touchmove']) addEventListener(type, followPaneDrag, true)
 }
 
-function endTerminalDrag(): boolean {
-  if (draggedTerminal === null) return false
-  for (const type of ['pointermove', 'touchmove']) removeEventListener(type, followTerminalDrag, true)
-  sortableBoxes.terminals?.classList.remove('sb-on-stage')
+function endPaneDrag(): boolean {
+  if (draggedPane === null) return false
+  for (const type of ['pointermove', 'touchmove']) removeEventListener(type, followPaneDrag, true)
+  draggedPane.box.classList.remove('sb-on-stage')
   const handed = handToStage(true)
-  draggedTerminal = null
+  draggedPane = null
   return handed
 }
 
@@ -476,14 +489,16 @@ function release(): void {
   setTimeout(() => paint(historyItems))
 }
 
-function sortableBox(field: PinField): HTMLElement {
+const BOX_CLASSES: Record<DragBox, string> = { pinned: 'sb-bots', terminals: 'sb-terms', groups: 'sb-groups' }
+
+function sortableBox(field: DragBox): HTMLElement {
   const made = sortableBoxes[field]
   if (made) return made
-  const box = Object.assign(document.createElement('div'), { className: field === 'pinned' ? 'sb-bots' : 'sb-terms' })
+  const box = Object.assign(document.createElement('div'), { className: BOX_CLASSES[field] })
   Sortable.create(box, {
     draggable: '.sb-item', filter: '.sb-menu, .row-menu, .sb-morph, .sb-rename', preventOnFilter: false,
     forceFallback: true, fallbackTolerance: 4, delay: LONG_PRESS_MS, delayOnTouchOnly: true, touchStartThreshold: 6,
-    fallbackOnBody: field === 'terminals',
+    fallbackOnBody: true, sort: field !== 'groups',
     animation: still() ? 0 : 150,
     ghostClass: 'sb-drop', chosenClass: 'sb-chosen', fallbackClass: 'sb-dragging',
     onChoose: (event: Sortable.SortableEvent & { originalEvent?: Event }) => {
@@ -495,7 +510,7 @@ function sortableBox(field: PinField): HTMLElement {
     onStart: (event: Sortable.SortableEvent & { originalEvent?: Event }) => {
       dragStarted = true
       closeMenu(false)
-      if (field === 'terminals') startTerminalDrag(event.item, event.originalEvent)
+      startPaneDrag(box, event.item, event.originalEvent)
     },
     onUnchoose: (event) => {
       // Sortable eats the next click after a fallback drag that moved nothing; hand it this one
@@ -510,11 +525,13 @@ function sortableBox(field: PinField): HTMLElement {
       dragging = false
       dragStarted = false
       swallowClickUntil = performance.now() + DROP_CLICK_MS
-      if (endTerminalDrag()) repaint()
+      if (endPaneDrag() || field === 'groups') repaint()
       else dropRow(field, event.oldDraggableIndex, event.newDraggableIndex)
     },
   })
   box.addEventListener('pointerdown', () => { pressed = true }, true)
+  sortableBoxes[field] = box
+  if (field === 'groups') return box
   box.addEventListener('contextmenu', (event) => {
     const key = rowKeyAt(event.target)
     if (key === null) return
@@ -527,7 +544,6 @@ function sortableBox(field: PinField): HTMLElement {
     event.preventDefault()
     openMenu(key)
   })
-  sortableBoxes[field] = box
   return box
 }
 
@@ -613,6 +629,10 @@ function paint(items: HistoryItem[]): void {
   numbered = slots.map(([, run]) => run)
   shownPins.pinned = bots.map(row => ({ key: row.key, pin: row.id, name: row.name, pinned: row.pinned, ...(row.known ? {} : { unknown: true as const }) }))
   shownPins.terminals = terminals.map(item => ({ key: keyOf(item), pin: terminalPinKey(item), name: item.title, pinned: order.pinned.includes(item), ...(isLiveTerminal(item) ? { liveId: item.id } : {}) }))
+  paneSources.clear()
+  for (const row of bots) if (row.latest) paneSources.set(row.key, { id: chatPaneId(row.latest.id), header: { title: row.name, caption: botCaption(knownBots?.find(bot => bot.id === row.id)?.kind), face: row.look } })
+  for (const row of teams) if (row.latest) paneSources.set(row.key, { id: chatPaneId(row.latest.id), header: { title: row.name, caption: groupCaption(row.looks.length), ...(row.looks[0] ? { face: row.looks[0] } : {}) } })
+  for (const row of shownPins.terminals) if (row.liveId !== undefined) paneSources.set(row.key, { id: row.liveId })
   const next = JSON.stringify([pluginRows.map(plugin => [plugin.id, plugin.name, plugin.icon ?? null, plugin.queueSource === true]), currentQueueItems().map(item => [item.source, item.id, item.title, item.state]), bots.map(row => [row.key, row.name, row.look, row.general, row.unavailable, row.needs, row.state, row.latest?.id ?? null, row.latest?.title ?? row.description, row.pinned]), teams.map(row => [row.key, row.name, row.looks, row.state, row.latest?.id ?? null, row.preview, row.needs]), terminals.map(item => [item.kind, item.id, item.title, isLiveTerminal(item), order.pinned.includes(item)]), clearable.length, keys, presets.map(bot => [bot.id, bot.name, bot.look, bot.description]), reconnecting, everyoneOn, scope, groupSignature(groups, expanded, openIds)])
   const list = document.getElementById('sidebar-list')!
   if (next === signature) { patchTimes(list, new Map([...[...bots, ...teams].flatMap(row => row.latest ? [[row.key, shortTime(row.latest.updatedAt, now)] as const] : []), ...terminals.map(item => [`${item.kind}:${item.id}`, shortTime(item.updatedAt, now)] as const)])); return }
@@ -631,7 +651,7 @@ function paint(items: HistoryItem[]): void {
     ...(reconnecting ? [Object.assign(document.createElement('p'), { className: 'sb-reconnecting', textContent: 'Reconnecting…' })] : []),
     box,
     ...presets.map(bot => startsChat(presetRowElement(bot), bot.id)),
-    ...(teams.length > 0 ? [sectionHead('Groups', teams.length), ...teams.map(row => groupItem(row, now))] : []),
+    ...(teams.length > 0 ? [sectionHead('Groups', teams.length), groupBox(teams, now)] : []),
     ...(terminals.length > 0 ? [terminalsHeader(terminals, clearable), terminalBox] : []),
   )
   const sourced = currentQueueItems().filter(item => pluginRows.some(plugin => plugin.id === item.source))

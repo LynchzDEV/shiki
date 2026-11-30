@@ -1404,7 +1404,7 @@ body:has(#welcome:not([hidden])) :is(.phone-logo, .sb-strip-logo) { display: non
 .sb-item.sb-drop { z-index: 100001; }
 .sb-item.sb-drop > * { visibility: hidden; }
 .sb-item.sb-drop::before { content: ''; position: absolute; top: 0; left: 8px; right: 8px; height: 2px; border-radius: 1px; background: var(--accent); }
-.sb-terms.sb-on-stage .sb-drop::before { display: none; }
+:is(.sb-bots, .sb-terms, .sb-groups).sb-on-stage .sb-drop::before { display: none; }
 /* Sortable writes opacity .8 and z-index 100000 inline on the drag clone */
 .sb-item.sb-dragging { opacity: 1 !important; translate: 0 calc(var(--grab-y, 0px) + 6px); }
 .sb-item.sb-dragging .sb-row { background: var(--paper); box-shadow: var(--raised); }
@@ -3056,3 +3056,19 @@ body:not([data-role="admin"]) .toolbar { min-height: 82px; }
 body[data-pane] :is(#sidebar, .canvas > .toolbar, [data-sidebar-toggle], #backdrop) { display: none !important; }
 body[data-pane] .sb-shell { grid-template-columns: minmax(0, 1fr); }
 :root:has(body[data-pane]), body[data-pane] { background: transparent; }
+.chat-container { position: relative; }
+.chat-drop { position: absolute; inset: 0 24px 24px; z-index: 5; pointer-events: none; }
+.chat-drop[data-dragging="true"] .drop-zone { opacity: 1; }
+.canvas[data-live="true"] .chat-drop { display: none; }
+.chat-pane { flex: 1; display: flex; min-width: 0; height: 100%; min-height: 0; }
+.chat-pane iframe { flex: 1; width: 100%; height: 100%; border: 0; border-radius: var(--r-lg); corner-shape: var(--corner); background: transparent; }
+#live-stage[data-single="false"] .chat-pane[data-active="true"] iframe { box-shadow: 0 0 0 1.5px #8062bd44; }
+body[data-pane-drag] .chat-pane iframe { pointer-events: none; }
+.pane-head shiki-spirit { flex: none; }
+.split-chips { display: flex; gap: 6px; padding: 4px 2px 8px; overflow-x: auto; flex: none; }
+.split-chips[hidden] { display: none; }
+.split-chips button { display: inline-flex; align-items: center; gap: 6px; min-height: 32px; padding: 4px 10px 4px 5px; border: 0; border-radius: 999px; font-size: 12.5px; color: var(--text); background: var(--field); white-space: nowrap; box-shadow: none; }
+.split-chips button[aria-pressed="true"] { background: #8062bd22; color: var(--accent); font-weight: 600; }
+.split-chips img { width: 16px; height: 16px; }
+#live-stage:has(.chat-pane) .dv-view { transition: none; }
+#live[data-active="chat"] .key-row { display: none; }

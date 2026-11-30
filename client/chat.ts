@@ -11,7 +11,8 @@ import { createLiveFeed, steadyLiveText, type LiveFeed } from './live-text'
 import { isBadApple, playBadApple } from './badapple'
 import { askCardBot, askGroups, runningAsk, type AskTurnView } from './ask-groups'
 import { askCard, askerRow, type AskCardActions } from './bot-asks'
-import { isAdmin } from './viewer'
+import { isAdmin, isPane } from './viewer'
+import { botCaption, groupCaption, type ChatPaneHead } from './chat-split'
 import { approvalCard, expireApprovals, mayAnswer, type ApprovalDeps } from './approval-card'
 import { firstName } from './names'
 import { UNKNOWN_PERSON, me, people, seesEveryone, type Me, type Person } from './people'
@@ -247,6 +248,20 @@ function paintHead(): void {
   else paintBotHead()
   announceChip()
   announceScope(group)
+  announcePaneHead(group)
+}
+
+let paneHeadSignature = ''
+function announcePaneHead(group: GroupHead | null): void {
+  const bot = group === null ? shownBot() : null
+  const head: ChatPaneHead | null = root === null ? null
+    : group !== null ? { chat: root, title: group.name, caption: groupCaption(group.bots.length), ...(group.bots[0] ? { face: group.bots[0].look } : {}) }
+    : bot === null ? null : { chat: root, title: bot.name, caption: botCaption(feed?.bots.find(entry => entry.id === bot.id)?.kind), face: bot.look }
+  const signature = JSON.stringify(head)
+  if (signature === paneHeadSignature) return
+  paneHeadSignature = signature
+  dispatchEvent(new CustomEvent('quiet:chat-head', { detail: head }))
+  if (isPane() && head !== null && window.parent !== window) window.parent.postMessage({ type: 'skd:pane-head', head }, location.origin)
 }
 
 function announceScope(group: GroupHead | null): void {
