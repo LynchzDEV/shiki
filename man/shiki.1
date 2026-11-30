@@ -353,8 +353,14 @@ Remove one queued message.
 .SS Pages
 A page is a finished html block a bot wrote in a chat you can read. A reply over 256 KiB, 4096 lines or deeply nested markdown lists no pages, though chat still previews it. Versions of a page group by its title within one chat, and a row id shows the newest version. While older chats are still being indexed, after an upgrade or after the index file is deleted, ids and version numbers may shift.
 .TP
-.BR "shiki pages" ", " "shiki pages list" " \fR[\fB\-\-search\fR \fItext\fR] [\fB\-\-limit\fR \fIn\fR] [\fB\-\-offset\fR \fIn\fR]"
-Table of pages, newest first, with their ids, titles, chats, version counts and when they last changed.
+.BR "shiki pages" ", " "shiki pages list" " \fR[\fB\-\-bot\fR \fIid\fR] [\fB\-\-group\fR \fIid\fR] [\fB\-\-search\fR \fItext\fR] [\fB\-\-limit\fR \fIn\fR] [\fB\-\-offset\fR \fIn\fR]"
+Table of pages, newest first, with their ids, titles, chats, version counts and when they last changed. In the app, the Pages button at the top right of a chat lists the same pages for that chat's bot or group.
+.B \-\-bot
+keeps pages from chats with that bot
+.RB ( shiki
+for Shiki); group chats don't count.
+.B \-\-group
+keeps pages from that group's chats.
 .B \-\-search
 keeps pages whose title or chat title contains the text.
 .B \-\-limit

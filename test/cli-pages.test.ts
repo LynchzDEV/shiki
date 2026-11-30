@@ -67,6 +67,14 @@ describe('shiki pages', () => {
     expect([search.get('q'), search.get('limit'), search.get('offset')]).toEqual(['sales', '5', '5'])
   })
 
+  test('passes bot and group, with shiki meaning the built-in bot', async () => {
+    const h = harness(() => Response.json(LIST))
+    expect(await main(['pages', '--bot', 'shiki'], h.deps)).toBe(0)
+    expect(await main(['pages', '--bot', 'ana'], h.deps)).toBe(0)
+    expect(await main(['pages', '--group', 'g1'], h.deps)).toBe(0)
+    expect(h.calls.map((call) => [call.search.get('bot'), call.search.get('group')])).toEqual([['shikidan', null], ['ana', null], [null, 'g1']])
+  })
+
   test('refuses a limit that is not a whole number', async () => {
     const h = harness(() => Response.json(LIST))
     expect(await main(['pages', '--limit', 'x'], h.deps)).toBe(2)

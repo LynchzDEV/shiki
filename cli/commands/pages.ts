@@ -12,6 +12,7 @@ const DEFAULT_LIMIT = 50
 const NO_PAGES = 'No pages yet.\n'
 const STILL_INDEXING = 'Still looking through older chats; ids and version numbers may shift until it finishes. Run again soon for the full list.\n'
 
+const botId = (id: string | undefined): string | undefined => id === 'shiki' ? 'shikidan' : id
 const isRecord = (value: unknown): value is Json => value !== null && typeof value === 'object' && !Array.isArray(value)
 const recordAt = (value: unknown, key: string): Json => isRecord(value) && isRecord(value[key]) ? value[key] : {}
 
@@ -36,7 +37,7 @@ const titleOf = (page: Json, version: Json): string => String(version.title ?? p
 async function listPages(ctx: Context): Promise<void> {
   const limit = countOpt(ctx, 'limit') ?? DEFAULT_LIMIT
   const offset = countOpt(ctx, 'offset')
-  const listed = await ctx.client.get('/api/pages', { limit: String(limit), offset: offset === undefined ? undefined : String(offset), q: stringOpt(ctx, 'search') })
+  const listed = await ctx.client.get('/api/pages', { limit: String(limit), offset: offset === undefined ? undefined : String(offset), q: stringOpt(ctx, 'search'), bot: botId(stringOpt(ctx, 'bot')), group: stringOpt(ctx, 'group') })
   const pages = records(listed, 'pages')
   const total = isRecord(listed) ? Number(listed.total ?? 0) : 0
   const start = offset ?? 0
@@ -80,6 +81,8 @@ async function savePage(ctx: Context): Promise<void> {
 
 const LIST_OPTIONS: Record<string, OptionSpec> = {
   search: { type: 'string', description: 'only pages whose title or chat title contains this text', placeholder: 'TEXT' },
+  bot: { type: 'string', description: "only pages from chats with this bot (shiki for Shiki); group chats don't count", placeholder: 'ID' },
+  group: { type: 'string', description: "only pages from this group's chats", placeholder: 'ID' },
   limit: { type: 'string', description: `pages per call, 1 to 200 (default: ${DEFAULT_LIMIT})`, placeholder: 'N' },
   offset: { type: 'string', description: 'skip this many pages first', placeholder: 'N' },
 }
