@@ -70,8 +70,8 @@ function engine(): Engine {
   return Object.assign(resolver, { calls, texts, release: (index: number) => writeFile(join(scratch, `release-${index}`), '') })
 }
 
-function managerFor(): JobManager {
-  const manager = createJobManager({ home: homedir(), groups })
+function managerFor(now?: () => number): JobManager {
+  const manager = createJobManager({ home: homedir(), groups, ...(now === undefined ? {} : { now }) })
   cleanup.push(async () => { for (const job of manager.listJobs()) if (job.status === 'running') await manager.killJob(job.id).catch(() => {}) })
   return manager
 }
@@ -191,6 +191,17 @@ describe('group flush', () => {
     await h.flusher.kick(chat)
     expect(running(h.manager, chat).map(job => job.speaker)).toEqual(['b'])
     expect(h.resolver.calls.at(-1)!.resumeSessionId).toBe('sess-b-1')
+  })
+
+  test('bots started in the same millisecond still hand an unaddressed follow-up to the last one named', async () => {
+    const h = harness(managerFor(() => 1_800_000_000_000))
+    const chat = await openChat(h)
+    await queue.add(chat, '@Market research @Biz grill bot compare', 'u-4')
+    await h.flusher.kick(chat)
+    await finishAll(h, chat)
+    await queue.add(chat, 'and for enterprise?', 'u-4')
+    await h.flusher.kick(chat)
+    expect(running(h.manager, chat).map(job => job.speaker)).toEqual(['b'])
   })
 
   test('a later bot that cannot start says so, and the others keep answering', async () => {
