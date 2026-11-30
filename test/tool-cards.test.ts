@@ -1,5 +1,6 @@
 import { describe, expect, test } from 'bun:test'
-import { ansiHtml, capOutput, toolCard, type ToolCardMessage } from '../client/tool-cards'
+import { stepText } from '../client/chat-view'
+import { ansiHtml, capOutput, readableTarget, toolCard, type ToolCardMessage } from '../client/tool-cards'
 
 const call = (overrides: Partial<ToolCardMessage>): ToolCardMessage => ({ title: 'Read', detail: 'a.ts', input: '', result: '', resultIsError: false, ...overrides })
 
@@ -54,6 +55,33 @@ describe('toolCard kinds and summaries', () => {
   test('agents and unknown tools fall back to their own kind with no summary', () => {
     expect(toolCard(call({ title: 'Task', detail: 'check the build' }), false, 0)).toMatchObject({ kind: 'agent', verb: 'Task', target: 'check the build', summary: '' })
     expect(toolCard(call({ title: 'WebFetch', detail: 'x.dev' }), false, 0).kind).toBe('other')
+  })
+})
+
+describe('readable tool targets', () => {
+  test('ToolSearch names the tools it loads', () => {
+    expect(toolCard(call({ title: 'ToolSearch', detail: 'select:SendMessage,TaskStop' }), false, 0).target).toBe('load SendMessage, TaskStop')
+    expect(toolCard(call({ title: 'ToolSearch', detail: 'select:WebSearch' }), false, 0).target).toBe('load WebSearch')
+  })
+
+  test('SendMessage names who it goes to', () => {
+    expect(toolCard(call({ title: 'SendMessage', detail: 'aeba1c69de24b2827', input: '{"to":"reviewer","message":"hi"}' }), false, 0).target).toBe('to reviewer')
+  })
+
+  test('a bare id falls back to what the call says it does, or to nothing', () => {
+    expect(toolCard(call({ title: 'TaskOutput', detail: 'aeba1c69de24b2827', input: '{"task_id":"aeba1c69de24b2827","description":"build the docs"}' }), false, 0).target).toBe('build the docs')
+    expect(toolCard(call({ title: 'TaskStop', detail: '3f2a9c1e-7b4d-4e8a-9c2f-1a2b3c4d5e6f', input: '{}' }), false, 0).target).toBe('')
+  })
+
+  test('ordinary targets are left alone', () => {
+    expect(readableTarget('Read', 'client/chat.ts', {})).toBe('client/chat.ts')
+    expect(readableTarget('Bash', 'bun test', {})).toBe('bun test')
+    expect(readableTarget('Grep', 'deadbeef', {})).toBe('deadbeef')
+    expect(readableTarget('WebFetch', 'https://example.com/a1b2c3d4e5f6a7b8', {})).toBe('https://example.com/a1b2c3d4e5f6a7b8')
+  })
+
+  test('the step line reads the same readable target', () => {
+    expect(stepText('ToolSearch', 'select:SendMessage')).toBe('ToolSearch load SendMessage')
   })
 })
 

@@ -50,7 +50,7 @@ const OUTPUT_MAX_CHARS = 20_000
 const EXIT_LINE = /^Exit code (\d+)$/
 const IMAGE_RESULT = /"type":\s*"image"/
 
-function parseInput(input: string): Record<string, unknown> {
+export function parseInput(input: string): Record<string, unknown> {
   try {
     const value: unknown = JSON.parse(input)
     if (value !== null && typeof value === 'object' && !Array.isArray(value)) return value as Record<string, unknown>
@@ -164,6 +164,22 @@ function summaryFor(card: Omit<ToolCard, 'summary'>, title: string, input: Recor
   }
 }
 
+const BARE_ID = /^(?:[0-9a-f]{12,}|[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$/i
+const HUMAN_FIELDS = ['description', 'summary', 'title', 'name', 'subject'] as const
+const ID_TITLES = new Set(['Read', 'Edit', 'Write', 'MultiEdit', 'NotebookEdit', 'Grep', 'Glob', 'Bash'])
+
+function humanField(input: Record<string, unknown>): string {
+  const found = HUMAN_FIELDS.map(field => input[field]).find(value => typeof value === 'string' && value.trim() !== '')
+  return typeof found === 'string' ? found : ''
+}
+
+export function readableTarget(title: string, detail: string, input: Record<string, unknown>): string {
+  if (title === 'ToolSearch' && detail.startsWith('select:')) return `load ${detail.slice('select:'.length).split(',').map(name => name.trim()).filter(name => name !== '').join(', ')}`
+  if (title === 'SendMessage' && typeof input.to === 'string' && input.to !== '') return `to ${input.to}`
+  if (!ID_TITLES.has(title) && BARE_ID.test(detail)) return humanField(input)
+  return detail
+}
+
 export function toolCard(message: ToolCardMessage, turnRunning: boolean, index: number): ToolCard {
   const kind = KIND_BY_TITLE[message.title] ?? 'other'
   const input = parseInput(message.input)
@@ -187,7 +203,7 @@ export function toolCard(message: ToolCardMessage, turnRunning: boolean, index: 
   const partial: Omit<ToolCard, 'summary'> = {
     kind,
     verb: message.title,
-    target: message.detail,
+    target: readableTarget(message.title, message.detail, input),
     status,
     exitCode,
     command: kind === 'bash' && typeof input.command === 'string' ? input.command : null,

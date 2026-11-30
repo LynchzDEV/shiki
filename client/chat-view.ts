@@ -1,6 +1,6 @@
 import type { ApprovalView } from './approval-card'
 import type { BotLook, BotsFeed, Power } from './bot-picker'
-import { toolCard, type ToolCard } from './tool-cards'
+import { parseInput, readableTarget, toolCard, type ToolCard } from './tool-cards'
 import { shownDropName } from '../server/drop-name'
 
 export type PermissionState = 'pending' | 'allow_once' | 'allow_always' | 'deny' | 'cancelled'
@@ -85,8 +85,8 @@ const TITLE_MAX = 60
 const EDIT_TOOLS = ['Edit', 'Write', 'MultiEdit', 'NotebookEdit']
 const STEP_VERBS: Record<string, string> = { Read: 'Reading', Edit: 'Editing', MultiEdit: 'Editing', Write: 'Editing', Bash: 'Running', Grep: 'Searching', Glob: 'Searching' }
 
-export function stepText(title: string, detail: string): string {
-  return `${STEP_VERBS[title] ?? title} ${detail}`
+export function stepText(title: string, detail: string, input = ''): string {
+  return `${STEP_VERBS[title] ?? title} ${readableTarget(title, detail, parseInput(input))}`.trimEnd()
 }
 
 const firstLine = (text: string): string => text.split('\n').find(line => line !== '') ?? ''
@@ -139,7 +139,7 @@ export function turnsFrom(thread: readonly ThreadMessage[], jobs: readonly TurnJ
     if (message.kind === 'permission') turn.permissions.push({ requestId: message.requestId, toolName: message.toolName, title: message.title, description: message.description, command: message.command, target: message.target, plan: message.plan, suppressAlways: message.suppressAlways, state: message.state })
     else if (message.kind === 'approval') turn.approvals.push(message)
     else if (message.kind === 'text') turn.text = turn.text ? `${turn.text}\n\n${message.text}` : message.text
-    else if (message.kind === 'tool' && !carded.has(message)) { turn.tools += 1; turn.steps.push(stepText(message.title, message.detail)); turn.cards.push(toolCard({ title: message.title, detail: message.detail, input: message.input, result: message.result, resultIsError: message.resultIsError, ...(message.toolUseId === undefined ? {} : { toolUseId: message.toolUseId }), undone: message.undone === true }, turn.running, turn.cards.length)); if (EDIT_TOOLS.includes(message.title) && message.detail) turn.edits.push(message.detail) }
+    else if (message.kind === 'tool' && !carded.has(message)) { turn.tools += 1; turn.steps.push(stepText(message.title, message.detail, message.input)); turn.cards.push(toolCard({ title: message.title, detail: message.detail, input: message.input, result: message.result, resultIsError: message.resultIsError, ...(message.toolUseId === undefined ? {} : { toolUseId: message.toolUseId }), undone: message.undone === true }, turn.running, turn.cards.length)); if (EDIT_TOOLS.includes(message.title) && message.detail) turn.edits.push(message.detail) }
     else if (message.kind === 'result') {
       lastResults[turns.length - 1] = message.text
       if (message.isError) { turn.failed = true; turn.errorDetail = message.text; turn.error = firstLine(message.text) }
