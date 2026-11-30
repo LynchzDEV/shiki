@@ -1685,6 +1685,12 @@ async function sendMessage(prompt: string, images: string[] = []): Promise<void>
   toBottom()
 }
 
+function keepRefusedDraft(): void {
+  if (refusedDraft === null) return
+  recoverDraft(drafts.owner(), refusedDraft)
+  refusedDraft = null
+}
+
 function recoverDraft(key: string, failed: Draft): void {
   if (drafts.recover(key, failed) === 'unsent' && key === drafts.owner()) messages.append(...unsentRows())
 }
@@ -1800,6 +1806,7 @@ async function pollJobs(): Promise<void> {
 export function openChat(id: string, turn: string | null = null): void {
   clearEasterEgg()
   navigation += 1
+  keepRefusedDraft()
   drafts.switchTo(id)
   root = id
   openGroup = null
@@ -2252,7 +2259,7 @@ message.addEventListener('keydown', event => {
 })
 
 addEventListener('quiet:chat-agents', (event) => outcomes.setSource(`chat=${encodeURIComponent((event as CustomEvent<string>).detail)}`))
-addEventListener('quiet:new-chat', () => { navigation += 1; drafts.switchTo(NEW_CHAT_DRAFT); clearEasterEgg(); stopLoader(); outcomes.setSource(null); liveShown.clear(); liveRendered = new WeakMap(); root = null; openGroup = null; threadGroup = null; rootBot = undefined; rootOwner = undefined; refusedChat = null; refusedDraft = null; closeDetail(false); paintHead(); agents = []; shownTurns = []; asks = []; askedBy = null; askedIn = null; threadVersions = {}; branchPoints = []; pendingFrom = null; paintComposerBanner(); closeLiveText(); messages.replaceChildren(...unsentRows()); paintQueue([]); setRunning(false); stopPolling(); setUrl(null); delete document.body.dataset.chat; delete document.body.dataset.chatEngine; delete document.body.dataset.chatBot; dispatchEvent(new CustomEvent('quiet:activity-scope', { detail: null })) })
+addEventListener('quiet:new-chat', () => { navigation += 1; keepRefusedDraft(); drafts.switchTo(NEW_CHAT_DRAFT); clearEasterEgg(); stopLoader(); outcomes.setSource(null); liveShown.clear(); liveRendered = new WeakMap(); root = null; openGroup = null; threadGroup = null; rootBot = undefined; rootOwner = undefined; refusedChat = null; refusedDraft = null; closeDetail(false); paintHead(); agents = []; shownTurns = []; asks = []; askedBy = null; askedIn = null; threadVersions = {}; branchPoints = []; pendingFrom = null; paintComposerBanner(); closeLiveText(); messages.replaceChildren(...unsentRows()); paintQueue([]); setRunning(false); stopPolling(); setUrl(null); delete document.body.dataset.chat; delete document.body.dataset.chatEngine; delete document.body.dataset.chatBot; dispatchEvent(new CustomEvent('quiet:activity-scope', { detail: null })) })
 addEventListener('quiet:open-chat', (event) => openChat((event as CustomEvent<string>).detail))
 addEventListener('quiet:open-turn', (event) => { const { chat, turn } = (event as CustomEvent<{ chat: string; turn: string }>).detail; openChat(chat, turn) })
 addEventListener('quiet:open-group', (event) => openGroupChat((event as CustomEvent<string>).detail))
@@ -2291,6 +2298,7 @@ noticeButton.onclick = () => {
   const asked = askThread()
   if (asked !== null) { dispatchEvent(new CustomEvent('quiet:open-chat', { detail: asked.in.id })); return }
   const draft = refusedDraft
+  refusedDraft = null
   $('new-chat').click()
   if (draft !== null) recoverDraft(NEW_CHAT_DRAFT, draft)
 }
