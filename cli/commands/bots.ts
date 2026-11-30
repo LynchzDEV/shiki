@@ -52,7 +52,7 @@ const BOT_OPTIONS: Record<string, OptionSpec> = {
   starter: { type: 'string', multiple: true, description: 'starter prompt shown on New chat, up to 4; an empty value clears them', placeholder: 'TEXT' },
   'allowed-model': { type: 'string', multiple: true, description: 'model people may switch to; an empty value clears them', placeholder: 'MODEL' },
   'can-ask': { type: 'string', multiple: true, description: 'bot it may ask mid-chat (a preset or general bot with Bots on); an empty value clears them', placeholder: 'ID' },
-  bots: { type: 'boolean', description: 'preset or general bot: other bots may ask it (presets start with it off)' },
+  bots: { type: 'boolean', description: 'preset or general bot: other bots may ask it (it starts on)' },
   'no-bots': { type: 'boolean', description: 'preset or general bot: no bot may ask it' },
   'max-minutes': { type: 'string', description: 'longest answer time, 1 to 30 minutes', placeholder: 'N' },
   'answers-per-day': { type: 'string', description: 'answers per person per day, 0 for no limit', placeholder: 'N' },
