@@ -29,6 +29,8 @@ import { APP_TOOL_PREFIX } from '../apps-proxy'
 import type { BridgeImage, BridgeImageMedia, ChatPermissionMode } from '../chat-bridge-core'
 import type { EngineResolver } from '../jobs-engine-iface'
 import { chatUsesBridge, engineSupportsResume } from '../jobs-engine-iface'
+import { chatClaudeConfigDir } from '../chat-profile'
+import { claudeTranscriptPath } from '../session-transcript'
 import { MAX_MODEL_LENGTH } from '../engines'
 import { lintSpec } from '../spec-lint'
 import { findEditCall, serializeTurnUndo, UNDO_ALREADY, UNDO_CHANGED, UNDO_UNSUPPORTED, undoEditContent } from '../chat-undo'
@@ -151,13 +153,23 @@ function activeLeaf(tree: TurnTree, requested: unknown): string | null {
   return tree.newestLeafUnder(requested)
 }
 
+async function savedMessageUuids(turn: JobRecord | undefined, sessionId: string): Promise<Set<string> | undefined> {
+  if (turn === undefined || (turn.engine !== 'claude' && turn.engine !== 'glm')) return undefined
+  try {
+    const transcript = await readFile(claudeTranscriptPath(chatClaudeConfigDir(turn.engine), turn.cwd, sessionId), 'utf-8')
+    return new Set([...transcript.matchAll(/"uuid":"([^"]+)"/g)].map(match => match[1] as string))
+  } catch {
+    return undefined
+  }
+}
+
 async function resumeForPlacement(manager: JobManager, tree: TurnTree, placement: Placement): Promise<{ sessionId: string | null; forkSession?: boolean; resumeSessionAt?: string } | Failure> {
   const prevId = placement.prevTurnId
   if (prevId === null) return { sessionId: null }
   const sessionId = nearestSessionId(tree, prevId)
   if (placement.versionOf === undefined && placement.branchFrom === undefined) return { sessionId }
   if (sessionId === null) return { sessionId: null }
-  const uuid = forkPointUuid(await readRedactedLog(manager.logPath(prevId)))
+  const uuid = forkPointUuid(await readRedactedLog(manager.logPath(prevId)), await savedMessageUuids(tree.byId.get(prevId), sessionId))
   if (uuid === null) return { status: 409, error: 'This reply is too old to branch from' }
   return { sessionId, forkSession: true, resumeSessionAt: uuid }
 }

@@ -1796,6 +1796,50 @@ describe('versions and branches', () => {
     expect(older).not.toContain('two revised')
   })
 
+  test('an edit after an aborted turn forks from the message Claude saved, and refuses when none was saved', async () => {
+    const abortedResolver: EngineResolver = ({ prompt }) => ({
+      cmd: '/bin/sh',
+      args: ['-c', [
+        line({ type: 'system', subtype: 'init', session_id: `sess-${prompt}`, resumeSupported: true }),
+        line({ type: 'assistant', message: { role: 'assistant', content: [{ type: 'text', text: `reply ${prompt}` }], stop_reason: null }, uuid: `saved-${prompt}`, parent_tool_use_id: null }),
+        line({ type: 'assistant', message: { role: 'assistant', content: [{ type: 'server_tool_use', name: 'advisor' }], stop_reason: null }, uuid: `partial-${prompt}`, parent_tool_use_id: null }),
+        line({ type: 'result', subtype: 'error_during_execution', is_error: true, result: 'Operation aborted' }),
+      ].join('; ')],
+      env: {},
+    })
+    const spawns: Array<{ resumeSessionId?: string; resumeSessionAt?: string }> = []
+    const recording: EngineResolver = async (params) => {
+      spawns.push({ resumeSessionId: params.resumeSessionId, resumeSessionAt: params.resumeSessionAt })
+      return await abortedResolver(params)
+    }
+    const claudeDir = await mkdtemp(join(tmpdir(), 'mc-claude-dir-'))
+    const previous = process.env.CLAUDE_CONFIG_DIR
+    process.env.CLAUDE_CONFIG_DIR = claudeDir
+    try {
+      const app = buildApp(createJobManager(), recording)
+      const first = await app.handle(post('/api/jobs', { engine: 'claude', cwd: repo, prompt: 'one', label: 'aborted-fork', purpose: 'chat' }))
+      const root = (await first.json()) as { id: string; cwd: string }
+      await settle(app, root.id)
+      const transcripts = join(claudeDir, 'projects', root.cwd.replace(/[^A-Za-z0-9-]/g, '-'))
+      await mkdir(transcripts, { recursive: true })
+      await writeFile(join(transcripts, 'sess-one.jsonl'), `${JSON.stringify({ type: 'assistant', uuid: 'saved-one' })}\n`)
+
+      const branched = await app.handle(post(`/api/jobs/${root.id}/reply`, { message: 'again', from: { turnId: root.id, mode: 'after' } }))
+      expect(branched.status).toBe(200)
+      expect(spawns.at(-1)).toMatchObject({ resumeSessionId: 'sess-one', resumeSessionAt: 'saved-one' })
+      await settle(app, ((await branched.json()) as { id: string }).id)
+
+      await writeFile(join(transcripts, 'sess-one.jsonl'), `${JSON.stringify({ type: 'user', uuid: 'other' })}\n`)
+      const refused = await app.handle(post(`/api/jobs/${root.id}/reply`, { message: 'once more', from: { turnId: root.id, mode: 'after' } }))
+      expect(refused.status).toBe(409)
+      expect(await refused.json()).toEqual({ error: 'This reply is too old to branch from' })
+    } finally {
+      if (previous === undefined) delete process.env.CLAUDE_CONFIG_DIR
+      else process.env.CLAUDE_CONFIG_DIR = previous
+      await rm(claudeDir, { recursive: true, force: true })
+    }
+  })
+
   test('an unknown parentTurnId, a running chat and a uuid-less fork point are refused', async () => {
     const manager = createJobManager()
     const app = new Elysia().use(jobsRoutes(manager, treeResolver)).use(jobsRoutes(manager, treeResolver))

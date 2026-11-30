@@ -76,6 +76,17 @@ describe('forkPointUuid', () => {
     ].join('\n')
     expect(forkPointUuid(log)).toBeNull()
   })
+
+  test('an aborted turn forks from the newest message Claude saved, not its unsaved partial', () => {
+    const log = [
+      JSON.stringify({ type: 'assistant', message: { role: 'assistant', content: [{ type: 'text', text: 'done' }], stop_reason: null }, uuid: 'saved', parent_tool_use_id: null }),
+      JSON.stringify({ type: 'assistant', message: { role: 'assistant', content: [{ type: 'server_tool_use' }], stop_reason: null }, uuid: 'aborted', parent_tool_use_id: null }),
+      JSON.stringify({ type: 'result', subtype: 'error_during_execution', result: 'Operation aborted' }),
+    ].join('\n')
+    expect(forkPointUuid(log, new Set(['saved']))).toBe('saved')
+    expect(forkPointUuid(log, new Set())).toBeNull()
+    expect(forkPointUuid(log)).toBe('aborted')
+  })
 })
 
 describe('newestLeafUnder', () => {

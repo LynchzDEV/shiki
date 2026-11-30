@@ -119,12 +119,12 @@ export function isLeaf(tree: TurnTree, turnId: string): boolean {
   return (tree.children.get(turnId) ?? []).length === 0
 }
 
-export function forkPointUuid(log: string): string | null {
+export function forkPointUuid(log: string, saved?: ReadonlySet<string>): string | null {
   const lines = log.split('\n').filter(line => line.trim() !== '')
   for (let index = lines.length - 1; index >= 0; index -= 1) {
     try {
       const parsed = JSON.parse(lines[index] as string) as { type?: unknown; uuid?: unknown; parent_tool_use_id?: unknown }
-      if ((parsed.type === 'assistant' || parsed.type === 'user') && typeof parsed.uuid === 'string' && parsed.uuid !== '' && parsed.parent_tool_use_id === null) return parsed.uuid
+      if ((parsed.type === 'assistant' || parsed.type === 'user') && typeof parsed.uuid === 'string' && parsed.uuid !== '' && parsed.parent_tool_use_id === null && (saved === undefined || saved.has(parsed.uuid))) return parsed.uuid
     } catch {
       // a torn line mid-write is skipped
     }

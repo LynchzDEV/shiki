@@ -115,3 +115,7 @@ export function chatEnv(engine: EngineName, dirs: { claude: string; codex: strin
   if (engine === 'codex') return { CODEX_HOME: dirs.codex }
   return {}
 }
+
+export function chatClaudeConfigDir(engine: EngineName): string | undefined {
+  return chatEnv(engine, { claude: chatProfileDirs().claude, codex: '' }).CLAUDE_CONFIG_DIR ?? process.env.CLAUDE_CONFIG_DIR
+}
