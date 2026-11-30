@@ -117,7 +117,7 @@ test('chats are grouped under their bot', () => {
   const release = row('bot:release')
   expect(release.querySelector('.sb-t')?.textContent).toBe('Release captain')
   expect(release.querySelector('time')?.textContent).toBe('1m')
-  expect(release.querySelector('.sb-pv')?.textContent).toBe('Drafting release notes')
+  expect(release.querySelector('.sb-pv')?.textContent).toBe('Working…')
   expect(release.getAttribute('style')).toContain('--tone: var(--tone-lilac)')
   expect(spirit('bot:release').getAttribute('kind')).toBe('tama')
   expect(spirit('bot:release').getAttribute('size')).toBe('34')
@@ -891,4 +891,29 @@ test('an asked bot that was removed shows its id', async () => {
   const { botRowElement, readBots, rosterRows } = await import('../client/roster')
   const [asking] = rosterRows([chat('c-ask', 'Q3 pitch', NOW, { bot: 'release', running: true, asking: 'gone-bot' })] as never, readBots({ bots })!)
   expect(botRowElement(asking!, NOW).querySelector('.sb-pv')?.textContent).toBe('Asking gone-bot…')
+})
+
+
+test('the latest chat subtitle keeps waiting first, then working, then the reply, then the title', async () => {
+  const cases = [
+    { fields: { running: true, waiting: true, reply: 'Finished the review' }, subtitle: 'Legacy chat', tone: 'busy', badge: 'Needs your OK' },
+    { fields: { running: true, reply: 'Finished the review' }, subtitle: 'Working…', tone: 'busy', badge: undefined },
+    { fields: { reply: 'Finished the review' }, subtitle: 'Finished the review', tone: undefined, badge: undefined },
+    { fields: { reply: 'Updated the tests' }, subtitle: 'Updated the tests', tone: undefined, badge: undefined },
+    { fields: {}, subtitle: 'Legacy chat', tone: undefined, badge: undefined },
+  ]
+  try {
+    for (const { fields, subtitle, tone, badge } of cases) {
+      historyReply = () => Response.json({ items: history.map(item => item.id === 'c-legacy' ? { ...item, ...fields } : item) })
+      await refresh()
+      const element = row('bot:shikidan')
+      const preview = element.querySelector<HTMLElement>('.sb-pv')!
+      expect(preview.textContent).toBe(subtitle)
+      expect(preview.dataset.tone).toBe(tone)
+      expect(element.querySelector('.sb-badge')?.textContent).toBe(badge)
+    }
+  } finally {
+    historyReply = () => Response.json({ items: history })
+    await refresh()
+  }
 })

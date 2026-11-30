@@ -189,11 +189,20 @@ function rosterRow<E extends HTMLElement>(element: E, parts: RowParts): E {
 const link = (href: string): HTMLAnchorElement => Object.assign(document.createElement('a'), { href })
 const rowLink = (row: BotRow): HTMLAnchorElement => link(row.latest ? `?chat=${encodeURIComponent(row.latest.id)}` : '#')
 
+export function botSubtitle(row: BotRow): Pick<RowParts, 'preview' | 'tone'> {
+  const fallback = row.latest?.title ?? row.description
+  if (row.unavailable) return { preview: UNAVAILABLE }
+  if (row.asking !== null) return { preview: `Asking ${row.asking}…`, tone: 'live' }
+  if (row.latest?.waiting === true) return { preview: fallback, tone: row.latest.running ? 'busy' : undefined }
+  if (row.latest?.running === true) return { preview: 'Working…', tone: 'busy' }
+  return { preview: row.latest?.reply ?? fallback }
+}
+
 export function botRowElement(row: BotRow, now: number): HTMLAnchorElement {
   const asking = row.unavailable ? null : row.asking
   const element = rosterRow(rowLink(row), {
     key: row.key, kind: 'bot', name: row.name, ...(row.latest ? { time: shortTime(row.latest.updatedAt, now) } : {}), pinned: row.pinned,
-    ...(asking !== null ? { preview: `Asking ${asking}…`, tone: 'live' as const } : { preview: row.unavailable ? UNAVAILABLE : row.latest?.title ?? row.description, ...(row.state === 'thinking' ? { tone: 'busy' as const } : {}) }),
+    ...botSubtitle(row),
     ...(row.unavailable ? {} : row.needs ? { badge: 'Needs your OK', needs: true } : row.general ? { badge: 'General' } : {}), off: row.unavailable, palette: row.look.palette, tile: spiritOf(row.look, row.state, 34),
   })
   if (asking !== null) element.title = `Waiting for ${asking}’s answer`

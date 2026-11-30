@@ -2,7 +2,7 @@ import type { HistoryItem } from './chat-view'
 import { initials } from './names'
 import { UNKNOWN_PERSON, type Me, type Person } from './people'
 import { ROLE_LABELS } from './viewer'
-import { groupRows, rosterRows, shortTime, type BotLook, type RosterBot, type RosterGroup, type TerminalItem } from './roster'
+import { botSubtitle, groupRows, rosterRows, shortTime, type BotLook, type RosterBot, type RosterGroup, type TerminalItem } from './roster'
 
 export type Scope = 'mine' | 'everyone'
 export type GroupEntry = { key: string; name: string; preview: string; live: boolean; at: number; look: BotLook | null; opens: HistoryItem; group?: true }
@@ -42,7 +42,7 @@ export function everyoneGroups(items: readonly HistoryItem[], terminals: readonl
     if (owner !== undefined) owned.set(owner, [...owned.get(owner) ?? [], item])
   }
   return [...owned].map(([id, mine]): PersonGroup => {
-    const botEntries = rosterRows(mine, bots).flatMap((row): GroupEntry[] => row.latest === null ? [] : [{ key: `${id}/${row.key}`, name: row.name, preview: `${row.latest.title} · ${shortTime(row.latest.updatedAt, now)}`, live: row.latest.running, at: row.latest.updatedAt, look: row.look, opens: row.latest }])
+    const botEntries = rosterRows(mine, bots).flatMap((row): GroupEntry[] => row.latest === null ? [] : [{ key: `${id}/${row.key}`, name: row.name, preview: `${botSubtitle(row).preview} · ${shortTime(row.latest.updatedAt, now)}`, live: row.latest.running, at: row.latest.updatedAt, look: row.look, opens: row.latest }])
     const teamEntries = groupRows(mine, teams, viewer.userId, {}, true, now).flatMap((row): GroupEntry[] => row.latest === null ? [] : [{ key: `${id}/${row.key}`, name: row.name, preview: row.preview, live: row.latest.running, at: row.latest.updatedAt, look: row.looks[0] ?? null, opens: row.latest, group: true }])
     const terminalEntries = mine.flatMap((item): GroupEntry[] => item.kind === 'chat' ? [] : [{ key: `${id}/${item.kind}:${item.id}`, name: item.title, preview: `Terminal · ${shortTime(item.updatedAt, now)}`, live: false, at: item.updatedAt, look: null, opens: item }])
     const entries = [...botEntries, ...teamEntries, ...terminalEntries].sort((a, b) => b.at - a.at)

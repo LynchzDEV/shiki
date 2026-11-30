@@ -37,7 +37,7 @@ const HISTORY = [
   chat('c-a1', 'Drafting release notes', NOW - 20_000, 'u-1', { bot: 'release' }),
   chat('c-a2', 'Plan the offsite', NOW - 3 * HOUR, 'u-1'),
   chat('c-m1', 'Grill the Q3 pitch', NOW - MIN, 'u-2', { bot: 'grill', running: true }),
-  chat('c-m2', 'Renewal email for Hoshi', NOW - 3 * HOUR, 'u-2', { bot: 'pricing' }),
+  chat('c-m2', 'Renewal email for Hoshi', NOW - 3 * HOUR, 'u-2', { bot: 'pricing', reply: 'The renewal draft is ready' }),
   chat('c-m3', 'Older pitch', NOW - 5 * HOUR, 'u-2', { bot: 'grill' }),
   chat('c-m4', 'Ask Shiki about invoices', NOW - 7 * HOUR, 'u-2'),
   chat('c-x', 'Escaped title', NOW - HOUR, 'u-3', { bot: 'xss' }),
@@ -143,7 +143,8 @@ if (VIEWER !== 'admin') {
       expect(mineBotKeys()).toEqual([])
       expect(localStorage.getItem('skd.roster.scope.u-1')).toBe('everyone')
       expect(rowNames('Mai Tanaka')).toEqual(['Biz grill bot', 'Pricing explainer', 'Shiki'])
-      expect(groupRows('Mai Tanaka')[0]!.querySelector('.sb-person-row-preview')!.textContent).toBe('Grill the Q3 pitch · 1m')
+      expect(groupRows('Mai Tanaka')[0]!.querySelector('.sb-person-row-preview')!.textContent).toBe('Working… · 1m')
+      expect(groupRows('Mai Tanaka')[1]!.querySelector('.sb-person-row-preview')!.textContent).toBe('The renewal draft is ready · 3h')
       expect(group('Mai Tanaka').querySelector('.sb-person-count')!.textContent).toBe('3')
     })
 
