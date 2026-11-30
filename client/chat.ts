@@ -1250,7 +1250,7 @@ function paint(turns: Turn[], project: string | null): void {
       reply = assistantRow(turn, rows, project)
       Object.assign(reply.dataset, { turn: turn.id, part: 'reply', sig, text: String(turn.text.length) })
       const shown = liveShown.get(turn.id)
-      if (turn.running && liveStreams.has(turn.id)) {
+      if (turn.running && liveFeeds.has(turn.id)) {
         reply.dataset.live = '1'
         if (shown !== undefined) reply.querySelector('.md')!.replaceChildren(renderMarkdown(steadyLiveText(shown, turn.text)))
       }
@@ -1348,8 +1348,8 @@ async function refresh(): Promise<void> {
   wasRunning = nowRunning
   paintContextMeter(thread.data.usage as { contextPercent: number | null; costUsd: number | null } | undefined)
   const lives = readLives(thread.data)
-  if (lives.length > 0) openLiveText(lives)
-  else if (liveStreams.size > 0) closeLiveText()
+  if (lives.length > 0) openLiveText(lives, Array.isArray(thread.data.lives))
+  else if (liveFeeds.size > 0) closeLiveText()
   paintQueue(queue.ok ? readArray(queue.data.items) as unknown as QueuedItem[] : [])
   runningSince = new Map(shownTurns.flatMap(turn => turn.running ? [[turn.id, runningSince.get(turn.id) ?? Date.now()] as const] : []))
   schedule()
@@ -1384,7 +1384,7 @@ function schedule(): void {
   clearTimeout(pollTimer)
   if (!root || $('conversation').hidden || document.visibilityState !== 'visible') { stopPolling(); return }
   const asking = asks.some(ask => ask.status === 'running')
-  const unstreamed = shownTurns.some(turn => turn.running && !liveStreams.has(turn.id))
+  const unstreamed = shownTurns.some(turn => turn.running && !liveFeeds.has(turn.id))
   const joining = [...runningSince.values()].some(since => Date.now() - since < JOINING_MS)
   pollTimer = window.setTimeout(() => void refresh(), asking || joining || (running && unstreamed) ? RUNNING_POLL_MS : IDLE_POLL_MS)
   tickTimer ||= window.setInterval(tickRunning, TICK_MS)
@@ -1392,7 +1392,8 @@ function schedule(): void {
 
 let runningSince = new Map<string, number>()
 type LiveTurn = { jobId: string; offset: number; partial: boolean }
-const liveStreams = new Map<string, { source: EventSource; feed: LiveFeed }>()
+let liveSource: EventSource | null = null
+const liveFeeds = new Map<string, LiveFeed>()
 let liveFrame = 0
 let liveRefreshTimer = 0
 const liveShown = new Map<string, string>()
@@ -1411,24 +1412,18 @@ function readLives(data: Record<string, unknown>): LiveTurn[] {
 
 const liveReply = (jobId: string): HTMLElement | null => messages.querySelector<HTMLElement>(`[data-turn="${CSS.escape(jobId)}"][data-part="reply"]`)
 
-function closeLiveStream(jobId: string): void {
-  liveStreams.get(jobId)?.source.close()
-  liveStreams.delete(jobId)
-  const reply = liveReply(jobId)
-  if (reply !== null) delete reply.dataset.live
-}
-
 function closeLiveText(): void {
-  for (const { source } of liveStreams.values()) source.close()
-  liveStreams.clear()
+  liveSource?.close()
+  liveSource = null
+  liveFeeds.clear()
   cancelAnimationFrame(liveFrame)
   for (const node of messages.querySelectorAll<HTMLElement>('[data-live]')) delete node.dataset.live
 }
 
 function paintLiveFrame(): void {
-  if (liveStreams.size === 0) return
+  if (liveFeeds.size === 0) return
   liveFrame = requestAnimationFrame(paintLiveFrame)
-  for (const [jobId, { feed }] of liveStreams) {
+  for (const [jobId, feed] of liveFeeds) {
     const turn = shownTurns.find(item => item.id === jobId && item.running)
     const reply = turn === undefined ? null : liveReply(jobId)
     const md = reply?.querySelector('.md')
@@ -1443,18 +1438,26 @@ function paintLiveFrame(): void {
   }
 }
 
-function openLiveText(lives: readonly LiveTurn[]): void {
+function liveUrl(lives: readonly LiveTurn[], together: boolean): string {
+  const first = lives[0]!
+  if (!together) return `/api/jobs/${encodeURIComponent(first.jobId)}/stream?offset=${first.offset}`
+  return `/api/jobs/${encodeURIComponent(root ?? first.jobId)}/live?turns=${lives.map(live => `${encodeURIComponent(live.jobId)}:${live.offset}`).join(',')}`
+}
+
+function openLiveText(lives: readonly LiveTurn[], together: boolean): void {
   closeLiveText()
   for (const live of lives) {
     const feed = createLiveFeed(scheduleLiveRefresh)
     feed.setPartial(live.partial)
-    const source = new EventSource(`/api/jobs/${encodeURIComponent(live.jobId)}/stream?offset=${live.offset}`)
-    source.onmessage = (event) => feed.push(`${event.data}\n`)
-    source.onerror = () => { closeLiveStream(live.jobId); schedule() }
-    liveStreams.set(live.jobId, { source, feed })
+    liveFeeds.set(live.jobId, feed)
     const reply = liveReply(live.jobId)
     if (reply !== null) reply.dataset.live = '1'
   }
+  const source = new EventSource(liveUrl(lives, together))
+  if (together) for (const [jobId, feed] of liveFeeds) source.addEventListener(jobId, event => feed.push(`${(event as MessageEvent<string>).data}\n`))
+  else source.onmessage = event => liveFeeds.get(lives[0]!.jobId)?.push(`${event.data}\n`)
+  source.onerror = () => { closeLiveText(); schedule() }
+  liveSource = source
   liveFrame = requestAnimationFrame(paintLiveFrame)
 }
 

@@ -432,6 +432,89 @@ export function createLogStreamResponse(path: string, signal: AbortSignal, secre
   return new Response(stream, { headers: sseHeaders() })
 }
 
+function followLines(path: string, from: number, emit: (content: string) => void, isClosed: () => boolean): () => void {
+  let offset = from
+  let pushing = Promise.resolve()
+  const push = (): void => {
+    pushing = pushing.then(async () => {
+      if (isClosed()) return
+      const chunk = await readCompleteLinesSince(path, offset)
+      if (isClosed() || chunk.content === '') return
+      offset = chunk.offset
+      emit(chunk.content)
+    }).catch(() => {})
+  }
+  let watcher: ReturnType<typeof watch> | null = null
+  try {
+    watcher = watch(path, { persistent: false }, push)
+  } catch {
+    watcher = null
+  }
+  push()
+  return () => watcher?.close()
+}
+
+export type LiveTurnSource = { id: string; path: string; offset: number }
+
+export function createLiveStreamResponse(turns: readonly LiveTurnSource[], signal: AbortSignal, secrets: ReadonlyArray<string | null>): Response {
+  const encoder = new TextEncoder()
+  const closers: Array<() => void> = []
+  let heartbeat: ReturnType<typeof setInterval> | null = null
+  let closed = false
+  const cleanup = (): void => {
+    if (closed) return
+    closed = true
+    for (const close of closers) close()
+    if (heartbeat !== null) clearInterval(heartbeat)
+  }
+  const stream = new ReadableStream<Uint8Array>({
+    start(controller) {
+      for (const turn of turns) {
+        const redactor = createSecretsRedactor(secrets)
+        closers.push(followLines(turn.path, turn.offset, (content) => {
+          const text = redactor.redact(content)
+          if (text !== '') safeEnqueue(controller, () => closed, encoder.encode(`event: ${turn.id}\n${formatSSEData(text)}`))
+        }, () => closed))
+      }
+      heartbeat = setInterval(() => safeEnqueue(controller, () => closed, encoder.encode(': heartbeat\n\n')), HEARTBEAT_MS)
+      const stop = (): void => {
+        cleanup()
+        try {
+          controller.close()
+        } catch {
+          // the client closed the stream first
+        }
+      }
+      if (signal.aborted) stop()
+      else signal.addEventListener('abort', stop, { once: true })
+    },
+    cancel() {
+      cleanup()
+    },
+  })
+  return new Response(stream, { headers: sseHeaders() })
+}
+
+const LIVE_TURNS_MAX = 8
+export const LIVE_TURNS_INVALID = `turns must list up to ${LIVE_TURNS_MAX} replies of this chat as id:offset, each offset within its log`
+
+async function liveTurns(manager: JobManager, rootId: string, spec: string): Promise<LiveTurnSource[] | null> {
+  const entries = spec.split(',').filter((entry) => entry !== '')
+  if (entries.length === 0 || entries.length > LIVE_TURNS_MAX) return null
+  const turns: LiveTurnSource[] = []
+  for (const entry of entries) {
+    const at = entry.lastIndexOf(':')
+    const id = entry.slice(0, at)
+    const offset = Number(entry.slice(at + 1))
+    const job = at < 1 ? undefined : manager.getJob(id)
+    if (job === undefined || threadRootOf(job) !== rootId || turns.some((turn) => turn.id === id) || !Number.isInteger(offset) || offset < 0) return null
+    const size = (await stat(manager.logPath(id)).catch(() => null))?.size
+    if (size === undefined || offset > size) return null
+    turns.push({ id, path: manager.logPath(id), offset })
+  }
+  return turns
+}
+
 type TerminalSessions = { list(): Array<{ id: string; sessionId: string | null }>; ended(): Array<{ id: string; sessionId: string | null }> }
 export type JobsRoutesOptions = { attention?: AttentionStore; queue?: ChatQueue; terminals?: TerminalSessions; readLogBytes?: LogBytesReader; knownDirectories?: () => string[]; asks?: Pick<BotAsks, 'asksOfChat'>; groups?: GroupStore; onQueued?: (rootId: string) => void; onRoundEnded?: (rootId: string) => Promise<void> }
 
@@ -747,6 +830,19 @@ export function jobsRoutes(manager: JobManager, resolver: EngineResolver, option
         return createLogStreamResponse(path, signal, await logSecrets(), offset)
       }
       return createLogStreamResponse(path, signal, await logSecrets())
+    })
+    .get('/api/jobs/:id/live', async ({ params, query, set, request }) => {
+      const head = manager.getJob(params.id)
+      if (head === undefined) {
+        set.status = 404
+        return { error: 'job not found' }
+      }
+      const turns = await liveTurns(manager, threadRootOf(head), typeof query.turns === 'string' ? query.turns : '')
+      if (turns === null) {
+        set.status = 400
+        return { error: LIVE_TURNS_INVALID }
+      }
+      return createLiveStreamResponse(turns, liveSignal(request, groupRootOf(head, manager.getJob)?.group), await logSecrets())
     })
     .get('/api/jobs/:id/thread', async ({ params, query, set }) => {
       const job = manager.getJob(params.id)

@@ -99,7 +99,7 @@ beforeAll(async () => {
     addEventListener: window.addEventListener.bind(window),
     removeEventListener: window.removeEventListener.bind(window),
     dispatchEvent: window.dispatchEvent.bind(window),
-    EventSource: class { onmessage = null; onerror = null; close(): void {} },
+    EventSource: class { onmessage = null; onerror = null; addEventListener(): void {} close(): void {} },
     CSS: { escape: (value: string) => value },
     ResizeObserver: class { observe(): void {} unobserve(): void {} disconnect(): void {} },
     IntersectionObserver: class { observe(): void {} unobserve(): void {} disconnect(): void {} },
@@ -353,16 +353,48 @@ describe(`a group chat as ${AS}`, () => {
     expect(byId('composer').hidden).toBe(false)
   })
 
-  test('bots answering at once each stream live, and the header shows them all writing', async () => {
-    const opened: string[] = []
+  test('bots answering at once share one live stream, each reply growing from its own events', async () => {
+    const opened: Array<{ url: string; listeners: Map<string, (event: { data: string }) => void> }> = []
     const stub = (globalThis as { EventSource: unknown }).EventSource
-    ;(globalThis as { EventSource: unknown }).EventSource = class { onmessage = null; onerror = null; constructor(url: string) { opened.push(url) } close(): void {} }
-    await openChat('c-pair')
-    ;(globalThis as { EventSource: unknown }).EventSource = stub
-    expect(opened.slice(-2)).toEqual(['/api/jobs/c-pair/stream?offset=5', '/api/jobs/p2/stream?offset=7'])
+    ;(globalThis as { EventSource: unknown }).EventSource = class {
+      onmessage = null
+      onerror = null
+      listeners = new Map<string, (event: { data: string }) => void>()
+      constructor(url: string) { opened.push({ url, listeners: this.listeners }) }
+      addEventListener(name: string, listener: (event: { data: string }) => void): void { this.listeners.set(name, listener) }
+      close(): void {}
+    }
+    try {
+      await openChat('c-pair')
+    } finally {
+      ;(globalThis as { EventSource: unknown }).EventSource = stub
+    }
+    const source = opened.at(-1)!
+    expect(source.url).toBe('/api/jobs/c-pair/live?turns=c-pair:5,p2:7')
+    expect([...source.listeners.keys()]).toEqual(['c-pair', 'p2'])
     expect([reply('c-pair').dataset.live, reply('p2').dataset.live]).toEqual(['1', '1'])
+    source.listeners.get('p2')!({ data: JSON.stringify({ type: 'stream_event', event: { type: 'content_block_delta', index: 0, delta: { type: 'text_delta', text: ' and more' } } }) })
+    await flush()
+    expect(reply('p2').querySelector('.md')!.textContent).toContain('Hi from Biz and more')
+    expect(reply('c-pair').querySelector('.md')!.textContent).not.toContain('and more')
     const writing = [...doc.querySelectorAll<HTMLElement>('#chat-head .cast-bot')].filter(bot => bot.title === 'Writing an answer').map(bot => bot.dataset.bot)
     expect(writing).toEqual(['m', 'b'])
+  })
+
+  test('a server without the shared stream still streams its newest reply the old way', async () => {
+    const opened: string[] = []
+    const stub = (globalThis as { EventSource: unknown }).EventSource
+    ;(globalThis as { EventSource: unknown }).EventSource = class { onmessage = null; onerror = null; constructor(url: string) { opened.push(url) } addEventListener(): void {} close(): void {} }
+    const pair = THREADS['c-pair']!
+    THREADS['c-pair'] = () => { const { lives: _lives, ...older } = pair(); return older }
+    try {
+      await openChat('c-pair')
+    } finally {
+      ;(globalThis as { EventSource: unknown }).EventSource = stub
+      THREADS['c-pair'] = pair
+    }
+    expect(opened.at(-1)).toBe('/api/jobs/p2/stream?offset=7')
+    expect(reply('p2').dataset.live).toBe('1')
   })
 
   test('while a reply has just started, the chat checks again soon for bots still joining', async () => {

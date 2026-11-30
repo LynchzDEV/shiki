@@ -10,6 +10,7 @@ import { askerCanUseGroup, attentionFor, canUseGroup, memberReadsJob, pingsServe
 import { createBotStore, type Bot } from '../server/bots'
 import { gate, principalOf, type Principal } from '../server/gate'
 import type { JobRecord } from '../server/jobs'
+import { LIVE_TURNS_INVALID } from '../server/routes/jobs'
 import { readApiToken } from '../server/secrets'
 import { setAccess } from '../server/tool-policy'
 import { groupAsker, groupRootOf } from '../server/threads'
@@ -119,6 +120,23 @@ describe('group turn tokens', () => {
     t.team.users.drop('u-2')
     expect((await turnPrincipalOf(chat)).principal).toMatchObject({ role: 'biz' })
   })
+})
+
+describe('the shared live stream', () => {
+  test("people in the group stream its replies; nobody reads another chat's reply through their own chat", async () => {
+    const t = await setup()
+    const chat = await startGroupChat(t, 'mai', '@Market research @Biz grill bot fixture:hold')
+    const biz = await until(async () => (await allJobs(t)).find(job => job.threadRoot === chat && job.speaker === 'b' && job.status === 'running'), 'Biz grill bot to answer alongside')
+    const turns = `${chat}:0,${biz.id}:0`
+    const lenas = await t.call('GET', `/api/jobs/${chat}/live?turns=${turns}`, { cookie: await t.as('lena') })
+    expect([lenas.status, lenas.headers.get('content-type')]).toEqual([200, 'text/event-stream; charset=utf-8'])
+    await lenas.body?.cancel()
+    expect((await t.call('GET', `/api/jobs/${chat}/live?turns=${turns}`, { cookie: await t.as('ravi') })).status).toBe(404)
+    const own = (await (await t.call('POST', '/api/jobs', { cookie: await t.as('ravi'), body: { purpose: 'chat', engine: 'claude', cwd: t.home, prompt: 'mine' } })).json()) as JobRecord
+    const smuggled = await t.call('GET', `/api/jobs/${own.id}/live?turns=${own.id}:0,${biz.id}:0`, { cookie: await t.as('ravi') })
+    expect([smuggled.status, await smuggled.json()]).toEqual([400, { error: LIVE_TURNS_INVALID }])
+    await t.call('POST', `/api/jobs/${chat}/kill`, { cookie: await t.as('mai') })
+  }, 20_000)
 })
 
 describe('job write routes', () => {

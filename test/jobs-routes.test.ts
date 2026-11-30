@@ -11,7 +11,7 @@ import { createJobManager } from '../server/jobs'
 import type { JobManager } from '../server/jobs'
 import type { EngineResolver, EngineResolverParams } from '../server/jobs-engine-iface'
 import { engineArgs } from '../server/jobs-engine-iface'
-import { jobsRoutes, safeEnqueue } from '../server/routes/jobs'
+import { LIVE_TURNS_INVALID, jobsRoutes, safeEnqueue } from '../server/routes/jobs'
 import { historyRoutes } from '../server/routes/history'
 import { createChatQueue } from '../server/chat-queue'
 import { attentionKey, createAttentionStore } from '../server/attention'
@@ -1381,6 +1381,50 @@ describe('live thread and stream offsets', () => {
     expect(thread.live?.jobId).toBe(alongside.job.id)
     for (const live of thread.lives) expect((await readFile(manager.logPath(live.jobId), 'utf8'))[live.offset - 1]).toBe('\n')
     await Promise.all([id, alongside.job.id].map((job) => manager.killJob(job).catch(() => undefined)))
+  }, 10000)
+
+  test('one live stream carries every listed reply of the chat, each under its own event name', async () => {
+    const manager = createJobManager()
+    const app = buildApp(manager, linesResolver)
+    const { id } = (await (await app.handle(post('/api/jobs', { engine: 'claude', cwd: repo, prompt: 'hi', label: 'live-shared', purpose: 'chat' }))).json()) as { id: string }
+    const alongside = await manager.createJob({ engine: 'claude', cwd: repo, prompt: 'hi too', label: 'live-shared', purpose: 'chat', threadRoot: id, parentJobId: id }, linesResolver)
+    if (!alongside.ok) throw new Error(alongside.error)
+    const server = app.listen({ hostname: '127.0.0.1', port: 0 })
+    const base = `http://127.0.0.1:${server.server?.port}`
+    try {
+      const response = await fetch(`${base}/api/jobs/${id}/live?turns=${id}:0,${alongside.job.id}:0`)
+      expect(response.headers.get('content-type')).toContain('text/event-stream')
+      const reader = (response.body as ReadableStream<Uint8Array>).getReader()
+      const decoder = new TextDecoder()
+      let collected = ''
+      const deadline = Date.now() + 3000
+      const both = (): boolean => [id, alongside.job.id].every((turn) => collected.includes(`event: ${turn}\ndata: {"type":"system"`))
+      while (!both() && Date.now() < deadline) {
+        const next = await Promise.race([reader.read(), new Promise<undefined>((resolve) => setTimeout(() => resolve(undefined), 250))])
+        if (next !== undefined && !next.done) collected += decoder.decode(next.value)
+      }
+      await reader.cancel().catch(() => undefined)
+      expect(both()).toBe(true)
+      for (const block of collected.split('\n\n').filter((block) => block.startsWith('event: '))) expect(block).toMatch(/^event: [\w-]+\n(data: .*(\n|$))+$/)
+    } finally {
+      server.stop(true)
+    }
+    await Promise.all([id, alongside.job.id].map((job) => manager.killJob(job).catch(() => undefined)))
+  }, 12000)
+
+  test('the live stream refuses replies of another chat, repeats, bad offsets and too many replies', async () => {
+    const manager = createJobManager()
+    const app = buildApp(manager, linesResolver)
+    const { id } = (await (await app.handle(post('/api/jobs', { engine: 'claude', cwd: repo, prompt: 'hi', label: 'live-checks', purpose: 'chat' }))).json()) as { id: string }
+    const { id: other } = (await (await app.handle(post('/api/jobs', { engine: 'claude', cwd: repo, prompt: 'hi', label: 'live-other', purpose: 'chat' }))).json()) as { id: string }
+    await new Promise((resolve) => setTimeout(resolve, 300))
+    const size = await logSize(manager, id)
+    for (const turns of ['', `${other}:0`, `${id}:0,${id}:0`, `${id}:-1`, `${id}:abc`, `${id}:${size + 1}`, 'missing:0', `:0`, Array.from({ length: 9 }, () => `${id}:0`).join(',')]) {
+      const refused = await app.handle(get(`/api/jobs/${id}/live?turns=${encodeURIComponent(turns)}`))
+      expect([turns, refused.status, await refused.json()]).toEqual([turns, 400, { error: LIVE_TURNS_INVALID }])
+    }
+    expect((await app.handle(get(`/api/jobs/nope/live?turns=${id}:0`))).status).toBe(404)
+    await Promise.all([id, other].map((job) => manager.killJob(job).catch(() => undefined)))
   }, 10000)
 
   test('an offset stream never emits a partial line and rejects bad offsets', async () => {
