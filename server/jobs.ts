@@ -11,13 +11,13 @@ import {
   parseSessionId,
   reportedJobOutcome,
 } from './activity'
-import { DIR_MODE, FILE_MODE, configDir, listenTarget, readApiToken } from './secrets'
+import { DIR_MODE, FILE_MODE, configDir, listenTarget, readApiToken, readConfig } from './secrets'
 import { chatRules } from './chat-profile'
 import { isOwnClaudeChild, readProcessInfo, type ProcessInfoReader } from './process-info'
 import { workspaceDiffStat, workspaceRepos } from './repo-workspace'
 import { plainFolderError, validateWorkspaceCwd } from './workspace'
 import { git, prepareWorktree, worktreeBranch } from './job-worktrees'
-import type { EngineResolver, EngineResolverParams, EngineSpawn } from './jobs-engine-iface'
+import { BRIDGE_ENGINES, type EngineResolver, type EngineResolverParams, type EngineSpawn } from './jobs-engine-iface'
 import { envNames, exportEnv } from './env'
 import { SHIKIDAN_BOT_ID, recordRecentBot, type Role } from './bots'
 import { firstAdminNow, recentsKey } from './ownership'
@@ -884,6 +884,7 @@ export function createJobManager(options: JobManagerOptions = {}): JobManager {
     let role: Role | null = null
     let person: ChatPerson | null = null
     let speaking = false
+    let launchPermissionMode: CreateJobParams['permissionMode']
     if (input.purpose === 'chat') {
       const root = input.threadRoot === undefined ? undefined : jobs.get(input.threadRoot)
       if (input.threadRoot !== undefined && root === undefined) return { ok: false, status: 409, error: BOT_UNAVAILABLE }
@@ -908,6 +909,11 @@ export function createJobManager(options: JobManagerOptions = {}): JobManager {
       if (!turn.builtIn || guarded || asking) {
         const { permissionMode: _mode, model: _model, ...rest } = input
         params = { ...rest, ...turn.overrides, ...(guarded || asking ? { permissionMode: 'ask' as const } : {}) }
+      }
+      if (!guarded && !asking && role === 'admin' && ownerAnswer === 'admin' && BRIDGE_ENGINES.some(engine => engine === params.engine)
+        && (await readConfig()).chatCommandPrompts === 'never-ask'
+        && (scope === null || chatOwner === scope.asker || await ownerRole(chatOwner) === 'admin')) {
+        launchPermissionMode = input.permissionMode === undefined || input.permissionMode === 'settings' ? 'bypass' : input.permissionMode
       }
       params = { ...params, ...(chatOwner === undefined ? {} : { owner: chatOwner }) }
     }
@@ -935,6 +941,7 @@ export function createJobManager(options: JobManagerOptions = {}): JobManager {
         ...(typeof params.model === 'string' && params.model !== '' ? { model: params.model } : {}),
         ...(params.images === undefined ? {} : { images: params.images }),
         ...chatContext,
+        ...(launchPermissionMode === undefined ? {} : { permissionMode: launchPermissionMode }),
       })
     } catch (error) {
       return { ok: false, status: 400, error: `engine resolver failed: ${error instanceof Error ? error.message : String(error)}` }

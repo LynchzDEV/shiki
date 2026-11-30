@@ -49,6 +49,7 @@ export type AppConfig = {
   fallback: RoleAssignment | null
   autoReview: boolean
   chatHome: string | null
+  chatCommandPrompts: 'settings' | 'never-ask'
   flowApproval: boolean
   marketplaces: MarketplaceRef[]
   queueParallel: number
@@ -240,6 +241,7 @@ export async function readConfig(): Promise<AppConfig> {
     fallback: raw.fallback === null ? null : readRoleAssignment(raw.fallback, DEFAULT_FALLBACK),
     autoReview: raw.autoReview === true,
     chatHome: asString(raw.chatHome),
+    chatCommandPrompts: raw.chatCommandPrompts === 'never-ask' ? 'never-ask' : 'settings',
     flowApproval: raw.flowApproval !== false,
     marketplaces: readMarketplaces(raw.marketplaces),
     queueParallel: readQueueParallel(raw.queueParallel),

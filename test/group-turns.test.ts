@@ -103,6 +103,19 @@ async function envLines(file: string): Promise<string[]> {
 }
 
 describe('group turns', () => {
+  test('never-ask applies to unguarded admin group turns', async () => {
+    await writeConfig({ chatCommandPrompts: 'never-ask' })
+    const admins = await groups.create({ bots: ['m', 'b'] }, { userId: 'u-1', role: 'admin' }, ['Market research', 'Biz grill bot'])
+    const jobs = manager()
+    const resolver = recording()
+    const root = await started(jobs, groupRoot({ group: admins.id, owner: 'u-1', said: { by: 'u-1', text: 'hi' } }), resolver)
+    await started(jobs, {
+      purpose: 'chat', threadRoot: root.id, speaker: 'm', said: { by: 'u-1', text: 'again' },
+      prompt: 'packet', engine: 'claude', cwd: chatHomePath, label: 'hi',
+    }, resolver)
+    expect(resolver.calls.map(call => call.permissionMode)).toEqual(['bypass', 'bypass'])
+  })
+
   test('a group root records group, speaker and said', async () => {
     const root = await started(manager(), groupRoot(), recording())
     expect(root).toMatchObject({ group: groupId, speaker: 'm', said: { by: 'u-2', text: 'hi' }, bot: 'm', queueBots: ['b'], groupAsk: { by: 'u-2', text: 'hi', at: 1 } })

@@ -44,7 +44,7 @@ async function modeOf(path: string): Promise<number> {
 describe('defaults', () => {
   test('missing files fall back to documented defaults', async () => {
     expect(await readSecrets()).toEqual({ zaiAuthToken: null, zaiBaseUrl: DEFAULT_ZAI_BASE_URL, apiToken: null, notifyWebhookUrl: null, notifyWebhookKey: null })
-    expect(await readConfig()).toEqual({ roles: DEFAULT_ROLES, fallback: DEFAULT_FALLBACK, autoReview: false, chatHome: null, flowApproval: true, marketplaces: [], queueParallel: 1, replyPollMinutes: 2, publishKeepDays: 14, pickAskTo: null, pickNonePhrases: [], pickKeepPhrases: [], cardLimits: {}, doctorAuto: { pick: false, reject: false, keep: false } })
+    expect(await readConfig()).toEqual({ roles: DEFAULT_ROLES, fallback: DEFAULT_FALLBACK, autoReview: false, chatHome: null, chatCommandPrompts: 'settings', flowApproval: true, marketplaces: [], queueParallel: 1, replyPollMinutes: 2, publishKeepDays: 14, pickAskTo: null, pickNonePhrases: [], pickKeepPhrases: [], cardLimits: {}, doctorAuto: { pick: false, reject: false, keep: false } })
   })
 
   test('corrupt json falls back instead of throwing', async () => {
@@ -129,6 +129,11 @@ describe('round trip', () => {
     expect((await readConfig()).chatHome).toBe('/Users/me/work')
     await Bun.write(configPath(CONFIG_FILE), JSON.stringify({ chatHome: 42 }))
     expect((await readConfig()).chatHome).toBeNull()
+  })
+
+  test('unknown command prompt modes use Claude settings', async () => {
+    await Bun.write(configPath(CONFIG_FILE), JSON.stringify({ chatCommandPrompts: 'automatic' }))
+    expect((await readConfig()).chatCommandPrompts).toBe('settings')
   })
 
   test('queueParallel reads 1 when missing, clamps whole numbers to 1..4 and survives the round trip', async () => {

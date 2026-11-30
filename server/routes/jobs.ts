@@ -744,6 +744,12 @@ export function jobsRoutes(manager: JobManager, resolver: EngineResolver, option
         }
       }
 
+      const permissionMode = isChat && chatUsesBridge(payload.engine, 'chat') ? payload.permissionMode : undefined
+      if (permissionMode !== undefined && !CHAT_PERMISSION_MODES.includes(permissionMode)) {
+        set.status = 400
+        return { error: 'permissionMode must be one of settings, ask, acceptEdits, plan or bypass' }
+      }
+
       const result = await manager.createJob(
         {
           engine: payload.engine,
@@ -754,6 +760,7 @@ export function jobsRoutes(manager: JobManager, resolver: EngineResolver, option
           ...(typeof payload.terminalId === 'string' ? { terminalId: payload.terminalId } : {}),
           ...(model === undefined ? {} : { model }),
           ...(images.length > 0 ? { images } : {}),
+          ...(permissionMode === undefined ? {} : { permissionMode }),
           ...chatRoot,
           ...chatSpawn,
           ...(isChat && typeof payload.bot === 'string' ? { bot: payload.bot } : {}),

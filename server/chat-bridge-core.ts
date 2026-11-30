@@ -89,7 +89,7 @@ function asString(value: unknown): string {
   return typeof value === 'string' ? value : ''
 }
 
-export function settingsPermissionMode(configDir: string): PermissionMode {
+export function settingsPermissionMode(configDir = process.env.CLAUDE_CONFIG_DIR ?? join(process.env.HOME || homedir(), '.claude')): PermissionMode {
   let parsed: unknown
   try {
     parsed = JSON.parse(readFileSync(join(configDir, 'settings.json'), 'utf8'))
@@ -105,7 +105,7 @@ export function chatModeOptions(mode: ChatPermissionMode): Pick<Options, 'permis
   if (mode === 'acceptEdits') return { permissionMode: 'acceptEdits' }
   if (mode === 'plan') return { permissionMode: 'plan' }
   if (mode === 'bypass') return { permissionMode: 'bypassPermissions', allowDangerouslySkipPermissions: true }
-  const fromSettings = settingsPermissionMode(process.env.CLAUDE_CONFIG_DIR ?? join(process.env.HOME || homedir(), '.claude'))
+  const fromSettings = settingsPermissionMode()
   return fromSettings === 'bypassPermissions'
     ? { permissionMode: fromSettings, allowDangerouslySkipPermissions: true }
     : { permissionMode: fromSettings }

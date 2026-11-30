@@ -4,6 +4,8 @@ import { basename, join } from 'node:path'
 import { Elysia } from 'elysia'
 import { ADMINS_ONLY, gate, principalOf, type Principal } from '../gate'
 import { SHIKIDAN_BOT_ID, createBotStore, resolveBot } from '../bots'
+import { settingsPermissionMode } from '../chat-bridge-core'
+import { sentTurnToken } from '../turn-tokens'
 import { chatHome } from '../chat-home'
 import { rankFiles, listProjectFiles } from '../chat-files'
 import { MEMBER_DROP_BYTES, checkDropSize, findOriginalFile, returnedOriginals, saveDroppedCopy, saveMemberDrop } from '../drops'
@@ -49,6 +51,14 @@ export function chatRoutes(deps: ChatDeps): Elysia {
       if (check.path === realHomeDir) { set.status = 400; return { error: 'Chat home cannot be your home folder' } }
       await writeConfig({ chatHome: check.path })
       return { ok: true, path: check.path }
+    })
+    .get('/api/chat/command-prompts', async () => ({ mode: (await readConfig()).chatCommandPrompts, settingsMode: settingsPermissionMode() }))
+    .put('/api/chat/command-prompts', async ({ body, request, set }) => {
+      if (sentTurnToken(request)) { set.status = 403; return { error: 'Only a person can change command prompts.' } }
+      const mode = (body as { mode?: unknown } | null)?.mode
+      if (mode !== 'settings' && mode !== 'never-ask') { set.status = 400; return { error: 'mode must be settings or never-ask' } }
+      await writeConfig({ chatCommandPrompts: mode })
+      return { mode, settingsMode: settingsPermissionMode() }
     })
     .get('/api/chat/files', async ({ query, request, set }) => {
       const rootId = typeof query.root === 'string' ? query.root : ''

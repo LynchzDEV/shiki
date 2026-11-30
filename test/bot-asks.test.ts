@@ -307,12 +307,15 @@ describe('Shiki', () => {
     expect(nobody).not.toContain(MENTION_ASK)
   })
 
-  test('Shiki can be asked and starts in Chat home', async () => {
-    const { manager, asks } = setup(answering())
+  test('Shiki can be asked and starts in Chat home, with ask mode even under never-ask', async () => {
+    await writeConfig({ chatCommandPrompts: 'never-ask' })
+    const calls: EngineResolverParams[] = []
+    const { manager, asks } = setup(answering(calls))
     const root = await chatRoot(manager)
     const result = await asks.startAsk({ chatId: root.id, askTurn: root.id, targetId: 'shikidan', question: 'q' })
     if (!result.ok) throw new Error(result.error)
     expect(manager.getJob(result.thread)?.cwd).toBe(chatHomePath)
+    expect(calls[0]?.permissionMode).toBe('ask')
   })
 })
 
