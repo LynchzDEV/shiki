@@ -182,7 +182,7 @@ An admin connects Slack, Google Drive, ClickUp and GitHub in Tools and access, a
 
 ### Pages
 
-Every finished html block a bot wrote in a chat you can read is a page. Pages in one chat group by title, with versions (v1, v2…). In the app: the Pages screen in the sidebar, with Full screen, Go to chat, Copy and Download. From the CLI: `shiki pages [--search <text>] [--limit n] [--offset n]` lists them; `shiki pages show <id> [--page-version n]` prints the facts and then the html; `shiki pages save <id> [file] [--page-version n]` writes the html and never overwrites a file. While older chats are still being indexed, ids and version numbers can shift.
+Every finished html block a bot wrote in a chat you can read is a page. Pages in one chat group by title, with versions (v1, v2…). In the app: the Pages button at the top right of a chat opens a panel with that bot's pages (or that group's), this chat's first, with Full screen, Go to chat, Copy and Download. From the CLI: `shiki pages [--bot <id>] [--group <id>] [--search <text>] [--limit n] [--offset n]` lists them (`--bot shiki` for Shiki); `shiki pages show <id> [--page-version n]` prints the facts and then the html; `shiki pages save <id> [file] [--page-version n]` writes the html and never overwrites a file. While older chats are still being indexed, ids and version numbers can shift.
 
 ## 10. Team mode and people
 
