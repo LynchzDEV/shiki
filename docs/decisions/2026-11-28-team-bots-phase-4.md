@@ -121,7 +121,9 @@ Phase 4 adds group chats (4a) and connectors and MCP servers (4b). The plan, `.s
 
 - The owner compared groups with Grok, where every bot answers at once. A message naming several bots, or `@everyone`, now starts all of them together instead of queueing them. G9 is replaced.
 - Each bot gets its own turn, chained in start order so the thread stays one line; the first carries the message. A bot doesn't see the answers written alongside its own; on its next turn its packet includes them, because they ended after it started.
-- Every running turn streams: the thread answers with `lives`, one live turn each, and `live` stays as the newest for older clients. The client polls fast while any running turn has no stream.
+- Every running turn streams through one connection: the thread answers with `lives`, one live turn each, and `GET /api/jobs/:id/live?turns=<id>:<offset>,...` follows them all, tagging each chunk with its turn id. One stream per bot ran into the browser's six connections per server, and with eight bots two replies never started and the chat hung. `live` stays as the newest for older clients, which still use `/stream`.
+- The chat polls fast while any running turn has no stream, for 2 s after a running turn first appears (a refresh can land between two bots starting), and while a stopped turn is still shutting down.
+- New jobs get a start time at least 1 ms after the previous one, so bots started together never tie and every start-time sort keeps them in order.
 - Stop on any running turn of a group chat ends all of them. A round already queued by an older build still runs one bot after another after the restart.
 - Typing `@` in a group lists everyone and the group's bots before files.
 - Known limit: bots answering together run in the same start folder at the same time, as two separate chats would.
