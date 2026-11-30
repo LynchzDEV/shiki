@@ -1386,7 +1386,8 @@ function schedule(): void {
   const asking = asks.some(ask => ask.status === 'running')
   const unstreamed = shownTurns.some(turn => turn.running && !liveFeeds.has(turn.id))
   const joining = [...runningSince.values()].some(since => Date.now() - since < JOINING_MS)
-  pollTimer = window.setTimeout(() => void refresh(), asking || joining || (running && unstreamed) ? RUNNING_POLL_MS : IDLE_POLL_MS)
+  const stopping = shownTurns.some(turn => turn.running && turn.stopped)
+  pollTimer = window.setTimeout(() => void refresh(), asking || joining || stopping || (running && unstreamed) ? RUNNING_POLL_MS : IDLE_POLL_MS)
   tickTimer ||= window.setInterval(tickRunning, TICK_MS)
 }
 

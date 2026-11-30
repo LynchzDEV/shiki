@@ -397,7 +397,7 @@ describe(`a group chat as ${AS}`, () => {
     expect(reply('p2').dataset.live).toBe('1')
   })
 
-  test('while a reply has just started, the chat checks again soon for bots still joining', async () => {
+  test('the chat checks again soon while bots are still joining a round or still stopping', async () => {
     const polls: number[] = []
     const realTimeout = window.setTimeout
     const realNow = Date.now
@@ -416,9 +416,12 @@ describe(`a group chat as ${AS}`, () => {
       expect(await nextPoll()).toBe(700)
       clock += 2500
       expect(await nextPoll()).toBe(5000)
+      for (const job of PAIR_JOBS) Object.assign(job, { stoppedAt: clock })
+      expect(await nextPoll()).toBe(700)
     } finally {
       window.setTimeout = realTimeout
       Date.now = realNow
+      for (const job of PAIR_JOBS) delete (job as { stoppedAt?: number }).stoppedAt
       PAIR_JOBS.pop()
       THREADS['c-pair'] = pair
     }
