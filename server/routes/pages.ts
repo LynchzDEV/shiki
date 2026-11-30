@@ -45,7 +45,7 @@ export function pagesRoutes(deps: PagesDeps) {
       }
       const scope = { ...(query.bot ? { bot: query.bot } : {}), ...(query.group ? { group: query.group } : {}) }
       const rows = chatFirst(searchRows(await readableRows(request, scope), query.q ?? ''), query.first || undefined)
-      return { pages: rows.slice(offset, offset + limit), total: rows.length, indexing: deps.index.indexing() }
+      return { pages: rows.slice(offset, offset + limit), total: rows.length, indexing: deps.index.indexing(), scoped: true }
     })
     .get('/api/pages/:id', async ({ request, params, query, set }) => {
       if (query.v !== undefined && !VERSION_NUMBER.test(query.v)) {

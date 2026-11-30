@@ -13,8 +13,9 @@ function answer(url: string): Response | Promise<Response> | undefined {
   probes++
   if (PROBE === '404') return Response.json({ error: 'not found' }, { status: 404 })
   if (PROBE === 'empty') return Response.json({})
+  if (PROBE === 'unscoped') return Response.json({ pages: [], total: 0, indexing: false })
   if (PROBE === 'html') return new Response('<html>hi</html>', { status: 200, headers: { 'content-type': 'text/html' } })
-  if (probes > 1) return Response.json({ pages: [], total: 0, indexing: false })
+  if (probes > 1) return Response.json({ pages: [], total: 0, indexing: false, scoped: true })
   if (PROBE === '503') return Response.json({ error: 'restarting' }, { status: 503 })
   return Promise.reject(new Error('offline'))
 }

@@ -359,7 +359,7 @@ async function detect(): Promise<void> {
   if (detection !== 'unknown') return
   detection = 'building'
   const result = await getJson('/api/pages?limit=1')
-  if (result.ok && Array.isArray(result.data.pages)) {
+  if (result.ok && Array.isArray(result.data.pages) && result.data.scoped === true) {
     build()
     detection = 'built'
     takeScope(waiting)

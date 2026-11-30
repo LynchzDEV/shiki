@@ -53,7 +53,7 @@ document.body.append(opener)
 `)
     pagesBundle = await bundle(dir, 'pages', `import { initPagesPanel } from ${JSON.stringify(join(import.meta.dir, '../client/pages-panel'))}
 const rows = ${JSON.stringify([SALES, DRAFT])}
-window.fetch = (async (input: string) => String(input).startsWith('/api/pages') ? Response.json({ pages: rows, total: rows.length, indexing: false }) : Response.json({})) as typeof fetch
+window.fetch = (async (input: string) => String(input).startsWith('/api/pages') ? Response.json({ pages: rows, total: rows.length, indexing: false, scoped: true }) : Response.json({})) as typeof fetch
 initPagesPanel()
 const waitFor = (): void => {
   const button = document.getElementById('chat-pages')

@@ -12,6 +12,7 @@ const runWith = (probe: string): void => {
 
 test('shell when /api/pages answers 404 (own process)', () => runWith('404'), 120000)
 test('shell when /api/pages answers an empty object (own process)', () => runWith('empty'), 120000)
+test('shell when /api/pages is an older build that cannot list one bot (own process)', () => runWith('unscoped'), 120000)
 test('shell when /api/pages answers 200 with HTML (own process)', () => runWith('html'), 120000)
 test('shell when /api/pages answers 503 once, then works (own process)', () => runWith('503'), 120000)
 test('shell when /api/pages is unreachable once, then works (own process)', () => runWith('unreachable'), 120000)

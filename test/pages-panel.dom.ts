@@ -11,7 +11,7 @@ const SALES = { id: 'c1.1', title: 'Sales board', chat: { id: 'c1', title: 'Q3 p
 const UNTITLED = { id: 't2.2', title: 'Q3 planning', chat: { id: 'c1', title: 'Q3 planning' }, updatedAt: NOW - 5000, versions: [version('t2.2', 1, 't2', null)] }
 const row = (id: string, title = id): Json => ({ id, title, chat: { id: 'c9', title: 'Many' }, updatedAt: NOW - 9000, versions: [version(id, 1, id, title)] })
 
-let probe: () => Response = () => Response.json({ pages: [], total: 0, indexing: false })
+let probe: () => Response = () => Response.json({ pages: [], total: 0, indexing: false, scoped: true })
 let list: (url: string) => Response = () => Response.json({ pages: [SALES, UNTITLED], total: 2, indexing: false })
 const defaultReply = (url: string): Response => {
   const v = Number(/v=(\d+)/.exec(url)?.[1])

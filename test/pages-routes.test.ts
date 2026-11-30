@@ -84,7 +84,7 @@ describe('GET /api/pages', () => {
   test('lists the rows from the index and live jobs without reading a log', async () => {
     const listed = await list()
     expect(listed.pages.map((row) => row.id)).toEqual(['c1.1', 't2.2'])
-    expect(listed).toEqual({ pages: pageRows(await index.entries(), manager.getJob, () => true), total: 2, indexing: false })
+    expect(listed).toEqual({ pages: pageRows(await index.entries(), manager.getJob, () => true), total: 2, indexing: false, scoped: true })
     expect(listed.pages[0]!.versions.map((version) => version.id)).toEqual(['c1.1', 't2.1', 't3.1'])
     expect(reads).toEqual([])
   })
