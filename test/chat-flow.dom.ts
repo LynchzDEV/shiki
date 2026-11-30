@@ -519,3 +519,21 @@ test('a finished reply keeps its summary line at the top', async () => {
   const body = liveReply().querySelector('.msg-body')!
   expect(body.querySelector('.msg-meta + .activity-line')).not.toBeNull()
 })
+
+test('the × of a queued message sits beside its Queued line and removes only that message', async () => {
+  chats['c-idle']!.queue = [{ id: 'q-1', text: 'First queued', queuedAt: 1 }, { id: 'q-2', text: 'Second queued', queuedAt: 2 }]
+  await openChat('c-idle')
+  const rows = [...doc.querySelectorAll<HTMLElement>('#queued .queued-row')]
+  expect(rows.map(row => row.querySelector('.queued-meta .queued-x') !== null)).toEqual([true, true])
+  const deleted: string[] = []
+  const realFetch = globalThis.fetch
+  globalThis.fetch = ((input: string, init?: RequestInit) => { if (init?.method === 'DELETE') deleted.push(String(input)); return realFetch(input, init) }) as typeof fetch
+  try {
+    rows[1]!.querySelector<HTMLButtonElement>('.queued-x')!.click()
+    await flush()
+    expect(deleted).toEqual(['/api/jobs/c-idle/queue/q-2'])
+  } finally {
+    globalThis.fetch = realFetch
+    chats['c-idle']!.queue = []
+  }
+})
