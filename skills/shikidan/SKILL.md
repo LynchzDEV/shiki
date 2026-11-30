@@ -54,7 +54,7 @@ From a bot's turn you can make, rename and describe projects, nothing more. Addi
 
 Run `shiki` for every command and `shiki <group> --help` for options. Add `--json` when you parse the output (`job follow` prints NDJSON). Exit codes: `0` ok, `1` API error, `2` usage error, `3` unreachable. Target another instance with `--url` or `SKD_URL`. Non-local URLs need `SKD_TOKEN`.
 
-The browser handles what the CLI can't: revealing or rotating secrets, editing workflows and policy, and attaching to a live terminal. A stuck queue card does not need the browser or a source change: section 6 fixes it from the CLI.
+The browser handles what the CLI can't: revealing or rotating secrets, editing workflows and policy, attaching to a live terminal, and splitting the screen (drag a bot, group or terminal row to the right or bottom edge; up to three chats plus terminals, kept per browser, no split on phones). A stuck queue card does not need the browser or a source change: section 6 fixes it from the CLI.
 
 ## 4. Rules
 

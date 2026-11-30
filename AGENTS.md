@@ -37,6 +37,7 @@ Optional, only when asked:
 - **Asking other bots**: a bot may ask the bots on its Can ask list (Shiki: every bot) that have Bots ticked and are shared with the chat owner's role. In a one-bot chat, `@` lists them; `@name` has the chat's bot ask that bot and bring the answer back, and the chat stays one-bot. `shiki bots show <id>` lists them under `can ask now`.
 - **Groups**: a chat with two to eight bots and, in team mode, people of one role. `@name` picks who answers; bots named together (or `@everyone`) answer at the same time. `shiki groups`, `add`, `edit`, `remove --yes`, `chat <id> "<message>"` and `say <chat> "<message>"`.
 - **Connectors and MCP servers**: an admin connects Slack, Google Drive, ClickUp and GitHub in Tools and access, and adds MCP servers. Bots use them only when switched on for the bot and allowed for the role; every connector write waits for a person's OK. `shiki connectors`, `shiki mcp`, `shiki access set <role> <row> allowed|ask|off`.
+- **Split screen**: in the browser, drag a bot row (its latest chat), a group row or a terminal row onto the right or bottom edge to open it beside or below. Up to 3 chats share one split with any number of terminals; each chat pane is the app at `/?chat=<id>&pane=1` in an iframe. The layout is kept per browser (`skd.split`); phones show the panes as chips. Browser-only, so no `shiki` command.
 - Chats compact themselves at 400k tokens, or sooner when the model's window is smaller. The chat's visible history stays.
 
 ## Team mode
