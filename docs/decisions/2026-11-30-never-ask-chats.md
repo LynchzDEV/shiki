@@ -24,3 +24,12 @@ Only `plan`, `ask` and `acceptEdits` are ever stored by never-ask: on queue item
 Under Settings, `askedMode` is ignored, so those turns launch as before never-ask.
 
 No turn runs less guarded than it did before this change.
+
+## Known gaps, accepted by the owner (2026-12-01)
+
+The follow-up fixes landed after three review rounds with two gaps left open. Both only matter while **Never ask** is switched on; the default stays Settings.
+
+- **Fold with `settings` after a saved `plan`:** a mode-less queued message folded into a direct reply sent with `settings` launches in bypass instead of the plan saved on the previous turn (`server/routes/jobs.ts`, `server/jobs.ts` fold path).
+- **Shiki on Codex:** built-in Shiki replies in a chat whose engine is Codex still save `bypass` and `settings` on the job record, because the bridge-engine eligibility check skips the cleanup that strips them.
+
+Fix both before recommending Never ask to anyone.
