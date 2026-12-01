@@ -252,7 +252,7 @@ set to the branch it follows, for example
 the copy must have no changes or commits of its own.
 .TP
 .B shiki update apply \-\-yes
-Update the way the app's Update button does: new replies wait in each chat's queue and new chats are refused, running replies finish, then the copy moves to the new version, installs packages if they changed and restarts. Open terminals close on restart. Without a service manager it asks you to restart instead. If the new version fails to start twice, the service puts the previous one back (needs the service to run scripts/update-guard.ts before each start).
+Update the way the app's Update button does: new replies wait in each chat's queue and new chats are refused, running replies finish, then the copy moves to the new version, installs packages if they changed and restarts. Open terminals close on restart. Without a service manager it asks you to restart instead. If the new version fails to start twice, the service puts the previous one back (needs the service to run the copy of update\-guard.ts that updating leaves in the config folder before each start; see docs/decisions/2026\-12\-01\-self\-update.md).
 .TP
 .B shiki update cancel
 Stop waiting to update; queued messages go out.
