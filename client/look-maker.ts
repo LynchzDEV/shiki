@@ -53,13 +53,16 @@ export function openLookMaker({ botId, palette, onUse }: Options): HTMLDialogEle
   let made: MadeLook | null = null
 
   async function run(): Promise<void> {
+    if (make.disabled) return
     const description = words.value.trim()
     if (description === '') { showError('Describe it in a few words.'); words.focus(); return }
     failure.hidden = true
     Object.assign(make, { disabled: true, textContent: 'Making…' })
+    use.disabled = true
     make.setAttribute('aria-busy', 'true')
     const result = await postJson('/api/looks/make', { description, ...forBot })
     make.disabled = false
+    use.disabled = false
     make.removeAttribute('aria-busy')
     const shape = readShape(result.data.shape)
     if (!result.ok || shape === null || typeof result.data.kind !== 'string') { make.textContent = made ? 'Try again' : 'Make it'; showError(errorText(result)); return }
@@ -71,13 +74,14 @@ export function openLookMaker({ botId, palette, onUse }: Options): HTMLDialogEle
   }
 
   async function keep(): Promise<void> {
-    if (made === null) return
-    use.disabled = true
-    const result = await postJson('/api/looks', { shape: made.shape, prompt: made.prompt, ...forBot })
-    use.disabled = false
+    const chosen = made
+    if (chosen === null) return
+    use.disabled = make.disabled = true
+    const result = await postJson('/api/looks', { shape: chosen.shape, prompt: chosen.prompt, ...forBot })
+    use.disabled = make.disabled = false
     if (!result.ok) { showError(errorText(result)); return }
     const bot = readRecord(result.data.bot)
-    onUse(made, typeof bot.id === 'string' ? bot : null)
+    onUse(chosen, typeof bot.id === 'string' ? bot : null)
     dialog.close()
   }
 

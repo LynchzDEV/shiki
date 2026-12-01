@@ -46,6 +46,9 @@ const CAT_SHAPE = { d: 'M50 30C72 30 86 46 86 66C86 84 70 92 50 92C30 92 14 84 1
 const CAT_KIND = 'c-00000000000000ca'
 let myLooks: Json[] = []
 let makeReply: Json = { kind: CAT_KIND, shape: CAT_SHAPE }
+let lookHold: Promise<void> | null = null
+const OTHER_KIND = 'c-00000000000000db'
+const OTHER_SHAPE = { ...CAT_SHAPE, e: 13 }
 let bots: Json[] = BOTS
 let saveReply: (sent: Json) => Response = (sent) => Response.json({ bot: { ...sent, id: 'saved', power: 'talk', usable: true, unavailable: null } })
 let testRunning = true
@@ -132,9 +135,10 @@ beforeAll(async () => {
     if (url === '/api/looks' && method === 'GET') return Response.json({ looks: myLooks })
     if (url === '/api/looks/make') return Response.json(makeReply)
     if (url === '/api/looks' && method === 'POST') {
+      await lookHold
       const target = bots.find(entry => entry.id === payload.botId)
-      const look = { kind: CAT_KIND, palette: (target?.look as Json | undefined)?.palette ?? 'lilac', shape: payload.shape }
-      return Response.json({ kind: CAT_KIND, ...(target === undefined ? {} : { bot: { ...target, look, updatedAt: '2026-12-01T00:00:00Z' } }) })
+      const look = { kind: JSON.stringify(payload.shape) === JSON.stringify(CAT_SHAPE) ? CAT_KIND : OTHER_KIND, palette: (target?.look as Json | undefined)?.palette ?? 'lilac', shape: payload.shape }
+      return Response.json({ kind: payload.shape === CAT_SHAPE || JSON.stringify(payload.shape) === JSON.stringify(CAT_SHAPE) ? CAT_KIND : OTHER_KIND, ...(target === undefined ? {} : { bot: { ...target, look, updatedAt: '2026-12-01T00:00:00Z' } }) })
     }
     if (url.startsWith('/api/looks/') && method === 'DELETE') return Response.json({ ok: true })
     return Response.json({})
@@ -151,6 +155,7 @@ beforeEach(async () => {
   bots = BOTS
   myLooks = []
   makeReply = { kind: CAT_KIND, shape: CAT_SHAPE }
+  lookHold = null
   doc.getElementById('look-maker')?.remove()
   testRunning = true
   testAsks = false
@@ -1150,4 +1155,46 @@ test('a refused make shows the server words as text', async () => {
 test('Shiki offers no Make one with AI', async () => {
   await open({ id: 'shikidan' })
   expect(mine().querySelector('.cfg-mine-make')).toBeNull()
+})
+
+test('while Use this is saving, Try again is locked and the saved character is the one shown', async () => {
+  await open({ id: 'biz-preset' })
+  mine().querySelector<HTMLButtonElement>('.cfg-mine-make')!.click()
+  const dialog = byId<HTMLDialogElement>('look-maker')
+  const buttons = (): HTMLButtonElement[] => [...dialog.querySelectorAll<HTMLButtonElement>('.cfg-confirm-actions button')]
+  const named = (label: string): HTMLButtonElement => buttons().find(entry => entry.textContent === label)!
+  type(dialog.querySelector<HTMLTextAreaElement>('textarea')!, 'a round cat')
+  named('Make it').click()
+  await flush()
+  let release = (): void => {}
+  lookHold = new Promise(resolve => { release = resolve })
+  named('Use this').click()
+  await flush()
+  expect(named('Try again').disabled).toBe(true)
+  makeReply = { kind: OTHER_KIND, shape: OTHER_SHAPE }
+  named('Try again').click()
+  dialog.querySelector('textarea')!.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Enter', bubbles: true }))
+  await flush()
+  expect(of('POST', '/api/looks/make')).toHaveLength(1)
+  release()
+  await flush()
+  expect(of('POST', '/api/looks')[0]!.body.shape).toEqual(CAT_SHAPE)
+  expect(preview().getAttribute('kind')).toBe(CAT_KIND)
+  expect(mine().querySelector<HTMLElement>('.cfg-character')!.getAttribute('aria-pressed')).toBe('true')
+  expect(dotted()).toEqual([])
+})
+
+test('while a preview is being made, Use this is locked', async () => {
+  await open({ id: 'biz-preset' })
+  mine().querySelector<HTMLButtonElement>('.cfg-mine-make')!.click()
+  const dialog = byId<HTMLDialogElement>('look-maker')
+  type(dialog.querySelector<HTMLTextAreaElement>('textarea')!, 'a round cat')
+  const primary = (): HTMLButtonElement[] => [...dialog.querySelectorAll<HTMLButtonElement>('.cfg-confirm-primary')]
+  primary()[0]!.click()
+  await flush()
+  primary()[0]!.click()
+  expect(primary()[1]!.disabled).toBe(true)
+  await flush()
+  expect(primary()[1]!.disabled).toBe(false)
+  dialog.close()
 })
