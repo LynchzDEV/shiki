@@ -4,7 +4,7 @@ import { configDir, readSecrets } from './secrets'
 import { TURN_TOKEN_PATTERN } from './turn-tokens'
 import { secretValues as connectorSecretValues } from './connectors/token-store'
 import { createMcpStore } from './mcp-store'
-import { rememberSecrets, rememberedSecrets, secretsRevision } from './remembered-secrets'
+import { noteSecretOrder, rememberSecrets, rememberedSecrets, secretsRevision } from './remembered-secrets'
 
 export const LOG_TAIL_READ_BYTES = 65_536
 const ELLIPSIS = '…'
@@ -16,7 +16,9 @@ export async function logSecrets(): Promise<Array<string | null>> {
   const [connectors, mcp] = await Promise.all([unredactedOnError('connector', connectorSecretValues(dir)), unredactedOnError('MCP server', createMcpStore(dir).secretValues())])
   const own = [secrets.zaiAuthToken, secrets.apiToken, secrets.notifyWebhookKey]
   rememberSecrets(dir, [...own, ...connectors, ...mcp])
-  return [...own, ...rememberedSecrets(dir).filter(value => !own.includes(value)).sort((a, b) => b.length - a.length)]
+  const ordered = [...own, ...rememberedSecrets(dir).filter(value => !own.includes(value)).sort((a, b) => b.length - a.length)]
+  noteSecretOrder(dir, ordered)
+  return ordered
 }
 
 export async function logSecretsRevision(): Promise<number> {

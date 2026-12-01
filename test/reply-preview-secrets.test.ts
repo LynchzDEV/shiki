@@ -59,11 +59,18 @@ async function replyOf(app: Elysia, id: string): Promise<string | undefined> {
   return items.find(item => item.id === id)?.reply
 }
 
-async function seedChat(id: string, extra: Record<string, unknown>, log: string | null): Promise<void> {
-  const record: JobRecord = { id, engine: 'claude', cwd: home, worktree: null, baseRepo: null, baseBranch: null, label: 'Seeded chat', prompt: 'x', pid: 4242, status: 'done', startedAt: 1_000, turns: 1, slowAt: null, lastTool: null, endedAt: 2_000, exitCode: 0, diffStat: null, reviewedAt: null, sessionId: null, parentJobId: null, threadRoot: id, terminalId: null, reviewOf: null, model: null, purpose: 'chat' }
-  await writeFile(join(configDir, JOBS_FILE), `${JSON.stringify({ ...record, ...extra })}\n`)
+const chatRecord = (id: string): JobRecord => ({ id, engine: 'claude', cwd: home, worktree: null, baseRepo: null, baseBranch: null, label: 'Seeded chat', prompt: 'x', pid: 4242, status: 'done', startedAt: 1_000, turns: 1, slowAt: null, lastTool: null, endedAt: 2_000, exitCode: 0, diffStat: null, reviewedAt: null, sessionId: null, parentJobId: null, threadRoot: id, terminalId: null, reviewOf: null, model: null, purpose: 'chat' })
+const logOf = (id: string) => join(configDir, LOGS_DIR, `${id}.log`)
+
+async function writeLog(id: string, log: string): Promise<void> {
   await mkdir(join(configDir, LOGS_DIR), { recursive: true })
-  if (log !== null) await writeFile(join(configDir, LOGS_DIR, `${id}.log`), `${log}\n`)
+  await writeFile(logOf(id), `${log}\n`)
+}
+
+async function seedChat(id: string, extra: Record<string, unknown>, log: string | null): Promise<void> {
+  await writeFile(join(configDir, JOBS_FILE), `${JSON.stringify({ ...chatRecord(id), ...extra })}\n`)
+  await mkdir(join(configDir, LOGS_DIR), { recursive: true })
+  if (log !== null) await writeLog(id, log)
 }
 
 describe('sidebar reply previews follow the current secret list', () => {
@@ -138,5 +145,19 @@ describe('sidebar reply previews follow the current secret list', () => {
 
     expect(await replyOf(restarted, id)).toBe('Rotated [REDACTED] today')
     expect((await read(restarted)).everything).not.toContain(secret)
+  })
+
+  test('swapping two overlapping Settings secrets rebuilds the preview in the new redaction order', async () => {
+    const short = 'ovl-secret-Kq81'
+    const long = `${short}-and-suffix`
+    const manager = createJobManager({ home })
+    const app = serve(manager)
+    const id = await finishedChat(manager, `Key ${long}`)
+    await writeSecrets({ zaiAuthToken: short, notifyWebhookKey: long })
+    expect(await replyOf(app, id)).toBe('Key [REDACTED]-and-suffix')
+
+    await writeSecrets({ zaiAuthToken: long, notifyWebhookKey: short })
+
+    expect(await replyOf(app, id)).toBe('Key [REDACTED]')
   })
 })
