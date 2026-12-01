@@ -139,7 +139,6 @@ export function createSelfUpdate(deps: SelfUpdateDeps): SelfUpdate {
       const installed = await deps.install()
       if (!installed.ok) return undo(from, `Installing packages failed: ${firstLine(installed.out)}.`)
     }
-    await copyFile(deps.guardSource, join(deps.configDir, UPDATE_GUARD_FILE))
     await writeFile(markerPath, JSON.stringify({ from, to, at: clock() }), { mode: 0o600 })
     if (!deps.supervised) return letGo({ phase: 'restart-needed', reason: 'The new version is in place. Restart Shikidan to finish.' })
     set({ phase: 'restarting', reason: null })
@@ -154,6 +153,11 @@ export function createSelfUpdate(deps: SelfUpdateDeps): SelfUpdate {
     set({ phase: 'installing', waitingFor: [] })
     const blocked = await blockedBy(to)
     if (blocked !== null) return letGo({ phase: 'blocked', reason: blocked })
+    try {
+      await copyFile(deps.guardSource, join(deps.configDir, UPDATE_GUARD_FILE))
+    } catch (error) {
+      return letGo({ phase: 'failed', reason: `Couldn’t save the rollback guard: ${error instanceof Error ? error.message : String(error)}` })
+    }
     const merged = await git(['merge', '--ff-only', '--quiet', to])
     if (!merged.ok) return letGo({ phase: 'failed', reason: `The update didn’t apply: ${firstLine(merged.err)}` })
     try {

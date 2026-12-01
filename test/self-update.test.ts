@@ -129,6 +129,20 @@ describe('self-update', () => {
     expect(update.status().phase).toBe('restarting')
   })
 
+  test('saves the running version’s rollback guard, not the one the update brings', async () => {
+    const { dev, served, marker } = await repos()
+    await commit(dev, 'guard.ts', 'old guard', 'guard')
+    await git(dev, 'push', '-q', 'origin', 'HEAD:main')
+    await git(served, 'pull', '-q', '--ff-only')
+    await commit(dev, 'guard.ts', 'broken guard', 'break guard')
+    await git(dev, 'push', '-q', 'origin', 'HEAD:main')
+    const { update, h } = updater(served, marker, { guardSource: join(served, 'guard.ts') })
+    await update.apply()
+    await settle(() => h.exits > 0)
+    expect(await readFile(join(served, 'guard.ts'), 'utf8')).toBe('broken guard')
+    expect(await readFile(join(dirname(marker), 'update-guard.ts'), 'utf8')).toBe('old guard')
+  })
+
   test('installs packages only when package.json or bun.lock changed', async () => {
     const { dev, served, marker } = await repos()
     await commit(dev, 'package.json', '{"name":"x"}', 'deps')
