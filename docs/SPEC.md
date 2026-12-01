@@ -588,6 +588,10 @@ processes on the machine not owned by this server (`server/quota.ts`
 `GET /api/sessions/external`, via a `ps` scan). `ownedPids` excludes anything Shikidan itself
 spawned (jobs, terminals) from that outside-sessions list.
 
+A chat item's `reply` is the newest settled turn's reply preview, built from that turn's log by
+`createLatestReplies` (`server/reply-preview.ts`) and cached per secret-list revision. Previews are
+not stored on job records; see `docs/decisions/2026-12-01-preview-secrets.md`.
+
 ## Frontend
 
 `server/views/shell.ts` renders the one HTML shell (`GET /`): an SVG symbol sheet, the chat/history/
