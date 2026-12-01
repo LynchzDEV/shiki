@@ -271,6 +271,12 @@ describe('bots CRUD', () => {
     expect(bots.slice(1).map(bot => [bot.id, bot.power]).sort()).toEqual([['reader', 'read'], ['talker', 'talk']])
   })
 
+  test('with team mode off every bot in the feed is the one person\'s own', async () => {
+    await createBotStore().save(storedBot())
+    const { bots } = (await (await send(buildApp(), 'GET', '/api/bots')).json()) as { bots: Entry[] }
+    expect(bots.find(bot => bot.id === 'reader')).toMatchObject({ mine: true })
+  })
+
   test('the feed lists Shiki as a general bot every role can use', async () => {
     const { bots } = (await (await send(buildApp(), 'GET', '/api/bots')).json()) as { bots: Entry[] }
     expect(bots[0]).toMatchObject({ id: 'shikidan', name: 'Shiki', kind: 'general', roles: ['admin', 'biz', 'po', 'dev'], botsCanAsk: true, usable: true, unavailable: null })

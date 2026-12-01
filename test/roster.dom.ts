@@ -607,6 +607,37 @@ test('a failed save puts the row back', async () => {
   expect(toasts).toEqual(['Unknown bot release.', 'Unknown bot release.'])
 })
 
+test('an own bot with no chats keeps its row after Unpin, below the bots with chats', async () => {
+  await resetRoster()
+  const fresh = [
+    ...bots,
+    { ...bot('helper', 'New helper', 'personal', ['tama', 'mint']), mine: true },
+    { ...bot('team-pal', 'Team pal', 'general', ['kumo', 'sky']), mine: true },
+    { ...bot('their-pal', 'Their pal', 'personal', ['kumo', 'sky']), mine: false },
+    { ...bot('new-preset', 'New preset', 'preset', ['hoshi', 'peach']), mine: true },
+    { ...bot('orphan', 'Orphan', 'personal', ['kumo', 'mint'], true), mine: true },
+  ]
+  botsReply = () => Response.json({ bots: fresh, removed: [{ id: 'gone-quiet', name: 'Gone quiet', look: { kind: 'kumo', palette: 'sky' } }], recent: [], lastBotId: null })
+  let stored: unknown = { pinned: ['helper'] }
+  rosterReply = () => Response.json(stored)
+  rosterSave = (body) => { stored = body; return Response.json(body) }
+  await refresh()
+  expect(botKeys()[0]).toBe('bot:helper')
+  tap(menuButton('bot:helper'))
+  choose('Unpin')
+  await flush()
+  await refresh()
+  expect(botKeys()).toEqual(['bot:release', 'bot:shikidan', 'bot:super-dev', 'bot:churn', 'bot:deleted-bot', 'bot:helper', 'bot:team-pal'])
+  expect(pinnedKeys()).toEqual([])
+  expect(row('bot:helper').querySelector('time')).toBeNull()
+})
+
+test('Shiki and presets with no chats get no row, even when they are the viewer\'s own', async () => {
+  const { readBots, rosterRows } = await import('../client/roster')
+  const own = readBots({ bots: [{ ...bot('shikidan', 'Shiki', 'general', ['mochi', 'lilac']), mine: true }, { ...bot('made', 'Made preset', 'preset', ['tama', 'mint']), mine: true }] })!
+  expect(rosterRows([], own)).toEqual([])
+})
+
 test('a long press on a bot row opens its menu, and the tap that ends it does not open the chat', async () => {
   await resetRoster()
   opened.length = 0

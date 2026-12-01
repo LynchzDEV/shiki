@@ -7,7 +7,7 @@ type ChatItem = Extract<HistoryItem, { kind: 'chat' }>
 export type TerminalItem = Exclude<HistoryItem, ChatItem>
 export type PinnableTerminal = { kind: TerminalItem['kind']; id: string; sessionId?: string | null }
 export type BotLook = { kind: string; palette: string }
-export type RosterBot = { id: string; name: string; description: string; kind: string; look: BotLook; unavailable: boolean; usable: boolean }
+export type RosterBot = { id: string; name: string; description: string; kind: string; look: BotLook; unavailable: boolean; usable: boolean; mine: boolean }
 export type SpiritState = 'thinking' | 'talking' | 'sleep' | 'idle'
 export type GroupBot = { id: string; name: string; look: BotLook; awake: boolean }
 export type RosterGroup = { id: string; name: string; bots: GroupBot[]; people: string[]; names: Record<string, string> }
@@ -16,7 +16,7 @@ export type BotRow = { key: string; id: string; name: string; description: strin
 
 const SHIKIDAN_BOT_ID = 'shikidan'
 const MAX_MINIS = 5
-const REMOVED_BOT: RosterBot = { id: '', name: 'Removed bot', description: '', kind: 'personal', look: { kind: 'mochi', palette: 'paper' }, unavailable: true, usable: false }
+const REMOVED_BOT: RosterBot = { id: '', name: 'Removed bot', description: '', kind: 'personal', look: { kind: 'mochi', palette: 'paper' }, unavailable: true, usable: false, mine: false }
 const UNAVAILABLE = 'No longer available'
 const PINNED = 'Pinned to top'
 
@@ -24,11 +24,11 @@ export const botOf = (chat: ChatItem): string => chat.bot ?? SHIKIDAN_BOT_ID
 
 export function readBots(payload: Record<string, unknown>): RosterBot[] | null {
   if (!Array.isArray(payload.bots)) return null
-  const removed = readArray(payload.removed).map((bot): JsonRecord => ({ ...bot, kind: 'personal', unavailable: UNAVAILABLE, usable: false }))
+  const removed = readArray(payload.removed).map((bot): JsonRecord => ({ ...bot, kind: 'personal', unavailable: UNAVAILABLE, usable: false, mine: false }))
   return [...readArray(payload.bots), ...removed].flatMap(bot => {
     const look = bot.look as Partial<BotLook> | undefined
     if (typeof bot.id !== 'string' || typeof bot.name !== 'string' || typeof look?.kind !== 'string' || typeof look.palette !== 'string') return []
-    return [{ id: bot.id, name: bot.name, description: typeof bot.description === 'string' ? bot.description : '', kind: String(bot.kind), look: { kind: look.kind, palette: look.palette }, unavailable: typeof bot.unavailable === 'string', usable: bot.usable === true }]
+    return [{ id: bot.id, name: bot.name, description: typeof bot.description === 'string' ? bot.description : '', kind: String(bot.kind), look: { kind: look.kind, palette: look.palette }, unavailable: typeof bot.unavailable === 'string', usable: bot.usable === true, mine: bot.mine === true }]
   })
 }
 
@@ -81,7 +81,8 @@ export function rosterRows(items: readonly HistoryItem[], bots: readonly RosterB
   const newest = new Map<string, ChatItem>()
   for (const chat of chats) if (!newest.has(botOf(chat))) newest.set(botOf(chat), chat)
   const shownPins = pinned.filter(id => newest.has(id) || bots.some(entry => entry.id === id))
-  return [...shownPins, ...[...newest.keys()].filter(id => !shownPins.includes(id))].map(id => {
+  const chatless = bots.filter(entry => entry.mine && entry.id !== SHIKIDAN_BOT_ID && entry.kind !== 'preset' && !entry.unavailable && !newest.has(entry.id) && !shownPins.includes(entry.id)).map(entry => entry.id)
+  return [...shownPins, ...[...newest.keys()].filter(id => !shownPins.includes(id)), ...chatless].map(id => {
     const found = bots.find(entry => entry.id === id)
     const bot = found ?? REMOVED_BOT
     const latest = newest.get(id) ?? null

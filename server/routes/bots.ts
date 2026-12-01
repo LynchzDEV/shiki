@@ -91,7 +91,7 @@ export function botsRoutes(manager: JobManager, resolver: EngineResolver, knownD
     const firstAdmin = firstAdminNow()
     return Promise.all(bots.map(async bot => {
       const entry = await entryFor(bot, store(), policy, status, known, principal.role, everyBot)
-      if (principal.via === 'open') return entry
+      if (principal.via === 'open') return { ...entry, mine: true }
       const owner = botOwnerOf(bot, firstAdmin)
       return { ...entry, owner, mine: owner === principal.userId }
     }))
