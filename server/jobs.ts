@@ -25,6 +25,7 @@ import { firstAdminNow, recentsKey } from './ownership'
 import type { AppsAvailable, GrantedUse } from './app-grant'
 import { BOT_UNAVAILABLE, askRules, botRules, groupRules, resolveBotTurn, type BotTurn, type ChatPerson } from './bot-turn'
 import { isLogEvent, mentionsLogEvent } from './log-events'
+import { cardEligible, unguarded } from './card-eligible'
 import { appsKey, turnToken } from './turn-tokens'
 import { askableBots } from './bot-asks'
 import type { BridgeAsk } from './ask-bot-tool'
@@ -376,6 +377,7 @@ export type JobManagerOptions = {
   recentsKey?: (owner: string | undefined) => string
   groups?: GroupStore
   appsAvailable?: () => Promise<AppsAvailable>
+  liveContext?: (input: { chatId: string; home: string; since: number | null }) => Promise<string>
 }
 
 export type OwnerRole = (owner: string | undefined) => Promise<Role | { refused: string }>
@@ -815,13 +817,26 @@ export function createJobManager(options: JobManagerOptions = {}): JobManager {
     return { apps: { url: `http://127.0.0.1:${listenTarget().port}`, token: turnToken(id, apiToken), key: appsKey(id, apiToken), test: params.ephemeral === true || root?.ephemeral === true, tools } }
   }
 
-  function chatCoreRules(params: CreateJobParams, id: string, chatHomePath: string, turn: BotTurn | null, askable: BridgeAsk['bots'], person: ChatPerson | null, speaking: boolean, edit: boolean, project: string | null): string {
+  function chatCoreRules(params: CreateJobParams, id: string, chatHomePath: string, turn: BotTurn | null, askable: BridgeAsk['bots'], person: ChatPerson | null, speaking: boolean, edit: boolean, project: string | null, live: string): string {
     if (turn !== null && speaking) return groupRules(turn, turn.guard?.tools ?? turn.tools, askable)
     if (turn !== null && askChatOf(params) !== undefined) return askRules(turn, params.askerName ?? '')
-    return botRules(chatRules({ chatId: params.threadRoot ?? id, home: chatHomePath, project, repos: turn?.projects.flatMap(project => project.repos) ?? [], edit, memory: params.memory ?? '', engine: params.engine, model: typeof params.model === 'string' && params.model !== '' ? params.model : null, askable }), turn, askable, person)
+    return botRules(chatRules({ chatId: params.threadRoot ?? id, home: chatHomePath, project, repos: turn?.projects.flatMap(project => project.repos) ?? [], edit, memory: params.memory ?? '', engine: params.engine, model: typeof params.model === 'string' && params.model !== '' ? params.model : null, askable, live }), turn, askable, person)
   }
 
-  function chatSpawnContext(params: CreateJobParams, id: string, chatHomePath: string, turn: BotTurn | null, ask: BridgeAsk | undefined, role: Role | null, person: ChatPerson | null, speaking: boolean): Partial<EngineResolverParams> {
+  async function liveFor(params: CreateJobParams, id: string, chatHomePath: string, turn: BotTurn | null, role: Role | null, speaking: boolean): Promise<string> {
+    if (params.purpose !== 'chat' || turn === null || options.liveContext === undefined) return ''
+    const root = params.threadRoot === undefined ? undefined : jobs.get(params.threadRoot)
+    const eligible = cardEligible({
+      chat: true, ephemeral: params.ephemeral === true || root?.ephemeral === true, askThread: askChatOf(params) !== undefined, group: speaking || params.group !== undefined || root?.group !== undefined,
+      deleted: root?.deletedAt !== undefined, ownerAdmin: role === 'admin', draft: params.draftBot !== undefined, fullAccess: unguarded(turn.guard),
+    })
+    if (!eligible) return ''
+    const chatId = params.threadRoot ?? id
+    const earlier = [...jobs.values()].filter(job => job.threadRoot === chatId && job.id !== id).map(job => job.startedAt)
+    return options.liveContext({ chatId, home: chatHomePath, since: earlier.length === 0 ? null : Math.max(...earlier) })
+  }
+
+  function chatSpawnContext(params: CreateJobParams, id: string, chatHomePath: string, turn: BotTurn | null, ask: BridgeAsk | undefined, role: Role | null, person: ChatPerson | null, speaking: boolean, live = ''): Partial<EngineResolverParams> {
     if (params.purpose !== 'chat') return {}
     const root = params.threadRoot === undefined ? undefined : jobs.get(params.threadRoot)
     const edit = params.edit ?? root?.edit ?? false
@@ -829,7 +844,7 @@ export function createJobManager(options: JobManagerOptions = {}): JobManager {
     return {
       purpose: 'chat',
       edit,
-      coreRules: chatCoreRules(params, id, chatHomePath, turn, ask?.bots ?? [], person, speaking, edit, project),
+      coreRules: chatCoreRules(params, id, chatHomePath, turn, ask?.bots ?? [], person, speaking, edit, project, live),
       ...(turn?.guard ? { toolGuard: turn.guard } : {}),
       ...(turn === null ? {} : { botName: turn.bot.name }),
       ...(turn?.claudeAccount === undefined ? {} : { claudeAccount: turn.claudeAccount }),
@@ -937,7 +952,8 @@ export function createJobManager(options: JobManagerOptions = {}): JobManager {
 
     ensureDirsSync(dir, logsDir)
     const id = crypto.randomUUID()
-    const chatContext = { ...chatSpawnContext(params, id, cwdCheck.path, turn, await chatAsk(params, id, turn, role), role, person, speaking), ...await chatApps(params, id, turn) }
+    const live = await liveFor(params, id, cwdCheck.path, turn, role, speaking).catch((error: unknown) => { console.error(`live context failed: ${error instanceof Error ? error.message : String(error)}`); return '' })
+    const chatContext = { ...chatSpawnContext(params, id, cwdCheck.path, turn, await chatAsk(params, id, turn, role), role, person, speaking, live), ...await chatApps(params, id, turn) }
     let spawnSpec: EngineSpawn
     try {
       spawnSpec = await resolver({

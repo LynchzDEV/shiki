@@ -212,3 +212,24 @@ describe('project and group changes from a bot turn', () => {
     expect((await asBot(t, limited.token, 'GET', '/api/groups')).status).toBe(403)
   })
 })
+
+describe('live context in the prompt', () => {
+  const rulesOf = (t: Setup, _id: string) => {
+    const rules = t.resolved.at(-1)?.params.coreRules
+    if (rules === undefined || rules === '') throw new Error('the turn had no rules')
+    return rules
+  }
+
+  test('Shiki and a Full access bot in an admin chat know the projects, bots, Chat home and the clone; limited bots and members do not', async () => {
+    const t = await setup()
+    for (const bot of ['shikidan', 'web-only']) {
+      const { id } = await t.turn(bot)
+      expect(rulesOf(t, id)).toContain('## What you know about this Shikidan')
+      expect(rulesOf(t, id)).toContain('- Overview (overview): general, Claude sonnet')
+    }
+    const limited = await t.turn('reader')
+    expect(rulesOf(t, limited.id)).not.toContain('## What you know about this Shikidan')
+    const member = await t.turn('reader', await t.signIn(MAI.email, MAI.password))
+    expect(rulesOf(t, member.id)).not.toContain('## What you know about this Shikidan')
+  })
+})

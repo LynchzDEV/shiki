@@ -54,7 +54,7 @@ ${CHAT_STYLE_RULES}`
 
 export const CHAT_PROFILE_CLAUDE_MD = 'Rules arrive as the appended system prompt.\n'
 
-export type ChatRulesContext = { chatId: string; home: string; project: string | null; repos?: string[]; edit: boolean; memory: string; engine?: string; model?: string | null; askable?: AskTarget[] }
+export type ChatRulesContext = { chatId: string; home: string; project: string | null; repos?: string[]; edit: boolean; memory: string; engine?: string; model?: string | null; askable?: AskTarget[]; live?: string }
 
 export function askCommand(): string {
   return `${process.execPath} ${join(import.meta.dir, '..', 'cli', 'shiki.ts')} bots ask`
@@ -90,7 +90,8 @@ export function chatRules(context: ChatRulesContext): string {
   const project = context.project ? `Project for this chat: ${context.project}.` : 'Project: not chosen yet.'
   const memory = context.memory ? `\n## Recent work in this project\n${context.memory}` : ''
   const ai = context.engine ? `\nYour AI: engine ${context.engine}, ${context.model ? `model ${context.model}` : 'default model'}.` : ''
-  return `${CHAT_RULES}\n\n${otherBots(context.askable)}\n\n## This chat\nChat id ${context.chatId}. Chat home: ${context.home}. ${project}\n${edit}${ai}${askRule(context)}${memory}`
+  const live = context.live ? `\n\n${context.live}` : ''
+  return `${CHAT_RULES}\n\n${otherBots(context.askable)}\n\n## This chat\nChat id ${context.chatId}. Chat home: ${context.home}. ${project}\n${edit}${ai}${askRule(context)}${memory}${live}`
 }
 
 export function chatProfileDirs(configDirOverride?: string): { claude: string } {

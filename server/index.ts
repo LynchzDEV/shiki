@@ -94,7 +94,8 @@ import { createTeam } from './team'
 import { usersRoutes } from './routes/users'
 import { endGroup, endGroupPerson, groupsRoutes } from './routes/groups'
 import { settingsApprovalsRoutes } from './routes/settings-approvals'
-import { createSettingsApprovals } from './settings-approvals'
+import { createSettingsApprovals, type SettingsApproval } from './settings-approvals'
+import { liveContext } from './live-context'
 import { settingsAttention } from './settings-cards'
 import { createProjectStore } from './projects'
 import { createGroupStore } from './groups'
@@ -281,9 +282,11 @@ export async function createApp(options: AppOptions = {}): Promise<Elysia> {
     onLeave: approval => { void attention.resolve(attentionKey.approval(approval.jobId, approval.id)).catch(error => console.error('Attention resolve failed', error)) },
   })
   let pageIndex: PageIndex | null = null
+  let approvalsForContext: () => Promise<SettingsApproval[]> = async () => []
   const jobManager = createJobManager({
     groups,
     appsAvailable,
+    liveContext: async ({ chatId, home, since }) => liveContext({ base: configDir(), home, chatId, since, approvals: await approvalsForContext(), personName: async id => team.mode().on ? await team.userName(id) : null }),
     ownerRole,
     ownerName: async (owner) => {
       const id = owner ?? team.mode().firstAdmin
@@ -466,6 +469,7 @@ export async function createApp(options: AppOptions = {}): Promise<Elysia> {
     onLeave: approval => { void attention.resolve(attentionKey.settings(approval.id)).catch(error => console.error('Attention resolve failed', error)) },
   })
   await settingsApprovals.recover()
+  approvalsForContext = () => settingsApprovals.list()
   const externalSessionsCache = createExternalSessionsCache(() => ownedPids(jobManager.listJobs(), terminalRegistry.list()))
   const outcomeLedger = createOutcomeLedger({ resolve: createSessionResolver({ terminals: terminalRegistry, jobs: jobManager, runs: workflowRunner }) })
   void outcomeLedger.prune(OUTCOME_RETENTION_MS).catch(error => console.error('Outcome prune failed', error))

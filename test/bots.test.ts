@@ -320,7 +320,7 @@ describe('resolveBotTurn with a draft', () => {
     expect(instructions).toContain(guide.slice(guide.indexOf('## 1. Is it up?'), guide.indexOf('## 2.')))
     expect(instructions).not.toContain('name: shikidan')
     expect(SHIKIDAN_BOT.instructions).toBe('')
-    expect(instructions).toContain("You can't change a bot's kind, roles, tools, projects, Bots switch or Can ask list, or what a role may use; tell the owner which switch to flip in that bot's settings.")
+    expect(instructions).toContain('posts an **Approve card** in the chat: the server answers 202, and nothing changes until the owner clicks Approve')
     expect(instructions).toContain("From a bot's turn you can't open, list or change terminals either; tell the owner to do it in the app.")
   })
 })

@@ -5,25 +5,11 @@ import { hiddenThread, type JobRecord } from './jobs'
 import { fingerprint, type SettingsChange } from './settings-actions'
 import type { SettingsApproval, SettingsApprovals } from './settings-approvals'
 import { readPolicy } from './tool-policy'
-import { toolGuardFor, type ToolGuard } from './tool-guard'
+import { toolGuardFor } from './tool-guard'
+import { cardEligible, unguarded, type CardFacts } from './card-eligible'
+
+export { cardEligible, unguarded, type CardFacts }
 import { turnPrincipal } from './turn-tokens'
-
-export type CardFacts = {
-  chat: boolean
-  ephemeral: boolean
-  askThread: boolean
-  group: boolean
-  deleted: boolean
-  ownerAdmin: boolean
-  draft: boolean
-  fullAccess: boolean
-}
-
-export function cardEligible(facts: CardFacts): boolean {
-  return facts.chat && !facts.ephemeral && !facts.askThread && !facts.group && !facts.deleted && facts.ownerAdmin && !facts.draft && facts.fullAccess
-}
-
-export const unguarded = (guard: ToolGuard | null): boolean => guard === null || guard.webOnly === true
 
 export type SettingsCaller =
   | { kind: 'person' }
