@@ -64,7 +64,7 @@ export function engineArgs(engine: EngineName, prompt: string, resumeSessionId?:
 }
 
 export function engineSupportsResume(engine: string): boolean {
-  return ENGINE_NAMES.includes(engine as EngineName)
+  return ENGINE_NAMES.includes(baseEngine(engine) as EngineName)
 }
 
 export const BOT_CHAT_COMPACT_TOKENS = 400_000

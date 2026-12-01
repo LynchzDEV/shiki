@@ -9,6 +9,7 @@ import { chatRules } from '../server/chat-profile'
 import { createGroupStore, type GroupStore } from '../server/groups'
 import { GROUP_REMOVED, createJobManager, type CreateJobParams, type JobManager, type JobRecord, type OwnerRole } from '../server/jobs'
 import type { EngineResolver, EngineResolverParams } from '../server/jobs-engine-iface'
+import { createClaudeAccounts } from '../server/claude-accounts'
 import { readRedactedLog } from '../server/log-redaction'
 import { writeConfig } from '../server/secrets'
 import { setAccess, setReadProjects } from '../server/tool-policy'
@@ -139,6 +140,17 @@ describe('group turns', () => {
     const resolver = recording()
     await started(jobs, { purpose: 'chat', threadRoot: root.id, speaker: 's', prompt: 'packet', engine: 'claude', cwd: chatHomePath, label: 'hi' }, resolver)
     expect(resolver.calls[0]!.botName).toBe('Super Dev')
+  })
+
+  test('each speaker runs on its own Claude account', async () => {
+    await createClaudeAccounts().add('palm', 'sk-ant-oat01-abcdefghijklmnopqrstuvwxyz0123456789')
+    await createBotStore().save(botFixture({ id: 's', name: 'Super Dev', look: { kind: 'hoshi', palette: 'lilac' }, engine: 'claude:palm' }))
+    const jobs = manager()
+    const root = await started(jobs, groupRoot(), recording())
+    const resolver = recording()
+    const turn = await started(jobs, { purpose: 'chat', threadRoot: root.id, speaker: 's', prompt: 'packet', engine: 'claude:palm', cwd: chatHomePath, label: 'hi' }, resolver)
+    expect(resolver.calls[0]).toMatchObject({ engine: 'claude', claudeAccount: 'palm', botName: 'Super Dev' })
+    expect(turn.engine).toBe('claude')
   })
 
   test('a speaker outside the group is refused', async () => {

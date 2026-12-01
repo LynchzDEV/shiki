@@ -719,7 +719,7 @@ export function jobsRoutes(manager: JobManager, resolver: EngineResolver, option
         set.status = 400
         return { error: 'engine, cwd, prompt, and label are required' }
       }
-      payload.engine = baseEngine(payload.engine)
+      if (isChat) payload.engine = baseEngine(payload.engine)
       const label = typeof payload.label === 'string' && (payload.label !== '' || !isChat) ? payload.label : chatTitle(payload.prompt)
 
       const chatRoot = await chatRootFields(payload)

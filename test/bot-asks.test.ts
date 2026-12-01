@@ -14,6 +14,7 @@ import { writeConfig } from '../server/secrets'
 import { decideTool } from '../server/tool-guard'
 import { effectiveTools, readPolicy, setAccess, setReadProjects } from '../server/tool-policy'
 import { seedProject } from './support/projects'
+import { createClaudeAccounts } from '../server/claude-accounts'
 
 const SESSION_LINE = '{"type":"system","subtype":"init","session_id":"sess-1"}'
 const ANSWER_LINES = [SESSION_LINE, '{"type":"assistant","message":{"content":[{"type":"text","text":"Mostly yes."}]}}', '{"type":"result","subtype":"success","result":"Mostly yes."}']
@@ -344,6 +345,24 @@ describe('threads and limits', () => {
     if (!second.ok) throw new Error(second.error)
     expect(second.thread).not.toBe(first.thread)
     expect(calls[1]!.resumeSessionId).toBeUndefined()
+  })
+
+  test('a bot on a Claude account answers on it and keeps its thread, even after moving to another account', async () => {
+    await createClaudeAccounts().add('palm', 'sk-ant-oat01-abcdefghijklmnopqrstuvwxyz0123456789')
+    await createClaudeAccounts().add('mac', 'sk-ant-oat01-zyxwvutsrqponmlkjihgfedcba9876543210')
+    await createBotStore().save(botFixture({ ...fixtures()[1]!, engine: 'claude:palm' }))
+    const calls: EngineResolverParams[] = []
+    const { manager, asks } = setup(answering(calls))
+    const root = await chatRoot(manager)
+    const first = await asks.startAsk({ chatId: root.id, askTurn: root.id, targetId: 'super-dev', question: 'q1' })
+    if (!first.ok) throw new Error(first.error)
+    await settled(manager, first.turn)
+    expect(calls[0]).toMatchObject({ engine: 'claude', claudeAccount: 'palm' })
+    await createBotStore().save(botFixture({ ...fixtures()[1]!, engine: 'claude:mac' }))
+    const second = await asks.startAsk({ chatId: root.id, askTurn: root.id, targetId: 'super-dev', question: 'q2' })
+    if (!second.ok) throw new Error(second.error)
+    expect(second.thread).toBe(first.thread)
+    expect(calls[1]).toMatchObject({ engine: 'claude', claudeAccount: 'mac', resumeSessionId: 'sess-1' })
   })
 
   test('a bot whose engine changed gets a new thread', async () => {

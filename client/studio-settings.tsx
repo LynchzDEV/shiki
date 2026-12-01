@@ -128,7 +128,14 @@ function ClaudeAccountsSettings({ report, onError }: { report: (text: string) =>
     if (!response.ok) throw new Error(typeof data.error === 'string' ? data.error : 'Could not save')
     return data
   }
-  const load = async () => setAccounts((await call('GET', '/api/claude-accounts')).accounts as AccountRow[])
+  const [missing, setMissing] = useState(false)
+  const load = async () => {
+    const response = await fetch('/api/claude-accounts')
+    if (response.status === 404) { setMissing(true); return }
+    const data = await response.json() as Record<string, unknown>
+    if (!response.ok) throw new Error(typeof data.error === 'string' ? data.error : 'Could not load Claude accounts')
+    setAccounts(data.accounts as AccountRow[])
+  }
   useEffect(() => { void load().catch(error => onError((error as Error).message)) }, [])
   const run = async (work: () => Promise<string>) => {
     setBusy(true)
@@ -148,6 +155,7 @@ function ClaudeAccountsSettings({ report, onError }: { report: (text: string) =>
     const stopped = ((await call('DELETE', `/api/claude-accounts/${encodeURIComponent(account.name)}`)).stopped as AccountRow['bots']).map(bot => bot.name)
     return `Removed ${account.name}.${stopped.length === 0 ? '' : ` These bots stop until you pick another AI: ${stopped.join(', ')}.`}`
   })
+  if (missing) return null
   return <section className="connection-settings claude-accounts-settings" aria-labelledby="claude-accounts-title">
     <header><h2 id="claude-accounts-title">Claude accounts</h2><p className="muted connection-small">Run bots on different Claude subscriptions. Bots without one use this machine’s own Claude login.</p></header>
     {accounts !== null && accounts.length > 0 && <ul className="claude-accounts">

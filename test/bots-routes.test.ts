@@ -1181,6 +1181,19 @@ describe('bots on a named Claude account', () => {
     expect(manager.getJob(((await chat.json()) as { id: string }).id)?.engine).toBe('claude')
   })
 
+  test('a follow-up in the chat stays on the bot’s account', async () => {
+    await createClaudeAccounts().add('palm', CODE)
+    await createBotStore().save(storedBot({ id: 'palm-bot', engine: 'claude:palm' }))
+    const calls: EngineResolverParams[] = []
+    const manager = createJobManager()
+    const app = buildApp(manager, capture(calls))
+    const { id } = (await (await send(app, 'POST', '/api/jobs', { purpose: 'chat', bot: 'palm-bot', engine: 'claude:palm', cwd: repo, prompt: 'hi' })).json()) as { id: string }
+    await waitUntil(() => manager.getJob(id)?.status !== 'running')
+    const reply = await send(app, 'POST', `/api/jobs/${id}/reply`, { message: 'and then?' })
+    expect(reply.status).toBe(200)
+    expect(calls[1]).toMatchObject({ engine: 'claude', claudeAccount: 'palm', resumeSessionId: 'sess-test' })
+  })
+
   test('a personal bot made from a preset runs on the preset’s account', async () => {
     await createClaudeAccounts().add('palm', CODE)
     const store = createBotStore()
@@ -1204,6 +1217,41 @@ describe('bots on a named Claude account', () => {
       expect(manager.getJob(((await chat.json()) as { id: string }).id)?.engine).toBe('claude')
     }
     expect(calls.map(call => call.claudeAccount)).toEqual([undefined, undefined])
+  })
+
+  test('a job that isn’t a bot chat can’t run on an account, so it never falls back to the main login', async () => {
+    await createClaudeAccounts().add('palm', CODE)
+    const calls: EngineResolverParams[] = []
+    const response = await send(buildApp(createJobManager(), capture(calls)), 'POST', '/api/jobs', { engine: 'claude:palm', cwd: repo, prompt: 'hi', label: 'Job' })
+    expect(response.status).toBe(400)
+    expect(await response.json()).toEqual({ error: 'Claude accounts are for bots. Pick claude:palm as a bot’s AI and chat with that bot.' })
+    expect(calls).toEqual([])
+  })
+
+  test('a bot’s turn can’t move an existing bot onto a named account', async () => {
+    await createClaudeAccounts().add('palm', CODE)
+    const store = createBotStore()
+    await store.save(storedBot({ id: 'moni', name: 'moni bot', projects: [] }))
+    await store.save(storedBot({ id: 'target', name: 'Target', projects: [] }))
+    const manager = createJobManager()
+    const created = await manager.createJob({ purpose: 'chat', bot: 'moni', engine: 'claude', cwd: repo, prompt: 'hi', label: 'Chat' }, () => ({ cmd: 'sleep', args: ['30'], env: {} }))
+    if (!created.ok) throw new Error(created.error)
+    try {
+      const response = await buildApp(manager).handle(new Request('http://localhost/api/bots/target', { method: 'PUT', headers: await tokenHeaders(created.job.id), body: JSON.stringify({ engine: 'claude:palm' }) }))
+      expect(response.status).toBe(403)
+      expect(await response.json()).toEqual({ error: BOT_ACCESS_LOCKED })
+      expect((await store.get('target'))?.engine).toBe('claude')
+    } finally {
+      await manager.killJob(created.job.id)
+    }
+  })
+
+  test('a test chat of a draft on an account runs on it', async () => {
+    await createClaudeAccounts().add('palm', CODE)
+    const calls: EngineResolverParams[] = []
+    const response = await send(buildApp(createJobManager(), capture(calls)), 'POST', '/api/bots/test', { draft: botFields({ engine: 'claude:palm' }), message: 'hello' })
+    expect(response.status).toBe(200)
+    expect(calls[0]).toMatchObject({ engine: 'claude', claudeAccount: 'palm' })
   })
 
   test('a bot’s turn can’t put a new bot on a named account', async () => {

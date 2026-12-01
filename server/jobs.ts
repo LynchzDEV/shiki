@@ -18,7 +18,7 @@ import { workspaceDiffStat, workspaceRepos } from './repo-workspace'
 import { plainFolderError, validateWorkspaceCwd } from './workspace'
 import { git, prepareWorktree, worktreeBranch } from './job-worktrees'
 import { BRIDGE_ENGINES, type EngineResolver, type EngineResolverParams, type EngineSpawn } from './jobs-engine-iface'
-import { baseEngine } from './claude-accounts'
+import { baseEngine, engineAccount } from './claude-accounts'
 import { envNames, exportEnv } from './env'
 import { SHIKIDAN_BOT_ID, recordRecentBot, type Role } from './bots'
 import { firstAdminNow, recentsKey } from './ownership'
@@ -879,6 +879,8 @@ export function createJobManager(options: JobManagerOptions = {}): JobManager {
   }
 
   async function createJob(asked: CreateJobParams, resolver: EngineResolver): Promise<CreateJobResult> {
+    const account = engineAccount(asked.engine)
+    if (account !== null && asked.purpose !== 'chat') return { ok: false, status: 400, error: `Claude accounts are for bots. Pick claude:${account} as a bot’s AI and chat with that bot.` }
     const input = { ...asked, engine: baseEngine(asked.engine) }
     const cwdCheck = await validateWorkspaceCwd(input.cwd, home, { requireGit: input.purpose !== 'chat' })
     if (!cwdCheck.ok) return { ok: false, status: 400, error: input.purpose === 'chat' ? plainFolderError(cwdCheck.error) : cwdCheck.error }

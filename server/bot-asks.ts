@@ -3,6 +3,7 @@ import { createGroupStore, type GroupStore } from './groups'
 import { bridgedEngine, type EngineResolver } from './jobs-engine-iface'
 import type { EngineName } from './engines'
 import { BUILTIN_NAMES } from './providers'
+import { baseEngine } from './claude-accounts'
 import { ROLE_NAMES, SHIKIDAN_BOT_ID, botUsableBy, createBotStore, resolveBot, takesBotQuestions, type Bot, type ResolvedBot, type Role } from './bots'
 import { BOT_UNAVAILABLE } from './bot-turn'
 import { botStartFolder } from './tool-policy'
@@ -174,10 +175,10 @@ export function createBotAsks(deps: AskDeps) {
     }
     const asked = await resolveBot(store(), input.targetId)
     if ('unavailable' in asked) return fail(409, BOT_UNAVAILABLE)
-    const thread = manager.listJobs().find(job => job.askChat === input.chatId && job.threadRoot === job.id && job.bot === input.targetId && job.deletedAt === undefined && job.engine === asked.engine)
+    const thread = manager.listJobs().find(job => job.askChat === input.chatId && job.threadRoot === job.id && job.bot === input.targetId && job.deletedAt === undefined && job.engine === baseEngine(asked.engine))
     if (thread !== undefined && threadRunning(thread.id)) return fail(409, `Wait for ${asked.name}'s answer first.`)
     const common: Omit<CreateJobParams, 'cwd' | 'label'> = {
-      purpose: 'chat', engine: asked.engine, prompt: question, askChat: input.chatId, askerName: asker.name, permissionMode: 'ask',
+      purpose: 'chat', engine: baseEngine(asked.engine), prompt: question, askChat: input.chatId, askerName: asker.name, permissionMode: 'ask',
       askDeadline: now() + asked.limits.maxRunMinutes * 60_000,
       ...(input.askTurn === null ? {} : { askTurn: input.askTurn }),
       ...(root.owner === undefined ? {} : { owner: root.owner }),

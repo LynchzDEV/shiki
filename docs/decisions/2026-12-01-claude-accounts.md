@@ -20,8 +20,18 @@ Each person's bot runs on that person's own Claude subscription, so one person's
 - Jobs never see the account. When a bot turn resolves, the engine is split into `claude` plus the account name, and only the resolver gets the name. Resume, transcripts, usage, images and reply previews keep working unchanged, because they all key on `claude`. The Claude config folder stays shared, so skills and settings stay too.
 - If an account is removed, its bots fail with "Claude account <name> was removed" and never fall back to the main login.
 
-## Not done
+## Checked end to end
 
-- **Roles:** plan, execute and review can't pick an account yet; they still use the main login.
-- **Usage:** the usage bars show the main login only. They show nothing per account.
-- **Reading the code:** a bot with command tools runs inside the same process environment, so it could print its own code. Keep account bots without edit tools.
+On a throwaway server running real Claude Code 2.1.333 in an empty home:
+- a bot on a made-up account code failed with "401 OAuth access token is invalid";
+- the same chat on a plain `claude` bot failed with "Not logged in".
+
+So the code reaches Claude through the chat bridge. The made-up code appeared in no log.
+
+## Limits
+
+- **Main login.** Shiki, bots without an account, roles (plan, execute, review) and workflow steps all run on the main login. A job that isn't a bot chat refuses an account name with a 400; it doesn't quietly use the main login. If every person should be billed separately, give each person a bot on their account, and make the main login a Console API key.
+- **Accounts follow bots, not people.** A bot is shared with roles, so everyone in those roles who chats with it uses its account. Personal bots take their preset's account. Owner-only use would need a new rule.
+- **Who can read the codes.** Any process running as the server's OS user can read `claude-accounts.json`. That includes a bot with command tools and any Dev terminal, and it covers every account's code, not just the bot's own. Keep account bots without edit tools, and keep Dev terminals off.
+- **Usage display.** The usage bars show the main login only.
+- **Expiry.** Codes from `claude setup-token` last about a year. Adding the same name again replaces the code.
