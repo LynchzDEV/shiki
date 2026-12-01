@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, test } from 'bun:test'
 import { mkdtemp, readdir, rm } from 'node:fs/promises'
 import { homedir, tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { createJobManager, type JobManager } from '../server/jobs'
+import { createJobManager, hiddenThread, type JobManager } from '../server/jobs'
 import { createLookMaker, LookMakerError, MAKE_FAILED, PLAN_ENGINE_NEEDED } from '../server/look-maker'
 import { GOOD_SHAPE, answering as answerWith } from './support/looks'
 import { writeConfig } from '../server/secrets'
@@ -37,6 +37,7 @@ describe('look maker', () => {
     expect(calls[0]!.prompt).toContain('<description>a round cat</description>')
     const [job] = manager.listJobs()
     expect(job!.purpose).toBe('look-design')
+    expect(hiddenThread(job!)).toBe(true)
     expect(job!.engine).toBe('claude')
     expect(await readdir(join(home, '.cache', 'shikidan', 'look-designer'))).toEqual([])
   })

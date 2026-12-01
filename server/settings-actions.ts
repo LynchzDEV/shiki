@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto'
+import { CUSTOM_KIND } from './look-shape'
 
 import { duplicateName } from './bot-validation'
 import { showHiddenChars } from './hidden-chars'
@@ -87,7 +88,7 @@ function describeBot(bot: ResolvedBot, names: Names, ownerName = bot.ownerId): R
     'Time limits': `${bot.limits.maxRunMinutes} min a run, ${bot.limits.answersPerDay} answers a day, ${bot.limits.generalAsks} asks`,
     Description: short(bot.description),
     Instructions: short(bot.instructions),
-    Look: `${bot.look.kind}, ${bot.look.palette}`,
+    Look: `${CUSTOM_KIND.test(bot.look.kind) ? 'custom character' : bot.look.kind}, ${bot.look.palette}`,
     'Starter prompts': listed(bot.starters),
   }
 }

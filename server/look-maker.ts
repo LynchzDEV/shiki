@@ -74,7 +74,7 @@ export function createLookMaker(deps: { manager: JobManager; resolver: EngineRes
     const cwd = await mkdtemp(join(root, 'look-'))
     try {
       await git(cwd, 'init', '-q')
-      const result = await deps.manager.createJob({ engine: engine.engine, ...(engine.model === null ? {} : { model: engine.model }), cwd, label: 'Character maker', prompt, coreRules: LOOK_RULES, purpose: 'look-design' }, deps.resolver)
+      const result = await deps.manager.createJob({ engine: engine.engine, ...(engine.model === null ? {} : { model: engine.model }), cwd, label: 'Character maker', prompt, coreRules: LOOK_RULES, purpose: 'look-design', ephemeral: true }, deps.resolver)
       if (!result.ok) throw new LookMakerError(MAKE_FAILED, 502)
       return await settledLog(result.job.id)
     } finally { await rm(cwd, { recursive: true, force: true }) }

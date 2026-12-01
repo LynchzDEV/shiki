@@ -170,6 +170,15 @@ describe('settings approvals', () => {
     expect((await createBotStore(base).get('overview'))?.model).toBe('opus')
   })
 
+  test('a change card names a custom character plainly', async () => {
+    const { shapeKind } = await import('../server/look-shape')
+    const shape = { d: 'M10 10L90 10L50 90Z', f: [50, 50] as [number, number], e: 10, es: 1, spec: [40, 30] as [number, number], parts: [] }
+    await createBotStore(base).save(bot({ id: 'cat', name: 'Cat' }))
+    const approvals = await approvalsWith()
+    const card = await opened(approvals, { action: 'bot-edit', bot: bot({ id: 'cat', name: 'Cat', tools: { read: true, edit: false, web: true }, look: { kind: shapeKind(shape), palette: 'sky', shape } }) })
+    expect(card.lines).toContain('Look: mochi, paper → custom character, sky')
+  })
+
   test('a personal bot card shows the powers it takes from its preset, and a preset change while it waits fails the Approve', async () => {
     await createBotStore(base).save(bot({ id: 'wide', name: 'Wide', kind: 'preset', tools: { read: true, edit: true, web: true }, apps: ['clickup'], engine: 'codex', model: null }))
     const approvals = await approvalsWith()

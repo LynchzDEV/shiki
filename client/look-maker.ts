@@ -22,40 +22,43 @@ function action(className: string, label: string, run: () => void): HTMLButtonEl
   return element
 }
 
-export function openLookMaker({ botId, palette, onUse }: Options): HTMLDialogElement {
-  const dialog = part('dialog', 'cfg-confirm look-maker')
+type Parts = { dialog: HTMLDialogElement; words: HTMLTextAreaElement; failure: HTMLParagraphElement; previews: HTMLDivElement; make: HTMLButtonElement; use: HTMLButtonElement }
+
+function makerParts(run: () => void, keep: () => void): Parts {
+  const dialog = Object.assign(part('dialog', 'cfg-confirm look-maker'), { id: 'look-maker' })
   dialog.setAttribute('aria-labelledby', 'look-maker-head')
   const words = Object.assign(tag('textarea', 'cfg-text look-maker-words'), { rows: 2, maxLength: DESCRIPTION_MAX, placeholder: 'Describe it in a few words' })
   words.setAttribute('aria-label', 'Describe your character')
   const failure = Object.assign(part('p', 'cfg-error look-maker-error'), { hidden: true })
   failure.setAttribute('role', 'alert')
   const previews = Object.assign(part('div', 'look-maker-previews'), { hidden: true })
-  const make = action('cfg-confirm-primary', 'Make it', () => void run())
-  const use = Object.assign(action('cfg-confirm-primary', 'Use this', () => void keep()), { hidden: true })
-  const cancel = action('', 'Cancel', () => dialog.close())
-  let made: MadeLook | null = null
-
+  const make = action('cfg-confirm-primary', 'Make it', run)
+  const use = Object.assign(action('cfg-confirm-primary', 'Use this', keep), { hidden: true })
   const chips = part('div', 'look-maker-chips', ...EXAMPLES.map(example => action('look-maker-chip', example, () => { words.value = example; words.focus() })))
   dialog.append(
-    part('strong', 'cfg-confirm-head', 'Make one with AI'),
+    Object.assign(part('strong', 'cfg-confirm-head', 'Make one with AI'), { id: 'look-maker-head' }),
     part('p', 'cfg-confirm-body', 'Describe it in a few words. You can change its colour after.'),
     words, chips, failure, previews,
-    part('div', 'cfg-confirm-actions', cancel, make, use),
+    part('div', 'cfg-confirm-actions', action('', 'Cancel', () => dialog.close()), make, use),
   )
-  dialog.id = 'look-maker'
-  dialog.querySelector('strong')!.id = 'look-maker-head'
+  words.addEventListener('keydown', event => { if (event.key === 'Enter' && !event.shiftKey) { event.preventDefault(); run() } })
   dialog.addEventListener('close', () => dialog.remove())
+  return { dialog, words, failure, previews, make, use }
+}
 
+export function openLookMaker({ botId, palette, onUse }: Options): HTMLDialogElement {
+  const { dialog, words, failure, previews, make, use } = makerParts(() => void run(), () => void keep())
+  const forBot = botId === null ? {} : { botId }
   const showError = (message: string): void => { failure.textContent = message; failure.hidden = false }
+  let made: MadeLook | null = null
 
   async function run(): Promise<void> {
     const description = words.value.trim()
     if (description === '') { showError('Describe it in a few words.'); words.focus(); return }
     failure.hidden = true
-    make.disabled = true
-    make.textContent = 'Making…'
+    Object.assign(make, { disabled: true, textContent: 'Making…' })
     make.setAttribute('aria-busy', 'true')
-    const result = await postJson('/api/looks/make', { description, ...(botId === null ? {} : { botId }) })
+    const result = await postJson('/api/looks/make', { description, ...forBot })
     make.disabled = false
     make.removeAttribute('aria-busy')
     const shape = readShape(result.data.shape)
@@ -70,7 +73,7 @@ export function openLookMaker({ botId, palette, onUse }: Options): HTMLDialogEle
   async function keep(): Promise<void> {
     if (made === null) return
     use.disabled = true
-    const result = await postJson('/api/looks', { shape: made.shape, prompt: made.prompt, ...(botId === null ? {} : { botId }) })
+    const result = await postJson('/api/looks', { shape: made.shape, prompt: made.prompt, ...forBot })
     use.disabled = false
     if (!result.ok) { showError(errorText(result)); return }
     const bot = readRecord(result.data.bot)
@@ -78,7 +81,6 @@ export function openLookMaker({ botId, palette, onUse }: Options): HTMLDialogEle
     dialog.close()
   }
 
-  words.addEventListener('keydown', event => { if (event.key === 'Enter' && !event.shiftKey) { event.preventDefault(); void run() } })
   document.body.append(dialog)
   dialog.showModal()
   words.focus()

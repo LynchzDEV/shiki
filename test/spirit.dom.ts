@@ -144,3 +144,11 @@ test('defineShape ignores bad kinds and malformed shapes, and never writes marku
   const el = make({ kind: 'c-00000000000000ee', size: '64' })
   expect(el.shadowRoot!.querySelector('img')).toBeNull()
 })
+
+test('a group view from the server registers its bots custom shapes, so the cast draws them', async () => {
+  const { readGroups } = await import('../client/roster')
+  const shape = { ...CUSTOM, e: 12 }
+  const [group] = readGroups({ groups: [{ id: 'g1', name: 'Team', botViews: [{ id: 'b1', name: 'Cat', look: { kind: 'c-00000000000000ff', palette: 'sky', shape }, awake: true }] }] })
+  expect(group!.bots[0]!.look.shape).toEqual(shape as never)
+  expect(make({ kind: 'c-00000000000000ff', size: '64' }).shadowRoot!.querySelector(`path[d="${CUSTOM.d}"]`)).not.toBeNull()
+})
