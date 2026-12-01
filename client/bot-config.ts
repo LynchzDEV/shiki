@@ -302,8 +302,14 @@ async function forget(kind: string): Promise<void> {
 
 const canMake = (): boolean => !readOnly && (id !== null || isAdmin())
 
-function useMade(made: MadeLook, bot: JsonRecord | null): void {
+const madeFor = (session: number, botId: string | null) => (made: MadeLook, bot: JsonRecord | null): void => {
   myLooks = [made, ...myLooks.filter(entry => entry.kind !== made.kind)]
+  const sameForm = session === loading || (botId !== null && botId === id)
+  if (sameForm) useMade(made, bot)
+  else paint()
+}
+
+function useMade(made: MadeLook, bot: JsonRecord | null): void {
   form.look = { kind: made.kind, palette: form.look.palette, shape: made.shape }
   if (bot !== null) {
     saved = { ...saved, look: fieldsOf(bot).look }
@@ -327,7 +333,7 @@ function paintMine(): void {
     remove.title = 'Remove from My characters'
     return el('span', 'cfg-mine-tile', pick, ...(entry.prompt && !readOnly ? [remove] : []))
   })
-  const make = button('cfg-mine-make', 'Make one with AI', () => openLookMaker({ botId: id, palette: form.look.palette, onUse: useMade }))
+  const make = button('cfg-mine-make', 'Make one with AI', () => openLookMaker({ botId: id, palette: form.look.palette, onUse: madeFor(loading, id) }))
   const empty = tiles.length === 0 && !canMake() ? [el('span', 'cfg-mine-note', 'None yet.')] : []
   regions.mine.replaceChildren(...tiles, ...empty, ...(canMake() ? [make] : []))
 }
