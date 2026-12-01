@@ -1,3 +1,5 @@
+import { SHAPE_EVENT, spiritShapes, type SpiritFill } from './spirit-shapes'
+
 const NS = 'http://www.w3.org/2000/svg'
 const INK = '#344155'
 const W = '#ffffff'
@@ -46,6 +48,7 @@ let lastKey = -1e9
 let reduce: MediaQueryList
 let io: IntersectionObserver | null = null
 const live = new Set<Spirit>()
+const placed = new Set<Spirit>()
 let raf = 0
 let last = 0
 const loop = (now: number): void => {
@@ -60,6 +63,7 @@ const wake = (): void => { if (!raf) raf = requestAnimationFrame(loop) }
 const setup = (): void => {
   addEventListener('pointermove', (e: PointerEvent) => { ptr.x = e.clientX; ptr.y = e.clientY; ptr.t = performance.now() }, { passive: true, capture: true })
   addEventListener('keydown', () => { lastKey = performance.now() }, { passive: true, capture: true })
+  addEventListener(SHAPE_EVENT, (e: Event) => { for (const s of placed) if (s.getAttribute('kind') === (e as CustomEvent<string>).detail) s.redraw() })
   reduce = matchMedia('(prefers-reduced-motion: reduce)')
   if ('IntersectionObserver' in window) io = new IntersectionObserver(entries => { for (const e of entries) { const s = e.target as unknown as Spirit; s.visible = e.isIntersecting; s.sync() } })
 }
@@ -152,10 +156,13 @@ class Spirit extends HTMLElement {
       this.addEventListener('pointerdown', () => this.poke())
     }
     io?.observe(this)
+    placed.add(this)
     this.sync()
   }
 
-  disconnectedCallback(): void { io?.unobserve(this); live.delete(this) }
+  disconnectedCallback(): void { io?.unobserve(this); live.delete(this); placed.delete(this) }
+
+  redraw(): void { if (this.built) { this.build(); this.sync() } }
 
   attributeChangedCallback(n: string, o: string | null, v: string | null): void {
     if (!this.built || o === v) return
@@ -174,10 +181,13 @@ class Spirit extends HTMLElement {
 
   private build(): void {
     const requested = this.getAttribute('kind') ?? ''
-    const kind = Object.hasOwn(KINDS, requested) ? requested : 'mochi'
-    const K = KINDS[kind]
+    const custom = spiritShapes().get(requested)
+    const kind = custom || Object.hasOwn(KINDS, requested) ? requested : 'mochi'
+    const K: Kind = custom ? { pal: 'lilac', d: custom.d, f: custom.f, e: custom.e, es: custom.es, spec: custom.spec } : KINDS[kind]
     const requestedPalette = this.getAttribute('palette') ?? ''
     const P = Object.hasOwn(PAL, requestedPalette) ? PAL[requestedPalette] : PAL[K.pal]
+    const tint: Record<SpiritFill, string> = { light: P[0], base: P[1], mid: P[2], deep: P[3], white: W, ink: INK, gold: '#f2c96b', blush: '#e48fad', nori: '#3f4b55' }
+    const drawParts = (behind: boolean, parent: SVGElement): void => { for (const part of custom?.parts ?? []) if ((part.behind === true) === behind) mk('path', { d: part.d, fill: tint[part.fill] }, parent) }
     const size = Math.max(12, +(this.getAttribute('size') ?? 0) || 40)
     const L = size >= 64 ? 2 : size >= 30 ? 1 : 0
     Object.assign(this, { kind, K, L })
@@ -227,10 +237,12 @@ class Spirit extends HTMLElement {
       mk('circle', { cx: 50, cy: 100, r: 3, fill: '#e48fad' }, t)
       mk('path', { d: 'M47.6 102.5L46.5 110M50 103V111M52.4 102.5L53.5 110', stroke: '#e48fad', 'stroke-width': 1.5, 'stroke-linecap': 'round' }, t)
     }
+    drawParts(true, back)
     const bodyG = mk('g', {}, rig)
     const bAt: Attrs = K.round ? { stroke: fill, 'stroke-width': K.round, 'stroke-linejoin': 'round' } : {}
     this.body = mk('path', { d: K.d || '', fill, ...bAt }, bodyG)
     this.vol = mk('path', { d: K.d || '', fill: `url(#${id}v)`, ...(K.round ? { stroke: `url(#${id}v)`, 'stroke-width': K.round, 'stroke-linejoin': 'round' } : {}) }, bodyG)
+    drawParts(false, bodyG)
     if (kind === 'kitsune') mk('ellipse', { cx: 50, cy: 81, rx: 20, ry: 9.5, fill: W, opacity: .42 }, bodyG)
     if (kind === 'ofuda') {
       mk('rect', { x: 28, y: 28, width: 44, height: 5.5, fill: '#e48fad' }, bodyG)

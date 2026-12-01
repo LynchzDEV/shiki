@@ -42,6 +42,10 @@ const providers = [
 ]
 
 type Sent = { method: string; url: string; body: Json }
+const CAT_SHAPE = { d: 'M50 30C72 30 86 46 86 66C86 84 70 92 50 92C30 92 14 84 14 66C14 46 28 30 50 30Z', f: [50, 64], e: 11, es: 1, spec: [36, 44], parts: [] }
+const CAT_KIND = 'c-00000000000000ca'
+let myLooks: Json[] = []
+let makeReply: Json = { kind: CAT_KIND, shape: CAT_SHAPE }
 let bots: Json[] = BOTS
 let saveReply: (sent: Json) => Response = (sent) => Response.json({ bot: { ...sent, id: 'saved', power: 'talk', usable: true, unavailable: null } })
 let testRunning = true
@@ -125,6 +129,14 @@ beforeAll(async () => {
     if (url === '/api/history') return Response.json({ items: [{ kind: 'chat', id: 'c1', title: 'c1', updatedAt: 1, project: null, bot: 'grill', running: false, agents: [] }] })
     if (url === '/api/roster') return Response.json({ pinned: [] })
     if (url.includes('/queue')) return Response.json({ items: [] })
+    if (url === '/api/looks' && method === 'GET') return Response.json({ looks: myLooks })
+    if (url === '/api/looks/make') return Response.json(makeReply)
+    if (url === '/api/looks' && method === 'POST') {
+      const target = bots.find(entry => entry.id === payload.botId)
+      const look = { kind: CAT_KIND, palette: (target?.look as Json | undefined)?.palette ?? 'lilac', shape: payload.shape }
+      return Response.json({ kind: CAT_KIND, ...(target === undefined ? {} : { bot: { ...target, look, updatedAt: '2026-12-01T00:00:00Z' } }) })
+    }
+    if (url.startsWith('/api/looks/') && method === 'DELETE') return Response.json({ ok: true })
     return Response.json({})
   }) as typeof fetch
   addEventListener('quiet:toast', (event) => toasts.push((event as CustomEvent).detail))
@@ -137,6 +149,9 @@ beforeAll(async () => {
 
 beforeEach(async () => {
   bots = BOTS
+  myLooks = []
+  makeReply = { kind: CAT_KIND, shape: CAT_SHAPE }
+  doc.getElementById('look-maker')?.remove()
   testRunning = true
   testAsks = false
   hold = null
@@ -1065,4 +1080,74 @@ test('a save the server refuses shows its reason in the banner, and other failur
   await flush()
   expect(byId('cfg-banner').hidden).toBe(false)
   expect(byId('cfg-banner').querySelector('span')?.textContent).toBe('Couldn’t save. Your changes are kept.')
+})
+
+const mine = (): HTMLElement => card('identity').querySelector<HTMLElement>('.cfg-mine')!
+const preview = (): HTMLElement => card('identity').querySelector<HTMLElement>('.cfg-preview shiki-spirit')!
+
+test('My characters lists my own characters, and picking one or a built-in sets the look', async () => {
+  myLooks = [{ kind: CAT_KIND, shape: CAT_SHAPE, prompt: 'a round cat', createdAt: '2026-12-01T00:00:00Z' }]
+  await open({ id: 'biz-preset' })
+  const tile = mine().querySelector<HTMLButtonElement>('.cfg-character')!
+  expect(tile.getAttribute('aria-label')).toBe('a round cat')
+  tile.click()
+  expect(preview().getAttribute('kind')).toBe(CAT_KIND)
+  expect(tile.isConnected ? tile.getAttribute('aria-pressed') : mine().querySelector('.cfg-character')!.getAttribute('aria-pressed')).toBe('true')
+  expect(dotted()).toEqual(['Identity'])
+  card('identity').querySelector<HTMLButtonElement>('.cfg-characters .cfg-character[aria-label="usagi"]')!.click()
+  save().click()
+  await flush()
+  expect(of('PUT', '/api/bots/biz-preset')[0]!.body.look).toEqual({ kind: 'usagi', palette: 'mint' })
+})
+
+test('removing from My characters asks the server and drops the tile', async () => {
+  myLooks = [{ kind: CAT_KIND, shape: CAT_SHAPE, prompt: 'a round cat', createdAt: '2026-12-01T00:00:00Z' }]
+  await open({ id: 'biz-preset' })
+  mine().querySelector<HTMLButtonElement>('.cfg-mine-remove')!.click()
+  await flush()
+  expect(of('DELETE', `/api/looks/${CAT_KIND}`)).toHaveLength(1)
+  expect(mine().querySelector('.cfg-character')).toBeNull()
+})
+
+test('Make one with AI previews at three sizes, and Use this saves it on the bot with no unsaved change', async () => {
+  await open({ id: 'biz-preset' })
+  mine().querySelector<HTMLButtonElement>('.cfg-mine-make')!.click()
+  const dialog = byId<HTMLDialogElement>('look-maker')
+  expect(dialog.open).toBe(true)
+  const buttons = (): HTMLButtonElement[] => [...dialog.querySelectorAll<HTMLButtonElement>('.cfg-confirm-actions button')]
+  buttons().find(entry => entry.textContent === 'Make it')!.click()
+  await flush()
+  expect(dialog.querySelector('.look-maker-error')!.textContent).toBe('Describe it in a few words.')
+  type(dialog.querySelector<HTMLTextAreaElement>('textarea')!, 'a round cat')
+  buttons().find(entry => entry.textContent === 'Make it')!.click()
+  await flush()
+  expect(of('POST', '/api/looks/make')[0]!.body).toEqual({ description: 'a round cat', botId: 'biz-preset' })
+  expect([...dialog.querySelectorAll('.look-maker-preview figcaption')].map(entry => entry.textContent)).toEqual(['Big', 'Chat', 'Sidebar'])
+  expect([...dialog.querySelectorAll('.look-maker-preview shiki-spirit')].map(entry => entry.getAttribute('size'))).toEqual(['88', '32', '22'])
+  expect(buttons().map(entry => entry.hidden ? '' : entry.textContent).filter(Boolean)).toEqual(['Cancel', 'Try again', 'Use this'])
+  buttons().find(entry => entry.textContent === 'Use this')!.click()
+  await flush()
+  expect(of('POST', '/api/looks')[0]!.body).toEqual({ shape: CAT_SHAPE, prompt: 'a round cat', botId: 'biz-preset' })
+  expect(dialog.isConnected).toBe(false)
+  expect(preview().getAttribute('kind')).toBe(CAT_KIND)
+  expect(dotted()).toEqual([])
+  expect(mine().querySelector<HTMLElement>('.cfg-character')!.getAttribute('aria-pressed')).toBe('true')
+})
+
+test('a refused make shows the server words as text', async () => {
+  makeReply = { error: '<b>Couldn’t make that one, try other words.</b>' }
+  await open({ id: 'biz-preset' })
+  mine().querySelector<HTMLButtonElement>('.cfg-mine-make')!.click()
+  const dialog = byId<HTMLDialogElement>('look-maker')
+  type(dialog.querySelector<HTMLTextAreaElement>('textarea')!, 'a cat')
+  dialog.querySelector<HTMLButtonElement>('.cfg-confirm-primary')!.click()
+  await flush()
+  expect(dialog.querySelector('.look-maker-error')!.textContent).toBe('<b>Couldn’t make that one, try other words.</b>')
+  expect(dialog.querySelector('b')).toBeNull()
+  dialog.close()
+})
+
+test('Shiki offers no Make one with AI', async () => {
+  await open({ id: 'shikidan' })
+  expect(mine().querySelector('.cfg-mine-make')).toBeNull()
 })

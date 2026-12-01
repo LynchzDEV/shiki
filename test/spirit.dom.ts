@@ -11,7 +11,7 @@ Object.assign(window, {
   matchMedia: (query: string) => ({ get matches() { return query.includes('prefers-reduced-motion') && motion.reduce }, addEventListener() {}, removeEventListener() {} }),
   requestAnimationFrame: (cb: FrameRequestCallback) => frames.push(0) && 0 * Number(cb),
 })
-for (const key of ['window', 'document', 'customElements', 'HTMLElement', 'matchMedia', 'requestAnimationFrame', 'addEventListener', 'Element'] as const) {
+for (const key of ['window', 'document', 'customElements', 'HTMLElement', 'matchMedia', 'requestAnimationFrame', 'addEventListener', 'dispatchEvent', 'CustomEvent', 'Element'] as const) {
   Object.defineProperty(globalThis, key, { value: key === 'window' ? window : (window as never)[key], configurable: true, writable: true })
 }
 
@@ -111,4 +111,36 @@ test('new characters default to their own colour', () => {
   expect(firstStop(make({ kind: 'daruma' }))).toBe(firstStop(make({ kind: 'mochi', palette: 'sakura' })))
   expect(firstStop(make({ kind: 'onigiri' }))).toBe(firstStop(make({ kind: 'ofuda', palette: 'paper' })))
   expect(firstStop(make({ kind: 'usagi' }))).toBe(firstStop(make({ kind: 'hoshi', palette: 'lilac' })))
+})
+
+const CUSTOM = { d: 'M50 30C72 30 86 46 86 66C86 84 70 92 50 92C30 92 14 84 14 66C14 46 28 30 50 30Z', f: [50, 64], e: 11, es: 1, spec: [36, 44], parts: [{ d: 'M20 50L26 18L44 34Z', fill: 'base', behind: true }, { d: 'M44 80L56 80L50 86Z', fill: 'gold' }] }
+
+test('a custom kind draws its own body and parts once its shape is defined, and recolours', async () => {
+  const { defineShape } = await import('../client/spirit-shapes')
+  defineShape('c-00000000000000aa', CUSTOM)
+  const el = make({ kind: 'c-00000000000000aa', palette: 'mint', size: '64' })
+  const root = el.shadowRoot!
+  expect(root.querySelector(`path[d="${CUSTOM.d}"]`)).not.toBeNull()
+  expect(root.querySelector('path[d="M20 50L26 18L44 34Z"]')!.getAttribute('fill')).toBe(root.querySelectorAll('linearGradient stop')[1]!.getAttribute('stop-color'))
+  expect(root.querySelector('path[d="M44 80L56 80L50 86Z"]')!.getAttribute('fill')).toBe('#f2c96b')
+  expect(firstStop(el)).not.toBe(firstStop(make({ kind: 'c-00000000000000aa', palette: 'peach' })))
+})
+
+test('a custom kind with no shape yet draws mochi, then redraws when the shape arrives', async () => {
+  const { defineShape } = await import('../client/spirit-shapes')
+  const el = make({ kind: 'c-00000000000000bb', size: '64' })
+  expect(bodyOf(el)).toBe(bodyOf(make({ kind: 'mochi', size: '64' })))
+  defineShape('c-00000000000000bb', CUSTOM)
+  expect(el.shadowRoot!.querySelector(`path[d="${CUSTOM.d}"]`)).not.toBeNull()
+})
+
+test('defineShape ignores bad kinds and malformed shapes, and never writes markup', async () => {
+  const { defineShape, spiritShapes } = await import('../client/spirit-shapes')
+  defineShape('mochi', CUSTOM)
+  defineShape('c-00000000000000cc', { ...CUSTOM, d: 42 })
+  defineShape('c-00000000000000dd', { ...CUSTOM, parts: [{ d: 'M1 1L2 2Z', fill: 'url(#x)' }] })
+  expect(['mochi', 'c-00000000000000cc', 'c-00000000000000dd'].some(kind => spiritShapes().has(kind))).toBe(false)
+  defineShape('c-00000000000000ee', { ...CUSTOM, d: '"><img src=x onerror=alert(1)>' })
+  const el = make({ kind: 'c-00000000000000ee', size: '64' })
+  expect(el.shadowRoot!.querySelector('img')).toBeNull()
 })

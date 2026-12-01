@@ -4,10 +4,12 @@ import { POWER, icon, readFeed, spirit, tag, type PickerBot } from './bot-picker
 import { confirmRemoveBot, type BotConfigRequest, type BotConfigTarget } from './bots-screen'
 import { toolsSummary } from './mcp-dialog'
 import { openProjectsDialog, readProjectList, type ProjectInfo } from './projects-dialog'
-import { PHONE_QUERY, getJson, postJson, providerIcon, providerName, putJson, readArray, readRecord, type ApiResult, type JsonRecord } from './shared'
+import { PHONE_QUERY, deleteJson, getJson, postJson, providerIcon, providerName, putJson, readArray, readRecord, type ApiResult, type JsonRecord } from './shared'
 import { baseEngine } from '../server/claude-account-name'
 import { createTestChat } from './test-chat'
 import { isAdmin } from './viewer'
+import { openLookMaker, type MadeLook } from './look-maker'
+import { readLook } from './spirit-shapes'
 
 type App = { id: string; name: string; short: string; mono: string; tone: string; rows: string[]; writes: boolean; copy: [string, string] | null; why: string }
 
@@ -81,6 +83,7 @@ let savedAt: string | null = null
 let form: Fields = fieldsOf({})
 let personal = false
 let readOnly = false
+let myLooks: MadeLook[] = []
 let loadFailed = false
 let isNew = false
 let saving = false
@@ -192,6 +195,7 @@ function card(section: Section | 'remove', iconId: string, tone: string, title: 
 
 const regions = {
   characters: el('div', 'cfg-characters'),
+  mine: el('div', 'cfg-mine'),
   colours: el('div', 'cfg-colours'),
   preview: el('span', 'cfg-preview'),
   kind: el('div', 'cfg-kind'),
@@ -228,7 +232,7 @@ inputs.model.setAttribute('aria-describedby', 'cfg-model-error')
 
 function build(): void {
   const identity = card('identity', 'spark-icon', 'sakura', 'Identity', 'How it looks in the picker, the sidebar and every chat.',
-    el('div', 'cfg-look', regions.preview, el('div', 'cfg-picks', el('div', 'cfg-pick', el('span', 'cfg-label', 'Character'), regions.characters), regions.colours)),
+    el('div', 'cfg-look', regions.preview, el('div', 'cfg-picks', el('div', 'cfg-pick', el('span', 'cfg-label', 'Character'), regions.characters), el('div', 'cfg-pick', el('span', 'cfg-label', 'My characters'), regions.mine), regions.colours)),
     el('div', 'cfg-pair', el('label', 'cfg-field', el('span', 'cfg-label', 'Name'), inputs.name, nameErrorLine), personal
       ? el('div', 'cfg-field', el('span', 'cfg-label', 'Made from'), madeFromField)
       : el('div', 'cfg-field', el('span', 'cfg-label', 'Kind'), regions.kind)),
@@ -280,15 +284,64 @@ function paintOnce(element: Element, key: unknown, render: () => void): void {
   render()
 }
 
+async function loadMyLooks(): Promise<void> {
+  const result = await getJson('/api/looks')
+  if (!result.ok) return
+  myLooks = readArray(result.data.looks).flatMap(entry => {
+    const look = readLook({ kind: entry.kind, palette: 'lilac', shape: entry.shape })
+    return look?.shape && typeof entry.prompt === 'string' ? [{ kind: look.kind, shape: look.shape, prompt: entry.prompt }] : []
+  })
+  paint()
+}
+
+async function forget(kind: string): Promise<void> {
+  const result = await deleteJson(`/api/looks/${encodeURIComponent(kind)}`)
+  if (result.ok || result.status === 404) myLooks = myLooks.filter(entry => entry.kind !== kind)
+  paint()
+}
+
+const canMake = (): boolean => !readOnly && (id !== null || isAdmin())
+
+function useMade(made: MadeLook, bot: JsonRecord | null): void {
+  myLooks = [made, ...myLooks.filter(entry => entry.kind !== made.kind)]
+  form.look = { kind: made.kind, palette: form.look.palette, shape: made.shape }
+  if (bot !== null) {
+    saved = { ...saved, look: fieldsOf(bot).look }
+    savedAt = typeof bot.updatedAt === 'string' ? bot.updatedAt : savedAt
+    void getJson('/api/bots').then(fresh => { if (fresh.ok) dispatchEvent(new CustomEvent('quiet:bots', { detail: fresh.data })) })
+  }
+  paint()
+}
+
+function paintMine(): void {
+  const size = phone.matches ? 28 : 32
+  const current = form.look.shape && !myLooks.some(entry => entry.kind === form.look.kind) ? [{ kind: form.look.kind, shape: form.look.shape, prompt: '' }] : []
+  const tiles = [...current, ...myLooks].map(entry => {
+    const label = entry.prompt || 'Custom character'
+    const pick = button('cfg-character', spirit({ kind: entry.kind, palette: form.look.palette, shape: entry.shape }, size, { still: '1' }), () => { form.look = { kind: entry.kind, palette: form.look.palette, shape: entry.shape }; paint() })
+    pick.title = label
+    pick.setAttribute('aria-label', label)
+    pick.setAttribute('aria-pressed', String(entry.kind === form.look.kind))
+    const remove = button('cfg-mine-remove', '×', () => void forget(entry.kind))
+    remove.setAttribute('aria-label', `Remove ${label} from My characters`)
+    remove.title = 'Remove from My characters'
+    return el('span', 'cfg-mine-tile', pick, ...(entry.prompt && !readOnly ? [remove] : []))
+  })
+  const make = button('cfg-mine-make', 'Make one with AI', () => openLookMaker({ botId: id, palette: form.look.palette, onUse: useMade }))
+  const empty = tiles.length === 0 && !canMake() ? [el('span', 'cfg-mine-note', 'None yet.')] : []
+  regions.mine.replaceChildren(...tiles, ...empty, ...(canMake() ? [make] : []))
+}
+
 function paintLook(): void {
   paintOnce(regions.preview, [form.look, phone.matches], () => regions.preview.replaceChildren(spirit(form.look, phone.matches ? 64 : 88, { state: 'listening', track: '1' })))
   paintOnce(regions.characters, [form.look, phone.matches], () => regions.characters.replaceChildren(...CHARACTERS.map(kind => {
-    const pick = button('cfg-character', spirit({ kind, palette: form.look.palette }, phone.matches ? 28 : 32, { still: '1' }), () => { form.look = { ...form.look, kind }; paint() })
+    const pick = button('cfg-character', spirit({ kind, palette: form.look.palette }, phone.matches ? 28 : 32, { still: '1' }), () => { form.look = { kind, palette: form.look.palette }; paint() })
     pick.title = kind
     pick.setAttribute('aria-label', kind)
     pick.setAttribute('aria-pressed', String(kind === form.look.kind))
     return pick
   })))
+  paintOnce(regions.mine, [form.look, myLooks, phone.matches, readOnly], paintMine)
   paintOnce(regions.colours, form.look.palette, () => regions.colours.replaceChildren(el('span', 'cfg-label', 'Colour'), ...COLOURS.map(palette => {
     const pick = button('cfg-colour', '', () => { form.look = { ...form.look, palette }; paint() })
     pick.dataset.value = palette
@@ -778,6 +831,7 @@ async function load(request: BotConfigRequest): Promise<void> {
   build()
   fillInputs()
   paint()
+  void loadMyLooks()
   scroller.scrollTop = 0
   markTab('identity')
   if (isNew) inputs.name.focus()

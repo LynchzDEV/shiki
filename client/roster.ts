@@ -2,11 +2,12 @@ import { opensScreen } from '../server/views/screen-link'
 import { chatSignal, type HistoryItem } from './chat-view'
 import { firstName } from './names'
 import { readArray, terminalEngineName, type JsonRecord } from './shared'
+import { readLook as lookOf, type SpiritLook } from './spirit-shapes'
 
 type ChatItem = Extract<HistoryItem, { kind: 'chat' }>
 export type TerminalItem = Exclude<HistoryItem, ChatItem>
 export type PinnableTerminal = { kind: TerminalItem['kind']; id: string; sessionId?: string | null }
-export type BotLook = { kind: string; palette: string }
+export type BotLook = SpiritLook
 export type RosterBot = { id: string; name: string; description: string; kind: string; look: BotLook; unavailable: boolean; usable: boolean; mine: boolean }
 export type SpiritState = 'thinking' | 'talking' | 'sleep' | 'idle'
 export type GroupBot = { id: string; name: string; look: BotLook; awake: boolean }
@@ -26,9 +27,9 @@ export function readBots(payload: Record<string, unknown>): RosterBot[] | null {
   if (!Array.isArray(payload.bots)) return null
   const removed = readArray(payload.removed).map((bot): JsonRecord => ({ ...bot, kind: 'personal', unavailable: UNAVAILABLE, usable: false, mine: false }))
   return [...readArray(payload.bots), ...removed].flatMap(bot => {
-    const look = bot.look as Partial<BotLook> | undefined
-    if (typeof bot.id !== 'string' || typeof bot.name !== 'string' || typeof look?.kind !== 'string' || typeof look.palette !== 'string') return []
-    return [{ id: bot.id, name: bot.name, description: typeof bot.description === 'string' ? bot.description : '', kind: String(bot.kind), look: { kind: look.kind, palette: look.palette }, unavailable: typeof bot.unavailable === 'string', usable: bot.usable === true, mine: bot.mine === true }]
+    const look = lookOf(bot.look)
+    if (typeof bot.id !== 'string' || typeof bot.name !== 'string' || look === null) return []
+    return [{ id: bot.id, name: bot.name, description: typeof bot.description === 'string' ? bot.description : '', kind: String(bot.kind), look, unavailable: typeof bot.unavailable === 'string', usable: bot.usable === true, mine: bot.mine === true }]
   })
 }
 
@@ -36,8 +37,8 @@ export function readGroups(payload: Record<string, unknown>): RosterGroup[] {
   return readArray(payload.groups).flatMap(group => {
     if (typeof group.id !== 'string' || typeof group.name !== 'string') return []
     const bots = readArray(group.botViews).flatMap((bot): GroupBot[] => {
-      const look = bot.look as Partial<BotLook> | undefined
-      return typeof bot.id === 'string' && typeof bot.name === 'string' && typeof look?.kind === 'string' && typeof look.palette === 'string' ? [{ id: bot.id, name: bot.name, look: { kind: look.kind, palette: look.palette }, awake: bot.awake === true }] : []
+      const look = lookOf(bot.look)
+      return typeof bot.id === 'string' && typeof bot.name === 'string' && look !== null ? [{ id: bot.id, name: bot.name, look, awake: bot.awake === true }] : []
     })
     const people = Array.isArray(group.people) ? group.people.filter((id): id is string => typeof id === 'string') : []
     const names = Object.fromEntries(Object.entries((group.peopleNames ?? {}) as Record<string, unknown>).filter((entry): entry is [string, string] => typeof entry[1] === 'string'))

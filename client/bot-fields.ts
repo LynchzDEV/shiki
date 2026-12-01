@@ -1,4 +1,5 @@
 import { takesQuestions, type BotLook, type BotTools } from './bot-picker'
+import { readLook } from './spirit-shapes'
 import { readRecord, type JsonRecord } from './shared'
 import { baseEngine } from '../server/claude-account-name'
 
@@ -49,7 +50,7 @@ export function fieldsOf(raw: JsonRecord): Fields {
   const number = (value: unknown, fallback: number): number => typeof value === 'number' && Number.isFinite(value) ? value : fallback
   return {
     name: text(raw.name), description: text(raw.description), kind: text(raw.kind) || 'preset',
-    look: { kind: text(look.kind) || 'mochi', palette: text(look.palette) || 'sky' },
+    look: readLook({ kind: text(look.kind) || 'mochi', palette: text(look.palette) || 'sky', shape: look.shape })!,
     engine: text(raw.engine) || 'claude', model: typeof raw.model === 'string' ? raw.model : null, allowedModels: strings(raw.allowedModels),
     instructions: text(raw.instructions), starters: strings(raw.starters),
     tools: { read: tools.read === true, edit: tools.edit === true, web: tools.web === true }, apps: strings(raw.apps),

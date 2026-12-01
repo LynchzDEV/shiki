@@ -2,9 +2,10 @@ import { reveal } from './morph'
 import { PHONE_QUERY, errorText, getJson, postJson, providerName, putJson, readArray, terminalEngineName, type JsonRecord } from './shared'
 import { readViewer, roleLabel } from './viewer'
 import { initials } from './names'
+import { defineShape, readLook, type SpiritLook } from './spirit-shapes'
 
 export type Power = 'talk' | 'read' | 'full'
-export type BotLook = { kind: string; palette: string }
+export type BotLook = SpiritLook
 export type BotTools = { read: boolean; edit: boolean; web: boolean }
 export type PickerBot = { id: string; name: string; description: string; kind: string; ownerId: string; presetId: string | null; look: BotLook; engine: string; model: string | null; allowedModels: string[]; projects: string[]; projectNames: string[]; hasRepos: boolean; missingProjects?: string[]; tools: BotTools; web: boolean; apps: string[]; roles: string[]; canAsk: string[]; askable: string[]; botsCanAsk: boolean; instructions: string; power: Power; usable: boolean; unavailable: string | null; mine: boolean }
 export type RemovedBot = { id: string; name: string; look: BotLook; removedAt?: string }
@@ -30,10 +31,7 @@ const REMOVED_BOT: RemovedBot = { id: '', name: 'Removed bot', look: { kind: 'mo
 
 const text = (value: unknown): string => typeof value === 'string' ? value : ''
 const strings = (value: unknown): string[] => Array.isArray(value) ? value.filter((item): item is string => typeof item === 'string') : []
-const lookOf = (value: unknown): BotLook | null => {
-  const look = value as Partial<BotLook> | null | undefined
-  return typeof look?.kind === 'string' && typeof look.palette === 'string' ? { kind: look.kind, palette: look.palette } : null
-}
+const lookOf = readLook
 export const takesQuestions = (kind: string, botsCanAsk: unknown): boolean => (kind === 'general' || kind === 'preset') && botsCanAsk !== false
 
 export const basename = (path: string): string => path.replace(/\/+$/, '').split('/').pop() || path
@@ -89,6 +87,7 @@ export const icon = (id: string, className = ''): string => `<svg${className ? `
 
 export function spirit(look: BotLook, size: number, extra: Record<string, string> = { calm: '1' }): HTMLElement {
   const element = document.createElement('shiki-spirit')
+  if (look.shape) defineShape(look.kind, look.shape)
   for (const [name, value] of Object.entries({ kind: look.kind, palette: look.palette, size: String(size), ...extra })) element.setAttribute(name, value)
   element.setAttribute('aria-hidden', 'true')
   return element
