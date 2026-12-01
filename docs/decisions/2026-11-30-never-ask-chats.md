@@ -15,7 +15,7 @@ One value, worked out in `createJob`, decides both the mode saved on the turn an
 `createJob` reads the setting once per turn, and that one read decides both whether a sent mode counts and what the turn launches with. Routes and flushers never read the setting themselves. They hand `createJob` the mode a person sent as `askedMode`, which counts only under never-ask:
 
 - **New chat:** a valid `permissionMode` is passed as `askedMode`. Invalid values are ignored under both settings, as they were before never-ask. Without it, an admin who picks `plan` or `ask` for a new chat would get bypass on the first turn.
-- **Queued reply** (sent while a turn runs, and every group reply): the valid mode of an admin's reply is saved with the queued item. A group ask carries it to every bot that answers. When the queue is flushed, or folded into the next direct reply, the newest saved mode is passed as `askedMode`. Members' modes are never saved.
+- **Queued reply** (sent while a turn runs, and every group reply): the valid mode of an admin's reply is saved with the queued item. A group ask carries it to every bot that answers. When several messages fold into one turn (a flushed queue, or queued items folded into the next direct reply), the newest `ask`, `acceptEdits` or `plan` among them is passed as `askedMode`, even if a later message sent `settings` or `bypass`. Only when none of them asked for prompts does the newest mode win. Members' modes are never saved.
 
 Under Settings, `askedMode` is ignored, so those turns launch as before never-ask.
 
