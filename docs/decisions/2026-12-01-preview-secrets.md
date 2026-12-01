@@ -20,3 +20,12 @@ A chat's sidebar preview (the `reply` on `/api/history` chat items) was built on
 ## Cost
 
 Every change to the secret set re-reads each chat's latest log on the next history read. That includes a connector access-token refresh. The same happens once after each restart.
+
+## Known gaps, accepted by the owner (2026-12-01)
+
+Landed after the second Codex review (job 3f63b5c9) with two timing races left open. Both need an event inside the few milliseconds one `/api/history` request takes, and the next sidebar poll (5 s) is correct.
+
+- **Secret saved during the final revision check:** a request whose last secret refresh read Settings just before a new secret was saved can publish its earlier revision and serve one response with the old text (`server/log-redaction.ts`, `server/reply-preview.ts` final check). The same applies to a reorder of overlapping secrets in that window.
+- **Log removed or replaced after the `stat`:** a warm cached preview is still served if its log is deleted, or replaced by something `readFile` rejects, between the `stat` and the response.
+
+Closing them needs secret writers to invalidate the revision before they write, and cached entries to check log identity, not just existence.
