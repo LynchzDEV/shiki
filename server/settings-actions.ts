@@ -32,6 +32,7 @@ export type ActionDeps = {
   endGroup: (groupId: string) => Promise<void>
   endGroupPerson: (groupId: string, person: string) => Promise<void>
   checkGroup: GroupCheck
+  checkProject: (project: Project, stored: Project) => Promise<string | null>
 }
 
 export type Step = (name: string) => Promise<void>
@@ -91,14 +92,7 @@ function describeBot(bot: ResolvedBot, names: Names, ownerName = bot.ownerId): R
 }
 
 const FREE_FIELDS = new Set(['Name', 'Description', 'Instructions', 'Look', 'Starter prompts'])
-const BOT_FIELD_LABELS = {
-  kind: ['Kind'], ownerId: ['Owner'], presetId: ['Made from'], engine: ['AI'], model: ['AI'], allowedModels: ['Models people can pick'],
-  tools: ['Tools', 'Tool switches'], toolsOff: ['Tools', 'Tool switches'], apps: ['Apps'], appsOff: ['Apps'], projects: ['Projects'],
-  roles: ['Shared with'], canAsk: ['Can ask'], botsCanAsk: ['Other bots can ask it'], limits: ['Time limits'],
-  name: ['Name'], description: ['Description'], look: ['Look'], instructions: ['Instructions'], starters: ['Starter prompts'],
-} as const satisfies Partial<Record<keyof Bot, readonly string[]>>
-type TrackedField = keyof typeof BOT_FIELD_LABELS
-const TRACKED_BOT_FIELDS = Object.keys(BOT_FIELD_LABELS) as TrackedField[]
+const TRACKED_BOT_FIELDS = ['kind', 'ownerId', 'presetId', 'engine', 'model', 'allowedModels', 'tools', 'toolsOff', 'apps', 'appsOff', 'projects', 'roles', 'canAsk', 'botsCanAsk', 'limits', 'name', 'description', 'look', 'instructions', 'starters'] as const
 const rawValue = (value: unknown): string => value === undefined ? 'none' : JSON.stringify(value)
 
 function diffLines(was: Record<string, string> | null, now: Record<string, string>): string[] {
@@ -144,10 +138,12 @@ function preview(target: string, rawTitle: string, rawLines: string[], rawAffect
   return { target, title, lines, affected, before: fingerprint(before), shown: fingerprint({ title, lines, affected, basis }) }
 }
 
-function hiddenChanges(stored: Bot, bot: Bot, described: readonly string[]): string[] {
-  const shown = new Set(described.map(line => line.slice(0, line.indexOf(':'))))
-  const hidden = TRACKED_BOT_FIELDS.filter(field => fingerprint(stored[field]) !== fingerprint(bot[field]) && !BOT_FIELD_LABELS[field].some(label => shown.has(label)))
-  return hidden.map(field => `${field}: ${rawValue(stored[field])} → ${rawValue(bot[field])}`)
+type Describe = (bot: Bot) => Promise<string[] | null>
+
+async function hiddenChanges(stored: Bot, bot: Bot, described: readonly string[], describe: Describe): Promise<string[]> {
+  const changed = TRACKED_BOT_FIELDS.filter(field => fingerprint(stored[field]) !== fingerprint(bot[field]))
+  const undone = await Promise.all(changed.map(field => describe({ ...bot, [field]: stored[field] })))
+  return changed.filter((_, index) => undone[index] === null || fingerprint(undone[index]) === fingerprint(described)).map(field => `${field}: ${rawValue(stored[field])} → ${rawValue(bot[field])}`)
 }
 
 async function botChangePreview(deps: ActionDeps, bot: Bot, stored: Bot | null): Promise<Preview | Gone> {
@@ -157,8 +153,13 @@ async function botChangePreview(deps: ActionDeps, bot: Bot, stored: Bot | null):
   const was = stored === null ? null : await resolvedOrNull(deps.bots, stored)
   const effects = stored === null ? { lines: [], states: [] } : await personalEffects(deps, stored, bot, names)
   const ownerName = async (record: Bot) => await deps.personName(record.ownerId) ?? record.ownerId
-  const described = diffLines(was === null || stored === null ? null : describeBot(was, names, await ownerName(stored)), describeBot(now, names, await ownerName(bot)))
-  const lines = stored === null ? described : [...described, ...hiddenChanges(stored, bot, described)]
+  const wasShown = was === null || stored === null ? null : describeBot(was, names, await ownerName(stored))
+  const describe: Describe = async probe => {
+    const resolved = await resolvedOrNull(deps.bots, probe)
+    return resolved === null ? null : diffLines(wasShown, describeBot(resolved, names, await ownerName(probe)))
+  }
+  const described = diffLines(wasShown, describeBot(now, names, await ownerName(bot)))
+  const lines = stored === null ? described : [...described, ...await hiddenChanges(stored, bot, described, describe)]
   const affected = [...await whoUses(deps, [stored, bot]), ...effects.lines]
   const title = stored === null ? `Make ${bot.name}` : `Change ${stored.name}`
   return preview(bot.id, title, lines, affected, withoutStamps(stored), { now: resolvedCore(now), personal: effects.states })
@@ -179,6 +180,8 @@ async function projectPreview(deps: ActionDeps, change: { project: Project } | {
   const users = projectUsers(id, await deps.bots.list(), await readPolicy(deps.base))
   if (!('project' in change)) return preview(id, `Remove project ${stored.name}`, [`Project ${stored.name} goes away.`], removedProjectLines(users), withoutStamps(stored), users)
   const next = change.project
+  const refused = await deps.checkProject(next, stored)
+  if (refused !== null) return { gone: refused }
   const added = next.repos.filter(repo => !stored.repos.includes(repo))
   const dropped = stored.repos.filter(repo => !next.repos.includes(repo))
   const lines = [

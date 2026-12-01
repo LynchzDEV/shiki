@@ -4,6 +4,7 @@ import { join } from 'node:path'
 
 import { createBotStore, type Bot } from '../server/bots'
 import { createGroupStore } from '../server/groups'
+import { createProjectStore } from '../server/projects'
 import type { JobRecord } from '../server/jobs'
 import { cardEligible, cardFieldsChanged, FREE_BOT_FIELDS, UNTRACKED_BOT_FIELDS, type CardFacts } from '../server/settings-cards'
 import { BOT_ACCESS_LOCKED, BOTS_REMOVE_LOCKED, PROJECT_REPOS_LOCKED, turnToken } from '../server/turn-tokens'
@@ -266,6 +267,19 @@ describe('project and group changes from a bot turn', () => {
     expect(removed.card.affected).toEqual(['Bots using it lose it: Reader.'])
     const limited = await t.turn('reader')
     expect(await json(await asBot(t, limited.token, 'DELETE', '/api/projects/proj-a'))).toEqual({ status: 403, body: { error: PROJECT_REPOS_LOCKED } })
+  })
+
+  test('a project card fails its Approve when a direct save would now refuse it', async () => {
+    const t = await setup()
+    const [first, second] = [join(t.home, 'repo-a'), join(t.home, 'repo-b')]
+    for (const path of [first, second]) { await mkdir(path); await initScratchGitRepo(path) }
+    await seedProject(t.dir, { id: 'proj-a', name: 'Alpha', repos: [await realpath(first)] })
+    const { token } = await t.turn()
+    const renamed = await card(await asBot(t, token, 'PUT', '/api/projects/proj-a', { name: 'Shared', repos: [await realpath(first), await realpath(second)] }))
+    expect((await asAiko(t, 'POST', '/api/projects', { name: 'shared', repos: [await realpath(second)] })).status).toBe(200)
+    const answered = await json(await asAiko(t, 'POST', `/api/settings-approvals/${renamed.approvalId}`, { decision: 'approve' }))
+    expect(answered.body).toMatchObject({ state: 'failed', error: 'A project with that name already exists. Nothing was changed.' })
+    expect((await createProjectStore().get('proj-a'))?.name).toBe('Alpha')
   })
 
   test('a group card fails its Approve when a person it adds can no longer join', async () => {

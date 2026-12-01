@@ -41,6 +41,7 @@ function depsFor(ended: Ended): ActionDeps {
     endGroup: async id => { ended.groups.push(id) },
     endGroupPerson: async (id, person) => { ended.people.push([id, person]) },
     checkGroup: async () => null,
+    checkProject: async () => null,
   }
 }
 
@@ -73,7 +74,7 @@ describe('settings approvals', () => {
     const change: SettingsChange = { action: 'bot-edit', bot: bot({ id: 'overview', name: 'Overview', engine: 'codex', model: 'gpt-6.2-sol', tools: { read: true, edit: true, web: true }, canAsk: ['a'] }) }
     const card = await opened(approvals, change)
     expect(card.title).toBe('Change Overview')
-    expect(card.lines).toEqual(['AI: Claude sonnet → Codex gpt-6.2-sol', 'Tools: Reads files, no web search → Full access, web search', 'Tool switches: read → read, edit, web', 'Can ask: no bots → 1 bot (Alpha)'])
+    expect(card.lines).toEqual(['AI: Claude sonnet → Codex gpt-6.2-sol', 'Tools: Reads files, no web search → Full access, web search', 'Tool switches: read → read, edit, web', 'Can ask: no bots → 1 bot (Alpha)', 'tools: {"read":true,"edit":false,"web":false} → {"read":true,"edit":true,"web":true}'])
     expect(card.affected).toEqual(['Roles that use it: Admin'])
     expect((await createBotStore(base).get('overview'))?.engine).toBe('claude')
 
@@ -97,6 +98,13 @@ describe('settings approvals', () => {
     const approvals = await approvalsWith()
     const card = await opened(approvals, { action: 'bot-edit', bot: bot({ id: 'overview', name: 'Overview', model: 'opus', toolsOff: ['web'], instructions: 'Be brief.' }) })
     expect(card.lines).toEqual(['AI: Claude sonnet → Claude opus', 'Instructions: none → “Be brief.”', 'toolsOff: none → ["web"]'])
+  })
+
+  test('a hidden field that changes beside a shown sibling still gets its own line', async () => {
+    await createBotStore(base).save(bot({ id: 'overview', name: 'Overview' }))
+    const approvals = await approvalsWith()
+    const card = await opened(approvals, { action: 'bot-edit', bot: bot({ id: 'overview', name: 'Overview', tools: { read: true, edit: true, web: false }, toolsOff: ['web'] }) })
+    expect(card.lines).toEqual(['Tools: Reads files, no web search → Full access, no web search', 'Tool switches: read → read, edit', 'toolsOff: none → ["web"]'])
   })
 
   test('Skip leaves the target as it was, and a second answer is refused', async () => {

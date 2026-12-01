@@ -47,8 +47,8 @@ function fieldsFrom(body: unknown, stored: Project | null): Fields {
   return { name: text(given.name, stored?.name ?? ''), description: text(given.description, stored?.description ?? ''), repos: strings(given.repos, stored?.repos ?? []) }
 }
 
-export function projectsRoutes(deps: ProjectsDeps): Elysia {
-  const home = () => realpath(deps.home ?? homedir()).catch(() => deps.home ?? homedir())
+export function projectChecker(given?: string) {
+  const home = () => realpath(given ?? homedir()).catch(() => given ?? homedir())
   const store = () => createProjectStore()
 
   async function checkedRepos(repos: string[], kept: readonly string[]): Promise<string[] | Failure> {
@@ -71,6 +71,14 @@ export function projectsRoutes(deps: ProjectsDeps): Elysia {
     if (!Array.isArray(repos)) return repos
     return { id: stored?.id ?? newProjectId(), name: fields.name.trim(), description: fields.description, repos }
   }
+
+  return checked
+}
+
+export function projectsRoutes(deps: ProjectsDeps): Elysia {
+  const home = () => realpath(deps.home ?? homedir()).catch(() => deps.home ?? homedir())
+  const store = () => createProjectStore()
+  const checked = projectChecker(deps.home)
 
   return new Elysia()
     .use(settingsScope)
