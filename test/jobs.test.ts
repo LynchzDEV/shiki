@@ -14,7 +14,7 @@ import {
   redactSecrets,
   validateJobCwd,
 } from '../server/jobs'
-import { replyPreviewFrom } from '../server/reply-preview'
+import { createLatestReplies, replyPreviewFrom } from '../server/reply-preview'
 import { buildHistory } from '../server/history'
 import type { JobManager, JobRecord } from '../server/jobs'
 import type { EngineResolver } from '../server/jobs-engine-iface'
@@ -1336,7 +1336,7 @@ describe('child process identity', () => {
 })
 
 
-test('settled chat turns persist plain reply previews and history picks the newest available one', async () => {
+test('history previews settled chat turns as plain text and picks the newest available one', async () => {
   const manager = createJobManager({ home })
   const start = async (reply: string | null, parent?: JobRecord, exitCode = 0) => {
     const lines = reply === null ? [] : [
@@ -1352,17 +1352,18 @@ test('settled chat turns persist plain reply previews and history picks the newe
   }
   const root = await start('Initial reply')
   const failed = await start(['# **Latest**', '', '- [reply](https://example.test/a_(b)) with `inline code`', '', '<div>Hidden HTML</div>', '', '~~~js', 'hiddenCode()', '~~~', '', 'word '.repeat(40)].join('\n'), root, 1)
-  const empty = await start(null, failed)
+  await start(null, failed)
   expect(failed.status).toBe('failed')
   const plain = 'Latest reply with inline code ' + 'word '.repeat(40)
   const preview = plain.slice(0, 159).trimEnd() + '…'
-  expect(root).toHaveProperty('replyPreview', 'Initial reply')
-  expect(failed).toHaveProperty('replyPreview', preview)
-  expect(empty).not.toHaveProperty('replyPreview')
+  const latestReplies = createLatestReplies(manager.logPath)
+  expect(await latestReplies([root])).toEqual(new Map([[root.id, 'Initial reply']]))
+  expect(await latestReplies([root, failed])).toEqual(new Map([[root.id, preview]]))
   const reloaded = createJobManager({ home })
-  expect(buildHistory({ jobs: reloaded.listJobs(), terminals: [], ended: [], sessions: [] })).toEqual([
+  expect(buildHistory({ jobs: reloaded.listJobs(), terminals: [], ended: [], sessions: [], replies: await latestReplies(reloaded.listJobs()) })).toEqual([
     expect.objectContaining({ id: root.id, reply: preview }),
   ])
+  expect(reloaded.listJobs().some(job => 'replyPreview' in job)).toBe(false)
 })
 
 

@@ -24,6 +24,7 @@ export type HistoryInput = {
   waitingFor?: ReadonlyMap<string, string>
   asking?: ReadonlyMap<string, string>
   groups?: readonly Group[]
+  replies?: ReadonlyMap<string, string>
 }
 
 export function ownedPids(jobs: readonly JobRecord[], terminals: readonly TerminalRecord[]): Set<number> {
@@ -45,15 +46,12 @@ function groupSummary(groupId: string, turns: readonly JobRecord[], groups: read
   }
 }
 
-function chatItems(jobs: readonly JobRecord[], waiting: ReadonlySet<string>, waitingFor: ReadonlyMap<string, string>, asking: ReadonlyMap<string, string>, groups: readonly Group[]): HistoryItem[] {
+function chatItems(jobs: readonly JobRecord[], waiting: ReadonlySet<string>, waitingFor: ReadonlyMap<string, string>, asking: ReadonlyMap<string, string>, groups: readonly Group[], replies: ReadonlyMap<string, string>): HistoryItem[] {
   const roots = jobs.filter(job => job.purpose === 'chat' && job.threadRoot === job.id && job.deletedAt === undefined)
   return roots.map(root => {
     const turns = jobs.filter(job => job.purpose === 'chat' && job.threadRoot === root.id)
     const agents = jobs.filter(job => job.chatId === root.id)
-    let latestReply: JobRecord | undefined
-    for (const turn of turns) {
-      if (turn.replyPreview && (latestReply === undefined || turn.startedAt > latestReply.startedAt)) latestReply = turn
-    }
+    const reply = replies.get(root.id)
     return {
       kind: 'chat',
       id: root.id,
@@ -68,7 +66,7 @@ function chatItems(jobs: readonly JobRecord[], waiting: ReadonlySet<string>, wai
       running: [...turns, ...agents].some(job => job.status === 'running'),
       agents: agents.map(agent => ({ id: agent.id, label: agent.label, status: agent.status, chatId: root.id, startedAt: agent.startedAt, landedAt: agent.landedAt ?? null, stoppedAt: agent.stoppedAt ?? null, reviewOf: agent.reviewOf ?? null })),
       ...(root.group === undefined ? {} : { group: groupSummary(root.group, turns, groups) }),
-      ...(latestReply === undefined ? {} : { reply: latestReply.replyPreview }),
+      ...(reply === undefined ? {} : { reply }),
     }
   })
 }
@@ -102,7 +100,7 @@ function sessionItems(input: HistoryInput): HistoryItem[] {
 
 export function buildHistory(input: HistoryInput): HistoryItem[] {
   return [
-    ...chatItems(input.jobs, input.waiting ?? new Set(), input.waitingFor ?? new Map(), input.asking ?? new Map(), input.groups ?? []),
+    ...chatItems(input.jobs, input.waiting ?? new Set(), input.waitingFor ?? new Map(), input.asking ?? new Map(), input.groups ?? [], input.replies ?? new Map()),
     ...input.terminals.map(terminalItem),
     ...endedTerminalItems(input),
     ...sessionItems(input),

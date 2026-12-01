@@ -12,7 +12,6 @@ import {
   reportedJobOutcome,
 } from './activity'
 import { DIR_MODE, FILE_MODE, configDir, listenTarget, readApiToken, readConfig } from './secrets'
-import { replyPreviewFrom } from './reply-preview'
 import { chatRules } from './chat-profile'
 import { isOwnClaudeChild, readProcessInfo, type ProcessInfoReader } from './process-info'
 import { workspaceDiffStat, workspaceRepos } from './repo-workspace'
@@ -54,7 +53,6 @@ export type JobRecord = {
   baseBranch: string | null
   label: string
   prompt: string
-  replyPreview?: string
   pid: number
   status: JobStatus
   startedAt: number
@@ -218,7 +216,7 @@ function readString(value: unknown, fallback: string): string {
   return typeof value === 'string' ? value : fallback
 }
 
-export function normalizeJobRecord(raw: Record<string, unknown>): JobRecord {
+export function normalizeJobRecord({ replyPreview: _unversionedPreview, ...raw }: Record<string, unknown>): JobRecord {
   const id = readString(raw.id, '')
   return {
     ...(raw as unknown as JobRecord),
@@ -694,8 +692,7 @@ export function createJobManager(options: JobManagerOptions = {}): JobManager {
     tails.delete(id)
     const diffStat = status === 'done' ? await captureDiffStat(current.cwd) : null
     const chatLog = current.purpose === 'chat' ? log ?? await readLogFile(logPath(id)) : undefined
-    const replyPreview = chatLog === undefined ? undefined : await replyPreviewFrom(chatLog, current.engine).catch(() => undefined)
-    const settled = { ...(jobs.get(id) ?? current), status, endedAt: Date.now(), exitCode, diffStat, ...(replyPreview === undefined ? {} : { replyPreview }) }
+    const settled = { ...(jobs.get(id) ?? current), status, endedAt: Date.now(), exitCode, diffStat }
     try {
       await persist(settled)
       if (chatLog !== undefined) await mergeChatAllowRules(settled, chatLog).catch(() => {})

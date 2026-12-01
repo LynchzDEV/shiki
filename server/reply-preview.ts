@@ -2,7 +2,8 @@ import { Lexer, type MarkedToken, type Token } from 'marked'
 
 import { lastText } from './activity'
 import { ENGINE_NAMES, type EngineName } from './engines'
-import { logSecrets, redactAll } from './log-redaction'
+import { readLogFile, type JobRecord } from './jobs'
+import { logSecrets, logSecretsRevision, redactAll } from './log-redaction'
 
 function plainText(tokens: Token[]): string {
   return (tokens as MarkedToken[]).map(token => {
@@ -46,4 +47,30 @@ export async function replyPreviewFrom(log: string, engine: string): Promise<str
   const flat = redactAll(plain, secrets).replace(/\s+/gu, ' ').trim()
   const points = Array.from(flat)
   return points.length > 159 ? `${points.slice(0, 159).join('')}…` : flat || undefined
+}
+
+export type LatestReplies = (jobs: readonly JobRecord[]) => Promise<Map<string, string>>
+
+export function createLatestReplies(logPath: (id: string) => string): LatestReplies {
+  const built = new Map<string, { revision: number; preview: Promise<string | undefined> }>()
+  const previewOf = (turn: JobRecord, revision: number): Promise<string | undefined> => {
+    const cached = built.get(turn.id)
+    if (cached?.revision === revision) return cached.preview
+    const preview = readLogFile(logPath(turn.id)).then(log => replyPreviewFrom(log, turn.engine)).catch(() => undefined)
+    built.set(turn.id, { revision, preview })
+    return preview
+  }
+  return async (jobs) => {
+    const revision = await logSecretsRevision()
+    const threads = new Map(jobs.filter(job => job.purpose === 'chat' && job.threadRoot === job.id && job.deletedAt === undefined).map(root => [root.id, [] as JobRecord[]]))
+    for (const turn of jobs) if (turn.purpose === 'chat' && turn.status !== 'running') threads.get(turn.threadRoot)?.push(turn)
+    const replies = new Map<string, string>()
+    await Promise.all([...threads].map(async ([root, turns]) => {
+      for (const turn of turns.sort((a, b) => b.startedAt - a.startedAt)) {
+        const preview = await previewOf(turn, revision)
+        if (preview !== undefined) return void replies.set(root, preview)
+      }
+    }))
+    return replies
+  }
 }
