@@ -1,4 +1,5 @@
 import { LEGACY_STORAGE_COPY } from './legacy-storage'
+import { accessConfig } from '../cloudflare-access'
 import { remoteAccessEnabled } from '../local-access'
 import { SCREEN_LINK } from './screen-link'
 import { SYMBOLS } from './symbols'
@@ -16,6 +17,13 @@ const initialsOf = (name: string): string => { const words = name.trim().split(/
 const LOCAL_ONLY_NOTE = 'This app answers only on this machine.'
 const ROSTER_CLOSED_FOR_LINKS = `<script>if(matchMedia('(max-width: 899px), (orientation: landscape) and (max-height: 500px) and (pointer: coarse)').matches&&new RegExp(${JSON.stringify(SCREEN_LINK)}).test(location.search+location.hash))document.getElementById('sb-shell').classList.add('collapsed')</script>`
 const TAILSCALE_NOTE = 'This app answers on this machine and to the Tailscale users you allow.'
+const publicHostNote = (host: string): string => `This app answers on this machine and at ${host} to people Cloudflare Access lets in.`
+
+function accessNote(): string {
+  const host = accessConfig()?.host
+  if (host !== undefined) return publicHostNote(host)
+  return remoteAccessEnabled() ? TAILSCALE_NOTE : LOCAL_ONLY_NOTE
+}
 
 const BOT_CHARACTERS = [['kitsune', 'peach'], ['mochi', 'sakura'], ['kumo', 'sky'], ['ofuda', 'paper'], ['hoshi', 'lilac'], ['tama', 'lilac']]
 const BOT_COLOURS = ['sakura', 'lilac', 'sky', 'mint', 'peach', 'paper']
@@ -355,6 +363,6 @@ export function ShellPage(props: ShellProps): string {
   <script src="/js/plugins.js" type="module" defer></script>
   <script src="/js/queue.js" type="module" defer></script>
 </head>
-<body data-role="${viewer.role}" data-team="${viewer.teamMode ? 'on' : 'off'}"${props.pane === true ? ' data-pane' : ''}>${remoteAccessEnabled() ? markup.replace(LOCAL_ONLY_NOTE, TAILSCALE_NOTE) : markup}</body>
+<body data-role="${viewer.role}" data-team="${viewer.teamMode ? 'on' : 'off'}"${props.pane === true ? ' data-pane' : ''}>${markup.replace(LOCAL_ONLY_NOTE, accessNote())}</body>
 </html>`
 }

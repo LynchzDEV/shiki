@@ -3,7 +3,7 @@ import { mkdir, readFile } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
 import { z } from 'zod'
 
-import { proxied } from './local-access'
+import { accessEmailOf, proxied } from './local-access'
 import { DIR_MODE, configDir } from './secrets'
 import { atomicJson } from './workflows'
 
@@ -195,5 +195,5 @@ export function cookieToken(request: Request): string | null {
 
 export function loginOf(request: Request): string | null {
   if (!proxied(request)) return null
-  return request.headers.get('tailscale-user-login')?.trim().toLowerCase() || null
+  return accessEmailOf(request) ?? (request.headers.get('tailscale-user-login')?.trim().toLowerCase() || null)
 }

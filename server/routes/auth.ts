@@ -1,6 +1,7 @@
 import { Elysia } from 'elysia'
 
 import { auditAuth, type AuthEvent } from '../audit-log'
+import { accessConfig } from '../cloudflare-access'
 import { verifyBearerToken } from '../auth'
 import { ChangeUnconfirmed, ENTER_A_NAME, PluginDown, Refused, SIGN_IN_UNAVAILABLE, isPersonName, type PublicUser } from '../auth-plugin'
 import { gate, LOCAL_ONLY, principalOf, type Principal } from '../gate'
@@ -259,6 +260,7 @@ export function authRoutes(team: Team): Elysia {
       ...(await pluginState(team)),
       sessions: team.sessions.count(),
       firstAdmin: team.mode().firstAdmin,
+      publicHost: accessConfig()?.host ?? null,
     }))
     .post('/api/auth/on', async ({ body, request, set }) => await byBot(team, request) ? answer(set, 403, PEOPLE_LOCKED) : turnOn(team, set, request, bodyOf(body)))
     .post('/api/auth/off', async ({ request, set }) => await byBot(team, request) ? answer(set, 403, PEOPLE_LOCKED) : turnOff(team, set, request, actorOf(principalOf(request))))

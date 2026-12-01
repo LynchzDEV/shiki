@@ -36,6 +36,7 @@
     "dockview-core": "8.3.1",
     "dompurify": "^3.4.16",
     "elysia": "^1.4.30",
+    "jose": "^6.2.12",
     "marked": "^18.0.14",
     "node-pty": "^1.1.0",
     "react": "19",

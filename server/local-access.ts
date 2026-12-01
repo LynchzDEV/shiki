@@ -3,11 +3,19 @@ import { readEnv } from './env'
 const LOCAL_HOSTS = new Set(['127.0.0.1', 'localhost', '[::1]'])
 const DATA_PATH_PREFIXES = ['/api/', '/ws/']
 const TAILSCALE_HOST_PATTERN = /^[a-z0-9-]+(\.[a-z0-9-]+)*\.ts\.net$/
-const FORWARDING_HEADERS = ['x-forwarded-for', 'x-forwarded-host', 'x-forwarded-proto', 'forwarded']
+const FORWARDING_HEADERS = ['x-forwarded-for', 'x-forwarded-host', 'x-forwarded-proto', 'forwarded', 'cf-connecting-ip', 'cf-access-jwt-assertion']
 const TAILSCALE_HEADER_PREFIX = 'tailscale-'
 const LOOPBACK_PEER_PATTERN = /^(127\.\d{1,3}\.\d{1,3}\.\d{1,3}|::1|::ffff:127\.\d{1,3}\.\d{1,3}\.\d{1,3})$/
 
 export type PeerServer = { requestIP(request: Request): { address: string } | null }
+
+const accessVerified = new WeakMap<Request, { host: string; email: string }>()
+
+export function markAccessVerified(request: Request, host: string, email: string): void {
+  accessVerified.set(request, { host, email })
+}
+
+export const accessEmailOf = (request: Request): string | null => accessVerified.get(request)?.email ?? null
 
 export const loopbackPeer = (peer: string | null | undefined): boolean => peer !== null && peer !== undefined && LOOPBACK_PEER_PATTERN.test(peer)
 
@@ -48,9 +56,10 @@ export function proxied(request: Request): boolean {
 }
 
 function remoteRequestAllowed(request: Request, name: string, peer: string | null | undefined): boolean {
-  return allowedRemoteHosts().includes(name.toLowerCase())
-    && loopbackPeer(peer)
-    && allowedRemoteUser(request)
+  if (!loopbackPeer(peer)) return false
+  const access = accessVerified.get(request)
+  if (access !== undefined) return access.host === name.toLowerCase()
+  return allowedRemoteHosts().includes(name.toLowerCase()) && allowedRemoteUser(request)
 }
 
 function hostname(host: string | null): string | null {
@@ -63,6 +72,8 @@ function hostname(host: string | null): string | null {
 function requestHost(request: Request): string {
   return request.headers.get('host') ?? new URL(request.url).host
 }
+
+export const requestHostname = (request: Request): string | null => hostname(requestHost(request))?.toLowerCase() ?? null
 
 function originHost(origin: string): string | null {
   try { return new URL(origin).host } catch { return null }

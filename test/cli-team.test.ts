@@ -65,6 +65,15 @@ describe('shiki auth', () => {
     expect(same.out()).toBe(h.out())
   })
 
+  test('auth status names the public address, or a dash when there is none', async () => {
+    const withDomain = harness(status({ on: true, publicHost: 'kbot.example.com' }))
+    expect(await main(['auth', 'status'], withDomain.deps)).toBe(0)
+    expect(withDomain.out()).toContain('Address    https://kbot.example.com (Cloudflare Access)')
+    const without = harness(status({ publicHost: null }))
+    expect(await main(['auth', 'status'], without.deps)).toBe(0)
+    expect(without.out()).toContain('Address    -')
+  })
+
   test('auth on with no admins needs an email', async () => {
     const h = harness(status({ admins: 0 }))
     expect(await main(['auth', 'on'], h.deps)).toBe(2)

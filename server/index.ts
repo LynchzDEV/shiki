@@ -6,6 +6,7 @@ import { staticPlugin } from '@elysiajs/static'
 import { Elysia } from 'elysia'
 
 import { maybeAutoReview } from './auto-review'
+import { admitPublicHost } from './cloudflare-access'
 import { localRequestAllowed, peerAddress } from './local-access'
 import { quotaCache, quotaRoutes } from './routes/quota'
 import { createAvailabilityCheck } from './engine-availability'
@@ -447,7 +448,10 @@ export async function createApp(options: AppOptions = {}): Promise<Elysia> {
   const requestStarts = new WeakMap<Request, number>()
   const verboseLog = readEnv('LOG') === 'verbose'
   const app = new Elysia()
-    .onRequest(({ request }) => { requestStarts.set(request, performance.now()) })
+    .onRequest(async ({ request }) => {
+      requestStarts.set(request, performance.now())
+      return admitPublicHost(request, () => currentTeam()?.mode().on === true)
+    })
     .onAfterResponse(({ request, set }) => {
       const status = typeof set.status === 'number' ? set.status : 200
       if (!shouldLogRequest(request.method, status, verboseLog)) return
