@@ -2,7 +2,7 @@ import { accessConfig } from './cloudflare-access'
 import { mcUrl, readSecrets } from './secrets'
 
 export const RESEND_URL = 'https://api.resend.com/emails'
-export const MAIL_OFF = 'Email isn’t set up. Add the Resend key and the From address in Studio → Settings, or with shiki mail.'
+export const MAIL_OFF = 'Email isn’t set up. Add the Resend key and the From address in Studio → Manage AIs, or with shiki mail.'
 const SEND_MS = 15_000
 const MAX_FROM = 200
 const ADDRESS = '[^\\s<>@,"]+@[^\\s<>@,"]+\\.[^\\s<>@,"]+'

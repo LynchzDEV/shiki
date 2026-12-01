@@ -2796,6 +2796,9 @@ button.ta-status:hover:not(:disabled) { transform: none; }
 .si-lede, .si-note { margin: 0; font-size: 13px; line-height: 1.5; color: var(--muted); }
 .si-note { font-size: 12px; text-align: center; }
 .si-forgot { margin: 0; font-size: 12px; color: var(--muted); }
+.si-forgot-send { padding: 0; font: inherit; font-weight: 600; color: var(--accent); cursor: pointer; }
+.si-forgot-send:hover { text-decoration: underline; }
+.si-forgot-send:disabled { opacity: .6; cursor: default; }
 .si-field { display: grid; gap: 6px; }
 .si-label { font-size: 12px; color: var(--muted); }
 .si-field input { min-height: 42px; padding: 0 12px; border: 0; border-radius: var(--r-button); corner-shape: var(--corner); background: var(--paper); box-shadow: var(--inset); font-size: 14.5px; color: var(--text-strong); outline: none; }
