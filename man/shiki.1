@@ -868,6 +868,25 @@ the server refuses combinations that are not allowed, such as Allowed on
 .TP
 .BI "shiki access projects " "role " "\fR[\fIname\fR...]"
 Set the projects a role may read, by name; no name clears them.
+.SS Characters
+A character is a bot's look. Besides the nine built-in characters you can make your own with AI: describe it in a few words and the plan role's AI answers with a shape, which the server checks before anyone sees it. Making one needs the plan role on Claude or GLM, because only those run with every tool switched off. Each person may make 20 an hour. Your own made characters form
+.BR "My characters" :
+only you see the list, it holds up to 24, and a bot you put one on keeps its own copy, so everyone who can see the bot sees it. In the app this is the My characters row in a bot's settings, with Make one with AI.
+.TP
+.BR "shiki looks" ", " "shiki looks list"
+Table of My characters: each kind
+.RB ( c\-
+followed by 16 hex characters), the words it was made from and when.
+.TP
+.BI "shiki looks make " description
+Make a character from a few words
+.RB ( \-
+reads them from stdin) and save it to My characters, then print its kind and how to put it on a bot with
+.BR "shiki bots edit" " \fIbot\fR " "\-\-character" " \fIkind\fR."
+When the AI can't make one, it says to try other words.
+.TP
+.BI "shiki looks remove " kind
+Take a character off My characters. Bots that already use it keep it.
 .SS Groups
 A group chat puts 2 to 8 bots in one chat. A group has one role, the role of the person who made it, and every turn in it runs as that role. People join a group only in team mode, and only people with the group's role (or admins) can join. Personal bots can't join. A message in a group chat is at most 4000 characters.
 .TP

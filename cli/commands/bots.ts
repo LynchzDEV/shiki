@@ -158,7 +158,7 @@ function readable({ missingProjects, projectNames, hasRepos: _hasRepos, toolsOff
   return {
     ...bot,
     tools: tools.join(', ') || 'none',
-    look: `${cell(look.kind)} · ${cell(look.palette)}`,
+    look: `${CUSTOM_KIND.test(String(look.kind)) ? `custom character (${cell(look.kind)})` : cell(look.kind)} · ${cell(look.palette)}`,
     apps: list(bot.apps), roles: list(bot.roles), projects: list(projectNames), starters: list(bot.starters),
     allowedModels: list(bot.allowedModels), canAsk: list(bot.canAsk),
     limits: limitsText(bot.limits),
