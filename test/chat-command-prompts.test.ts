@@ -1,5 +1,6 @@
-import { afterEach, expect, test } from 'bun:test'
+import { afterEach, expect, spyOn, test } from 'bun:test'
 import { createBotStore, type Bot } from '../server/bots'
+import * as secrets from '../server/secrets'
 import { turnToken } from '../server/turn-tokens'
 import { closeTeamApps, teamApp, type TeamApp } from './support/team-app'
 
@@ -112,7 +113,8 @@ test('unset command prompts ignore the mode a new chat asks for, as before never
 test('never ask takes the mode a new chat asks for and never saves bypass', async () => {
   const team = await teamApp()
   expect((await save(team, 'never-ask')).status).toBe(200)
-  expect((await team.call('POST', '/api/jobs', { bearer: team.bearer, body: { purpose: 'chat', engine: 'claude', prompt: 'hello', cwd: team.home, permissionMode: 'not-a-mode' } })).status).toBe(400)
+  await start(team, { permissionMode: 'not-a-mode' })
+  expect(team.resolved.at(-1)?.launch?.permissionMode).toBe('bypass')
   const asked = await start(team, { permissionMode: 'ask' })
   expect(team.resolved.at(-1)?.launch?.permissionMode).toBe('ask')
   expect(await savedModes(team, asked)).toEqual(['ask'])
@@ -154,3 +156,23 @@ test('an explicit mode on an unguarded custom bot is dropped by default and is s
   await reply(team, id)
   expect(team.resolved.at(-1)?.launch?.permissionMode).toBe('settings')
 })
+
+test('a setting flip between reads never launches a new chat sent with plan in bypass', async () => {
+  const readConfig = secrets.readConfig
+  let reads = 0
+  const flipping = spyOn(secrets, 'readConfig').mockImplementation(async () => Object.defineProperty({ ...await readConfig() }, 'chatCommandPrompts', {
+    get: () => reads++ === 0 ? 'settings' : 'never-ask',
+    enumerable: true,
+  }))
+  try {
+    const team = await teamApp()
+    reads = 0
+    const id = await start(team, { permissionMode: 'plan' })
+    expect(reads).toBeGreaterThan(0)
+    expect(team.resolved.at(-1)?.launch?.permissionMode).not.toBe('bypass')
+    expect(await savedModes(team, id)).not.toContain('bypass')
+  } finally {
+    flipping.mockRestore()
+  }
+})
+

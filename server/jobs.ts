@@ -159,6 +159,7 @@ export type CreateJobParams = {
   memory?: string
   images?: import('./chat-bridge-core').BridgeImage[]
   permissionMode?: import('./chat-bridge-core').ChatPermissionMode
+  askedMode?: import('./chat-bridge-core').ChatPermissionMode
   forkSession?: boolean
   resumeSessionAt?: string
   prevTurnId?: string | null
@@ -918,7 +919,8 @@ export function createJobManager(options: JobManagerOptions = {}): JobManager {
         params = { ...rest, ...turn.overrides, ...(guarded || asking ? { permissionMode: 'ask' as const } : {}) }
       }
       if (neverAsk) {
-        const chosen = input.permissionMode === 'settings' || input.permissionMode === 'bypass' ? undefined : input.permissionMode
+        const explicit = input.askedMode ?? input.permissionMode
+        const chosen = explicit === 'settings' || explicit === 'bypass' ? undefined : explicit
         const { permissionMode: _mode, ...rest } = params
         params = { ...rest, ...(chosen === undefined ? {} : { permissionMode: chosen }) }
         launchPermissionMode = chosen ?? 'bypass'

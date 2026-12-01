@@ -25,7 +25,9 @@ import { ASK_SERVER, ASK_TOOL, ASK_TOOL_NAME, ASK_TOOL_TIMEOUT_MS, askBotCall, a
 import { logEvent } from './log-events'
 import { decideTool, type ToolGuard } from './tool-guard'
 
-export type ChatPermissionMode = 'settings' | 'ask' | 'acceptEdits' | 'plan' | 'bypass'
+export const CHAT_PERMISSION_MODES = ['settings', 'ask', 'acceptEdits', 'plan', 'bypass'] as const
+export type ChatPermissionMode = typeof CHAT_PERMISSION_MODES[number]
+export const isChatPermissionMode = (value: unknown): value is ChatPermissionMode => CHAT_PERMISSION_MODES.some(mode => mode === value)
 
 export type BridgeImageMedia = 'image/png' | 'image/jpeg' | 'image/gif' | 'image/webp'
 

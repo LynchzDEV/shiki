@@ -26,7 +26,7 @@ import { returnedOriginals } from '../drops'
 import { shellQuote, shownDropName } from '../drop-name'
 import { plainFolderError, validateWorkspaceCwd } from '../workspace'
 import { APP_TOOL_PREFIX } from '../apps-proxy'
-import type { BridgeImage, BridgeImageMedia, ChatPermissionMode } from '../chat-bridge-core'
+import { CHAT_PERMISSION_MODES, isChatPermissionMode, type BridgeImage, type BridgeImageMedia, type ChatPermissionMode } from '../chat-bridge-core'
 import type { EngineResolver } from '../jobs-engine-iface'
 import { chatUsesBridge, engineSupportsResume } from '../jobs-engine-iface'
 import { chatClaudeConfigDir } from '../chat-profile'
@@ -53,7 +53,6 @@ export const CHAT_TITLE_MAX = 60
 export const SPAWN_REASON_MAX = 200
 export const IMAGE_MAX_BYTES = 3_932_160
 export const IMAGE_MAX_COUNT = 8
-export const CHAT_PERMISSION_MODES = ['settings', 'ask', 'acceptEdits', 'plan', 'bypass'] as const
 
 export function imageMediaType(bytes: Uint8Array): BridgeImageMedia | null {
   const at = (index: number): number => bytes[index] ?? 0
@@ -772,11 +771,7 @@ export function jobsRoutes(manager: JobManager, resolver: EngineResolver, option
         }
       }
 
-      const permissionMode = isChat && chatUsesBridge(payload.engine, 'chat') && (await readConfig()).chatCommandPrompts === 'never-ask' ? payload.permissionMode : undefined
-      if (permissionMode !== undefined && !CHAT_PERMISSION_MODES.includes(permissionMode)) {
-        set.status = 400
-        return { error: 'permissionMode must be one of settings, ask, acceptEdits, plan or bypass' }
-      }
+      const askedMode = isChat && chatUsesBridge(payload.engine, 'chat') && isChatPermissionMode(payload.permissionMode) ? payload.permissionMode : undefined
 
       const result = await manager.createJob(
         {
@@ -788,7 +783,7 @@ export function jobsRoutes(manager: JobManager, resolver: EngineResolver, option
           ...(typeof payload.terminalId === 'string' ? { terminalId: payload.terminalId } : {}),
           ...(model === undefined ? {} : { model }),
           ...(images.length > 0 ? { images } : {}),
-          ...(permissionMode === undefined ? {} : { permissionMode }),
+          ...(askedMode === undefined ? {} : { askedMode }),
           ...chatRoot,
           ...chatSpawn,
           ...(isChat && typeof payload.bot === 'string' ? { bot: payload.bot } : {}),
