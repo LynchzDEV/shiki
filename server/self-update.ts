@@ -2,6 +2,7 @@ import { readFile, rm, writeFile } from 'node:fs/promises'
 
 export const UPDATE_MARKER_FILE = 'update.json'
 export const UPDATE_POLL_MS = 2000
+export const BOOTS_BEFORE_ROLLBACK = 2
 const CHANGE_LIMIT = 50
 const LOCK_FILES = ['package.json', 'bun.lock']
 
@@ -55,7 +56,7 @@ let heldNow: () => boolean = () => false
 export function holdTurnsWith(check: () => boolean): void { heldNow = check }
 export const updateHeld = (): boolean => heldNow()
 
-function gitIn(dir: string): Run {
+export function gitIn(dir: string): Run {
   return async (args) => {
     const proc = Bun.spawn(['git', ...args], { cwd: dir, stdout: 'pipe', stderr: 'pipe', stdin: 'ignore', env: { ...process.env, GIT_TERMINAL_PROMPT: '0' } })
     const [out, err, code] = await Promise.all([new Response(proc.stdout).text(), new Response(proc.stderr).text(), proc.exited])
@@ -191,4 +192,22 @@ export function createSelfUpdate(deps: SelfUpdateDeps): SelfUpdate {
   }
 
   return { status: () => state, check, apply, cancel, holding: () => held, booted }
+}
+
+export type BootGuardDeps = { markerPath: string; git: Run; install: () => Promise<{ ok: boolean; out: string }> }
+export type BootGuardResult = 'no-update' | 'trying' | 'rolled-back' | 'moved-by-hand'
+
+export async function guardBoot(deps: BootGuardDeps): Promise<BootGuardResult> {
+  const marker = await readMarker(deps.markerPath)
+  if (marker === null) return 'no-update'
+  const boots = (marker.boots ?? 0) + 1
+  await writeFile(deps.markerPath, JSON.stringify({ ...marker, boots }), { mode: 0o600 })
+  if (boots <= BOOTS_BEFORE_ROLLBACK) return 'trying'
+  const head = await deps.git(['rev-parse', 'HEAD'])
+  if (!head.ok || head.out !== marker.to) return 'moved-by-hand'
+  const reset = await deps.git(['reset', '--hard', '--quiet', marker.from])
+  if (!reset.ok) throw new Error(`Couldn’t put ${marker.from} back: ${firstLine(reset.err)}`)
+  const changed = await deps.git(['diff', '--name-only', marker.from, marker.to, '--', ...LOCK_FILES])
+  if (changed.out !== '') await deps.install()
+  return 'rolled-back'
 }

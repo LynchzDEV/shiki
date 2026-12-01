@@ -3,7 +3,7 @@ import { mkdtemp, rm, readFile, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
-import { createSelfUpdate, NOT_WAITING, NOTHING_TO_UPDATE, readMarker, type SelfUpdateDeps } from '../server/self-update'
+import { createSelfUpdate, gitIn, guardBoot, NOT_WAITING, NOTHING_TO_UPDATE, readMarker, type SelfUpdateDeps } from '../server/self-update'
 
 const IDENTITY = ['-c', 'user.name=Test', '-c', 'user.email=test@example.com', '-c', 'commit.gpgsign=false', '-c', 'init.defaultBranch=main']
 const dirs: string[] = []
@@ -206,5 +206,39 @@ describe('self-update', () => {
     await again.booted()
     expect(again.status().lastUpdate?.result).toBe('rolled-back')
     expect(await readFile(marker, 'utf8').catch(() => null)).toBeNull()
+  })
+
+  test('the boot guard lets a new version try twice, then puts the previous one back', async () => {
+    const { dev, served, marker } = await repos()
+    const from = await git(served, 'rev-parse', 'HEAD')
+    const to = await commit(dev, 'bun.lock', 'lock', 'broken')
+    await git(dev, 'push', '-q', 'origin', 'HEAD:main')
+    await git(served, 'fetch', '-q')
+    await git(served, 'merge', '-q', '--ff-only', 'origin/main')
+    await writeFile(marker, JSON.stringify({ from, to, at: 1 }))
+    let installs = 0
+    const deps = { markerPath: marker, git: gitIn(served), install: async () => { installs += 1; return { ok: true, out: '' } } }
+    expect(await guardBoot(deps)).toBe('trying')
+    expect(await guardBoot(deps)).toBe('trying')
+    expect(await git(served, 'rev-parse', 'HEAD')).toBe(to)
+    expect(await guardBoot(deps)).toBe('rolled-back')
+    expect(await git(served, 'rev-parse', 'HEAD')).toBe(from)
+    expect(installs).toBe(1)
+    const { update } = updater(served, marker)
+    await update.booted()
+    expect(update.status().lastUpdate?.result).toBe('rolled-back')
+  })
+
+  test('the boot guard leaves a copy someone moved by hand alone', async () => {
+    const { served, marker } = await repos()
+    const head = await git(served, 'rev-parse', 'HEAD')
+    await writeFile(marker, JSON.stringify({ from: head, to: 'f'.repeat(40), at: 1, boots: 5 }))
+    expect(await guardBoot({ markerPath: marker, git: gitIn(served), install: async () => ({ ok: true, out: '' }) })).toBe('moved-by-hand')
+    expect(await git(served, 'rev-parse', 'HEAD')).toBe(head)
+  })
+
+  test('the boot guard does nothing without an update', async () => {
+    const { served, marker } = await repos()
+    expect(await guardBoot({ markerPath: marker, git: gitIn(served), install: async () => ({ ok: true, out: '' }) })).toBe('no-update')
   })
 })
