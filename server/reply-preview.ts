@@ -65,12 +65,14 @@ export function createLatestReplies(logPath: (id: string) => string): LatestRepl
     const threads = new Map(jobs.filter(job => job.purpose === 'chat' && job.threadRoot === job.id && job.deletedAt === undefined).map(root => [root.id, [] as JobRecord[]]))
     for (const turn of jobs) if (turn.purpose === 'chat' && turn.status !== 'running') threads.get(turn.threadRoot)?.push(turn)
     const replies = new Map<string, string>()
-    await Promise.all([...threads].map(async ([root, turns]) => {
+    for (const [root, turns] of threads) {
       for (const turn of turns.sort((a, b) => b.startedAt - a.startedAt)) {
         const preview = await previewOf(turn, revision)
-        if (preview !== undefined) return void replies.set(root, preview)
+        if (preview === undefined) continue
+        replies.set(root, preview)
+        break
       }
-    }))
+    }
     return replies
   }
 }
