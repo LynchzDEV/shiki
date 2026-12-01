@@ -33,6 +33,8 @@ import { createTerminalLog } from './terminal-log'
 import { realEngineResolver, type EngineResolver } from './jobs-engine-iface'
 import { createWorkflowStore } from './workflows'
 import { createWorkflowBuilder } from './workflow-builder'
+import { createLookMaker } from './look-maker'
+import { looksRoutes } from './routes/looks'
 import { createWorkflowRunner } from './workflow-runner'
 import { studioRoutes } from './routes/studio'
 import { createRunEvents } from './run-events'
@@ -304,6 +306,7 @@ export async function createApp(options: AppOptions = {}): Promise<Elysia> {
       approvals.endJob(record.id)
       void attentionOn.settled(record).catch(() => {})
       log(jobLine(record.stoppedAt ? 'stopped' : record.status === 'done' ? 'done' : 'failed', record))
+      if (record.purpose === 'look-design') return
       if (record.purpose === 'workflow-design') {
         void workflowBuilder.cleanup(record).catch(error => console.error('Workflow designer cleanup failed', error))
         return
@@ -365,6 +368,7 @@ export async function createApp(options: AppOptions = {}): Promise<Elysia> {
     },
   })
   const workflowBuilder = createWorkflowBuilder({ manager: jobManager, resolver, store: workflowStore })
+  const lookMaker = createLookMaker({ manager: jobManager, resolver, pollMs: 100 })
   await workflowRunner.recover()
   const queueStore = createQueueStore(queuePath())
   queueItems = () => queueStore.list()
@@ -521,6 +525,7 @@ export async function createApp(options: AppOptions = {}): Promise<Elysia> {
     .use(jobsRoutes(jobManager, resolver, { settingsApprovals, queue: chatQueue, terminals: terminalRegistry, attention, knownDirectories, asks: botAsks, groups, onQueued: chatId => { void chatFlusher.kick(chatId).catch(error => console.error('Chat queue failed', error)) }, onRoundEnded: chatId => chatFlusher.endRound(chatId) }))
     .use(groupsRoutes({ groups, bots: groupParts.bots, flush: groupFlush, team: () => team, approvals: settingsApprovals }))
     .use(botsRoutes(jobManager, resolver, knownDirectories, botAsks, endDevTerminals, settingsApprovals))
+    .use(looksRoutes({ manager: jobManager, maker: lookMaker }))
     .use(settingsApprovalsRoutes({ approvals: settingsApprovals, getJob: jobManager.getJob }))
     .use(botAsksRoutes(jobManager, botAsks, groups))
     .use(chatRoutes({ knownDirectories, manager: jobManager, groups }))

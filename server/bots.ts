@@ -7,6 +7,7 @@ import { resolveProjects, type Project } from './projects'
 import { MAX_TERMINAL_PINS, TERMINAL_PIN_KEY } from './terminal-pin-key'
 import { bridgedEngine } from './jobs-engine-iface'
 import { settingsWrite } from './settings-lock'
+import { CUSTOM_KIND, shapeKind, shapeSchema } from './look-shape'
 
 export const ROLES = ['admin', 'biz', 'po', 'dev'] as const
 export const ROLE_NAMES = { admin: 'Admin', biz: 'Biz', po: 'PO', dev: 'Dev' } as const
@@ -22,6 +23,11 @@ const MISSING_BOT = 'This bot is no longer available'
 export const BOT_CHARACTERS = [['kitsune', 'peach'], ['mochi', 'sakura'], ['kumo', 'sky'], ['ofuda', 'paper'], ['hoshi', 'lilac'], ['tama', 'lilac'], ['daruma', 'sakura'], ['onigiri', 'paper'], ['usagi', 'lilac']] as const
 export const BOT_COLOURS = ['sakura', 'lilac', 'sky', 'mint', 'peach', 'paper'] as const
 const characterNames = BOT_CHARACTERS.map(([kind]) => kind) as [typeof BOT_CHARACTERS[number][0], ...Array<typeof BOT_CHARACTERS[number][0]>]
+const botLookSchema = z.object({
+  kind: z.union([z.enum(characterNames), z.string().regex(CUSTOM_KIND)]),
+  palette: z.enum(BOT_COLOURS),
+  shape: shapeSchema.optional(),
+}).refine(look => CUSTOM_KIND.test(look.kind) ? look.shape !== undefined && shapeKind(look.shape) === look.kind : look.shape === undefined, 'A custom character needs its own matching shape.')
 
 export const botSchema = z.object({
   id: identifier,
@@ -30,10 +36,7 @@ export const botSchema = z.object({
   kind: z.enum(['preset', 'general', 'personal']),
   ownerId: z.string().min(1).max(200),
   presetId: identifier.nullable(),
-  look: z.object({
-    kind: z.enum(characterNames),
-    palette: z.enum(BOT_COLOURS),
-  }),
+  look: botLookSchema,
   engine: z.string().min(1).max(100),
   model: z.string().min(1).max(200).nullable(),
   allowedModels: z.array(z.string().min(1).max(200)).max(100),

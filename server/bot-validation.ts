@@ -6,6 +6,7 @@ import { createProjectStore } from './projects'
 import { BUILTIN_NAMES } from './providers'
 import { readSecrets } from './secrets'
 import { createClaudeAccounts, engineAccount } from './claude-accounts'
+import { CUSTOM_KIND, type Shape } from './look-shape'
 
 export type Failure = { status: number; error: string; field?: 'name' }
 export type BotIdentity = Pick<Bot, 'id' | 'ownerId'> & Partial<Pick<Bot, 'kind'>> & { role: Role }
@@ -26,13 +27,30 @@ export async function engineStatus(): Promise<EngineStatus> {
 const bad = (error: string): Failure => ({ status: 400, error })
 const NAME_MAX = 40
 
-export async function validateBotInput(input: unknown, identity: BotIdentity, store: ReturnType<typeof createBotStore>): Promise<Bot | Failure> {
+export type ShapeLookup = (kind: string) => Promise<Shape | null>
+const noShapes: ShapeLookup = async () => null
+
+async function completeLook(body: object, id: string, store: ReturnType<typeof createBotStore>, shapeOf: ShapeLookup): Promise<{ look?: Record<string, unknown> } | Failure> {
+  const look = 'look' in body && typeof body.look === 'object' && body.look !== null ? body.look as Record<string, unknown> : null
+  if (look === null || typeof look.kind !== 'string') return {}
+  const { shape, ...rest } = look
+  if (!CUSTOM_KIND.test(look.kind)) return { look: rest }
+  if (shape !== undefined) return { look }
+  const stored = await store.get(id)
+  const kept = stored?.look.kind === look.kind ? stored.look.shape : undefined
+  const found = kept ?? await shapeOf(look.kind)
+  return found ? { look: { ...rest, shape: found } } : bad('Unknown character.')
+}
+
+export async function validateBotInput(input: unknown, identity: BotIdentity, store: ReturnType<typeof createBotStore>, shapeOf: ShapeLookup = noShapes): Promise<Bot | Failure> {
   const body = typeof input === 'object' && input !== null ? input : {}
   const { role, ...ids } = identity
   const sentApps = 'apps' in body && Array.isArray(body.apps) ? body.apps : []
   const unknownApp = sentApps.find(id => typeof id !== 'string' || !APP_ID.test(id))
   if (unknownApp !== undefined) return bad(`Unknown app: ${String(unknownApp)}.`)
-  const parsed = botSchema.safeParse({ ...body, ...ids })
+  const look = await completeLook(body, ids.id, store, shapeOf)
+  if ('error' in look) return look
+  const parsed = botSchema.safeParse({ ...body, ...look, ...ids })
   if (!parsed.success) return bad(parsed.error.issues[0]?.message ?? 'Invalid bot.')
   let bot = parsed.data
   if (bot.id === SHIKIDAN_BOT_ID) return bad('Shiki is built in.')

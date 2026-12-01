@@ -4,7 +4,7 @@ import { z, ZodError } from 'zod'
 import { ADMINS_ONLY, gate, principalOf, type Principal } from '../gate'
 import { botOwnerOf, firstAdminNow, isMember, ownsBot, recentsKeyOf, seesBot } from '../ownership'
 import { BOT_UNAVAILABLE } from '../bot-turn'
-import { NOT_SHARED_ROLE, duplicateName, engineStatus, failureBody, isFailure, testRoleOf, toolNotInPreset, usableNow, validateBotInput, type EngineStatus } from '../bot-validation'
+import { NOT_SHARED_ROLE, type ShapeLookup, duplicateName, engineStatus, failureBody, isFailure, testRoleOf, toolNotInPreset, usableNow, validateBotInput, type EngineStatus } from '../bot-validation'
 import { DEFAULT_LIMITS, RECENT_BOTS_MAX, SHIKIDAN_BOT, createBotStore, readBotRecents, readRemovedBots, readRoster, recordRecentBot, resolveBot, resolveDraftBot, takesBotQuestions, updateRoster, toolSwitches, engineTools, type Bot, type Role, type Roster } from '../bots'
 import { hiddenThread, type JobManager } from '../jobs'
 import { askableAmong, type BotAsks } from '../bot-asks'
@@ -18,6 +18,7 @@ import { BOT_ACCESS_LOCKED, BOTS_ASK_ONLY, BOTS_REMOVE_LOCKED, turnPrincipal } f
 import { askCard, cardFieldsChanged, hasPowers, settingsCaller } from '../settings-cards'
 import type { SettingsApprovals } from '../settings-approvals'
 import { settingsScope, withSettingsLock } from '../settings-lock'
+import { createLooksStore } from '../looks-store'
 
 const OWNER = 'owner'
 const NOT_FOUND = 'bot not found'
@@ -77,6 +78,15 @@ export async function personalBotRefusal(principal: Principal, draft: unknown, s
   return null
 }
 
+export const myShapes = (request: Request): ShapeLookup => kind => createLooksStore().shapeOf(recentsKeyOf(request), kind)
+
+export async function editMerge(stored: Bot, body: unknown, store: ReturnType<typeof createBotStore>): Promise<{ merged: Record<string, unknown>; kind: Bot['kind'] } | { status: number; error: string }> {
+  const merged: Record<string, unknown> = { ...stored, ...(stored.kind === 'personal' ? { tools: toolSwitches(stored), apps: undefined } : {}), ...(typeof body === 'object' && body !== null ? body : {}) }
+  const kind = stored.kind !== 'personal' && (merged.kind === 'preset' || merged.kind === 'general') ? merged.kind : stored.kind
+  if (stored.kind === 'preset' && kind === 'general' && (await store.list()).some(other => other.kind === 'personal' && other.presetId === stored.id)) return { status: 400, error: STAYS_PRESET }
+  return { merged, kind }
+}
+
 export function botsRoutes(manager: JobManager, resolver: EngineResolver, knownDirectories: () => string[] = () => [], asks?: Pick<BotAsks, 'endAsksTo'>, endDevTerminals: () => Promise<void> = async () => {}, approvals?: SettingsApprovals): Elysia {
   const endAsksTo = (id: string) => asks?.endAsksTo(id).catch((error: unknown) => console.error(`ending asks to ${id} failed: ${error instanceof Error ? error.message : String(error)}`))
   const store = () => createBotStore()
@@ -132,7 +142,7 @@ export function botsRoutes(manager: JobManager, resolver: EngineResolver, knownD
       const principal = principalOf(request)
       const { role } = principal
       const input = isMember(principal) ? { ...fields, kind: 'personal' } : body
-      const bot = await validateBotInput(input, { id: newBotId(), ownerId: principal.userId ?? OWNER, role }, store())
+      const bot = await validateBotInput(input, { id: newBotId(), ownerId: principal.userId ?? OWNER, role }, store(), myShapes(request))
       if (isFailure(bot)) { set.status = bot.status; return failureBody(bot) }
       const taken = await duplicateName(bot, store(), role)
       if (taken) { set.status = taken.status; return { error: taken.error, field: taken.field } }
@@ -152,11 +162,11 @@ export function botsRoutes(manager: JobManager, resolver: EngineResolver, knownD
       const stored = await visibleBot(request, params.id)
       if (stored === null) { set.status = 404; return { error: NOT_FOUND } }
       if (isMember(principalOf(request)) && !ownsBot(principalOf(request), stored)) { set.status = 403; return { error: ADMINS_ONLY } }
-      const merged: Record<string, unknown> = { ...stored, ...(stored.kind === 'personal' ? { tools: toolSwitches(stored), apps: undefined } : {}), ...(typeof body === 'object' && body !== null ? body : {}) }
-      const kind = stored.kind !== 'personal' && (merged.kind === 'preset' || merged.kind === 'general') ? merged.kind : stored.kind
-      if (stored.kind === 'preset' && kind === 'general' && (await store().list()).some(other => other.kind === 'personal' && other.presetId === stored.id)) { set.status = 400; return { error: STAYS_PRESET } }
+      const edit = await editMerge(stored, body, store())
+      if ('error' in edit) { set.status = edit.status; return { error: edit.error } }
+      const { merged, kind } = edit
       const { role } = principalOf(request)
-      const bot = await validateBotInput(merged, { id: stored.id, kind, ownerId: stored.ownerId, role }, store())
+      const bot = await validateBotInput(merged, { id: stored.id, kind, ownerId: stored.ownerId, role }, store(), myShapes(request))
       if (isFailure(bot)) { set.status = bot.status; return failureBody(bot) }
       const caller = await settingsCaller(request, manager.getJob)
       const needsCard = caller.kind === 'bot' && cardFieldsChanged(await editedFrom(stored, role), bot).length > 0
@@ -237,7 +247,7 @@ export function botsRoutes(manager: JobManager, resolver: EngineResolver, knownD
       const principal = principalOf(request)
       const refused = await personalBotRefusal(principal, payload.draft, store())
       if (refused !== null) { set.status = refused.status; return { error: refused.error } }
-      const draft = await validateBotInput(payload.draft, { id: TEST_BOT_ID, ownerId: principal.userId ?? OWNER, role: principal.role }, store())
+      const draft = await validateBotInput(payload.draft, { id: TEST_BOT_ID, ownerId: principal.userId ?? OWNER, role: principal.role }, store(), myShapes(request))
       if (isFailure(draft)) { set.status = draft.status; return { error: draft.error } }
       if (!engineSupportsResume(draft.engine)) { set.status = 400; return { error: 'chat needs an AI that can resume a conversation' } }
       const role = isMember(principal) ? principal.role : testRoleOf(payload.role, draft)

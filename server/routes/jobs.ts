@@ -17,7 +17,7 @@ import { personalBotRefusal } from './bots'
 import { liveSignal } from '../live-connections'
 import { oneLine, parseActivity, parseThread } from '../activity'
 import { GROUP_REMOVED, type ChatJobPatch, type CreateJobParams, type JobManager, type JobRecord } from '../jobs'
-import { hiddenThread, completeLinesPrefix, readCompleteLinesSince, readLogSince, readLogTail } from '../jobs'
+import { hiddenThread, toolOnlyPurpose, completeLinesPrefix, readCompleteLinesSince, readLogSince, readLogTail } from '../jobs'
 import { configDir, readConfig } from '../secrets'
 import { activityRedactor, createSecretsRedactor, logSecrets, readRedactedLog, redactAll, redactedTailReader } from '../log-redaction'
 import { projectMemory } from '../chat-reports'
@@ -939,7 +939,7 @@ export function jobsRoutes(manager: JobManager, resolver: EngineResolver, option
         engine: job.engine,
         running: threadIsRunning(chain),
         sessionId: pathSession,
-        canReply: threadHead?.group !== undefined ? await groups.get(threadHead.group) !== null : !job.workflowRunId && job.purpose !== 'workflow-design' && threadHead?.askChat === undefined && (job.resumeSupported ?? engineSupportsResume(job.engine)) && pathSession !== null,
+        canReply: threadHead?.group !== undefined ? await groups.get(threadHead.group) !== null : !job.workflowRunId && !toolOnlyPurpose(job.purpose) && threadHead?.askChat === undefined && (job.resumeSupported ?? engineSupportsResume(job.engine)) && pathSession !== null,
         messages,
         logSize,
         ...(tree !== null ? { versions: tree.versions, branchPoints: tree.branchPoints, leaf: leaf === null ? null : leaf } : {}),
@@ -965,7 +965,7 @@ export function jobsRoutes(manager: JobManager, resolver: EngineResolver, option
         set.status = 404
         return { error: 'job not found' }
       }
-      if (parent.workflowRunId || parent.purpose === 'workflow-design') {
+      if (parent.workflowRunId || toolOnlyPurpose(parent.purpose)) {
         set.status = 409
         return { error: 'Use Studio to retry this workflow step with its pinned instructions' }
       }

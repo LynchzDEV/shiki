@@ -15,7 +15,7 @@ export type EngineResolverParams = {
   coreRules?: string
   readOnly?: boolean
   mcpServers?: import('./workflows').WorkflowNode['mcpServers']
-  purpose?: 'workflow-design' | 'chat'
+  purpose?: 'workflow-design' | 'look-design' | 'chat'
   edit?: boolean
   images?: import('./chat-bridge-core').BridgeImage[]
   permissionMode?: import('./chat-bridge-core').ChatPermissionMode

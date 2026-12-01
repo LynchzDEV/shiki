@@ -122,7 +122,8 @@ export type GroupAsk = GroupSaid & { at: number; mode?: import('./chat-bridge-co
 export const GROUP_REMOVED = 'This group was deleted.'
 export const NOT_IN_GROUP = 'That bot isn’t in this group.'
 
-export type JobPurpose = 'workflow-design' | 'chat'
+export type JobPurpose = 'workflow-design' | 'look-design' | 'chat'
+export const toolOnlyPurpose = (purpose: JobPurpose | undefined): boolean => purpose === 'workflow-design' || purpose === 'look-design'
 
 export { hiddenThread } from './threads'
 
@@ -958,7 +959,7 @@ export function createJobManager(options: JobManagerOptions = {}): JobManager {
     try {
       spawnSpec = await resolver({
         engine: params.engine,
-        ...(params.purpose === 'workflow-design' || params.toolless ? { readOnly: true } : {}),
+        ...(toolOnlyPurpose(params.purpose) || params.toolless ? { readOnly: true } : {}),
         prompt: params.prompt,
         connection: params.connection,
         coreRules: params.coreRules,

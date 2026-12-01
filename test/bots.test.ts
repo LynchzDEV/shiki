@@ -345,3 +345,26 @@ describe('characters', () => {
     expect((await readRemovedBots(configDir)).gone?.look).toEqual({ kind: 'tama', palette: 'peach' })
   })
 })
+
+describe('custom characters on a bot', () => {
+  const shape = { d: 'M10 10L90 10L50 90Z', f: [50, 50] as [number, number], e: 10, es: 1, spec: [40, 30] as [number, number], parts: [] }
+
+  test('a c- kind parses with its own shape, and only with a matching one', async () => {
+    const { shapeKind } = await import('../server/look-shape')
+    const kind = shapeKind(shape)
+    expect(botSchema.safeParse(bot({ look: { kind, palette: 'mint', shape } as Bot['look'] })).success).toBe(true)
+    expect(botSchema.safeParse(bot({ look: { kind, palette: 'mint' } as Bot['look'] })).success).toBe(false)
+    expect(botSchema.safeParse(bot({ look: { kind: 'c-0000000000000000', palette: 'mint', shape } as Bot['look'] })).success).toBe(false)
+    expect(botSchema.safeParse(bot({ look: { kind: 'mochi', palette: 'mint', shape } as Bot['look'] })).success).toBe(false)
+    expect(botSchema.safeParse(bot({ look: { kind, palette: 'mint', shape: { ...shape, d: '<script>' } } as Bot['look'] })).success).toBe(false)
+  })
+
+  test('a removed bot keeps its custom shape', async () => {
+    const { shapeKind } = await import('../server/look-shape')
+    const look = { kind: shapeKind(shape), palette: 'mint', shape } as Bot['look']
+    const store = createBotStore()
+    await store.save(bot({ look }))
+    await store.remove('legal')
+    expect((await readRemovedBots(configDir)).legal?.look).toEqual(look)
+  })
+})
