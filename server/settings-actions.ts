@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto'
 
+import { duplicateName } from './bot-validation'
 import { showHiddenChars } from './hidden-chars'
 import { BOT_TOOLS, ROLE_NAMES, SHIKIDAN_BOT_ID, resolveDraftBot, takesBotQuestions, type Bot, type ResolvedBot, type createBotStore } from './bots'
 import { editCheckInput, mergeGroup, type Group, type GroupCheck, type GroupPatch, type GroupStore } from './groups'
@@ -150,6 +151,9 @@ async function botChangePreview(deps: ActionDeps, bot: Bot, stored: Bot | null):
   const names = await namesOf(deps)
   const now = await resolveDraftBot(deps.bots, bot)
   if ('unavailable' in now) return { gone: now.unavailable }
+  const renamed = stored === null || bot.name.toLowerCase() !== stored.name.trim().toLowerCase()
+  const taken = renamed ? await duplicateName(bot, deps.bots, 'admin') : null
+  if (taken !== null) return { gone: taken.error }
   const was = stored === null ? null : await resolvedOrNull(deps.bots, stored)
   const effects = stored === null ? { lines: [], states: [] } : await personalEffects(deps, stored, bot, names)
   const ownerName = async (record: Bot) => await deps.personName(record.ownerId) ?? record.ownerId

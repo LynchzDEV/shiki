@@ -213,6 +213,19 @@ describe('bot changes from a bot turn', () => {
     }
   })
 
+  test('a bot card fails its Approve when someone takes its name while it waits', async () => {
+    const t = await setup()
+    const { token } = await t.turn()
+    const made = await card(await asBot(t, token, 'POST', '/api/bots', { ...fixture({ id: 'x', name: 'Helper' }), id: undefined }))
+    const renamed = await card(await asBot(t, token, 'PUT', '/api/bots/reader', { name: 'Scout', model: 'opus' }))
+    for (const name of ['helper', 'scout']) expect((await asAiko(t, 'POST', '/api/bots', { ...fixture({ id: 'x', name }), id: undefined })).status).toBe(200)
+    for (const [approvalId, name] of [[made.approvalId, 'Helper'], [renamed.approvalId, 'Scout']] as const) {
+      const answered = await json(await asAiko(t, 'POST', `/api/settings-approvals/${approvalId}`, { decision: 'approve' }))
+      expect(answered.body).toMatchObject({ state: 'failed', error: `A general bot called ${name} already exists. Nothing was changed.` })
+    }
+    expect((await createBotStore().list()).map(bot => bot.name).sort()).toEqual(['Overview', 'Reader', 'Shiki', 'Web only', 'helper', 'scout'])
+  })
+
   test('making a bot with powers posts a card; making one with none saves it; removing posts a card', async () => {
     const t = await setup()
     const { token } = await t.turn()
