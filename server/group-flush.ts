@@ -10,6 +10,7 @@ import { groupAsker, groupRootOf, threadChain, threadIsRunning, threadRootOf } f
 import { buildTurnTree } from './thread-tree'
 import { askerCanUseGroup, GROUP_PEOPLE_ONLY } from './ownership'
 import { botStartFolder } from './tool-policy'
+import { baseEngine } from './claude-accounts'
 
 export const NO_BOT_AWAKE = 'No bot in this group can answer right now.'
 const LABEL_MAX = 60
@@ -134,13 +135,13 @@ async function createSpeaker(turn: Turn, deps: GroupFlushDeps): Promise<CreateJo
     items: await groupItems(chain, turn.speaker, turn.ask, deps.readLog, deps.name, nameOf),
     ask: { from: await deps.name(turn.ask.by), text: turn.ask.text },
   })
-  const fields = { engine: bot.engine, cwd: start.path, prompt, purpose: 'chat' as const, source: 'user' as const, speaker: turn.speaker, skipped: turn.skipped, ...(turn.said === undefined ? {} : { said: turn.said }), ...(turn.ask.mode === undefined ? {} : { askedMode: turn.ask.mode }) }
+  const fields = { engine: baseEngine(bot.engine), cwd: start.path, prompt, purpose: 'chat' as const, source: 'user' as const, speaker: turn.speaker, skipped: turn.skipped, ...(turn.said === undefined ? {} : { said: turn.said }), ...(turn.ask.mode === undefined ? {} : { askedMode: turn.ask.mode }) }
   if (turn.root === null) {
     const label = (turn.ask.text.split('\n')[0] ?? '').trim().slice(0, LABEL_MAX)
     return deps.manager.createJob({ ...fields, label, group: turn.group.id, bot: turn.speaker, groupAsk: turn.ask, queueBots: [], ...(turn.ask.by === null ? {} : { owner: turn.ask.by }), ...(start.project === undefined ? {} : { project: start.project }) }, deps.resolver)
   }
   const last = buildTurnTree(turn.root.id, jobs).turns.at(-1)
-  const session = engineSupportsResume(bot.engine) ? speakerSession(chain, turn.speaker) : null
+  const session = engineSupportsResume(baseEngine(bot.engine)) ? speakerSession(chain, turn.speaker) : null
   return deps.manager.createJob({
     ...fields,
     label: turn.root.label,

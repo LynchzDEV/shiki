@@ -9,6 +9,7 @@ import { flowDesignRules } from '../server/flow-design'
 import { engineArgs, realEngineResolver } from '../server/jobs-engine-iface'
 import type { ToolGuard } from '../server/tool-guard'
 import { writeSecrets } from '../server/secrets'
+import { createClaudeAccounts } from '../server/claude-accounts'
 
 let dir: string
 beforeEach(async () => { dir = await mkdtemp(join(tmpdir(), 'mc-chat-profile-')); process.env.SKD_CONFIG_DIR = dir; process.env.SKD_FAKE_ENGINES = '1'; process.env.SKD_FAKE_CHAT_BRIDGE = '1' })
@@ -204,5 +205,47 @@ describe('resolver for a chat', () => {
     expect(codexChat.args.slice(0, 2)).toEqual(['-c', 'model_auto_compact_token_limit=400000'])
     expect(codexChat.args).toContain('exec')
     expect((await realEngineResolver({ engine: 'codex', prompt: 'hi' })).args.join(' ')).not.toContain('model_auto_compact_token_limit')
+  })
+})
+
+describe('resolver with a named Claude account', () => {
+  const CODE = 'sk-ant-oat01-abcdefghijklmnopqrstuvwxyz0123456789'
+
+  test('a bridged chat runs on the account’s login code and no other Claude credential', async () => {
+    await createClaudeAccounts(dir).add('palm', CODE)
+    process.env.ANTHROPIC_API_KEY = 'sk-ant-api03-server-key'
+    try {
+      const spawn = await realEngineResolver({ engine: 'claude', claudeAccount: 'palm', prompt: 'hi', purpose: 'chat', edit: false })
+      expect(spawn.args[0]).toContain('chat-bridge.ts')
+      expect(spawn.env.CLAUDE_CODE_OAUTH_TOKEN).toBe(CODE)
+      expect(spawn.env.ANTHROPIC_API_KEY).toBeUndefined()
+      expect(spawn.stdin).not.toContain(CODE)
+    } finally {
+      delete process.env.ANTHROPIC_API_KEY
+    }
+  })
+
+  test('a CLI run of Claude also takes the account', async () => {
+    delete process.env.SKD_FAKE_CHAT_BRIDGE
+    await createClaudeAccounts(dir).add('palm', CODE)
+    const spawn = await realEngineResolver({ engine: 'claude', claudeAccount: 'palm', prompt: 'hi', purpose: 'chat' })
+    expect(spawn.control).toBeUndefined()
+    expect(spawn.env.CLAUDE_CODE_OAUTH_TOKEN).toBe(CODE)
+    process.env.SKD_FAKE_CHAT_BRIDGE = '1'
+  })
+
+  test('a removed account stops the turn instead of using the main login', async () => {
+    await expect(realEngineResolver({ engine: 'claude', claudeAccount: 'gone', prompt: 'hi', purpose: 'chat' })).rejects.toThrow('Claude account gone was removed')
+  })
+
+  test('without an account the main login is used', async () => {
+    const spawn = await realEngineResolver({ engine: 'claude', prompt: 'hi', purpose: 'chat' })
+    expect(spawn.env.CLAUDE_CODE_OAUTH_TOKEN).toBeUndefined()
+  })
+
+  test('an account only applies to Claude', async () => {
+    await createClaudeAccounts(dir).add('palm', CODE)
+    const spawn = await realEngineResolver({ engine: 'codex', claudeAccount: 'palm', prompt: 'hi', purpose: 'chat' })
+    expect(spawn.env.CLAUDE_CODE_OAUTH_TOKEN).toBeUndefined()
   })
 })

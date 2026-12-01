@@ -9,6 +9,7 @@ import { maybeAutoReview } from './auto-review'
 import { admitPublicHost } from './cloudflare-access'
 import { createMailer } from './mail'
 import { mailRoutes } from './routes/mail'
+import { claudeAccountsRoutes } from './routes/claude-accounts'
 import { passwordResetRoutes } from './routes/password-reset'
 import { createResetLinks } from './reset-links'
 import { localRequestAllowed, peerAddress } from './local-access'
@@ -508,6 +509,7 @@ export async function createApp(options: AppOptions = {}): Promise<Elysia> {
     .use(secretsRoutes(() => notifier.clear(), jobManager.getJob))
     .use(notifyRoutes(notifier, () => queueStore.list()))
     .use(mailRoutes(mailer, jobManager.getJob))
+    .use(claudeAccountsRoutes(jobManager.getJob))
     .use(rolesRoutes)
     .use(flowApprovalRoutes)
     .use(modelsRoutes)

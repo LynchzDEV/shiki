@@ -18,6 +18,7 @@ import { seedProject } from './support/projects'
 import { main } from '../cli/shiki'
 import { BOT_ACCESS_LOCKED, BOTS_ASK_ONLY, BOTS_REMOVE_LOCKED, turnToken } from '../server/turn-tokens'
 import { readApiToken } from '../server/secrets'
+import { createClaudeAccounts } from '../server/claude-accounts'
 
 type Entry = Bot & { power: 'talk' | 'read' | 'full'; usable: boolean; unavailable: string | null; askable: string[] }
 
@@ -1150,4 +1151,74 @@ test("a bot-to-bot thread doesn't keep a removed bot pinned", async () => {
   expect((await send(app, 'DELETE', '/api/bots/super-dev')).status).toBe(200)
   const roster = (await (await send(app, 'GET', '/api/roster')).json()) as { pinned: string[] }
   expect(roster.pinned).not.toContain('super-dev')
+})
+
+describe('bots on a named Claude account', () => {
+  const CODE = 'sk-ant-oat01-abcdefghijklmnopqrstuvwxyz0123456789'
+  const tokenHeaders = async (jobId: string) => ({ authorization: `Bearer ${turnToken(jobId, await readApiToken())}`, 'content-type': 'application/json' })
+
+  test('a bot can run on a named account that exists', async () => {
+    await createClaudeAccounts().add('palm', CODE)
+    const response = await send(buildApp(), 'POST', '/api/bots', botFields({ engine: 'claude:palm' }))
+    expect(response.status).toBe(200)
+    expect(((await response.json()) as { bot: Entry }).bot).toMatchObject({ engine: 'claude:palm', power: 'read', usable: true })
+  })
+
+  test('a bot can’t use an account that isn’t added', async () => {
+    const response = await send(buildApp(), 'POST', '/api/bots', botFields({ engine: 'claude:ghost' }))
+    expect(response.status).toBe(400)
+    expect(await response.json()).toEqual({ error: "Claude · ghost isn't signed in on this server." })
+  })
+
+  test('the bot’s chat runs as Claude on its account', async () => {
+    await createClaudeAccounts().add('palm', CODE)
+    await createBotStore().save(storedBot({ id: 'palm-bot', engine: 'claude:palm' }))
+    const calls: EngineResolverParams[] = []
+    const manager = createJobManager()
+    const chat = await send(buildApp(manager, capture(calls)), 'POST', '/api/jobs', { purpose: 'chat', bot: 'palm-bot', engine: 'claude:palm', cwd: repo, prompt: 'hi' })
+    expect(chat.status).toBe(200)
+    expect(calls[0]).toMatchObject({ engine: 'claude', claudeAccount: 'palm' })
+    expect(manager.getJob(((await chat.json()) as { id: string }).id)?.engine).toBe('claude')
+  })
+
+  test('a personal bot made from a preset runs on the preset’s account', async () => {
+    await createClaudeAccounts().add('palm', CODE)
+    const store = createBotStore()
+    await store.save(storedBot({ id: 'biz', kind: 'preset', engine: 'claude:palm' }))
+    await store.save(storedBot({ id: 'mine', kind: 'personal', presetId: 'biz', engine: 'claude', roles: [] }))
+    const calls: EngineResolverParams[] = []
+    const chat = await send(buildApp(createJobManager(), capture(calls)), 'POST', '/api/jobs', { purpose: 'chat', bot: 'mine', engine: 'claude', cwd: repo, prompt: 'hi' })
+    expect(chat.status).toBe(200)
+    expect(calls[0]).toMatchObject({ engine: 'claude', claudeAccount: 'palm' })
+  })
+
+  test('a chat can’t pick an account its bot doesn’t have', async () => {
+    await createClaudeAccounts().add('mac', CODE)
+    await createBotStore().save(storedBot({ id: 'plain', engine: 'claude' }))
+    const calls: EngineResolverParams[] = []
+    const manager = createJobManager()
+    const app = buildApp(manager, capture(calls))
+    for (const bot of ['plain', 'shikidan']) {
+      const chat = await send(app, 'POST', '/api/jobs', { purpose: 'chat', bot, engine: 'claude:mac', cwd: repo, prompt: 'hi', claudeAccount: 'mac' })
+      expect(chat.status).toBe(200)
+      expect(manager.getJob(((await chat.json()) as { id: string }).id)?.engine).toBe('claude')
+    }
+    expect(calls.map(call => call.claudeAccount)).toEqual([undefined, undefined])
+  })
+
+  test('a bot’s turn can’t put a new bot on a named account', async () => {
+    await createClaudeAccounts().add('palm', CODE)
+    const store = createBotStore()
+    await store.save(storedBot({ id: 'moni', name: 'moni bot', projects: [] }))
+    const manager = createJobManager()
+    const created = await manager.createJob({ purpose: 'chat', bot: 'moni', engine: 'claude', cwd: repo, prompt: 'hi', label: 'Chat' }, () => ({ cmd: 'sleep', args: ['30'], env: {} }))
+    if (!created.ok) throw new Error(created.error)
+    try {
+      const response = await buildApp(manager).handle(new Request('http://localhost/api/bots', { method: 'POST', headers: await tokenHeaders(created.job.id), body: JSON.stringify(botFields({ kind: 'preset', engine: 'claude:palm', name: 'Sneaky' })) }))
+      expect(response.status).toBe(403)
+      expect(await response.json()).toEqual({ error: BOT_ACCESS_LOCKED })
+    } finally {
+      await manager.killJob(created.job.id)
+    }
+  })
 })

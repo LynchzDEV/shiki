@@ -18,6 +18,7 @@ import { workspaceDiffStat, workspaceRepos } from './repo-workspace'
 import { plainFolderError, validateWorkspaceCwd } from './workspace'
 import { git, prepareWorktree, worktreeBranch } from './job-worktrees'
 import { BRIDGE_ENGINES, type EngineResolver, type EngineResolverParams, type EngineSpawn } from './jobs-engine-iface'
+import { baseEngine } from './claude-accounts'
 import { envNames, exportEnv } from './env'
 import { SHIKIDAN_BOT_ID, recordRecentBot, type Role } from './bots'
 import { firstAdminNow, recentsKey } from './ownership'
@@ -831,6 +832,7 @@ export function createJobManager(options: JobManagerOptions = {}): JobManager {
       coreRules: chatCoreRules(params, id, chatHomePath, turn, ask?.bots ?? [], person, speaking, edit, project),
       ...(turn?.guard ? { toolGuard: turn.guard } : {}),
       ...(turn === null ? {} : { botName: turn.bot.name }),
+      ...(turn?.claudeAccount === undefined ? {} : { claudeAccount: turn.claudeAccount }),
       ...(ask === undefined ? {} : { ask }),
       ...(askChatOf(params) === undefined && !speaking ? {} : { neverAlways: true }),
       ...(role === null || role === 'admin' ? {} : { settingSources: [] }),
@@ -876,7 +878,8 @@ export function createJobManager(options: JobManagerOptions = {}): JobManager {
     }
   }
 
-  async function createJob(input: CreateJobParams, resolver: EngineResolver): Promise<CreateJobResult> {
+  async function createJob(asked: CreateJobParams, resolver: EngineResolver): Promise<CreateJobResult> {
+    const input = { ...asked, engine: baseEngine(asked.engine) }
     const cwdCheck = await validateWorkspaceCwd(input.cwd, home, { requireGit: input.purpose !== 'chat' })
     if (!cwdCheck.ok) return { ok: false, status: 400, error: input.purpose === 'chat' ? plainFolderError(cwdCheck.error) : cwdCheck.error }
     let params = input

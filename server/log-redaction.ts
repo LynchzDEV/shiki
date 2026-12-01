@@ -4,6 +4,7 @@ import { configDir, readSecrets } from './secrets'
 import { TURN_TOKEN_PATTERN } from './turn-tokens'
 import { secretValues as connectorSecretValues } from './connectors/token-store'
 import { createMcpStore } from './mcp-store'
+import { createClaudeAccounts } from './claude-accounts'
 import { noteSecretOrder, rememberSecrets, rememberedSecrets, secretsRevision } from './remembered-secrets'
 
 export const LOG_TAIL_READ_BYTES = 65_536
@@ -13,9 +14,9 @@ const REDACTED = '[REDACTED]'
 export async function logSecrets(): Promise<Array<string | null>> {
   const dir = configDir()
   const secrets = await readSecrets()
-  const [connectors, mcp] = await Promise.all([unredactedOnError('connector', connectorSecretValues(dir)), unredactedOnError('MCP server', createMcpStore(dir).secretValues())])
+  const [connectors, mcp, claudeAccounts] = await Promise.all([unredactedOnError('connector', connectorSecretValues(dir)), unredactedOnError('MCP server', createMcpStore(dir).secretValues()), unredactedOnError('Claude account', createClaudeAccounts(dir).secretValues())])
   const own = [secrets.zaiAuthToken, secrets.apiToken, secrets.notifyWebhookKey, secrets.resendApiKey]
-  rememberSecrets(dir, [...own, ...connectors, ...mcp])
+  rememberSecrets(dir, [...own, ...connectors, ...mcp, ...claudeAccounts])
   const ordered = [...own, ...rememberedSecrets(dir).filter(value => !own.includes(value)).sort((a, b) => b.length - a.length)]
   noteSecretOrder(dir, ordered)
   return ordered

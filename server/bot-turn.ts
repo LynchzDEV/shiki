@@ -7,6 +7,7 @@ import { CHAT_STYLE_RULES, MENTION_ASK } from './chat-profile'
 import type { EngineName } from './engines'
 import { GROUP_RULE } from './group-route'
 import { BRIDGE_ENGINES } from './jobs-engine-iface'
+import { baseEngine, engineAccount } from './claude-accounts'
 import { projectsBlock, projectsSection, turnProjects, type TurnProject } from './project-prompt'
 import { repoSkillsDir } from './skill-install'
 import { effectiveTools, readPolicy, type EffectiveTools } from './tool-policy'
@@ -19,7 +20,7 @@ const SHIKI_GUIDE = join(repoSkillsDir(), 'shikidan', 'SKILL.md')
 
 export type BotOverrides = { engine: string; model?: string; edit: boolean; worktree: false }
 export type ChatPerson = { name: string; role: Role }
-export type BotTurn = { id: string; bot: ResolvedBot; builtIn: boolean; guard: ToolGuard | null; overrides: BotOverrides; web: boolean; tools: EffectiveTools; projects: TurnProject[]; grant: AppGrant }
+export type BotTurn = { id: string; bot: ResolvedBot; builtIn: boolean; guard: ToolGuard | null; overrides: BotOverrides; web: boolean; tools: EffectiveTools; projects: TurnProject[]; grant: AppGrant; claudeAccount?: string }
 export type TurnApps = { available: () => Promise<AppsAvailable>; askTurn: boolean }
 
 const NO_GRANT: AppGrant = { tools: [], notes: [] }
@@ -33,13 +34,14 @@ export async function resolveBotTurn(dir: string, botId: string, cwd: string, dr
   const turnBot = builtIn ? { ...bot, instructions: await shikiInstructions() } : bot
   const tools = effectiveTools(bot, role, policy)
   const overrides = {
-    engine: bot.engine,
+    engine: baseEngine(bot.engine),
     ...(bot.model === null ? {} : { model: bot.model }),
     edit: tools.edit !== 'off',
     worktree: false as const,
   }
   const grant = apps === undefined || bot.apps.length === 0 ? NO_GRANT : appGrantFor({ bot, role, policy, ...(await apps.available()), askTurn: apps.askTurn })
-  return { id: botId, bot: turnBot, builtIn, guard: toolGuardFor(bot, role, policy, cwd, grant, drops), overrides, web: tools.web === 'allowed', tools, projects: builtIn ? [] : turnProjects(bot, role, policy), grant }
+  const claudeAccount = engineAccount(bot.engine)
+  return { id: botId, bot: turnBot, builtIn, guard: toolGuardFor(bot, role, policy, cwd, grant, drops), overrides, web: tools.web === 'allowed', tools, projects: builtIn ? [] : turnProjects(bot, role, policy), grant, ...(claudeAccount === null ? {} : { claudeAccount }) }
 }
 
 export async function shikiInstructions(file = SHIKI_GUIDE): Promise<string> {

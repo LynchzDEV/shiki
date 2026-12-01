@@ -3,8 +3,7 @@ import { z } from 'zod'
 import { SHIKIDAN_BOT_ID, createBotStore, type ResolvedBot, type Role } from './bots'
 import { ACTIONS, CATALOG } from './connectors/catalog'
 import type { ConnectorView } from './connectors/token-store'
-import type { EngineName } from './engines'
-import { BRIDGE_ENGINES } from './jobs-engine-iface'
+import { bridgedEngine } from './jobs-engine-iface'
 import type { McpServer } from './mcp-store'
 import { configDir } from './secrets'
 import { removeAppRows, type Access, type AppRow, type Policy } from './tool-policy'
@@ -69,7 +68,7 @@ export function effectiveApps(bot: ResolvedBot, role: Role, policy: Policy, avai
   const servers = available.mcp.map(server => `mcp:${server.id}`)
   const working = available.mcp.filter(server => server.lastError === null).map(server => `mcp:${server.id}`)
   const usable = new Set([...available.connectors.filter(view => view.status === 'connected').map(view => view.id), ...working])
-  const bridged = BRIDGE_ENGINES.includes(bot.engine as EngineName)
+  const bridged = bridgedEngine(bot.engine)
   const ids = [...new Set([...CATALOG.map(entry => entry.id), ...servers, ...bot.apps])]
   const accessOf = (id: string): AppAccess => {
     if (!bridged || !bot.apps.includes(id) || !usable.has(id)) return OFF
@@ -115,7 +114,7 @@ function grantNotes(bot: ResolvedBot, connectors: readonly ConnectorView[], mcp:
 
 export function appGrantFor(input: GrantInput): AppGrant {
   const { bot, role, connectors, mcp, askTurn } = input
-  if (!BRIDGE_ENGINES.includes(bot.engine as EngineName)) return { tools: [], notes: [] }
+  if (!bridgedEngine(bot.engine)) return { tools: [], notes: [] }
   const access = effectiveApps(bot, role, input.policy, { connectors, mcp })
   const fromConnectors = CATALOG.flatMap(entry => connectorTools(entry.id, access[entry.id] ?? OFF, askTurn))
   const writesAsk = role !== 'admin' && fromConnectors.some(entry => entry.kind === 'read')

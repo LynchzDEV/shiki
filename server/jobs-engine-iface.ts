@@ -30,6 +30,7 @@ export type EngineResolverParams = {
   apps?: import('./apps-proxy').BridgeApps
   neverAlways?: boolean
   settingSources?: import('./chat-bridge-core').SettingSource[]
+  claudeAccount?: string
 }
 
 export type EngineResolver = (params: EngineResolverParams) => EngineSpawn | Promise<EngineSpawn>
@@ -50,6 +51,7 @@ import type { BridgeLaunch } from './chat-bridge-core'
 import { join } from 'node:path'
 import { readEnv } from './env'
 import { workerPluginSettings } from './worker-plugin-guard'
+import { accountTokenEnv, baseEngine, createClaudeAccounts } from './claude-accounts'
 
 export function engineArgs(engine: EngineName, prompt: string, resumeSessionId?: string, model?: string): string[] {
   if (engine === 'codex') {
@@ -74,6 +76,8 @@ async function chatTurnEnv(engine: EngineName): Promise<Record<string, string>> 
 }
 
 export const BRIDGE_ENGINES: readonly EngineName[] = ['claude', 'glm']
+
+export const bridgedEngine = (engine: string): boolean => BRIDGE_ENGINES.includes(baseEngine(engine) as EngineName)
 
 export function chatUsesBridge(engine: string, purpose?: string): boolean {
   return purpose === 'chat' && BRIDGE_ENGINES.includes(engine as EngineName) && (!fakeEnginesEnabled() || readEnv('FAKE_CHAT_BRIDGE') === '1')
@@ -114,7 +118,19 @@ async function chatBridgeSpawn(
   }
 }
 
-export const realEngineResolver: EngineResolver = async ({ engine, prompt, resumeSessionId, model, connection, coreRules, mcpServers, readOnly, purpose, edit, images, permissionMode, forkSession, resumeSessionAt, allowedTools, disallowedTools, step, toolGuard, botName, ask, apps, neverAlways, settingSources }) => {
+export const realEngineResolver: EngineResolver = async (params) => {
+  const token = params.engine === 'claude' && params.claudeAccount !== undefined ? await accountToken(params.claudeAccount) : null
+  const spawn = await resolveSpawn(params)
+  return token === null ? spawn : { ...spawn, env: accountTokenEnv(spawn.env, token) }
+}
+
+async function accountToken(name: string): Promise<string> {
+  const token = await createClaudeAccounts().token(name)
+  if (token === null) throw new Error(`Claude account ${name} was removed. Pick another AI in this bot's settings.`)
+  return token
+}
+
+const resolveSpawn: EngineResolver = async ({ engine, prompt, resumeSessionId, model, connection, coreRules, mcpServers, readOnly, purpose, edit, images, permissionMode, forkSession, resumeSessionAt, allowedTools, disallowedTools, step, toolGuard, botName, ask, apps, neverAlways, settingSources }) => {
   const guarded = toolGuard !== undefined && toolGuard !== null
   if (guarded && !(ENGINE_NAMES.includes(engine as EngineName) && chatUsesBridge(engine, purpose))) throw new Error(`${engine} cannot enforce bot tools`)
   if (!ENGINE_NAMES.includes(engine as EngineName)) {

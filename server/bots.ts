@@ -5,8 +5,7 @@ import { atomicJson, identifier } from './workflows'
 import { configDir } from './secrets'
 import { resolveProjects, type Project } from './projects'
 import { MAX_TERMINAL_PINS, TERMINAL_PIN_KEY } from './terminal-pin-key'
-import { BRIDGE_ENGINES } from './jobs-engine-iface'
-import type { EngineName } from './engines'
+import { bridgedEngine } from './jobs-engine-iface'
 
 export const ROLES = ['admin', 'biz', 'po', 'dev'] as const
 export const ROLE_NAMES = { admin: 'Admin', biz: 'Biz', po: 'PO', dev: 'Dev' } as const
@@ -61,7 +60,7 @@ const ALL_TOOLS: Tools = { read: true, edit: true, web: true }
 
 export const toolSwitches = (bot: Bot): Tools => toolsWithout(ALL_TOOLS, bot.toolsOff)
 
-export const engineTools = <T extends { engine: string; tools: Tools }>(bot: T): T => BRIDGE_ENGINES.includes(bot.engine as EngineName) ? bot : { ...bot, tools: ALL_TOOLS }
+export const engineTools = <T extends { engine: string; tools: Tools }>(bot: T): T => bridgedEngine(bot.engine) ? bot : { ...bot, tools: ALL_TOOLS }
 
 export const DEFAULT_LIMITS: Bot['limits'] = { maxRunMinutes: 5, answersPerDay: 0, generalAsks: 3 }
 

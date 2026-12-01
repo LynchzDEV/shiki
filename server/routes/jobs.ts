@@ -32,6 +32,7 @@ import { chatUsesBridge, engineSupportsResume } from '../jobs-engine-iface'
 import { chatClaudeConfigDir } from '../chat-profile'
 import { claudeTranscriptPath } from '../session-transcript'
 import { MAX_MODEL_LENGTH } from '../engines'
+import { baseEngine } from '../claude-accounts'
 import { lintSpec } from '../spec-lint'
 import { findEditCall, serializeTurnUndo, UNDO_ALREADY, UNDO_CHANGED, UNDO_UNSUPPORTED, undoEditContent } from '../chat-undo'
 import { readRoles } from './roles'
@@ -297,7 +298,7 @@ async function botChatFields(payload: Record<string, unknown>, knownDirectories:
   if ('unavailable' in resolved || !botUsableBy(resolved, role)) return { status: 409, error: BOT_UNAVAILABLE }
   if (resolved.kind === 'personal' && principal.via !== 'open' && botOwnerOf(resolved, firstAdminNow()) !== principal.userId) return { status: 409, error: BOT_UNAVAILABLE }
   const start = await botChatStart(resolved, role, payload.cwd, knownDirectories)
-  return 'error' in start ? start : { engine: resolved.engine, ...start }
+  return 'error' in start ? start : { engine: baseEngine(resolved.engine), ...start }
 }
 
 async function chatHomeStart(sentCwd: unknown, knownDirectories: () => string[], home: string): Promise<{ cwd: string } | Failure> {
@@ -718,6 +719,7 @@ export function jobsRoutes(manager: JobManager, resolver: EngineResolver, option
         set.status = 400
         return { error: 'engine, cwd, prompt, and label are required' }
       }
+      payload.engine = baseEngine(payload.engine)
       const label = typeof payload.label === 'string' && (payload.label !== '' || !isChat) ? payload.label : chatTitle(payload.prompt)
 
       const chatRoot = await chatRootFields(payload)

@@ -13,6 +13,7 @@ import { createProjectStore } from '../projects'
 import { PolicyError, effectiveTools, powerTag, readPolicy, readProjectsSchema, setAccess, setReadProjects, type Access, type Policy } from '../tool-policy'
 import { MAX_TERMINAL_PINS, TERMINAL_PIN_KEY, TOO_MANY_TERMINALS } from '../terminal-pin-key'
 import { botChatStart } from './jobs'
+import { engineAccount } from '../claude-accounts'
 import { BOT_ACCESS_LOCKED, BOTS_ASK_ONLY, BOTS_REMOVE_LOCKED, turnPrincipal } from '../turn-tokens'
 
 const OWNER = 'owner'
@@ -125,7 +126,7 @@ export function botsRoutes(manager: JobManager, resolver: EngineResolver, knownD
     .post('/api/bots', async ({ body, set, request }) => {
       const fields = (typeof body === 'object' && body !== null ? body : {}) as Record<string, unknown>
       const byBot = (await turnPrincipal(request, manager.getJob)) !== null
-      if (byBot && fields.kind === 'general') { set.status = 403; return { error: BOT_ACCESS_LOCKED } }
+      if (byBot && (fields.kind === 'general' || (fields.kind !== 'personal' && typeof fields.engine === 'string' && engineAccount(fields.engine) !== null))) { set.status = 403; return { error: BOT_ACCESS_LOCKED } }
       const principal = principalOf(request)
       const { role } = principal
       const input = isMember(principal) ? { ...fields, kind: 'personal' } : byBot ? { ...fields, ...(fields.kind === 'personal' ? PERSONAL_DEFAULTS : NO_ACCESS) } : body

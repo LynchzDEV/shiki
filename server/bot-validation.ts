@@ -1,11 +1,11 @@
 import { createConnectionStore } from './agent-connections'
 import { APP_ID, BOT_TOOLS, SHIKIDAN_BOT_ID, botSchema, botUsableBy, createBotStore, engineTools, personalModel, resolveDraftBot, toolsWithout, type Bot, type BotTool, type ResolvedBot, type Role } from './bots'
 import { engineSignedIn } from './engine-availability'
-import type { EngineName } from './engines'
-import { BRIDGE_ENGINES } from './jobs-engine-iface'
+import { bridgedEngine } from './jobs-engine-iface'
 import { createProjectStore } from './projects'
 import { BUILTIN_NAMES } from './providers'
 import { readSecrets } from './secrets'
+import { createClaudeAccounts, engineAccount } from './claude-accounts'
 
 export type Failure = { status: number; error: string; field?: 'name' }
 export type BotIdentity = Pick<Bot, 'id' | 'ownerId'> & Partial<Pick<Bot, 'kind'>> & { role: Role }
@@ -13,8 +13,10 @@ export type BotIdentity = Pick<Bot, 'id' | 'ownerId'> & Partial<Pick<Bot, 'kind'
 export type EngineStatus = (engine: string) => { name: string; signedIn: boolean }
 
 export async function engineStatus(): Promise<EngineStatus> {
-  const [connections, secrets] = await Promise.all([createConnectionStore().list(), readSecrets()])
+  const [connections, secrets, accounts] = await Promise.all([createConnectionStore().list(), readSecrets(), createClaudeAccounts().list()])
   return (engine) => {
+    const account = engineAccount(engine)
+    if (account !== null) return { name: `${BUILTIN_NAMES.claude} · ${account}`, signedIn: accounts.some(entry => entry.name === account) && engineSignedIn('claude', undefined, secrets) }
     const connection = connections.find(entry => entry.id === engine)
     const name = (BUILTIN_NAMES as Record<string, string>)[engine] ?? connection?.name ?? engine
     return { name, signedIn: engineSignedIn(engine, connection, secrets) }
@@ -49,7 +51,7 @@ export async function validateBotInput(input: unknown, identity: BotIdentity, st
   }
   const status = (await engineStatus())(bot.engine)
   if (!status.signedIn) return bad(`${status.name} isn't signed in on this server.`)
-  if (!BRIDGE_ENGINES.includes(bot.engine as EngineName) && !bot.tools.edit) return bad(`${status.name} bots need Full access.`)
+  if (!bridgedEngine(bot.engine) && !bot.tools.edit) return bad(`${status.name} bots need Full access.`)
   if (bot.tools.edit && bot.roles.some(role => role !== 'admin')) return bad('Full access bots can only be shared with Admin.')
   if (bot.kind === 'general' && bot.botsCanAsk === false && !bot.tools.edit && bot.roles.every(role => role === 'admin')) return bad('Pick at least one.')
   const projects = [...new Set(bot.projects)]
