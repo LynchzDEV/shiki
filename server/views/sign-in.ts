@@ -2,7 +2,7 @@ import { LEGACY_STORAGE_COPY } from './legacy-storage'
 import { SYMBOLS } from './symbols'
 
 export type SignInBanner = 'none' | 'ended' | 'unavailable'
-export type SignInProps = { banner: SignInBanner }
+export type SignInProps = { banner: SignInBanner; canReset?: boolean }
 
 export function SignInPage(props: SignInProps): string {
   return `<!doctype html>
@@ -32,7 +32,7 @@ ${SYMBOLS}
       <button type="submit" class="si-submit" disabled>Sign in</button>
       <p class="si-note">You’ll stay signed in on this device for 7 days.</p>
     </form>
-    <p class="si-forgot">Forgot your password? Your admin can reset it.</p>
+    ${props.canReset === true ? '<p class="si-forgot"><button type="button" class="text-button si-forgot-send">Forgot your password?</button> We’ll email you a link.</p>' : '<p class="si-forgot">Forgot your password? Your admin can reset it.</p>'}
   </main>
 </body>
 </html>`

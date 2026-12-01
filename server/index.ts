@@ -9,6 +9,8 @@ import { maybeAutoReview } from './auto-review'
 import { admitPublicHost } from './cloudflare-access'
 import { createMailer } from './mail'
 import { mailRoutes } from './routes/mail'
+import { passwordResetRoutes } from './routes/password-reset'
+import { createResetLinks } from './reset-links'
 import { localRequestAllowed, peerAddress } from './local-access'
 import { quotaCache, quotaRoutes } from './routes/quota'
 import { createAvailabilityCheck } from './engine-availability'
@@ -170,8 +172,8 @@ function page(markup: string): Response {
   return new Response(markup, { headers: PAGE_HEADERS })
 }
 
-function signInPage(banner: SignInBanner): Response {
-  return page(SignInPage({ banner }))
+function signInPage(banner: SignInBanner, canReset: boolean): Response {
+  return page(SignInPage({ banner, canReset }))
 }
 
 async function appShellPage(principal: Principal, pane: boolean): Promise<Response> {
@@ -260,6 +262,7 @@ export async function createApp(options: AppOptions = {}): Promise<Elysia> {
   const shikidanPort = () => listenTarget().port
   const connectorFetch = options.fetch ?? fetch
   const mailer = createMailer(connectorFetch)
+  const resetLinks = createResetLinks(team.clock)
   const plugins = () => clickupCaller({ installed: getInstalled, runtimes: defaultRuntimes })
   const clickupStatusCache = createClickupStatusCache()
   const appsAvailable = async () => ({ connectors: await connectorViews(undefined, await clickupQuickStatus(await plugins())), mcp: await mcpStore.list() })
@@ -463,7 +466,7 @@ export async function createApp(options: AppOptions = {}): Promise<Elysia> {
     .get('/', async ({ request, server, set }) => {
       const viewer = await pageViewer(request, server)
       if (viewer.kind === 'refused') { set.status = 403; return 'local access only' }
-      return viewer.kind === 'sign-in' ? signInPage(viewer.banner) : appShellPage(viewer.principal, new URL(request.url).searchParams.get('pane') === '1')
+      return viewer.kind === 'sign-in' ? signInPage(viewer.banner, await mailer.ready()) : appShellPage(viewer.principal, new URL(request.url).searchParams.get('pane') === '1')
     })
     .get('/js/:file', async ({ params, set }) => {
       if (params.file.endsWith('.css')) {
@@ -486,6 +489,7 @@ export async function createApp(options: AppOptions = {}): Promise<Elysia> {
     .use(retiredPageRedirects())
     .use(healthApi())
     .use(authRoutes(team))
+    .use(passwordResetRoutes(team, mailer, resetLinks))
     .use(usersRoutes(team, { manager: jobManager, registry: terminalRegistry, asks: botAsks, queue: chatQueue, groups }))
     .use(quotaRoutes({ externalSessions: () => externalSessionsCache.get() }))
     .use(metaRoutes(jobManager))

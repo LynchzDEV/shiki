@@ -37,8 +37,8 @@ function type(input: HTMLInputElement, value: string): void {
   input.dispatchEvent(new window.Event('input', { bubbles: true }))
 }
 
-async function render(banner: SignInBanner = 'none'): Promise<void> {
-  const page = SignInPage({ banner })
+async function render(banner: SignInBanner = 'none', canReset = false): Promise<void> {
+  const page = SignInPage({ banner, canReset })
   doc.body.innerHTML = page.slice(page.indexOf('<body>') + 6, page.indexOf('</body>'))
   startSignIn(doc.getElementById('sign-in')!)
   await flush()
@@ -324,4 +324,41 @@ test('Caps Lock shows the warning', async () => {
   key(false)
   expect(line().textContent).toBe('That email and password don’t match.')
   expect(line().dataset.kind).toBe('error')
+})
+
+test('with email set up, Forgot your password? emails a link to the typed address', async () => {
+  await render('none', true)
+  expect($('.si-forgot').textContent).toBe('Forgot your password? We’ll email you a link.')
+  replies.set('POST /api/auth/forgot', () => Response.json({ ok: true }))
+  type(email(), ' mai@kumo.co ')
+  $<HTMLButtonElement>('.si-forgot-send').click()
+  await flush()
+  expect(posted).toEqual([{ url: '/api/auth/forgot', body: { email: 'mai@kumo.co' } }])
+  expect(banner().hidden).toBe(false)
+  expect(banner().dataset.tone).toBe('plain')
+  expect(banner().textContent).toBe('If mai@kumo.co has an account here, a link to choose a new password is on its way. It works for 30 minutes.')
+})
+
+test('Forgot your password? asks for the email first and sends nothing', async () => {
+  await render('none', true)
+  $<HTMLButtonElement>('.si-forgot-send').click()
+  await flush()
+  expect(posted).toEqual([])
+  expect(banner().dataset.tone).toBe('red')
+  expect(banner().textContent).toBe('Type your email above first.')
+  expect(doc.activeElement).toBe(email())
+})
+
+test('Forgot your password? shows the server’s reason when it cannot send', async () => {
+  await render('none', true)
+  replies.set('POST /api/auth/forgot', () => Response.json({ error: 'Email isn’t set up here. Ask your admin to reset your password.' }, { status: 409 }))
+  type(email(), 'mai@kumo.co')
+  $<HTMLButtonElement>('.si-forgot-send').click()
+  await flush()
+  expect(banner().dataset.tone).toBe('red')
+  expect(banner().textContent).toBe('Email isn’t set up here. Ask your admin to reset your password.')
+  replies.set('POST /api/auth/forgot', () => Response.json({ error: 'too many tries', retryAfter: 60 }, { status: 429 }))
+  $<HTMLButtonElement>('.si-forgot-send').click()
+  await flush()
+  expect(banner().textContent).toBe('Too many requests right now. Try again in a minute.')
 })

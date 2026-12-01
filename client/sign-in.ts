@@ -6,6 +6,9 @@ const ENDED = 'You were signed out after 7 days. Sign in again to pick up where 
 const CAPS_LOCK = 'Caps Lock is on.'
 const unreachable = (host: string): string => `Can’t reach Shikidan at ${host}. Check it’s running, then try again.`
 const tooManyTries = (email: string, seconds: number): string => `Too many tries for ${email}. Try again in ${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}, or ask your admin to reset your password.`
+const TYPE_EMAIL_FIRST = 'Type your email above first.'
+const TOO_MANY_LINKS = 'Too many requests right now. Try again in a minute.'
+const linkSent = (email: string): string => `If ${email} has an account here, a link to choose a new password is on its way. It works for 30 minutes.`
 const WELCOME_MS = 400
 const SECOND = 1000
 const DEFAULT_WAIT_SECONDS = 60
@@ -135,6 +138,25 @@ export function startSignIn(main: HTMLElement): void {
     paintLine()
     sync()
   }
+
+  async function askForLink(button: HTMLButtonElement): Promise<void> {
+    const who = email.value.trim()
+    if (who === '') { showBanner(red(TYPE_EMAIL_FIRST)); email.focus(); return }
+    button.disabled = true
+    try {
+      const response = await fetch('/api/auth/forgot', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ email: who }) })
+      const payload = await response.json().catch(() => ({})) as { error?: unknown }
+      if (response.ok) showBanner({ tone: 'plain', icon: 'history-icon', text: linkSent(who) })
+      else showBanner(red(response.status === 429 ? TOO_MANY_LINKS : typeof payload.error === 'string' ? payload.error : response.statusText))
+    } catch {
+      showBanner(red(unreachable(location.host)))
+    } finally {
+      button.disabled = false
+    }
+  }
+
+  const forgot = main.querySelector<HTMLButtonElement>('.si-forgot-send')
+  forgot?.addEventListener('click', () => void askForLink(forgot))
 
   form.addEventListener('submit', (event) => {
     event.preventDefault()
