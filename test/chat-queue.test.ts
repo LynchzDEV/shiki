@@ -3,7 +3,8 @@ import { mkdir, mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
-import { createChatQueue, latestMode } from '../server/chat-queue'
+import { mostGuardedMode } from '../server/chat-bridge-core'
+import { createChatQueue } from '../server/chat-queue'
 
 let dir: string
 let path: string
@@ -24,25 +25,23 @@ describe('createChatQueue', () => {
     expect(queue.chats()).toEqual([])
   })
 
-  test('a queued mode survives a new instance, the newest prompting mode beats settings and bypass, and an unknown mode on disk drops the item', async () => {
+  test('a queued mode survives a new instance and a bypass, settings or unknown mode on disk is dropped, keeping the message', async () => {
     const queue = createChatQueue(path)
     await queue.add('c1', 'first', undefined, 'plan')
     await queue.add('c1', 'second')
-    expect(latestMode(createChatQueue(path).list('c1'))).toBe('plan')
-    await queue.add('c1', 'third', undefined, 'ask')
-    expect(latestMode(queue.list('c1'))).toBe('ask')
-    await queue.add('c1', 'fourth', undefined, 'settings')
-    await queue.add('c1', 'fifth', undefined, 'bypass')
-    expect(latestMode(queue.list('c1'))).toBe('ask')
-    expect(latestMode([...queue.list('c1'), { mode: 'settings' }])).toBe('ask')
-    expect(latestMode([{ mode: 'plan' }, { mode: 'acceptEdits' }])).toBe('acceptEdits')
-    expect(latestMode([{ mode: 'settings' }, { mode: 'bypass' }])).toBe('bypass')
-    expect(latestMode([{ mode: 'bypass' }, {}])).toBe('bypass')
-    expect(latestMode([])).toBeUndefined()
+    expect(createChatQueue(path).list('c1').map(item => item.mode)).toEqual(['plan', undefined])
     await mkdir(join(dir, 'other'))
     const tampered = join(dir, 'other', 'chat-queue.json')
-    await writeFile(tampered, JSON.stringify({ items: [{ id: 'x', chatId: 'c1', text: 'hi', queuedAt: 1, mode: 'yolo' }] }))
-    expect(createChatQueue(tampered).list('c1')).toEqual([])
+    await writeFile(tampered, JSON.stringify({ items: ['bypass', 'settings', 'yolo', 'ask'].map((mode, index) => ({ id: `x${index}`, chatId: 'c1', text: mode, queuedAt: 1, mode })) }))
+    expect(createChatQueue(tampered).list('c1').map(item => [item.text, item.mode])).toEqual([['bypass', undefined], ['settings', undefined], ['yolo', undefined], ['ask', 'ask']])
+  })
+
+  test('the most guarded mode is plan, then ask, then acceptEdits, and settings or bypass count as none', () => {
+    expect(mostGuardedMode(['acceptEdits', 'plan', 'ask'])).toBe('plan')
+    expect(mostGuardedMode(['acceptEdits', 'ask', undefined])).toBe('ask')
+    expect(mostGuardedMode(['bypass', 'acceptEdits', 'settings'])).toBe('acceptEdits')
+    expect(mostGuardedMode(['bypass', 'settings', undefined])).toBeUndefined()
+    expect(mostGuardedMode([])).toBeUndefined()
   })
 
   test('added messages are listed per chat in order and survive a new instance on the same file', async () => {

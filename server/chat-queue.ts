@@ -2,28 +2,23 @@ import { readFileSync } from 'node:fs'
 import { mkdir } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
 
-import { isChatPermissionMode, type ChatPermissionMode } from './chat-bridge-core'
+import { promptingMode, type PromptingMode } from './chat-bridge-core'
 import { configDir } from './secrets'
 import { atomicJson } from './workflows'
 
 export const CHAT_QUEUE_FILE = 'chat-queue.json'
 
-export type ChatQueueItem = { id: string; chatId: string; text: string; queuedAt: number; by?: string | null; mode?: ChatPermissionMode }
+export type ChatQueueItem = { id: string; chatId: string; text: string; queuedAt: number; by?: string | null; mode?: PromptingMode }
 
 export type ChatQueue = {
   list(chatId: string): ChatQueueItem[]
-  add(chatId: string, text: string, by?: string | null, mode?: ChatPermissionMode): Promise<ChatQueueItem>
+  add(chatId: string, text: string, by?: string | null, mode?: PromptingMode): Promise<ChatQueueItem>
   remove(chatId: string, id: string): Promise<boolean>
   take(chatId: string): Promise<ChatQueueItem[]>
   takeOne(chatId: string): Promise<ChatQueueItem | null>
   restore(chatId: string, items: readonly ChatQueueItem[]): Promise<void>
   chats(): string[]
 }
-
-const keepsPrompts = (mode: ChatPermissionMode | undefined): boolean => mode !== undefined && mode !== 'settings' && mode !== 'bypass'
-
-export const latestMode = (items: ReadonlyArray<{ mode?: ChatPermissionMode }>): ChatPermissionMode | undefined =>
-  items.findLast(item => keepsPrompts(item.mode))?.mode ?? items.findLast(item => item.mode !== undefined)?.mode
 
 export function chatQueuePath(): string {
   return join(configDir(), CHAT_QUEUE_FILE)
@@ -32,13 +27,13 @@ export function chatQueuePath(): string {
 function isItem(value: unknown): value is ChatQueueItem {
   if (typeof value !== 'object' || value === null) return false
   const item = value as Record<string, unknown>
-  return typeof item.id === 'string' && typeof item.chatId === 'string' && typeof item.text === 'string' && typeof item.queuedAt === 'number' && (item.by === undefined || item.by === null || typeof item.by === 'string') && (item.mode === undefined || isChatPermissionMode(item.mode))
+  return typeof item.id === 'string' && typeof item.chatId === 'string' && typeof item.text === 'string' && typeof item.queuedAt === 'number' && (item.by === undefined || item.by === null || typeof item.by === 'string')
 }
 
 function load(path: string): ChatQueueItem[] {
   try {
     const parsed = JSON.parse(readFileSync(path, 'utf8')) as { items?: unknown }
-    return Array.isArray(parsed.items) ? parsed.items.filter(isItem) : []
+    return Array.isArray(parsed.items) ? parsed.items.filter(isItem).map(({ mode, ...item }) => promptingMode(mode) === undefined ? item : { ...item, mode: promptingMode(mode) }) : []
   } catch {
     return []
   }

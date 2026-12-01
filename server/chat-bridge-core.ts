@@ -28,6 +28,10 @@ import { decideTool, type ToolGuard } from './tool-guard'
 export const CHAT_PERMISSION_MODES = ['settings', 'ask', 'acceptEdits', 'plan', 'bypass'] as const
 export type ChatPermissionMode = typeof CHAT_PERMISSION_MODES[number]
 export const isChatPermissionMode = (value: unknown): value is ChatPermissionMode => CHAT_PERMISSION_MODES.some(mode => mode === value)
+const PROMPTING_MODES = ['plan', 'ask', 'acceptEdits'] as const
+export type PromptingMode = typeof PROMPTING_MODES[number]
+export const promptingMode = (value: unknown): PromptingMode | undefined => PROMPTING_MODES.find(mode => mode === value)
+export const mostGuardedMode = (modes: readonly unknown[]): PromptingMode | undefined => PROMPTING_MODES.find(mode => modes.includes(mode))
 
 export type BridgeImageMedia = 'image/png' | 'image/jpeg' | 'image/gif' | 'image/webp'
 

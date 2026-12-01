@@ -16,7 +16,7 @@ import { historyRoutes } from '../server/routes/history'
 import { createChatQueue } from '../server/chat-queue'
 import { attentionKey, createAttentionStore } from '../server/attention'
 import { attentionEvents } from '../server/attention-events'
-import { readApiToken } from '../server/secrets'
+import { readApiToken, writeConfig } from '../server/secrets'
 import { botUsableBy, createBotStore, readBotRecents, resolveBot, SHIKIDAN_BOT, type Bot } from '../server/bots'
 import { CHAT_RULES, CHAT_STYLE_RULES } from '../server/chat-profile'
 import { PROJECTS_FIRST, projectsBlock } from '../server/project-prompt'
@@ -1029,6 +1029,23 @@ describe('chat jobs', () => {
     expect(turn.prompt).toBe('first\n\nsecond\n\nthird')
     expect((await (await queueOf(replyApp, root.id)).json()).items).toEqual([])
     await pollUntilDone(app, turn.id)
+  })
+
+  test('under never-ask a direct reply folding queued messages launches the most guarded mode among them', async () => {
+    await writeConfig({ chatCommandPrompts: 'never-ask' })
+    const calls: EngineResolverParams[] = []
+    const manager = createJobManager({ home: homedir() })
+    const app = buildApp(manager, capturingResolver(calls))
+    const root = await (await post(app, chatBody())).json()
+    await pollUntilDone(app, root.id)
+    const folds: Array<[string, string, string]> = [['plan', 'acceptEdits', 'plan'], ['acceptEdits', 'ask', 'ask'], ['ask', 'bypass', 'ask']]
+    for (const [queued, sent, launched] of folds) {
+      await createChatQueue(join(configDir, 'chat-queue.json')).add(root.id, 'queued', undefined, queued as 'plan')
+      const reply = await buildApp(manager, capturingResolver(calls)).handle(new Request(`http://127.0.0.1:7777/api/jobs/${root.id}/reply`, { method: 'POST', headers: { host: '127.0.0.1:7777', 'content-type': 'application/json' }, body: JSON.stringify({ message: 'now', permissionMode: sent }) }))
+      expect(reply.status).toBe(200)
+      expect(calls.at(-1)?.permissionMode).toBe(launched as 'plan')
+      await pollUntilDone(app, (await reply.json()).id)
+    }
   })
 
   test('a reply rejected for a bad image keeps the queued messages', async () => {

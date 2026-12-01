@@ -117,7 +117,7 @@ export type JobRecord = {
 }
 
 export type GroupSaid = { by: string | null; text: string }
-export type GroupAsk = GroupSaid & { at: number; mode?: import('./chat-bridge-core').ChatPermissionMode }
+export type GroupAsk = GroupSaid & { at: number; mode?: import('./chat-bridge-core').PromptingMode }
 
 export const GROUP_REMOVED = 'This group was deleted.'
 export const NOT_IN_GROUP = 'That bot isn’t in this group.'

@@ -214,10 +214,12 @@ test('never ask launches a queued reply with the mode it was sent with', async (
   expect(await queuedReplyLaunch('never-ask', { permissionMode: 'plan' })).toBe('plan')
 })
 
-test('never ask keeps a queued plan when a later queued reply sends settings or bypass', async () => {
+test('never ask launches folded queued replies in the most guarded mode, plan before ask before acceptEdits', async () => {
+  expect(await queuedReplyLaunch('never-ask', { permissionMode: 'plan' }, { permissionMode: 'acceptEdits' })).toBe('plan')
+  expect(await queuedReplyLaunch('never-ask', { permissionMode: 'ask' }, { permissionMode: 'acceptEdits' })).toBe('ask')
+  expect(await queuedReplyLaunch('never-ask', { permissionMode: 'acceptEdits' }, { permissionMode: 'plan' })).toBe('plan')
   expect(await queuedReplyLaunch('never-ask', { permissionMode: 'plan' }, { permissionMode: 'settings' })).toBe('plan')
   expect(await queuedReplyLaunch('never-ask', { permissionMode: 'ask' }, { permissionMode: 'bypass' })).toBe('ask')
-  expect(await queuedReplyLaunch('never-ask', { permissionMode: 'plan' }, { permissionMode: 'acceptEdits' })).toBe('acceptEdits')
 })
 
 test('never ask launches a queued reply sent without a mode in bypass', async () => {
@@ -258,4 +260,27 @@ test('never ask keeps a queued member group reply out of bypass', async () => {
   expect((await save(team, 'never-ask')).status).toBe(200)
   const mai = await team.signIn('mai@kumo.co', 'long-password-2')
   expect(await queuedGroupReplyLaunches(mai, team, { permissionMode: 'bypass' })).toEqual(['ask'])
+})
+
+async function groupOf(team: TeamApp, cookie: string): Promise<string> {
+  return (await (await team.call('POST', '/api/groups', { cookie, body: { bots: ['one', 'two'], name: 'Pair' } })).json() as { id: string }).id
+}
+
+test('a group reply sent with bypass or settings stores no such mode in the queue or the job records', async () => {
+  const team = await teamApp({ spawnAs: heldFirstTurn() })
+  await saveBot('one', FULL)
+  await saveBot('two', FULL)
+  expect((await save(team, 'never-ask')).status).toBe(200)
+  const aiko = await team.signIn('aiko@kumo.co', 'long-password-1')
+  const started = await team.call('POST', `/api/groups/${await groupOf(team, aiko)}/chats`, { cookie: aiko, body: { message: 'hello', permissionMode: 'bypass' } })
+  const chat = (await started.json() as { chat: string }).chat
+  for (const permissionMode of ['bypass', 'settings']) expect((await team.call('POST', `/api/jobs/${chat}/reply`, { cookie: aiko, body: { message: 'again', permissionMode } })).status).toBe(202)
+  const stored = async (file: string) => await Bun.file(`${team.dir}/${file}`).text().catch(() => '')
+  expect(await stored('chat-queue.json')).toContain('again')
+  expect(await stored('chat-queue.json')).not.toMatch(/"mode":\s*"(bypass|settings)"/)
+  expect((await team.call('POST', `/api/jobs/${chat}/kill`, { bearer: team.bearer })).status).toBe(200)
+  await until(() => team.resolved.length >= 2 ? true : undefined)
+  await until(async () => (await stored('chat-queue.json')).includes('again') ? undefined : true)
+  expect(await stored('jobs.jsonl')).toContain('groupAsk')
+  expect(await stored('jobs.jsonl')).not.toMatch(/"(mode|permissionMode)":\s*"(bypass|settings)"/)
 })

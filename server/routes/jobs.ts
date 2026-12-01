@@ -20,13 +20,13 @@ import { configDir, readConfig } from '../secrets'
 import { activityRedactor, createSecretsRedactor, logSecrets, readRedactedLog, redactAll, redactedTailReader } from '../log-redaction'
 import { projectMemory } from '../chat-reports'
 import type { ChatQueue } from '../chat-queue'
-import { chatQueuePath, createChatQueue, latestMode } from '../chat-queue'
+import { chatQueuePath, createChatQueue } from '../chat-queue'
 import { attentionKey, type AttentionStore } from '../attention'
 import { returnedOriginals } from '../drops'
 import { shellQuote, shownDropName } from '../drop-name'
 import { plainFolderError, validateWorkspaceCwd } from '../workspace'
 import { APP_TOOL_PREFIX } from '../apps-proxy'
-import { CHAT_PERMISSION_MODES, isChatPermissionMode, type BridgeImage, type BridgeImageMedia, type ChatPermissionMode } from '../chat-bridge-core'
+import { CHAT_PERMISSION_MODES, isChatPermissionMode, mostGuardedMode, promptingMode, type BridgeImage, type BridgeImageMedia, type ChatPermissionMode, type PromptingMode } from '../chat-bridge-core'
 import type { EngineResolver } from '../jobs-engine-iface'
 import { chatUsesBridge, engineSupportsResume } from '../jobs-engine-iface'
 import { chatClaudeConfigDir } from '../chat-profile'
@@ -651,9 +651,8 @@ async function memberChatPayload(payload: Record<string, unknown>): Promise<void
   if (!unavailable && botId === SHIKIDAN_BOT_ID) payload.engine = bot.engine
 }
 
-function queuedMode(body: unknown, principal: Principal): ChatPermissionMode | undefined {
-  const mode = (body as { permissionMode?: unknown } | null)?.permissionMode
-  return !isMember(principal) && isChatPermissionMode(mode) ? mode : undefined
+function queuedMode(body: unknown, principal: Principal): PromptingMode | undefined {
+  return isMember(principal) ? undefined : promptingMode((body as { permissionMode?: unknown } | null)?.permissionMode)
 }
 
 function notOwnChat(principal: TurnPrincipal | 'invalid' | null, job: JobRecord | undefined, id: string): boolean {
@@ -1088,7 +1087,7 @@ export function jobsRoutes(manager: JobManager, resolver: EngineResolver, option
         return { error: NOT_SHARED_ROLE }
       }
       const earlier = isChat ? await queue.take(rootId) : []
-      const sentMode = latestMode([...earlier, ...(askedMode === undefined ? [] : [{ mode: askedMode }])])
+      const sentMode = mostGuardedMode([...earlier.map(item => item.mode), askedMode])
       const prompt = [...earlier.map((item) => item.text), replyText].filter(Boolean).join('\n\n')
       const created = manager.createJob(
         {
