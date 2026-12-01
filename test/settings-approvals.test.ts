@@ -120,6 +120,31 @@ describe('settings approvals', () => {
     expect(await restarted.decide(card.id, 'approve', 'u-1')).toMatchObject({ refused: 409 })
   })
 
+  test('a read that crosses the expiry while Approve runs waits for the Approve and never marks it expired', async () => {
+    await createBotStore(base).save(bot({ id: 'overview', name: 'Overview' }))
+    const clock = { now: 1_000 }
+    const store = createBotStore(base)
+    let hold: Promise<void> | null = null
+    let reached = () => {}
+    const deps = { ...depsFor({ asks: [], groups: [], people: [] }), bots: { ...store, list: async () => { if (hold !== null) { reached(); await hold } return store.list() } } }
+    const approvals = await createSettingsApprovals({ base, deps, clock: () => clock.now })
+    const card = await opened(approvals, { action: 'bot-edit', bot: bot({ id: 'overview', name: 'Overview', model: 'opus' }) })
+    let release = () => {}
+    hold = new Promise(resolve => { release = resolve })
+    const inPreview = new Promise<void>(resolve => { reached = resolve })
+    const decision = approvals.decide(card.id, 'approve', 'u-1')
+    await inPreview
+    hold = null
+    clock.now += 24 * 60 * 60_000
+    const read = approvals.get(card.id)
+    release()
+    expect(await decision).toMatchObject({ state: 'approved' })
+    expect((await read)?.state).toBe('approved')
+    const states = (await readFile(join(base, 'settings-approvals.jsonl'), 'utf8')).split('\n').filter(line => line !== '').map(line => JSON.parse(line) as SettingsApproval).filter(record => record.id === card.id).map(record => record.state)
+    expect(states).toEqual(['pending', 'applying', 'approved'])
+    expect((await createBotStore(base).get('overview'))?.model).toBe('opus')
+  })
+
   test('a personal bot card shows the powers it takes from its preset, and a preset change while it waits fails the Approve', async () => {
     await createBotStore(base).save(bot({ id: 'wide', name: 'Wide', kind: 'preset', tools: { read: true, edit: true, web: true }, apps: ['clickup'], engine: 'codex', model: null }))
     const approvals = await approvalsWith()

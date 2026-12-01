@@ -92,10 +92,10 @@ export async function createSettingsApprovals(options: SettingsApprovalOptions) 
     return left
   }
 
-  async function sweep(): Promise<void> {
+  const sweep = (): Promise<void> => withSettingsLock(async () => {
     const stale = [...all.values()].filter(record => record.state === 'pending' && clock() - record.createdAt >= ttlMs)
     for (const record of stale) await leave(record, 'expired').catch(error => console.error(`expiring ${record.id} failed: ${errorText(error)}`))
-  }
+  })
 
   async function auditOnce(record: SettingsApproval, recovered: boolean): Promise<void> {
     if (await audited(record.id)) return
