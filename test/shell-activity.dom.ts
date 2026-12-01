@@ -10,6 +10,10 @@ const elements = new Map<string, any>()
 const element = (id: string): any => elements.get(id) ?? elements.set(id, make()).get(id)
 const make = (): any => ({ hidden: false, open: false, textContent: '', value: '', dataset: {} as Record<string, string>, children: [] as any[], listeners: {} as Record<string, (() => void)[]>, classList: { add() {}, remove() {} }, append(...nodes: any[]) { this.children.push(...nodes) }, prepend() {}, after() {}, remove() {}, contains: () => false, replaceChildren(...nodes: any[]) { this.children = nodes }, querySelector: make, querySelectorAll: () => [], addEventListener(type: string, listener: () => void) { (this.listeners[type] ??= []).push(listener) }, getAttribute: () => null, setAttribute() {}, focus() {} })
 const fire = (id: string, type: string): void => { for (const listener of element(id).listeners[type] ?? []) listener() }
+const openChat = (chat: string): void => {
+  document.body.dataset.chat = chat
+  dispatchEvent(new CustomEvent('quiet:chat-agents', { detail: chat }))
+}
 
 beforeAll(async () => {
   ;(globalThis as any).document = { hidden: false, body: { dataset: { chat: 'c0' } }, createElement: make, querySelectorAll: () => [], getElementById: element }
@@ -31,13 +35,14 @@ test('a chat already open before the drawer script loads is picked up', () => {
 
 test('the Agents drawer loads the agents of the chat it was pointed at', () => {
   element('agents').open = true
-  dispatchEvent(new CustomEvent('quiet:chat-agents', { detail: 'c1' }))
+  openChat('c1')
   expect(requested).toContain('/api/jobs?chat=c1')
   expect(element('live-agents').hidden).toBe(false)
 })
 
 test('clearing the scope empties the drawer and stops chat requests', () => {
   requested.length = 0
+  delete document.body.dataset.chat
   dispatchEvent(new CustomEvent('quiet:activity-scope', { detail: null }))
   expect(requested).toEqual([])
   expect(element('live-agents').hidden).toBe(true)
@@ -57,7 +62,7 @@ const missing = (): string[] => {
 
 test('opening a step whose job is outside the list adds that job as a row instead of saying it is gone', async () => {
   element('agents').open = true
-  dispatchEvent(new CustomEvent('quiet:chat-agents', { detail: 'c2' }))
+  openChat('c2')
   await Bun.sleep(0)
   allJobs = [{ id: 'finished', label: 'Plan', engine: 'claude', model: null, status: 'done', reviewedAt: null, startedAt: 1, endedAt: 2 }]
   const gone = missing()
@@ -82,7 +87,7 @@ const rows = (): string[] => element('live-agents-list').children.map((item: any
 const showOutsideJob = async (chat: string): Promise<void> => {
   element('agents').open = true
   chatJobs = []
-  dispatchEvent(new CustomEvent('quiet:chat-agents', { detail: chat }))
+  openChat(chat)
   await Bun.sleep(0)
   allJobs = [finished()]
   dispatchEvent(new CustomEvent('quiet:agent-open', { detail: { jobId: 'finished' } }))

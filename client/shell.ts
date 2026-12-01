@@ -66,10 +66,10 @@ function showScreen(name: (typeof screens)[number]): void {
   $('open-studio').setAttribute('aria-pressed', String(name === 'studio'))
   if (name === 'bots' || name === 'bot-config') $('open-bots').setAttribute('aria-current', 'page')
   else $('open-bots').removeAttribute('aria-current')
-  dispatchEvent(new Event('quiet:design'))
-  dispatchEvent(new CustomEvent('quiet:screen', { detail: name }))
   for (const screen of screens) document.getElementById(screen)?.toggleAttribute('hidden', screen !== name)
   ;(document.querySelector('.canvas') as HTMLElement).dataset.screen = layoutOf(name)
+  dispatchEvent(new Event('quiet:design'))
+  dispatchEvent(new CustomEvent('quiet:screen', { detail: name }))
   const stage = document.querySelector('.stage') as HTMLElement
   if (changed) stage.scrollTop = name === 'conversation' ? stage.scrollHeight : 0
 }

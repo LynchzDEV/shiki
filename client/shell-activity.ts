@@ -53,6 +53,16 @@ function setActivityScope(next: Scope | null): void {
   if (next) void refresh()
 }
 
+function visibleChat(): string | undefined {
+  if (document.body.dataset.live === 'true' || $('conversation').hidden) return undefined
+  return document.body.dataset.chat
+}
+
+function syncChatScope(): void {
+  const chat = visibleChat()
+  if (chat && (scope?.kind !== 'chat' || scope.chat !== chat)) setActivityScope({ kind: 'chat', chat })
+}
+
 function agentState(job: ChatAgent, all: ChatAgent[]): { text: string; state: string } {
   if (job.status === 'running') return { text: 'Working', state: 'running' }
   if (job.status === 'failed') return { text: 'Needs you', state: 'needs-you' }
@@ -343,9 +353,15 @@ async function openAgentFor(jobId: string): Promise<void> {
 
 $('open-agents').addEventListener('click', () => void refresh())
 addEventListener('quiet:agent-open', (event) => void openAgentFor((event as CustomEvent<{ jobId: string }>).detail.jobId))
-addEventListener('quiet:activity-scope', (event) => { const session = (event as CustomEvent<Session | null>).detail; setActivityScope(session ? { kind: 'session', session } : null) })
-addEventListener('quiet:chat-agents', (event) => { const chat = (event as CustomEvent<string | null>).detail; if (chat) setActivityScope({ kind: 'chat', chat }) })
-if (document.body.dataset.chat) setActivityScope({ kind: 'chat', chat: document.body.dataset.chat })
+addEventListener('quiet:activity-scope', (event) => {
+  const session = (event as CustomEvent<Session | null>).detail
+  if (session) setActivityScope({ kind: 'session', session })
+  else if (visibleChat()) syncChatScope()
+  else setActivityScope(null)
+})
+addEventListener('quiet:chat-agents', syncChatScope)
+addEventListener('quiet:screen', syncChatScope)
+syncChatScope()
 ;($('agent-reply') as HTMLFormElement).onsubmit = async (event) => {
   event.preventDefault()
   const box = $('reply') as HTMLTextAreaElement
