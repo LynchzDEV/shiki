@@ -4,7 +4,7 @@ import { configDir, readSecrets } from './secrets'
 import { TURN_TOKEN_PATTERN } from './turn-tokens'
 import { secretValues as connectorSecretValues } from './connectors/token-store'
 import { createMcpStore } from './mcp-store'
-import { rememberSecrets, rememberedSecrets } from './remembered-secrets'
+import { rememberSecrets, rememberedSecrets, secretsRevision } from './remembered-secrets'
 
 export const LOG_TAIL_READ_BYTES = 65_536
 const ELLIPSIS = '…'
@@ -17,6 +17,11 @@ export async function logSecrets(): Promise<Array<string | null>> {
   const own = [secrets.zaiAuthToken, secrets.apiToken, secrets.notifyWebhookKey]
   rememberSecrets(dir, [...own, ...connectors, ...mcp])
   return [...own, ...rememberedSecrets(dir).filter(value => !own.includes(value)).sort((a, b) => b.length - a.length)]
+}
+
+export async function logSecretsRevision(): Promise<number> {
+  await logSecrets()
+  return secretsRevision(configDir())
 }
 
 function unredactedOnError(what: string, values: Promise<string[]>): Promise<string[]> {
