@@ -7,17 +7,19 @@ import { gate, principalOf, type Principal } from '../gate'
 import { endAskedBy, endGroupChats, groupCast, groupRootsOf, startGroupChat, type GroupFlushDeps } from '../group-flush'
 import { GROUP_MESSAGE_TOO_LONG, ITEM_MAX } from '../group-route'
 import { groupBotViews, groupChatCount, type BotView } from '../group-view'
-import { checkGroup, GroupError, mergeGroup, nextInCast, type Group, type GroupPatch, type GroupStore } from '../groups'
+import { checkGroup, GroupError, mergeGroup, newGroupRecord, nextInCast, type Group, type GroupPatch, type GroupStore } from '../groups'
 import { canEditGroup, canSeeGroup, canUseGroup, GROUP_PEOPLE_ONLY, groupPeople, isMember, onlyOwnerChangesGroup } from '../ownership'
 import { closeGroup, closeGroupPerson } from '../live-connections'
 import type { Team } from '../team'
-import { turnPrincipal } from '../turn-tokens'
+import { askCard, settingsCaller, type SettingsCaller } from '../settings-cards'
+import type { SettingsApprovals } from '../settings-approvals'
+import { settingsScope, withSettingsLock } from '../settings-lock'
 
 export const GROUPS_PEOPLE_ONLY = 'Only a person can use group chats.'
 const NOT_FOUND = 'group not found'
 const UNKNOWN_PERSON = 'That person isn’t on this Shikidan.'
 
-export type GroupsDeps = { groups: GroupStore; bots: ReturnType<typeof createBotStore>; flush: GroupFlushDeps; team: () => Team | null }
+export type GroupsDeps = { groups: GroupStore; bots: ReturnType<typeof createBotStore>; flush: GroupFlushDeps; team: () => Team | null; approvals?: SettingsApprovals }
 export type GroupView = Group & { botViews: BotView[]; peopleNames: Record<string, string>; chats: number; canEdit: boolean; addable: string[] }
 
 type Set = { status?: number | string }
@@ -33,7 +35,30 @@ function fieldsOf(body: unknown): Fields | string {
   return payload as Fields
 }
 
+const BOT_READS = new Set(['GET /api/groups', 'GET /api/groups/:id'])
+const BOT_CARDS = new Set(['POST /api/groups', 'PUT /api/groups/:id', 'DELETE /api/groups/:id'])
+
+export async function closeLeavers(before: Group, after: Group, flush: GroupFlushDeps): Promise<void> {
+  for (const person of groupPeople(before).filter(id => !groupPeople(after).includes(id))) await endGroupPerson(before.id, person, flush)
+}
+
+export async function endGroupPerson(groupId: string, person: string, flush: GroupFlushDeps): Promise<void> {
+  closeGroupPerson(groupId, person)
+  await endAskedBy(person, groupRootsOf(flush.manager.listJobs(), groupId), flush)
+}
+
+export async function endGroup(groupId: string, flush: GroupFlushDeps): Promise<void> {
+  closeGroup(groupId)
+  await endGroupChats(groupId, flush)
+}
+
+type Eligible = Extract<SettingsCaller, { eligible: true }>
+
 export function groupsRoutes(deps: GroupsDeps) {
+  const cardCaller = async (request: Request): Promise<Eligible | null> => {
+    const caller = await settingsCaller(request, deps.flush.manager.getJob)
+    return caller.kind === 'bot' && caller.eligible && deps.approvals !== undefined ? caller : null
+  }
   const teamOn = () => deps.team()?.mode().on === true
   const users = async (): Promise<PublicUser[]> => teamOn() ? await deps.team()!.plugin().list().catch(() => []) : []
 
@@ -93,9 +118,14 @@ export function groupsRoutes(deps: GroupsDeps) {
   }
 
   return new Elysia()
+    .use(settingsScope)
     .onBeforeHandle(gate)
-    .onBeforeHandle(async ({ request, set }) => {
-      if (await turnPrincipal(request, deps.flush.manager.getJob) !== null) return refused(set, 403, GROUPS_PEOPLE_ONLY)
+    .onBeforeHandle(async ({ request, set, route }) => {
+      const caller = await settingsCaller(request, deps.flush.manager.getJob)
+      if (caller.kind === 'person') return
+      const key = `${request.method} ${route}`
+      const allowed = caller.eligible && deps.approvals !== undefined && (BOT_READS.has(key) || BOT_CARDS.has(key))
+      if (!allowed) return refused(set, 403, GROUPS_PEOPLE_ONLY)
     })
     .get('/api/groups', async ({ query, request }) => {
       const principal = principalOf(request)
@@ -110,7 +140,7 @@ export function groupsRoutes(deps: GroupsDeps) {
       if (group === null || !canSeeGroup(principalOf(request), group)) return refused(set, 404, NOT_FOUND)
       return view(principalOf(request), group)
     })
-    .post('/api/groups', async ({ body, request, set }) => {
+    .post('/api/groups', ({ body, request, set }) => withSettingsLock(async () => {
       const fields = fieldsOf(body)
       if (typeof fields === 'string') return refused(set, 400, fields)
       const principal = principalOf(request)
@@ -122,14 +152,17 @@ export function groupsRoutes(deps: GroupsDeps) {
       if (error !== null) return refused(set, 400, error)
       try {
         const names = await Promise.all(bots.map(async id => (await deps.bots.get(id))?.name ?? id))
-        const group = await deps.groups.create({ ...(fields.name === undefined ? {} : { name: fields.name }), bots, people }, by, names)
+        const input = { ...(fields.name === undefined ? {} : { name: fields.name }), bots, people }
+        const card = await cardCaller(request)
+        if (card !== null) return askCard(set, deps.approvals!, card, { action: 'group-create', group: newGroupRecord(input, by, names) })
+        const group = await deps.groups.create(input, by, names)
         set.status = 201
         return view(principal, group)
       } catch (caught) {
         return failure(set, caught)
       }
-    })
-    .put('/api/groups/:id', async ({ params, body, request, set }) => {
+    }))
+    .put('/api/groups/:id', ({ params, body, request, set }) => withSettingsLock(async () => {
       const principal = principalOf(request)
       const group = await editable(params.id, principal, set)
       if ('error' in group) return group
@@ -143,24 +176,24 @@ export function groupsRoutes(deps: GroupsDeps) {
         const merged = mergeGroup(group, patch)
         const error = await check({ ...merged, people: people === undefined ? [] : group.owner === null ? people : merged.people.filter(id => id !== group.owner) }, group.bots.filter(id => id !== lead))
         if (error !== null) return refused(set, 400, error)
+        const card = await cardCaller(request)
+        if (card !== null) return askCard(set, deps.approvals!, card, { action: 'group-edit', id: group.id, patch, before: group })
         const updated = await deps.groups.update(group.id, patch)
-        for (const person of groupPeople(group).filter(id => !groupPeople(updated).includes(id))) {
-          closeGroupPerson(group.id, person)
-          await endAskedBy(person, groupRootsOf(deps.flush.manager.listJobs(), group.id), deps.flush)
-        }
+        await closeLeavers(group, updated, deps.flush)
         return view(principal, updated)
       } catch (caught) {
         return failure(set, caught)
       }
-    })
-    .delete('/api/groups/:id', async ({ params, request, set }) => {
+    }))
+    .delete('/api/groups/:id', ({ params, request, set }) => withSettingsLock(async () => {
       const group = await editable(params.id, principalOf(request), set)
       if ('error' in group) return group
+      const card = await cardCaller(request)
+      if (card !== null) return askCard(set, deps.approvals!, card, { action: 'group-remove', id: group.id })
       await deps.groups.remove(group.id)
-      closeGroup(group.id)
-      await endGroupChats(group.id, deps.flush)
+      await endGroup(group.id, deps.flush)
       return { ok: true }
-    })
+    }))
     .post('/api/groups/:id/chats', async ({ params, body, request, set }) => {
       const message = typeof (body as { message?: unknown } | null)?.message === 'string' ? (body as { message: string }).message.trim() : ''
       if (message === '') return refused(set, 400, 'message is required')

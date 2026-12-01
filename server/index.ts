@@ -38,6 +38,7 @@ import { studioRoutes } from './routes/studio'
 import { createRunEvents } from './run-events'
 import { botsRoutes } from './routes/bots'
 import { migrateFolderProjects, migrationLog } from './projects-migration'
+import { withSettingsLock } from './settings-lock'
 import { jobsRoutes } from './routes/jobs'
 import { chatRoutes } from './routes/chat'
 import { projectsRoutes } from './routes/projects'
@@ -91,7 +92,11 @@ import { authRoutes } from './routes/auth'
 import { SignInPage, type SignInBanner } from './views/sign-in'
 import { createTeam } from './team'
 import { usersRoutes } from './routes/users'
-import { groupsRoutes } from './routes/groups'
+import { endGroup, endGroupPerson, groupsRoutes } from './routes/groups'
+import { settingsApprovalsRoutes } from './routes/settings-approvals'
+import { createSettingsApprovals } from './settings-approvals'
+import { settingsAttention } from './settings-cards'
+import { createProjectStore } from './projects'
 import { createGroupStore } from './groups'
 import { createBotStore } from './bots'
 import type { GroupFlushDeps } from './group-flush'
@@ -228,7 +233,7 @@ export type AppsOverrides = { run?: RunAction; preCheck?: PreCheck; connected?: 
 export type AppOptions = { team?: { plugin?: AuthPluginDeps; clock?: () => number }; resolver?: EngineResolver; attention?: AttentionStore; fetch?: typeof fetch; apps?: AppsOverrides }
 
 export async function createApp(options: AppOptions = {}): Promise<Elysia> {
-  const migrated = await migrateFolderProjects().catch((error: unknown) => { throw new Error(`projects: migration failed: ${error instanceof Error ? error.message : String(error)}`) })
+  const migrated = await withSettingsLock(() => migrateFolderProjects()).catch((error: unknown) => { throw new Error(`projects: migration failed: ${error instanceof Error ? error.message : String(error)}`) })
   for (const line of migrationLog(migrated)) console.error(line)
   const skills = await installSkills()
   for (const problem of await refreshAllContributions()) console.error(`plugin contributions: ${problem}`)
@@ -448,6 +453,19 @@ export async function createApp(options: AppOptions = {}): Promise<Elysia> {
   const groupFlush: GroupFlushDeps = { ...groupParts, manager: jobManager, resolver, queue: chatQueue, readLog: id => readRedactedLog(jobManager.logPath(id)), wait: () => {}, needsYou: attentionOn.needsYou }
   asks = botAsks
   botAsks.rearm()
+  const settingsApprovals = await createSettingsApprovals({
+    base: configDir(),
+    deps: {
+      base: configDir(), bots: createBotStore(), projects: createProjectStore(), groups,
+      personName: async id => team.mode().on ? await team.userName(id) : null,
+      endAsksTo: async id => { await botAsks.endAsksTo(id) },
+      endGroup: id => endGroup(id, groupFlush),
+      endGroupPerson: (id, person) => endGroupPerson(id, person, groupFlush),
+    },
+    onOpen: approval => { void settingsAttention(approval).then(item => attention.raise(item)).catch(error => console.error('Attention raise failed', error)) },
+    onLeave: approval => { void attention.resolve(attentionKey.settings(approval.id)).catch(error => console.error('Attention resolve failed', error)) },
+  })
+  await settingsApprovals.recover()
   const externalSessionsCache = createExternalSessionsCache(() => ownedPids(jobManager.listJobs(), terminalRegistry.list()))
   const outcomeLedger = createOutcomeLedger({ resolve: createSessionResolver({ terminals: terminalRegistry, jobs: jobManager, runs: workflowRunner }) })
   void outcomeLedger.prune(OUTCOME_RETENTION_MS).catch(error => console.error('Outcome prune failed', error))
@@ -495,11 +513,12 @@ export async function createApp(options: AppOptions = {}): Promise<Elysia> {
     .use(quotaRoutes({ externalSessions: () => externalSessionsCache.get() }))
     .use(metaRoutes(jobManager))
     .use(jobsRoutes(jobManager, resolver, { queue: chatQueue, terminals: terminalRegistry, attention, knownDirectories, asks: botAsks, groups, onQueued: chatId => { void chatFlusher.kick(chatId).catch(error => console.error('Chat queue failed', error)) }, onRoundEnded: chatId => chatFlusher.endRound(chatId) }))
-    .use(groupsRoutes({ groups, bots: groupParts.bots, flush: groupFlush, team: () => team }))
-    .use(botsRoutes(jobManager, resolver, knownDirectories, botAsks, endDevTerminals))
+    .use(groupsRoutes({ groups, bots: groupParts.bots, flush: groupFlush, team: () => team, approvals: settingsApprovals }))
+    .use(botsRoutes(jobManager, resolver, knownDirectories, botAsks, endDevTerminals, settingsApprovals))
+    .use(settingsApprovalsRoutes({ approvals: settingsApprovals, getJob: jobManager.getJob }))
     .use(botAsksRoutes(jobManager, botAsks, groups))
     .use(chatRoutes({ knownDirectories, manager: jobManager, groups }))
-    .use(projectsRoutes({ knownDirectories, getJob: jobManager.getJob }))
+    .use(projectsRoutes({ knownDirectories, getJob: jobManager.getJob, approvals: settingsApprovals }))
     .use(historyRoutes({ manager: jobManager, registry: terminalRegistry, attention, groups, approvals }))
     .use(pagesRoutes({ manager: jobManager, index: pages, groups }))
     .use(terminalsRoutes(terminalRegistry))

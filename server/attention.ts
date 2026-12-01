@@ -35,6 +35,7 @@ export type AttentionStore = RunEvents & {
 export const attentionKey = {
   permission: (jobId: string, requestId: string) => `perm:${jobId}:${requestId}`,
   approval: (jobId: string, approvalId: string) => `approval:${jobId}:${approvalId}`,
+  settings: (approvalId: string) => `settings:${approvalId}`,
   needs: (chatId: string) => `needs:${chatId}`,
   loop: (jobId: string) => `loop:${jobId}`,
   queue: (itemId: string) => `queue:${itemId}`,
@@ -113,7 +114,7 @@ export function createAttentionStore(path = attentionPath(), clock: () => number
       return removed
     },
     prune: async isRunning => {
-      const kept = items.filter(item => item.kind === 'needs' || item.kind === 'queue' || (item.jobId !== null && isRunning(item.jobId)))
+      const kept = items.filter(item => item.kind === 'needs' || item.kind === 'queue' || item.key.startsWith('settings:') || (item.jobId !== null && isRunning(item.jobId)))
       if (kept.length !== items.length) await save(kept)
     },
   }

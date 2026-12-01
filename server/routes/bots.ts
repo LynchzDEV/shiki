@@ -15,6 +15,9 @@ import { MAX_TERMINAL_PINS, TERMINAL_PIN_KEY, TOO_MANY_TERMINALS } from '../term
 import { botChatStart } from './jobs'
 import { engineAccount } from '../claude-accounts'
 import { BOT_ACCESS_LOCKED, BOTS_ASK_ONLY, BOTS_REMOVE_LOCKED, turnPrincipal } from '../turn-tokens'
+import { askCard, cardFieldsChanged, hasPowers, settingsCaller } from '../settings-cards'
+import type { SettingsApprovals } from '../settings-approvals'
+import { settingsScope, withSettingsLock } from '../settings-lock'
 
 const OWNER = 'owner'
 const NOT_FOUND = 'bot not found'
@@ -61,12 +64,6 @@ function botsWithChats(manager: JobManager): Set<string> {
   return new Set(roots.map(root => root.bot ?? SHIKIDAN_BOT.id))
 }
 
-const sorted = (items: readonly string[]): string[] => [...items].sort()
-const accessOf = (bot: Bot): string => JSON.stringify(bot.kind === 'personal'
-  ? [bot.kind, bot.presetId, sorted(bot.toolsOff ?? []), sorted(bot.appsOff ?? []), sorted(bot.canAsk), bot.limits]
-  : [bot.kind, takesBotQuestions(bot), sorted(bot.canAsk), sorted(bot.roles), engineTools(bot).tools, sorted(bot.apps), sorted(bot.projects), bot.engine, bot.limits])
-const NO_ACCESS = { tools: { read: false, edit: false, web: false }, toolsOff: undefined, apps: [], appsOff: undefined, roles: [], canAsk: [], botsCanAsk: false, projects: [], limits: DEFAULT_LIMITS }
-const PERSONAL_DEFAULTS = { tools: { read: true, edit: true, web: true }, toolsOff: undefined, apps: undefined, appsOff: undefined, roles: [], canAsk: [], projects: [], limits: DEFAULT_LIMITS }
 
 function newBotId(): string {
   return `bot-${crypto.randomUUID().slice(0, 8)}`
@@ -80,7 +77,7 @@ export async function personalBotRefusal(principal: Principal, draft: unknown, s
   return null
 }
 
-export function botsRoutes(manager: JobManager, resolver: EngineResolver, knownDirectories: () => string[] = () => [], asks?: Pick<BotAsks, 'endAsksTo'>, endDevTerminals: () => Promise<void> = async () => {}): Elysia {
+export function botsRoutes(manager: JobManager, resolver: EngineResolver, knownDirectories: () => string[] = () => [], asks?: Pick<BotAsks, 'endAsksTo'>, endDevTerminals: () => Promise<void> = async () => {}, approvals?: SettingsApprovals): Elysia {
   const endAsksTo = (id: string) => asks?.endAsksTo(id).catch((error: unknown) => console.error(`ending asks to ${id} failed: ${error instanceof Error ? error.message : String(error)}`))
   const store = () => createBotStore()
   const shownRoster = async ({ pinned, terminals }: Roster, principal: Principal): Promise<Roster> => {
@@ -103,7 +100,12 @@ export function botsRoutes(manager: JobManager, resolver: EngineResolver, knownD
     const bot = await store().get(id)
     return bot !== null && seesBot(principalOf(request), bot) ? bot : null
   }
+  const editedFrom = async (stored: Bot, role: Role): Promise<Bot> => {
+    const baseline = await validateBotInput({ ...stored, ...(stored.kind === 'personal' ? { tools: toolSwitches(stored), apps: undefined } : {}) }, { id: stored.id, kind: stored.kind, ownerId: stored.ownerId, role }, store())
+    return isFailure(baseline) ? stored : baseline
+  }
   return new Elysia()
+    .use(settingsScope)
     .onBeforeHandle(gate)
     .get('/api/bots', async ({ request }) => {
       const principal = principalOf(request)
@@ -123,22 +125,30 @@ export function botsRoutes(manager: JobManager, resolver: EngineResolver, knownD
       if (bot === null) { set.status = 404; return { error: NOT_FOUND } }
       return { bot: (await entries([bot], principalOf(request)))[0] }
     })
-    .post('/api/bots', async ({ body, set, request }) => {
+    .post('/api/bots', ({ body, set, request }) => withSettingsLock(async () => {
       const fields = (typeof body === 'object' && body !== null ? body : {}) as Record<string, unknown>
-      const byBot = (await turnPrincipal(request, manager.getJob)) !== null
-      if (byBot && (fields.kind === 'general' || (fields.kind !== 'personal' && typeof fields.engine === 'string' && engineAccount(fields.engine) !== null))) { set.status = 403; return { error: BOT_ACCESS_LOCKED } }
+      const caller = await settingsCaller(request, manager.getJob)
+      if (caller.kind === 'bot' && fields.kind !== 'personal' && typeof fields.engine === 'string' && engineAccount(fields.engine) !== null) { set.status = 403; return { error: BOT_ACCESS_LOCKED } }
       const principal = principalOf(request)
       const { role } = principal
-      const input = isMember(principal) ? { ...fields, kind: 'personal' } : byBot ? { ...fields, ...(fields.kind === 'personal' ? PERSONAL_DEFAULTS : NO_ACCESS) } : body
+      const input = isMember(principal) ? { ...fields, kind: 'personal' } : body
       const bot = await validateBotInput(input, { id: newBotId(), ownerId: principal.userId ?? OWNER, role }, store())
       if (isFailure(bot)) { set.status = bot.status; return failureBody(bot) }
       const taken = await duplicateName(bot, store(), role)
       if (taken) { set.status = taken.status; return { error: taken.error, field: taken.field } }
+      if (caller.kind === 'bot') {
+        const resolved = await resolveDraftBot(store(), bot)
+        if ('unavailable' in resolved) { set.status = 409; return { error: resolved.unavailable } }
+        if (hasPowers(resolved)) {
+          if (!caller.eligible || approvals === undefined) { set.status = 403; return { error: BOT_ACCESS_LOCKED } }
+          return askCard(set, approvals, caller, { action: 'bot-create', bot })
+        }
+      }
       const saved = await store().save({ ...bot, updatedAt: new Date().toISOString() })
       if (saved.kind === 'personal') await recordRecentBot(recentsKeyOf(request), saved.id).catch((error: unknown) => console.error(`recent bots not saved: ${error instanceof Error ? error.message : String(error)}`))
       return { bot: (await entries([saved], principal))[0] }
-    })
-    .put('/api/bots/:id', async ({ params, body, set, request }) => {
+    }))
+    .put('/api/bots/:id', ({ params, body, set, request }) => withSettingsLock(async () => {
       const stored = await visibleBot(request, params.id)
       if (stored === null) { set.status = 404; return { error: NOT_FOUND } }
       if (isMember(principalOf(request)) && !ownsBot(principalOf(request), stored)) { set.status = 403; return { error: ADMINS_ONLY } }
@@ -148,19 +158,23 @@ export function botsRoutes(manager: JobManager, resolver: EngineResolver, knownD
       const { role } = principalOf(request)
       const bot = await validateBotInput(merged, { id: stored.id, kind, ownerId: stored.ownerId, role }, store())
       if (isFailure(bot)) { set.status = bot.status; return failureBody(bot) }
-      if (accessOf(bot) !== accessOf(stored) && (await turnPrincipal(request, manager.getJob)) !== null) { set.status = 403; return { error: BOT_ACCESS_LOCKED } }
+      const caller = await settingsCaller(request, manager.getJob)
+      const needsCard = caller.kind === 'bot' && cardFieldsChanged(await editedFrom(stored, role), bot).length > 0
+      if (needsCard && (!caller.eligible || approvals === undefined)) { set.status = 403; return { error: BOT_ACCESS_LOCKED } }
       const preset = bot.kind === 'personal' && bot.presetId ? await store().get(bot.presetId) : null
       const notInPreset = preset ? toolNotInPreset(body, engineTools(preset)) : null
       if (notInPreset) { set.status = notInPreset.status; return failureBody(notInPreset) }
       const renamed = bot.name.toLowerCase() !== stored.name.trim().toLowerCase()
       const taken = renamed ? await duplicateName(bot, store(), role) : null
       if (taken) { set.status = taken.status; return { error: taken.error, field: taken.field } }
+      if (needsCard && caller.kind === 'bot' && caller.eligible && approvals !== undefined) return askCard(set, approvals, caller, { action: 'bot-edit', bot })
       const saved = await store().save({ ...bot, updatedAt: new Date().toISOString() })
       await endAsksTo(saved.id)
       return { bot: (await entries([saved], principalOf(request)))[0] }
-    })
-    .delete('/api/bots/:id', async ({ params, request, set }) => {
-      if ((await turnPrincipal(request, manager.getJob)) !== null) { set.status = 403; return { error: BOTS_REMOVE_LOCKED } }
+    }))
+    .delete('/api/bots/:id', ({ params, request, set }) => withSettingsLock(async () => {
+      const caller = await settingsCaller(request, manager.getJob)
+      if (caller.kind === 'bot' && (!caller.eligible || approvals === undefined)) { set.status = 403; return { error: BOTS_REMOVE_LOCKED } }
       if (params.id === SHIKIDAN_BOT.id) { set.status = 400; return { error: 'Shiki is built in.' } }
       if (!(await store().stored(params.id))) { set.status = 404; return { error: NOT_FOUND } }
       if (isMember(principalOf(request))) {
@@ -168,10 +182,11 @@ export function botsRoutes(manager: JobManager, resolver: EngineResolver, knownD
         if (target === null) { set.status = 404; return { error: NOT_FOUND } }
         if (!ownsBot(principalOf(request), target)) { set.status = 403; return { error: ADMINS_ONLY } }
       }
+      if (caller.kind === 'bot' && caller.eligible && approvals !== undefined) return askCard(set, approvals, caller, { action: 'bot-remove', id: params.id })
       await store().remove(params.id)
       await endAsksTo(params.id)
       return { ok: true }
-    })
+    }))
     .get('/api/roster', async ({ request }) => shownRoster(await readRoster(undefined, recentsKeyOf(request)), principalOf(request)))
     .put('/api/roster', async ({ body, set, request }) => {
       const parsed = rosterBody.safeParse(body)
@@ -190,7 +205,7 @@ export function botsRoutes(manager: JobManager, resolver: EngineResolver, knownD
       const principal = principalOf(request)
       return { policy: isMember(principal) && principal.role !== 'admin' ? { [principal.role]: policy[principal.role] } : policy }
     })
-    .put('/api/policy', async ({ body, set, request }) => {
+    .put('/api/policy', ({ body, set, request }) => withSettingsLock(async () => {
       if ((await turnPrincipal(request, manager.getJob)) !== null) { set.status = 403; return { error: BOT_ACCESS_LOCKED } }
       const payload = (typeof body === 'object' && body !== null ? body : {}) as Record<string, unknown>
       try {
@@ -214,7 +229,7 @@ export function botsRoutes(manager: JobManager, resolver: EngineResolver, knownD
         set.status = 400
         return { error: error instanceof ZodError ? error.issues[0]?.message ?? POLICY_SHAPE : error.message }
       }
-    })
+    }))
     .post('/api/bots/test', async ({ body, set, request }) => {
       if ((await turnPrincipal(request, manager.getJob)) !== null) { set.status = 403; return { error: BOTS_ASK_ONLY } }
       const payload = (typeof body === 'object' && body !== null ? body : {}) as Record<string, unknown>

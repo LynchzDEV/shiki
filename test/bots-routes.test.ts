@@ -1110,18 +1110,25 @@ describe('bot turn tokens', () => {
       expect((await sendAs(app, 'PUT', '/api/bots/mo-mine', turn, { tools: { read: false, edit: false, web: false } })).status).toBe(403)
     })
 
-    test('a bot made with a turn token starts with no sharing, no tools, no projects, no asking and the usual limits', async () => {
-      const response = await sendAs(buildApp(manager), 'POST', '/api/bots', turn, botFields({ name: 'Wide', kind: 'preset', tools: { read: true, edit: false, web: true }, projects: [repo], roles: ['admin', 'biz'], canAsk: ['moni'], botsCanAsk: true, ...longerLimits }))
-      expect(response.status).toBe(200)
-      const { bot } = await response.json() as { bot: { id: string } }
-      expect(await createBotStore().get(bot.id)).toMatchObject({ name: 'Wide', tools: { read: false, edit: false, web: false }, projects: [], roles: [], canAsk: [], botsCanAsk: false, limits: DEFAULT_LIMITS })
+    test('a bot outside an Approve chat that makes a bot with powers is refused, and nothing is saved', async () => {
+      const response = await sendAs(buildApp(manager), 'POST', '/api/bots', turn, botFields({ name: 'Wide', kind: 'preset', tools: { read: true, edit: false, web: true }, projects: [REPO], roles: ['admin', 'biz'], canAsk: ['moni'], botsCanAsk: true, ...longerLimits }))
+      expect(response.status).toBe(403)
+      expect(await response.json()).toEqual({ error: BOT_ACCESS_LOCKED })
+      expect((await createBotStore().list()).some(bot => bot.name === 'Wide')).toBeFalse()
     })
 
-    test('a personal bot made with a turn token keeps the usual limits', async () => {
-      const response = await sendAs(buildApp(manager), 'POST', '/api/bots', turn, botFields({ name: 'My narrow', kind: 'personal', presetId: 'narrow', projects: [repo], roles: [], ...longerLimits }))
+    test('a bot can make a bot with no powers at all straight away', async () => {
+      const response = await sendAs(buildApp(manager), 'POST', '/api/bots', turn, botFields({ name: 'Plain', kind: 'preset', tools: { read: false, edit: false, web: false }, projects: [], roles: [], canAsk: [], botsCanAsk: false }))
       expect(response.status).toBe(200)
       const { bot } = await response.json() as { bot: { id: string } }
-      expect(await createBotStore().get(bot.id)).toMatchObject({ projects: [], limits: DEFAULT_LIMITS })
+      expect(await createBotStore().get(bot.id)).toMatchObject({ name: 'Plain', tools: { read: false, edit: false, web: false }, projects: [], roles: [], canAsk: [], botsCanAsk: false, limits: DEFAULT_LIMITS })
+    })
+
+    test('a personal bot from a Talk only preset is made straight away, but longer limits are refused', async () => {
+      const plain = await sendAs(buildApp(manager), 'POST', '/api/bots', turn, botFields({ name: 'My narrow', kind: 'personal', presetId: 'narrow', projects: [], roles: [] }))
+      expect(plain.status).toBe(200)
+      const longer = await sendAs(buildApp(manager), 'POST', '/api/bots', turn, botFields({ name: 'My long narrow', kind: 'personal', presetId: 'narrow', projects: [], roles: [], ...longerLimits }))
+      expect(longer.status).toBe(403)
     })
 
     test("a turn token can't make a general bot, which other bots may ask", async () => {

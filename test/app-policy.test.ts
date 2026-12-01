@@ -270,7 +270,7 @@ describe('bots cannot switch on their own apps', () => {
     }
   })
 
-  test('a bot that makes a preset gives it no apps', async () => {
+  test('a bot outside an Approve chat that makes a preset with apps is refused', async () => {
     const manager = createJobManager()
     await createBotStore().save(stored({ id: 'moni', name: 'Moni', kind: 'general' }))
     const created = await manager.createJob({ purpose: 'chat', bot: 'moni', engine: 'claude', cwd, prompt: 'hi', label: 'Chat' }, sleeper)
@@ -281,8 +281,8 @@ describe('bots cannot switch on their own apps', () => {
         method: 'POST', headers: { authorization: `Bearer ${turnToken(created.job.id, await readApiToken())}`, 'content-type': 'application/json' },
         body: JSON.stringify(fields({ name: 'Made by a bot', apps: ['slack', 'github'] })),
       }))
-      expect(response.status).toBe(200)
-      expect(((await response.json()) as { bot: Bot }).bot.apps).toEqual([])
+      expect(response.status).toBe(403)
+      expect(((await response.json()) as { error: string }).error).toBe(BOT_ACCESS_LOCKED)
     } finally {
       await manager.killJob(created.job.id)
     }
