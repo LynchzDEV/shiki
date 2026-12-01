@@ -1,9 +1,9 @@
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test'
-import { mkdtemp, readFile, rm, stat } from 'node:fs/promises'
+import { mkdir, mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
-import { createChatQueue } from '../server/chat-queue'
+import { createChatQueue, latestMode } from '../server/chat-queue'
 
 let dir: string
 let path: string
@@ -22,6 +22,20 @@ describe('createChatQueue', () => {
     const queue = createChatQueue(path)
     expect(queue.list('c1')).toEqual([])
     expect(queue.chats()).toEqual([])
+  })
+
+  test('a queued mode survives a new instance, the newest one wins, and an unknown mode on disk drops the item', async () => {
+    const queue = createChatQueue(path)
+    await queue.add('c1', 'first', undefined, 'plan')
+    await queue.add('c1', 'second')
+    expect(latestMode(createChatQueue(path).list('c1'))).toBe('plan')
+    await queue.add('c1', 'third', undefined, 'ask')
+    expect(latestMode(queue.list('c1'))).toBe('ask')
+    expect(latestMode([])).toBeUndefined()
+    await mkdir(join(dir, 'other'))
+    const tampered = join(dir, 'other', 'chat-queue.json')
+    await writeFile(tampered, JSON.stringify({ items: [{ id: 'x', chatId: 'c1', text: 'hi', queuedAt: 1, mode: 'yolo' }] }))
+    expect(createChatQueue(tampered).list('c1')).toEqual([])
   })
 
   test('added messages are listed per chat in order and survive a new instance on the same file', async () => {

@@ -1,5 +1,6 @@
 import { afterEach, expect, spyOn, test } from 'bun:test'
 import { createBotStore, type Bot } from '../server/bots'
+import type { EngineSpawn } from '../server/jobs-engine-iface'
 import * as secrets from '../server/secrets'
 import { turnToken } from '../server/turn-tokens'
 import { closeTeamApps, teamApp, type TeamApp } from './support/team-app'
@@ -18,10 +19,10 @@ async function start(team: TeamApp, extra: Record<string, unknown> = {}, cookie?
   return (await response.json() as { id: string }).id
 }
 
-async function saveBot(id: string, tools: Bot['tools']): Promise<void> {
+async function saveBot(id: string, tools: Bot['tools'], roles: Bot['roles'] = ['admin']): Promise<void> {
   await createBotStore().save({
     id, name: id, description: '', kind: 'general', ownerId: 'u-1', presetId: null, look: { kind: 'kumo', palette: 'sky' }, engine: 'claude', model: null,
-    allowedModels: [], instructions: '', starters: [], tools, projects: [], roles: ['admin'], canAsk: [],
+    allowedModels: [], instructions: '', starters: [], tools, projects: [], roles, canAsk: [],
     limits: { maxRunMinutes: 5, answersPerDay: 0, generalAsks: 3 },
   })
 }
@@ -157,6 +158,39 @@ test('an explicit mode on an unguarded custom bot is dropped by default and is s
   expect(team.resolved.at(-1)?.launch?.permissionMode).toBe('settings')
 })
 
+const FULL = { read: true, edit: true, web: true }
+const SESSION_LINE = JSON.stringify({ type: 'system', subtype: 'init', session_id: 'held-session' })
+
+function heldFirstTurn(): (spawn: EngineSpawn) => EngineSpawn {
+  let held = true
+  return spawn => {
+    if (!held) return spawn
+    held = false
+    return { ...spawn, cmd: '/bin/sh', args: ['-c', `echo '${SESSION_LINE}'; exec sleep 30`] }
+  }
+}
+
+async function until<T>(read: () => Promise<T | undefined> | T | undefined): Promise<T> {
+  for (let i = 0; i < 400; i++) {
+    const value = await read()
+    if (value !== undefined) return value
+    await Bun.sleep(25)
+  }
+  throw new Error('timed out')
+}
+
+async function queuedReplyLaunch(setting: string, extra: Record<string, unknown>): Promise<unknown> {
+  const team = await teamApp({ spawnAs: heldFirstTurn() })
+  expect((await save(team, setting)).status).toBe(200)
+  const id = await start(team)
+  await until(async () => (await (await team.call('GET', `/api/jobs?chat=${id}`, { bearer: team.bearer })).json() as { jobs: Array<{ sessionId: string | null }> }).jobs[0]?.sessionId ?? undefined)
+  expect((await team.call('POST', `/api/jobs/${id}/reply`, { bearer: team.bearer, body: { message: 'queued', ...extra } })).status).toBe(202)
+  expect((await team.call('POST', `/api/jobs/${id}/kill`, { bearer: team.bearer })).status).toBe(200)
+  await until(() => team.resolved.length >= 2 ? true : undefined)
+  expect(await savedModes(team, id)).not.toContain('bypass')
+  return team.resolved.at(-1)?.launch?.permissionMode
+}
+
 test('a setting flip between reads never launches a new chat sent with plan in bypass', async () => {
   const readConfig = secrets.readConfig
   let reads = 0
@@ -176,3 +210,45 @@ test('a setting flip between reads never launches a new chat sent with plan in b
   }
 })
 
+test('never ask launches a queued reply with the mode it was sent with', async () => {
+  expect(await queuedReplyLaunch('never-ask', { permissionMode: 'plan' })).toBe('plan')
+})
+
+test('never ask launches a queued reply sent without a mode in bypass', async () => {
+  expect(await queuedReplyLaunch('never-ask', {})).toBe('bypass')
+})
+
+test('unset command prompts launch a queued reply as before never-ask', async () => {
+  expect(await queuedReplyLaunch('settings', { permissionMode: 'plan' })).toBe('settings')
+})
+
+async function queuedGroupReplyLaunches(cookie: string, team: TeamApp, extra: Record<string, unknown>): Promise<unknown[]> {
+  const group = (await (await team.call('POST', '/api/groups', { cookie, body: { bots: ['one', 'two'], name: 'Pair' } })).json() as { id: string }).id
+  const started = await team.call('POST', `/api/groups/${group}/chats`, { cookie, body: { message: 'hello' } })
+  expect(started.status).toBe(201)
+  const chat = (await started.json() as { chat: string }).chat
+  await until(async () => (await (await team.call('GET', `/api/jobs?chat=${chat}`, { cookie })).json() as { jobs: Array<{ status: string }> }).jobs.every(job => job.status !== 'running') ? true : undefined)
+  const before = team.resolved.length
+  expect((await team.call('POST', `/api/jobs/${chat}/reply`, { cookie, body: { message: 'again', ...extra } })).status).toBe(202)
+  await until(() => team.resolved.length > before ? true : undefined)
+  expect(await savedModes(team, chat)).not.toContain('bypass')
+  return team.resolved.slice(before).map(entry => entry.launch?.permissionMode)
+}
+
+test('never ask launches a queued admin group reply with the mode it was sent with', async () => {
+  const team = await teamApp()
+  await saveBot('one', FULL)
+  await saveBot('two', FULL)
+  expect((await save(team, 'never-ask')).status).toBe(200)
+  const aiko = await team.signIn('aiko@kumo.co', 'long-password-1')
+  expect(await queuedGroupReplyLaunches(aiko, team, { permissionMode: 'plan' })).toEqual(['plan'])
+})
+
+test('never ask keeps a queued member group reply out of bypass', async () => {
+  const team = await teamApp()
+  await saveBot('one', FULL, ['biz'])
+  await saveBot('two', FULL, ['biz'])
+  expect((await save(team, 'never-ask')).status).toBe(200)
+  const mai = await team.signIn('mai@kumo.co', 'long-password-2')
+  expect(await queuedGroupReplyLaunches(mai, team, { permissionMode: 'bypass' })).toEqual(['ask'])
+})

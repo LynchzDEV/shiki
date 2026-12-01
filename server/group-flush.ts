@@ -133,7 +133,7 @@ async function createSpeaker(turn: Turn, deps: GroupFlushDeps): Promise<CreateJo
     items: await groupItems(chain, turn.speaker, turn.ask, deps.readLog, deps.name, nameOf),
     ask: { from: await deps.name(turn.ask.by), text: turn.ask.text },
   })
-  const fields = { engine: bot.engine, cwd: start.path, prompt, purpose: 'chat' as const, source: 'user' as const, speaker: turn.speaker, skipped: turn.skipped, ...(turn.said === undefined ? {} : { said: turn.said }) }
+  const fields = { engine: bot.engine, cwd: start.path, prompt, purpose: 'chat' as const, source: 'user' as const, speaker: turn.speaker, skipped: turn.skipped, ...(turn.said === undefined ? {} : { said: turn.said }), ...(turn.ask.mode === undefined ? {} : { askedMode: turn.ask.mode }) }
   if (turn.root === null) {
     const label = (turn.ask.text.split('\n')[0] ?? '').trim().slice(0, LABEL_MAX)
     return deps.manager.createJob({ ...fields, label, group: turn.group.id, bot: turn.speaker, groupAsk: turn.ask, queueBots: [], ...(turn.ask.by === null ? {} : { owner: turn.ask.by }), ...(start.project === undefined ? {} : { project: start.project }) }, deps.resolver)
@@ -216,7 +216,7 @@ export async function flushGroup(root: JobRecord, deps: GroupFlushDeps): Promise
     return flushGroup(root, deps)
   }
   const by = item.by ?? null
-  const ask = { by, text: item.text, at: Date.now() }
+  const ask = { by, text: item.text, at: Date.now(), ...(item.mode === undefined ? {} : { mode: item.mode }) }
   await deps.manager.updateJob(root.id, { groupAsk: ask, queueBots: [] })
   const created = await startSpeaker({ root: current, group, cast, speaker: first, ask, said: { by, text: item.text }, skipped }, deps)
   if (created.ok) {

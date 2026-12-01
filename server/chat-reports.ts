@@ -1,6 +1,6 @@
 import { lastText, oneLine, reportedJobOutcome } from './activity'
 import { SHIKIDAN_BOT_ID } from './bots'
-import type { ChatQueue, ChatQueueItem } from './chat-queue'
+import { latestMode, type ChatQueue, type ChatQueueItem } from './chat-queue'
 import { createBotStore } from './bots'
 import { flushGroup, type GroupFlushDeps } from './group-flush'
 import { createGroupStore } from './groups'
@@ -274,6 +274,7 @@ export function createChatFlusher(manager: JobManager, resolver: EngineResolver,
     if (sessionId === null || last === undefined) return noSession(root, reports)
     const users = await opts.queue.take(chatId)
     if (users.length === 0 && agentRoundsSinceUser(chain) >= AGENT_ROUNDS_MAX) return holdForUser(root, agents)
+    const sentMode = latestMode(users)
     const created = await manager.createJob({
       engine: root.engine,
       cwd: root.cwd,
@@ -290,6 +291,7 @@ export function createChatFlusher(manager: JobManager, resolver: EngineResolver,
       memory,
       ...(last.model === null || last.model === undefined ? {} : { model: last.model }),
       ...(last.permissionMode === null || last.permissionMode === undefined ? {} : { permissionMode: last.permissionMode }),
+      ...(sentMode === undefined ? {} : { askedMode: sentMode }),
     }, resolver)
     if (!created.ok) {
       await opts.queue.restore(chatId, users)

@@ -20,7 +20,7 @@ import { configDir, readConfig } from '../secrets'
 import { activityRedactor, createSecretsRedactor, logSecrets, readRedactedLog, redactAll, redactedTailReader } from '../log-redaction'
 import { projectMemory } from '../chat-reports'
 import type { ChatQueue } from '../chat-queue'
-import { chatQueuePath, createChatQueue } from '../chat-queue'
+import { chatQueuePath, createChatQueue, latestMode } from '../chat-queue'
 import { attentionKey, type AttentionStore } from '../attention'
 import { returnedOriginals } from '../drops'
 import { shellQuote, shownDropName } from '../drop-name'
@@ -651,6 +651,11 @@ async function memberChatPayload(payload: Record<string, unknown>): Promise<void
   if (!unavailable && botId === SHIKIDAN_BOT_ID) payload.engine = bot.engine
 }
 
+function queuedMode(body: unknown, principal: Principal): ChatPermissionMode | undefined {
+  const mode = (body as { permissionMode?: unknown } | null)?.permissionMode
+  return !isMember(principal) && isChatPermissionMode(mode) ? mode : undefined
+}
+
 function notOwnChat(principal: TurnPrincipal | 'invalid' | null, job: JobRecord | undefined, id: string): boolean {
   if (principal === null) return false
   return principal === 'invalid' || principal.chatId !== (job === undefined ? id : threadRootOf(job))
@@ -988,7 +993,7 @@ export function jobsRoutes(manager: JobManager, resolver: EngineResolver, option
           return { error: refusal ?? (group === null ? GROUP_REMOVED : NO_BOT_AWAKE) }
         }
         const viewer = principalOf(request)
-        const item = await queue.add(rootId, message, viewer.via === 'open' ? null : viewer.userId)
+        const item = await queue.add(rootId, message, viewer.via === 'open' ? null : viewer.userId, queuedMode(body, viewer))
         options.onQueued?.(rootId)
         set.status = 202
         return { queued: true, item }
@@ -1008,7 +1013,7 @@ export function jobsRoutes(manager: JobManager, resolver: EngineResolver, option
           set.status = 400
           return { error: 'message is required' }
         }
-        const item = await queue.add(rootId, queuedText)
+        const item = await queue.add(rootId, queuedText, undefined, queuedMode(body, principalOf(request)))
         set.status = 202
         return { queued: true, item }
       }
@@ -1083,6 +1088,7 @@ export function jobsRoutes(manager: JobManager, resolver: EngineResolver, option
         return { error: NOT_SHARED_ROLE }
       }
       const earlier = isChat ? await queue.take(rootId) : []
+      const sentMode = askedMode ?? latestMode(earlier)
       const prompt = [...earlier.map((item) => item.text), replyText].filter(Boolean).join('\n\n')
       const created = manager.createJob(
         {
@@ -1109,6 +1115,7 @@ export function jobsRoutes(manager: JobManager, resolver: EngineResolver, option
           ...(parent.terminalId === null ? {} : { terminalId: parent.terminalId }),
           ...(model === null || model === undefined || model === '' ? {} : { model }),
           ...(permissionMode === undefined || permissionMode === null ? {} : { permissionMode }),
+          ...(sentMode === undefined ? {} : { askedMode: sentMode }),
           ...(replyImages.length > 0 ? { images: replyImages } : {}),
           ...(parent.chatId ? { chatId: parent.chatId } : {}),
           ...(parent.chatTurn ? { chatTurn: parent.chatTurn } : {}),

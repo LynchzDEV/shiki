@@ -2,22 +2,25 @@ import { readFileSync } from 'node:fs'
 import { mkdir } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
 
+import { isChatPermissionMode, type ChatPermissionMode } from './chat-bridge-core'
 import { configDir } from './secrets'
 import { atomicJson } from './workflows'
 
 export const CHAT_QUEUE_FILE = 'chat-queue.json'
 
-export type ChatQueueItem = { id: string; chatId: string; text: string; queuedAt: number; by?: string | null }
+export type ChatQueueItem = { id: string; chatId: string; text: string; queuedAt: number; by?: string | null; mode?: ChatPermissionMode }
 
 export type ChatQueue = {
   list(chatId: string): ChatQueueItem[]
-  add(chatId: string, text: string, by?: string | null): Promise<ChatQueueItem>
+  add(chatId: string, text: string, by?: string | null, mode?: ChatPermissionMode): Promise<ChatQueueItem>
   remove(chatId: string, id: string): Promise<boolean>
   take(chatId: string): Promise<ChatQueueItem[]>
   takeOne(chatId: string): Promise<ChatQueueItem | null>
   restore(chatId: string, items: readonly ChatQueueItem[]): Promise<void>
   chats(): string[]
 }
+
+export const latestMode = (items: readonly ChatQueueItem[]): ChatPermissionMode | undefined => items.findLast(item => item.mode !== undefined)?.mode
 
 export function chatQueuePath(): string {
   return join(configDir(), CHAT_QUEUE_FILE)
@@ -26,7 +29,7 @@ export function chatQueuePath(): string {
 function isItem(value: unknown): value is ChatQueueItem {
   if (typeof value !== 'object' || value === null) return false
   const item = value as Record<string, unknown>
-  return typeof item.id === 'string' && typeof item.chatId === 'string' && typeof item.text === 'string' && typeof item.queuedAt === 'number' && (item.by === undefined || item.by === null || typeof item.by === 'string')
+  return typeof item.id === 'string' && typeof item.chatId === 'string' && typeof item.text === 'string' && typeof item.queuedAt === 'number' && (item.by === undefined || item.by === null || typeof item.by === 'string') && (item.mode === undefined || isChatPermissionMode(item.mode))
 }
 
 function load(path: string): ChatQueueItem[] {
@@ -56,8 +59,8 @@ export function createChatQueue(path: string): ChatQueue {
 
   return {
     list: ofChat,
-    async add(chatId, text, by) {
-      const item = { id: crypto.randomUUID(), chatId, text, queuedAt: Date.now(), ...(by === undefined ? {} : { by }) }
+    async add(chatId, text, by, mode) {
+      const item = { id: crypto.randomUUID(), chatId, text, queuedAt: Date.now(), ...(by === undefined ? {} : { by }), ...(mode === undefined ? {} : { mode }) }
       items = [...items, item]
       await save()
       return item
