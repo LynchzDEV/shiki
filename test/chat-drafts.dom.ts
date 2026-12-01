@@ -1,6 +1,7 @@
 import { beforeAll, expect, test } from 'bun:test'
 import { JSDOM, VirtualConsole } from 'jsdom'
 
+import type { ThreadMessage } from '../client/chat-view'
 import { ShellPage } from '../server/views/shell'
 
 const page = ShellPage({ workspaceDir: '/work' })
@@ -13,16 +14,18 @@ type Deferred = { promise: Promise<Response>; resolve: (response: Response) => v
 const deferred = (): Deferred => { let resolve: (response: Response) => void = () => {}; const promise = new Promise<Response>(done => { resolve = done }); return { promise, resolve } }
 
 const feed = { bots: [{ id: 'shikidan', name: 'Shiki', description: '', kind: 'general', presetId: null, look: { kind: 'mochi', palette: 'lilac' }, engine: 'claude', model: null, projects: [], canAsk: [], instructions: '', tools: { read: true, edit: true, web: true }, power: 'full', usable: true, unavailable: null }], recent: [], lastBotId: 'shikidan', removed: [] }
-const prompt = (jobId: string, text: string) => ({ role: 'user', kind: 'prompt', jobId, ts: 1000, text })
+const prompt = (jobId: string, text: string) => ({ role: 'user' as const, kind: 'prompt' as const, jobId, ts: 1000, text })
 const job = (id: string, root: string) => ({ id, threadRoot: root, purpose: 'chat', engine: 'claude', cwd: '/work', label: id, status: 'done', startedAt: 1000, endedAt: 2000 })
-const chat = (id: string) => ({ thread: [prompt(id, `Hello ${id}`), { role: 'assistant', kind: 'text', jobId: id, text: 'Hi.' }], jobs: [job(id, id)] })
-const chats: Record<string, ReturnType<typeof chat>> = { 'c-a': chat('c-a'), 'c-b': chat('c-b'), 'c-made': chat('c-made'), 'c-group': chat('c-group') }
+type ChatFixture = { thread: ThreadMessage[]; jobs: (ReturnType<typeof job> & { images?: { path: string; mediaType: string }[] })[] }
+const chat = (id: string): ChatFixture => ({ thread: [prompt(id, `Hello ${id}`), { role: 'assistant', kind: 'text', jobId: id, text: 'Hi.' }], jobs: [job(id, id)] })
+const chats: Record<string, ChatFixture> = { 'c-a': chat('c-a'), 'c-b': chat('c-b'), 'c-made': chat('c-made'), 'c-group': chat('c-group') }
 const GROUP = { groups: [{ id: 'g-1', name: 'Launch', bots: ['shikidan'], lead: 'shikidan', people: [], role: 'admin', owner: null, botViews: [{ id: 'shikidan', name: 'Shiki', look: { kind: 'mochi', palette: 'lilac' }, awake: true }], peopleNames: {}, chats: 0, canEdit: true, addable: [] }], peopleChoices: [] }
 
 let answerReply: () => Promise<Response> = async () => Response.json({ ok: true, id: 'turn-2' })
 let answerStart: () => Promise<Response> = async () => Response.json({ id: 'c-made' })
 let answerGroup: () => Promise<Response> = async () => Response.json({ chat: 'c-group' }, { status: 201 })
 let answerDrop: () => Promise<Response> = async () => Response.json({ path: '/drops/shot.png' })
+const copied: string[] = []
 const posts: { url: string; body: Record<string, unknown> }[] = []
 
 const flush = async (times = 16): Promise<void> => { for (let index = 0; index < times; index++) await new Promise(resolve => setTimeout(resolve, 0)) }
@@ -69,7 +72,7 @@ beforeAll(async () => {
   window.HTMLElement.prototype.scrollTo = () => {}
   window.HTMLElement.prototype.scrollIntoView = () => {}
   Object.assign(window, { setTimeout, clearTimeout })
-  Object.defineProperty(globalThis, 'navigator', { configurable: true, value: { userAgent: '', clipboard: { writeText: async () => {} }, serviceWorker: { register: async () => ({}), ready: new Promise(() => {}), addEventListener() {} } } })
+  Object.defineProperty(globalThis, 'navigator', { configurable: true, value: { userAgent: '', clipboard: { writeText: async (text: string) => { copied.push(text) } }, serviceWorker: { register: async () => ({}), ready: new Promise(() => {}), addEventListener() {} } } })
   globalThis.fetch = (async (input: string, init?: RequestInit) => {
     const url = String(input)
     if (init?.method === 'POST' && url === '/api/chat/drops') return await answerDrop()
@@ -154,15 +157,15 @@ test('an image-only message sends the image with empty text', async () => {
 test('both kinds of chip survive a chat switch and editing, and × removes them', async () => {
   await openChat('c-a')
   try {
-    await pasteImage()
     dropFile()
+    await pasteImage()
     await openChat('c-b')
     expect(chipNames()).toEqual([])
     await openChat('c-a')
-    expect(chipNames()).toEqual(['shot.png', 'meeting notes.pdf'])
+    expect(chipNames()).toEqual(['meeting notes.pdf', 'shot.png'])
     expect(message().value).toBe('')
     type('New text')
-    expect(chipNames()).toEqual(['shot.png', 'meeting notes.pdf'])
+    expect(chipNames()).toEqual(['meeting notes.pdf', 'shot.png'])
     removeAttachment()
     removeAttachment()
     expect(chipNames()).toEqual([])
@@ -249,6 +252,51 @@ test('a late failure in A never overwrites a newer draft: it shows Not sent with
   expect(notSent()).toHaveLength(0)
   expect(message().value).toBe('a newer thought')
   type('')
+})
+
+for (const text of ['', 'Check this']) {
+  test(`Not sent shows attachment names and copies paths with ${text ? 'text and a file' : 'only an image'}`, async () => {
+    await openChat('c-a')
+    const slow = deferred()
+    answerReply = () => slow.promise
+    await pasteImage()
+    if (text) dropFile()
+    await send(text)
+    type('New draft')
+    slow.resolve(Response.json({ error: 'Busy' }, { status: 500 }))
+    await flush()
+    const card = notSent()[0]!
+    const copy = card.querySelector<HTMLButtonElement>('.copy-button')!
+    try {
+      expect(card.textContent).toContain('1 image: shot.png')
+      if (text) expect(card.textContent).toContain('1 file: meeting notes.pdf')
+      copy.click()
+      await flush()
+      expect(copied.at(-1)).toBe(text ? "Check this /drops/shot.png '/drops/meeting notes.pdf'" : '/drops/shot.png')
+      expect(copy.textContent).toBe('Copied')
+    } finally {
+      answerReply = async () => Response.json({ ok: true, id: 'turn-2' })
+      card.querySelector<HTMLButtonElement>('.retry-button')!.click()
+      await flush()
+      type('')
+    }
+  })
+}
+
+test('Retry on a failed turn resends the original image path once', async () => {
+  const id = 'c-failed-image'
+  const path = '/drops/0a1b2c3d-shot.png'
+  chats[id] = {
+    thread: [{ ...prompt(id, "Check '/drops/notes.pdf'"), images: ['shot.png'] }],
+    jobs: [{ ...job(id, id), status: 'failed', images: [{ path, mediaType: 'image/png' }] }],
+  }
+  await openChat(id)
+  posts.length = 0
+  doc.querySelector<HTMLButtonElement>('#messages .turn-error .retry-button')!.click()
+  await flush()
+  expect(posts.filter(post => post.url.endsWith('/reply')).map(post => post.body)).toEqual([
+    expect.objectContaining({ message: "Check '/drops/notes.pdf'", images: [{ path }] }),
+  ])
 })
 
 test('a late failure in a chat that is not open keeps its newer draft and shows Not sent on return', async () => {

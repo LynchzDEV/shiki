@@ -75,9 +75,9 @@ export type ThreadMessage =
   | { role: 'assistant'; kind: 'tool'; jobId: string; title: string; detail: string; input: string; result: string; resultIsError: boolean; toolUseId?: string; undone?: boolean }
   | { role: 'result'; kind: 'result'; jobId: string; text: string; isError: boolean }
 
-export type TurnJob = { id: string; status: string; startedAt: number; endedAt: number | null; source?: 'user' | 'agent'; stoppedAt?: number | null; versionOf?: string | null; branchFrom?: string | null }
+export type TurnJob = { id: string; status: string; startedAt: number; endedAt: number | null; source?: 'user' | 'agent'; stoppedAt?: number | null; versionOf?: string | null; branchFrom?: string | null; images?: { path: string }[] }
 export type AgentJob = { id: string; engine: string; model: string | null; label: string; reason?: string; status: string; startedAt: number; endedAt: number | null; chatTurn?: string; chatId?: string; reviewOf: string | null; reviewedAt: number | null; landedAt?: number | null; stoppedAt?: number | null; currentActivity?: string | null; diffStat: string | null }
-export type Turn = { id: string; source: 'user' | 'agent'; prompt: string; text: string; tools: number; edits: string[]; steps: string[]; cards: ToolCard[]; permissions: PermissionView[]; approvals: ApprovalView[]; images: string[]; thinking: boolean; started: number; ended: number | null; running: boolean; failed: boolean; stopped: boolean; error: string; errorDetail: string; versionOf: string | null; branchFrom: string | null; web: boolean; speaker?: string; by?: string | null; skipped?: string[]; strict?: true; promptless?: true }
+export type Turn = { id: string; source: 'user' | 'agent'; prompt: string; text: string; tools: number; edits: string[]; steps: string[]; cards: ToolCard[]; permissions: PermissionView[]; approvals: ApprovalView[]; images: string[]; imagePaths?: string[]; thinking: boolean; started: number; ended: number | null; running: boolean; failed: boolean; stopped: boolean; error: string; errorDetail: string; versionOf: string | null; branchFrom: string | null; web: boolean; speaker?: string; by?: string | null; skipped?: string[]; strict?: true; promptless?: true }
 export type TeamState = 'running' | 'reviewing' | 'done' | 'landed' | 'needs-you' | 'retried' | 'stopped'
 export type TeamRow = { id: string; engine: string; model: string | null; label: string; reason: string; state: TeamState; activity: string; started: number; ended: number | null }
 
@@ -96,7 +96,7 @@ const askedAway = (message: ThreadMessage): boolean => message.kind === 'tool' &
 function openTurn(jobId: string, jobs: readonly TurnJob[], speakers: Readonly<Record<string, string>>, ts: number): Turn {
   const job = jobs.find(item => item.id === jobId)
   const speaker = speakers[jobId]
-  return { id: jobId, source: job?.source === 'agent' ? 'agent' : 'user', prompt: '', text: '', tools: 0, edits: [], steps: [], cards: [], permissions: [], approvals: [], images: [], thinking: false, started: job?.startedAt ?? ts, ended: job?.endedAt ?? null, running: job?.status === 'running', failed: false, stopped: false, error: '', errorDetail: '', versionOf: job?.versionOf ?? null, branchFrom: job?.branchFrom ?? null, web: false, ...(speaker === undefined ? {} : { speaker }) }
+  return { id: jobId, source: job?.source === 'agent' ? 'agent' : 'user', prompt: '', text: '', tools: 0, edits: [], steps: [], cards: [], permissions: [], approvals: [], images: [], imagePaths: job?.images?.map(image => image.path), thinking: false, started: job?.startedAt ?? ts, ended: job?.endedAt ?? null, running: job?.status === 'running', failed: false, stopped: false, error: '', errorDetail: '', versionOf: job?.versionOf ?? null, branchFrom: job?.branchFrom ?? null, web: false, ...(speaker === undefined ? {} : { speaker }) }
 }
 
 function cardedCalls(thread: readonly ThreadMessage[]): Set<ThreadMessage> {

@@ -1,3 +1,4 @@
+import type { Draft } from '../client/chat-drafts'
 import { beforeAll, expect, test } from 'bun:test'
 import { JSDOM, VirtualConsole } from 'jsdom'
 
@@ -443,7 +444,10 @@ test('an image in a message still being sent is never probed and shows only its 
   const asked: string[] = []
   const realFetch = globalThis.fetch
   globalThis.fetch = ((input: string, init?: RequestInit) => { asked.push(String(input)); return realFetch(input, init) }) as typeof fetch
-  addEventListener('quiet:collect-images', event => (event as CustomEvent<{ images: string[] }>).detail.images.push('/var/cfg/drops/u-2/shot.png'), { once: true })
+  addEventListener('quiet:collect-attachments', event => {
+    const { attachments } = (event as CustomEvent<Draft>).detail
+    attachments.push({ path: '/var/cfg/drops/u-2/shot.png', kind: 'image' })
+  }, { once: true })
   try {
     await send('See this')
     for (const shot of doc.querySelectorAll('#messages .msg.user.pending .chat-shot')) shot.dispatchEvent(new window.Event('error'))

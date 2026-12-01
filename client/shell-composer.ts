@@ -26,13 +26,10 @@ function detach(entry: AttachmentChip): void {
   paintTray()
 }
 
-function attachChips(paths: string[], files: File[], kind?: AttachmentKind): void {
-  paths.forEach((path, index) => {
-    const entry = attachmentChip(path, files[index] ?? null, kind)
-    entry.chip.querySelector('.attach-remove')?.addEventListener('click', () => detach(entry))
-    attachments.push(entry)
-  })
-  paintTray()
+function addChip(path: string, file: File | null, kind?: AttachmentKind): void {
+  const entry = attachmentChip(path, file, kind)
+  entry.chip.querySelector('.attach-remove')?.addEventListener('click', () => detach(entry))
+  attachments.push(entry)
 }
 
 function openDraft(): string {
@@ -42,11 +39,10 @@ function openDraft(): string {
 }
 
 function handOver(key: string, paths: string[], uploaded: File[]): void {
-  const draft = { text: '', images: [] as string[], files: [] as string[] }
-  paths.forEach((path, index) => {
-    const list = attachmentKind(path, uploaded[index] ?? null) === 'image' ? draft.images : draft.files
-    list.push(path)
-  })
+  const draft: Draft = {
+    text: '',
+    attachments: paths.map((path, index) => ({ path, kind: attachmentKind(path, uploaded[index] ?? null) })),
+  }
   dispatchEvent(new CustomEvent('quiet:draft-append', { detail: { key, draft } }))
   toast(`Added ${fileCount(paths.length)} to the chat you left`)
 }
@@ -63,7 +59,8 @@ async function attach(files: File[], dropped: string[]): Promise<void> {
   }
   if (openDraft() !== key) { handOver(key, paths, uploaded ? files : []); return }
   message.focus()
-  attachChips(paths, uploaded ? files : [])
+  paths.forEach((path, index) => addChip(path, uploaded ? files[index] ?? null : null))
+  paintTray()
   toast(`Added ${fileCount(paths.length)}`)
 }
 
@@ -71,19 +68,16 @@ for (const cleared of ['quiet:message-sent', 'quiet:message-clear']) addEventLis
   for (const entry of [...attachments]) detach(entry)
 })
 
-addEventListener('quiet:collect-images', (event) => {
-  const detail = (event as CustomEvent<{ images: string[]; files: string[] }>).detail
-  for (const entry of attachments) {
-    const list = entry.kind === 'image' ? detail.images : detail.files
-    list.push(entry.path)
-  }
+addEventListener('quiet:collect-attachments', (event) => {
+  const draft = (event as CustomEvent<Draft>).detail
+  draft.attachments.push(...attachments.map(({ path, kind }) => ({ path, kind })))
 })
 
 addEventListener('quiet:message-restore', (event) => {
-  const { text, images, files } = (event as CustomEvent<Draft>).detail
-  message.value = text
-  attachChips(images, [], 'image')
-  attachChips(files, [], 'file')
+  const draft = (event as CustomEvent<Draft>).detail
+  message.value = draft.text
+  for (const { path, kind } of draft.attachments) addChip(path, null, kind)
+  paintTray()
   message.dispatchEvent(new Event('input', { bubbles: true }))
 })
 

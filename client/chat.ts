@@ -34,8 +34,8 @@ const message = $('message') as HTMLTextAreaElement
 const send = composer.querySelector('.send') as HTMLButtonElement
 const messages = $('messages')
 function readComposer(): Draft {
-  const draft: Draft = { text: message.value, images: [], files: [] }
-  dispatchEvent(new CustomEvent('quiet:collect-images', { detail: draft }))
+  const draft: Draft = { text: message.value, attachments: [] }
+  dispatchEvent(new CustomEvent('quiet:collect-attachments', { detail: draft }))
   return draft
 }
 
@@ -1111,7 +1111,11 @@ function turnErrorNode(turn: Turn): HTMLElement {
   const actions = document.createElement('div'); actions.className = 'error-actions'
   const retry = document.createElement('button'); retry.type = 'button'; retry.className = 'retry-button'
   retry.insertAdjacentHTML('afterbegin', '<svg><use href="#history-icon"/></svg>'); retry.append('Retry')
-  retry.onclick = () => { retry.disabled = true; void sendMessage({ text: turn.prompt, images: [], files: [] }).finally(() => { retry.disabled = false }) }
+  retry.onclick = () => {
+    retry.disabled = true
+    const attachments = (turn.imagePaths ?? []).map(path => ({ path, kind: 'image' as const }))
+    void sendMessage({ text: turn.prompt, attachments }).finally(() => { retry.disabled = false })
+  }
   if (!readOnly() && shownGroup() === null) actions.append(retry)
   if (turn.errorDetail !== '') {
     const detail = document.createElement('pre'); detail.className = 'term-out'; detail.textContent = turn.errorDetail; detail.hidden = true
@@ -1634,13 +1638,10 @@ function startEasterEgg(prompt: string): void {
   void playBadApple(reply.querySelector('.msg-body') as HTMLElement, easterEggRun.signal, () => toBottom())
 }
 
-function promptFromDraft(draft: Draft): string {
-  return [draft.text, ...draft.files.map(shellQuote)].filter(Boolean).join(' ')
-}
-
 async function sendMessage(outgoing: Draft): Promise<void> {
-  const prompt = promptFromDraft(outgoing)
-  const { images } = outgoing
+  const files = outgoing.attachments.filter(entry => entry.kind === 'file').map(entry => shellQuote(entry.path))
+  const prompt = [outgoing.text, ...files].filter(Boolean).join(' ')
+  const images = outgoing.attachments.filter(entry => entry.kind === 'image').map(entry => entry.path)
   clearEasterEgg()
   show('conversation')
   stick = true
@@ -1718,14 +1719,26 @@ function notSentCard(draft: Draft): HTMLElement {
   card.insertAdjacentHTML('afterbegin', '<svg viewBox="0 0 22 22"><circle cx="11" cy="11" r="9"/><path d="M11 6.5v5.5"/><circle cx="11" cy="15.3" r=".6" fill="currentColor"/></svg>')
   const body = document.createElement('div')
   const title = document.createElement('strong'); title.textContent = 'Not sent'
-  const prompt = promptFromDraft(draft)
-  const text = document.createElement('p'); text.className = 'not-sent-text'; text.textContent = prompt
+  body.append(title)
+  if (draft.text !== '') {
+    const text = document.createElement('p'); text.className = 'not-sent-text'; text.textContent = draft.text
+    body.append(text)
+  }
+  for (const kind of ['image', 'file'] as const) {
+    const names = draft.attachments.filter(entry => entry.kind === kind).map(entry => shownDropName(entry.path))
+    if (names.length === 0) continue
+    const summary = document.createElement('p')
+    summary.textContent = `${names.length} ${kind}${names.length === 1 ? '' : 's'}: ${names.join(', ')}`
+    body.append(summary)
+  }
   const actions = document.createElement('div'); actions.className = 'error-actions'
   const retry = document.createElement('button'); retry.type = 'button'; retry.className = 'retry-button'
   retry.insertAdjacentHTML('afterbegin', '<svg><use href="#history-icon"/></svg>'); retry.append('Retry')
   retry.onclick = () => { drafts.forget(draft); card.remove(); void sendMessage(draft) }
-  actions.append(retry, copyButton(prompt))
-  body.append(title, text, actions)
+  actions.append(retry)
+  const copyText = [draft.text, ...draft.attachments.map(entry => shellQuote(entry.path))].filter(Boolean).join(' ')
+  if (copyText !== '') actions.append(copyButton(copyText))
+  body.append(actions)
   card.append(body)
   return card
 }
@@ -1908,7 +1921,7 @@ composer.onsubmit = (event) => {
   if ((running && !root) || readOnly()) return
   const draft = readComposer()
   draft.text = draft.text.trim()
-  const hasAttachments = draft.images.length > 0 || draft.files.length > 0
+  const hasAttachments = draft.attachments.length > 0
   if (!draft.text && !hasAttachments) return
   if (!root && openGroup === null) {
     const ask = askBot()

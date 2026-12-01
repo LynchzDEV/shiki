@@ -1,9 +1,11 @@
-export type Draft = { text: string; images: string[]; files: string[] }
+import type { AttachmentKind } from './attachments'
+
+export type Draft = { text: string; attachments: { path: string; kind: AttachmentKind }[] }
 export type Composer = { read(): Draft; clear(): void; restore(draft: Draft): void }
 
 export const NEW_CHAT_DRAFT = 'new'
 export const groupDraftKey = (group: string): string => `group:${group}`
-const isBlank = (draft: Draft | undefined): boolean => draft === undefined || (draft.text.trim() === '' && draft.images.length === 0 && draft.files.length === 0)
+const isBlank = (draft: Draft | undefined): boolean => draft === undefined || (draft.text.trim() === '' && draft.attachments.length === 0)
 
 export type ChatDrafts = ReturnType<typeof chatDrafts>
 
@@ -44,9 +46,9 @@ export function chatDrafts(composer: Composer) {
   }
 
   const append = (key: string, extra: Draft): void => {
-    const current = key === owner ? composer.read() : saved.get(key) ?? { text: '', images: [], files: [] }
+    const current = key === owner ? composer.read() : saved.get(key) ?? { text: '', attachments: [] }
     const gap = current.text === '' || extra.text === '' || /\s$/.test(current.text) ? '' : ' '
-    const merged = { text: `${current.text}${gap}${extra.text}`, images: [...current.images, ...extra.images], files: [...current.files, ...extra.files] }
+    const merged = { text: `${current.text}${gap}${extra.text}`, attachments: [...current.attachments, ...extra.attachments] }
     if (key !== owner) { saved.set(key, merged); return }
     composer.clear()
     composer.restore(merged)
