@@ -266,6 +266,19 @@ async function groupOf(team: TeamApp, cookie: string): Promise<string> {
   return (await (await team.call('POST', '/api/groups', { cookie, body: { bots: ['one', 'two'], name: 'Pair' } })).json() as { id: string }).id
 }
 
+test('never ask launches the first bot of a group chat started with plan in plan, and drops a member\'s mode', async () => {
+  const team = await teamApp()
+  await saveBot('one', FULL, ['admin', 'biz'])
+  await saveBot('two', FULL, ['admin', 'biz'])
+  expect((await save(team, 'never-ask')).status).toBe(200)
+  const aiko = await team.signIn('aiko@kumo.co', 'long-password-1')
+  expect((await team.call('POST', `/api/groups/${await groupOf(team, aiko)}/chats`, { cookie: aiko, body: { message: 'hello', permissionMode: 'plan' } })).status).toBe(201)
+  expect(team.resolved.at(-1)?.launch?.permissionMode).toBe('plan')
+  const mai = await team.signIn('mai@kumo.co', 'long-password-2')
+  expect((await team.call('POST', `/api/groups/${await groupOf(team, mai)}/chats`, { cookie: mai, body: { message: 'hello', permissionMode: 'plan' } })).status).toBe(201)
+  expect(team.resolved.at(-1)?.launch?.permissionMode).toBe('ask')
+})
+
 test('a group reply sent with bypass or settings stores no such mode in the queue or the job records', async () => {
   const team = await teamApp({ spawnAs: heldFirstTurn() })
   await saveBot('one', FULL)

@@ -1,13 +1,14 @@
 import { Elysia } from 'elysia'
 
 import type { PublicUser } from '../auth-plugin'
+import { promptingMode } from '../chat-bridge-core'
 import { botUsableBy, readRemovedBots, resolveBot, type createBotStore } from '../bots'
 import { gate, principalOf, type Principal } from '../gate'
 import { endAskedBy, endGroupChats, groupCast, groupRootsOf, startGroupChat, type GroupFlushDeps } from '../group-flush'
 import { GROUP_MESSAGE_TOO_LONG, ITEM_MAX } from '../group-route'
 import { groupBotViews, groupChatCount, type BotView } from '../group-view'
 import { checkGroup, GroupError, mergeGroup, nextInCast, type Group, type GroupPatch, type GroupStore } from '../groups'
-import { canEditGroup, canSeeGroup, canUseGroup, GROUP_PEOPLE_ONLY, groupPeople, onlyOwnerChangesGroup } from '../ownership'
+import { canEditGroup, canSeeGroup, canUseGroup, GROUP_PEOPLE_ONLY, groupPeople, isMember, onlyOwnerChangesGroup } from '../ownership'
 import { closeGroup, closeGroupPerson } from '../live-connections'
 import type { Team } from '../team'
 import { turnPrincipal } from '../turn-tokens'
@@ -168,7 +169,8 @@ export function groupsRoutes(deps: GroupsDeps) {
       const group = await deps.groups.get(params.id)
       if (group === null || !canSeeGroup(principal, group)) return refused(set, 404, NOT_FOUND)
       if (!canUseGroup(principal, group)) return refused(set, 403, GROUP_PEOPLE_ONLY)
-      const started = await startGroupChat(group, { text: message, by: principal.via === 'open' ? null : principal.userId }, deps.flush)
+      const mode = isMember(principal) ? undefined : promptingMode((body as { permissionMode?: unknown } | null)?.permissionMode)
+      const started = await startGroupChat(group, { text: message, by: principal.via === 'open' ? null : principal.userId, ...(mode === undefined ? {} : { mode }) }, deps.flush)
       if (!started.ok) return refused(set, started.status, started.error)
       set.status = 201
       return { chat: started.chat }

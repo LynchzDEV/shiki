@@ -3,6 +3,7 @@ import { botUsableBy, readRemovedBots, resolveBot, type createBotStore, type Res
 import type { ChatQueue } from './chat-queue'
 import { groupPrompt, speakersFor, type GroupBot, type PacketItem } from './group-route'
 import type { Group, GroupStore } from './groups'
+import type { PromptingMode } from './chat-bridge-core'
 import { GROUP_REMOVED, type CreateJobResult, type GroupAsk, type GroupSaid, type JobManager, type JobRecord } from './jobs'
 import { engineSupportsResume, type EngineResolver } from './jobs-engine-iface'
 import { groupAsker, groupRootOf, threadChain, threadIsRunning, threadRootOf } from './threads'
@@ -160,12 +161,12 @@ async function startTogether(root: JobRecord, group: Group, cast: CastBot[], spe
   }
 }
 
-export async function startGroupChat(group: Group, input: { text: string; by: string | null }, deps: GroupFlushDeps): Promise<{ ok: true; chat: string } | Failure> {
+export async function startGroupChat(group: Group, input: { text: string; by: string | null; mode?: PromptingMode }, deps: GroupFlushDeps): Promise<{ ok: true; chat: string } | Failure> {
   const cast = await groupCast(group, deps.bots)
   const { speakers, skipped } = speakersFor({ text: input.text, bots: cast, lead: group.lead, lastSpeaker: null })
   const [first, ...rest] = speakers
   if (first === undefined) return { ok: false, status: 409, error: NO_BOT_AWAKE }
-  const ask = { by: input.by, text: input.text, at: Date.now() }
+  const ask = { by: input.by, text: input.text, at: Date.now(), ...(input.mode === undefined ? {} : { mode: input.mode }) }
   const created = await startSpeaker({ root: null, group, cast, speaker: first, ask, said: { by: input.by, text: input.text }, skipped }, deps)
   if (!created.ok) return created
   await startTogether(created.job, group, cast, rest, ask, deps)
