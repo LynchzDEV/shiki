@@ -18,7 +18,7 @@ function resend() {
 
 const configure = () => writeSecrets({ resendApiKey: 're_reset_key', mailFrom: 'Shikidan <noreply@shikidan.com>' })
 const settle = () => new Promise(resolve => setTimeout(resolve, 20))
-const tokenIn = (mail: Sent): string => /\/reset#([A-Za-z0-9_-]+)/.exec(mail.text)![1]!
+const tokenIn = (mail: Sent): string => /\/reset\?token=([A-Za-z0-9_-]+)/.exec(mail.text)![1]!
 
 async function setup(): Promise<{ team: TeamApp; sent: Sent[] }> {
   const { sent, fetchImpl } = resend()
@@ -48,7 +48,7 @@ describe('POST /api/auth/forgot', () => {
     expect(sent).toHaveLength(1)
     expect(sent[0]!.to).toEqual(['mai@kumo.co'])
     expect(sent[0]!.subject).toBe('Reset your Shikidan password')
-    expect(sent[0]!.text).toContain('http://127.0.0.1:1/reset#')
+    expect(sent[0]!.text).toContain('http://127.0.0.1:1/reset?token=')
     expect(sent[0]!.text).toContain('30 minutes')
   })
 
@@ -143,6 +143,16 @@ describe('POST /api/auth/reset', () => {
     expect(short.status).toBe(400)
     expect(await short.json()).toEqual({ error: 'At least 10 characters.', field: 'password' })
     expect((await reset(team, token, 'a-brand-new-password')).status).toBe(200)
+  })
+
+  test('when the sign-in plugin loses the answer, the person is still signed out everywhere', async () => {
+    const { team, sent } = await setup()
+    const before = await team.signIn('mai@kumo.co', 'long-password-2')
+    const token = await linkFor(team, sent, 'mai@kumo.co')
+    team.fake.loseAnswers(['users.reset'])
+    const lost = await reset(team, token, 'a-brand-new-password')
+    expect(lost.status).toBe(503)
+    expect((await team.call('GET', '/api/auth/me', { cookie: before })).status).toBe(401)
   })
 
   test('a made-up token is refused', async () => {

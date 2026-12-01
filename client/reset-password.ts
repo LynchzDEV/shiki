@@ -1,4 +1,4 @@
-const NO_LINK = 'This page needs the link from your email. Ask for a new one on the sign-in page.'
+const NO_LINK = 'Open the link from your email again. If it has expired, ask for a new one on the sign-in page.'
 const SHORT = 'At least 10 characters.'
 const MIN_PASSWORD = 10
 const SIGN_IN_AFTER_MS = 1500
@@ -71,7 +71,7 @@ export function startResetPassword(main: HTMLElement, token: string): void {
 
 const main = typeof document === 'undefined' ? null : document.getElementById('reset-password')
 if (main !== null) {
-  const token = location.hash.slice(1)
+  const token = new URLSearchParams(location.search).get('token') ?? ''
   history.replaceState(null, '', location.pathname)
   startResetPassword(main, token)
 }

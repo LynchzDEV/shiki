@@ -65,7 +65,7 @@ For a team on a server, Shikidan can answer at your own address (for example `kb
 
 It answers there only while team mode is on, and only to requests that carry a token Access signed for this application. Everything else on that address gets `403`.
 
-1. **Access application.** In Cloudflare Zero Trust → Access → Applications, add a self-hosted application for the address. Add a policy that allows only your team (their emails, or your email domain). Copy the application's **Audience (AUD) tag**, and note your team domain (`<team>.cloudflareaccess.com`).
+1. **Access application.** In Cloudflare Zero Trust → Access → Applications, add a self-hosted application for the address. Add a policy that allows only your team (their emails, or your email domain). Adding a person in Shikidan doesn't add them to this policy: when you add someone with another email domain, add their email here too, or their invite link stops at the Access login. Copy the application's **Audience (AUD) tag**, and note your team domain (`<team>.cloudflareaccess.com`).
 
 2. **Tunnel.** On the server, create a tunnel with a public hostname for the address that points at `http://127.0.0.1:7777`. Run `cloudflared` on the same machine as Shikidan. Leave the HTTP Host header as the address; don't override it.
 

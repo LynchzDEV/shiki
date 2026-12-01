@@ -44,7 +44,7 @@ type Invite = { invite: 'sent' | 'off' } | { invite: 'failed'; inviteError: stri
 export const inviteMail = (user: Pick<PublicUser, 'name' | 'email' | 'role'>, inviter: string, token: string) => ({
   to: user.email,
   subject: 'You’re invited to Shikidan',
-  text: `Hi ${user.name},\n\n${inviter} added you to Shikidan as ${ROLE_NAMES[user.role]}. Choose your password here:\n\n${appLink(`/reset#${token}`)}\n\nThe link works once, for 7 days. Then sign in at ${appLink('/')} with ${user.email}.`,
+  text: `Hi ${user.name},\n\n${inviter} added you to Shikidan as ${ROLE_NAMES[user.role]}. Choose your password here:\n\n${appLink(`/reset?token=${token}`)}\n\nThe link works once, for 7 days. Then sign in at ${appLink('/')} with ${user.email}.`,
 })
 
 type Set = { status?: number | string }
@@ -146,16 +146,16 @@ export function usersRoutes(team: Team, deps: UsersDeps) {
     throw error
   }
 
-  async function invite(user: PublicUser, inviter: string): Promise<Invite> {
+  async function invite(user: PublicUser, inviter: string, actor: string): Promise<Invite> {
     if (deps.mail === undefined || !(await deps.mail.mailer.ready())) return { invite: 'off' }
     try {
       const token = await deps.mail.links.issue(user.id, user.epoch, 'invite')
       await deps.mail.mailer.send(inviteMail(user, inviter, token))
-      await audit({ actor: user.id, action: 'user.invite', target: user.email, result: 'ok' })
+      await audit({ actor, action: 'user.invite', target: user.email, result: 'ok' })
       return { invite: 'sent' }
     } catch (error) {
       const reason = error instanceof Error ? error.message : String(error)
-      await audit({ actor: user.id, action: 'user.invite', target: user.email, result: 'refused', error: reason })
+      await audit({ actor, action: 'user.invite', target: user.email, result: 'refused', error: reason })
       return { invite: 'failed', inviteError: reason }
     }
   }
@@ -234,7 +234,7 @@ export function usersRoutes(team: Team, deps: UsersDeps) {
       const user = await team.plugin().add(fields)
       const principal = principalOf(request)
       await audit({ actor: actorOf(principal), action: 'user.add', target: user.email, result: 'ok', detail: { role: user.role } })
-      return { user, ...(await invite(user, principal.user?.name ?? 'Your admin')) }
+      return { user, ...(await invite(user, principal.user?.name ?? 'Your admin', actorOf(principal))) }
     }, { request, action: 'user.add', target: String((body as Record<string, unknown> | null)?.email ?? '') }))
     .get('/api/users/:id/impact', async ({ params, query, set }) => {
       if (!isRole(query.role)) { set.status = 400; return { error: 'Pick a role.' } }

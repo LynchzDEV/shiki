@@ -39,7 +39,7 @@ function answer(set: Set, status: number, error: string, extra: Record<string, u
 export const resetMail = (user: Pick<PublicUser, 'name' | 'email'>, token: string) => ({
   to: user.email,
   subject: RESET_SUBJECT,
-  text: `Hi ${user.name},\n\nSomeone asked to reset the password for ${user.email} on Shikidan. Choose a new one here:\n\n${appLink(`/reset#${token}`)}\n\nThe link works once, for 30 minutes. If you didn’t ask, ignore this email; your password stays the same.`,
+  text: `Hi ${user.name},\n\nSomeone asked to reset the password for ${user.email} on Shikidan. Choose a new one here:\n\n${appLink(`/reset?token=${token}`)}\n\nThe link works once, for 30 minutes. If you didn’t ask, ignore this email; your password stays the same.`,
 })
 
 export function passwordResetRoutes(team: Team, mailer: Mailer, links: ResetLinks): Elysia {
@@ -52,6 +52,7 @@ export function passwordResetRoutes(team: Team, mailer: Mailer, links: ResetLink
   function throttled(email: string): 'busy' | 'repeat' | null {
     const now = team.clock()
     window = window.filter(at => now - at < 60_000)
+    for (const [address, at] of lastAsked) if (now - at >= ONE_PER_ADDRESS_MS) lastAsked.delete(address)
     if (window.length >= PER_MINUTE) return 'busy'
     const last = lastAsked.get(email)
     if (last !== undefined && now - last < ONE_PER_ADDRESS_MS) return 'repeat'
@@ -83,15 +84,15 @@ export function passwordResetRoutes(team: Team, mailer: Mailer, links: ResetLink
       await audit({ actor: link?.userId ?? 'local', action: 'password.reset-link', result: 'refused', detail: { why: link === null ? 'unknown-or-expired' : 'stale' } })
       return answer(set, 400, LINK_EXPIRED)
     }
-    try {
-      await team.plugin().reset(user.id, password)
-    } catch (error) {
-      return writeFailure(set, error)
-    }
-    await team.plugin().verify(user.email, password).catch(() => null)
+    const changed = await team.plugin().reset(user.id, password).then(() => null, (error: unknown) => error)
     team.users.drop(user.id)
     closeUser(user.id)
     const count = await team.sessions.revokeUser(user.id)
+    if (changed !== null) {
+      await audit({ actor: user.id, action: 'password.reset-link', target: user.email, result: 'refused', error: String(changed), detail: { sessionsRevoked: count } })
+      return writeFailure(set, changed)
+    }
+    await team.plugin().verify(user.email, password).catch(() => null)
     await audit({ actor: user.id, action: 'password.reset-link', target: user.email, result: 'ok', detail: { kind: link.kind, sessionsRevoked: count } })
     return { ok: true, email: user.email }
   }

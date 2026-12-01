@@ -89,6 +89,6 @@ test('without a token the page says to use the link from the email and never pos
   render('')
   type('a-brand-new-password')
   expect(submit().disabled).toBe(true)
-  expect(banner().textContent).toBe('This page needs the link from your email. Ask for a new one on the sign-in page.')
+  expect(banner().textContent).toBe('Open the link from your email again. If it has expired, ask for a new one on the sign-in page.')
   expect(posted).toEqual([])
 })

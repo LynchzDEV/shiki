@@ -36,7 +36,7 @@ describe('inviting a person by email', () => {
     expect(sent[0]!.text).toContain('Aiko Sato added you to Shikidan as PO.')
     expect(sent[0]!.text).toContain('7 days')
     expect(sent[0]!.text).not.toContain('plum-river-48')
-    const token = /\/reset#([A-Za-z0-9_-]+)/.exec(sent[0]!.text)![1]!
+    const token = /\/reset\?token=([A-Za-z0-9_-]+)/.exec(sent[0]!.text)![1]!
     team.clock.now += 3 * 24 * 60 * 60_000
     expect((await team.call('POST', '/api/auth/reset', { body: { token, password: 'jun-chose-this-one' } })).status).toBe(200)
     expect((await team.call('POST', '/api/auth/login', { body: { email: 'jun@kumo.co', password: 'jun-chose-this-one' } })).status).toBe(200)

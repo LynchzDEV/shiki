@@ -55,9 +55,19 @@ export async function verifiedAccessEmail(token: string | null, config: AccessCo
   try {
     const { payload } = await jwtVerify(token, keysFor(config.issuer), { issuer: config.issuer, audience: config.audience, algorithms: ['RS256'] })
     return typeof payload.email === 'string' && payload.email.trim() !== '' ? payload.email.trim().toLowerCase() : null
-  } catch {
+  } catch (error) {
+    warnRefused(error instanceof Error ? error.message : String(error))
     return null
   }
+}
+
+let lastRefusal = { reason: '', at: 0 }
+
+function warnRefused(reason: string): void {
+  const now = Date.now()
+  if (reason === lastRefusal.reason && now - lastRefusal.at < 60_000) return
+  lastRefusal = { reason, at: now }
+  console.warn(`Refused a Cloudflare Access token: ${reason}`)
 }
 
 const refusal = (error: string): Response => Response.json({ error }, { status: 403 })
