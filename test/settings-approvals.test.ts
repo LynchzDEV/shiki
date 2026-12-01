@@ -40,6 +40,7 @@ function depsFor(ended: Ended): ActionDeps {
     endAsksTo: async id => { ended.asks.push(id) },
     endGroup: async id => { ended.groups.push(id) },
     endGroupPerson: async (id, person) => { ended.people.push([id, person]) },
+    checkGroup: async () => null,
   }
 }
 

@@ -75,6 +75,15 @@ export function nextInCast(cast: readonly string[], from: string, fits: (id: str
   return [...cast.slice(start), ...cast.slice(0, start)].find(fits)
 }
 
+export type GroupCheckInput = Pick<Group, 'bots' | 'lead' | 'people' | 'role'>
+export type GroupCheck = (group: GroupCheckInput, kept?: readonly string[]) => Promise<string | null>
+
+export function editCheckInput(before: Group, patch: GroupPatch): { group: GroupCheckInput; kept: string[] } {
+  const merged = mergeGroup(before, patch)
+  const people = patch.people === undefined ? [] : before.owner === null ? patch.people : merged.people.filter(id => id !== before.owner)
+  return { group: { ...merged, people }, kept: before.bots.filter(id => id !== patch.lead) }
+}
+
 export function mergeGroup(group: Group, patch: GroupPatch): Group {
   const bots = patch.bots === undefined ? group.bots : unique(patch.bots)
   const lead = patch.lead ?? nextInCast(group.bots, group.lead, id => bots.includes(id)) ?? bots[0] ?? ''

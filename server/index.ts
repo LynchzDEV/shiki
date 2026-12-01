@@ -92,7 +92,7 @@ import { authRoutes } from './routes/auth'
 import { SignInPage, type SignInBanner } from './views/sign-in'
 import { createTeam } from './team'
 import { usersRoutes } from './routes/users'
-import { endGroup, endGroupPerson, groupsRoutes } from './routes/groups'
+import { endGroup, endGroupPerson, groupChecker, groupsRoutes } from './routes/groups'
 import { settingsApprovalsRoutes } from './routes/settings-approvals'
 import { createSettingsApprovals, type SettingsApproval } from './settings-approvals'
 import { liveContext } from './live-context'
@@ -464,6 +464,7 @@ export async function createApp(options: AppOptions = {}): Promise<Elysia> {
       endAsksTo: async id => { await botAsks.endAsksTo(id) },
       endGroup: id => endGroup(id, groupFlush),
       endGroupPerson: (id, person) => endGroupPerson(id, person, groupFlush),
+      checkGroup: groupChecker(createBotStore(), () => team),
     },
     onOpen: approval => { void settingsAttention(approval).then(item => attention.raise(item)).catch(error => console.error('Attention raise failed', error)) },
     onLeave: approval => { void attention.resolve(attentionKey.settings(approval.id)).catch(error => console.error('Attention resolve failed', error)) },

@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto'
 
 import { showHiddenChars } from './hidden-chars'
 import { BOT_TOOLS, ROLE_NAMES, SHIKIDAN_BOT_ID, resolveDraftBot, takesBotQuestions, type Bot, type ResolvedBot, type createBotStore } from './bots'
-import { mergeGroup, type Group, type GroupPatch, type GroupStore } from './groups'
+import { editCheckInput, mergeGroup, type Group, type GroupCheck, type GroupPatch, type GroupStore } from './groups'
 import { groupPeople } from './ownership'
 import { droppedReposLines, newReposLines, projectUsers, removeProjectEverywhere, removedProjectLines } from './project-access'
 import type { Project, createProjectStore } from './projects'
@@ -31,6 +31,7 @@ export type ActionDeps = {
   endAsksTo: (botId: string) => Promise<void>
   endGroup: (groupId: string) => Promise<void>
   endGroupPerson: (groupId: string, person: string) => Promise<void>
+  checkGroup: GroupCheck
 }
 
 export type Step = (name: string) => Promise<void>
@@ -204,6 +205,8 @@ async function groupLines(deps: ActionDeps, group: Group): Promise<Record<string
 
 async function groupPreview(deps: ActionDeps, change: Extract<SettingsChange, { action: `group-${string}` }>): Promise<Preview | Gone> {
   if (change.action === 'group-create') {
+    const refused = await deps.checkGroup(change.group)
+    if (refused !== null) return { gone: refused }
     const shown = await groupLines(deps, change.group)
     return preview(change.group.id, `Make group ${change.group.name}`, Object.entries(shown).map(([field, value]) => `${field}: ${value}`), [`People in it: ${shown.People}`], await deps.groups.getAny(change.group.id), change.group)
   }
@@ -211,6 +214,9 @@ async function groupPreview(deps: ActionDeps, change: Extract<SettingsChange, { 
   if (stored === null) return { gone: GROUP_GONE }
   const was = await groupLines(deps, stored)
   if (change.action === 'group-remove') return preview(stored.id, `Remove group ${stored.name}`, [`Group ${stored.name} goes away and its chats end.`], [`People in it lose it: ${was.People}`], withoutStamps(stored), null)
+  const edit = editCheckInput(stored, change.patch)
+  const refused = await deps.checkGroup(edit.group, edit.kept)
+  if (refused !== null) return { gone: refused }
   const next = mergeGroup(stored, change.patch)
   const now = await groupLines(deps, next)
   const leaving = stored.people.filter(id => !next.people.includes(id))

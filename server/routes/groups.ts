@@ -7,7 +7,7 @@ import { gate, principalOf, type Principal } from '../gate'
 import { endAskedBy, endGroupChats, groupCast, groupRootsOf, startGroupChat, type GroupFlushDeps } from '../group-flush'
 import { GROUP_MESSAGE_TOO_LONG, ITEM_MAX } from '../group-route'
 import { groupBotViews, groupChatCount, type BotView } from '../group-view'
-import { checkGroup, GroupError, mergeGroup, newGroupRecord, nextInCast, type Group, type GroupPatch, type GroupStore } from '../groups'
+import { checkGroup, editCheckInput, GroupError, newGroupRecord, nextInCast, type Group, type GroupCheck, type GroupPatch, type GroupStore } from '../groups'
 import { canEditGroup, canSeeGroup, canUseGroup, GROUP_PEOPLE_ONLY, groupPeople, isMember, onlyOwnerChangesGroup } from '../ownership'
 import { closeGroup, closeGroupPerson } from '../live-connections'
 import type { Team } from '../team'
@@ -54,6 +54,18 @@ export async function endGroup(groupId: string, flush: GroupFlushDeps): Promise<
 
 type Eligible = Extract<SettingsCaller, { eligible: true }>
 
+export function groupChecker(bots: ReturnType<typeof createBotStore>, team: () => Team | null): GroupCheck {
+  return async (group, kept = []) => {
+    const removed = await readRemovedBots(bots.base)
+    const teamOn = team()?.mode().on === true
+    return checkGroup(group, {
+      bot: async id => { const bot = await resolveBot(bots, id); return 'unavailable' in bot ? { ...bot, ...(removed[id] ? { name: removed[id].name } : {}) } : bot },
+      person: async id => { const user = teamOn ? await team()!.users.get(id).catch(() => null) : null; return user === null ? null : { name: user.name, role: user.role } },
+      team: teamOn,
+    }, kept)
+  }
+}
+
 export function groupsRoutes(deps: GroupsDeps) {
   const cardCaller = async (request: Request): Promise<Eligible | null> => {
     const caller = await settingsCaller(request, deps.flush.manager.getJob)
@@ -70,14 +82,7 @@ export function groupsRoutes(deps: GroupsDeps) {
     return ids.every((id): id is string => id !== undefined) ? ids : null
   }
 
-  async function check(group: Pick<Group, 'bots' | 'lead' | 'people' | 'role'>, kept: readonly string[] = []): Promise<string | null> {
-    const removed = await readRemovedBots(deps.bots.base)
-    return checkGroup(group, {
-      bot: async id => { const bot = await resolveBot(deps.bots, id); return 'unavailable' in bot ? { ...bot, ...(removed[id] ? { name: removed[id].name } : {}) } : bot },
-      person: async id => { const user = teamOn() ? await deps.team()!.users.get(id).catch(() => null) : null; return user === null ? null : { name: user.name, role: user.role } },
-      team: teamOn(),
-    }, kept)
-  }
+  const check = groupChecker(deps.bots, deps.team)
 
   async function awakeLeadAfter(group: Group, kept: readonly string[]): Promise<string | undefined> {
     const awake = new Set((await groupCast({ ...group, bots: [...kept] }, deps.bots)).filter(bot => bot.awake).map(bot => bot.id))
@@ -173,8 +178,8 @@ export function groupsRoutes(deps: GroupsDeps) {
       const lead = fields.lead ?? (fields.bots !== undefined && !fields.bots.includes(group.lead) ? await awakeLeadAfter(group, fields.bots) : undefined)
       const patch: GroupPatch = { ...(fields.name === undefined ? {} : { name: fields.name }), ...(fields.bots === undefined ? {} : { bots: fields.bots }), ...(lead === undefined ? {} : { lead }), ...(people === undefined ? {} : { people }) }
       try {
-        const merged = mergeGroup(group, patch)
-        const error = await check({ ...merged, people: people === undefined ? [] : group.owner === null ? people : merged.people.filter(id => id !== group.owner) }, group.bots.filter(id => id !== lead))
+        const edit = editCheckInput(group, patch)
+        const error = await check(edit.group, edit.kept)
         if (error !== null) return refused(set, 400, error)
         const card = await cardCaller(request)
         if (card !== null) return askCard(set, deps.approvals!, card, { action: 'group-edit', id: group.id, patch, before: group })

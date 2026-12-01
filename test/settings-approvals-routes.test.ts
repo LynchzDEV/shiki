@@ -249,6 +249,23 @@ describe('project and group changes from a bot turn', () => {
     expect(await json(await asBot(t, limited.token, 'DELETE', '/api/projects/proj-a'))).toEqual({ status: 403, body: { error: PROJECT_REPOS_LOCKED } })
   })
 
+  test('a group card fails its Approve when a person it adds can no longer join', async () => {
+    const t = await setup()
+    const { token } = await t.turn()
+    const users = (await (await asAiko(t, 'GET', '/api/users')).json() as { users: Array<{ id: string; email: string }> }).users
+    const kenji = users.find(user => user.email === 'kenji@kumo.co')!.id
+    const made = await card(await asBot(t, token, 'POST', '/api/groups', { bots: ['overview', 'reader'], name: 'Pair', people: [kenji] }))
+    const existing = await json(await asAiko(t, 'POST', '/api/groups', { bots: ['overview', 'reader'], name: 'Duo' }))
+    expect(existing.status).toBe(201)
+    const edited = await card(await asBot(t, token, 'PUT', `/api/groups/${existing.body.id as string}`, { people: [kenji] }))
+    expect((await asAiko(t, 'PUT', `/api/users/${kenji}/role`, { role: 'dev' })).status).toBe(200)
+    for (const approvalId of [made.approvalId, edited.approvalId]) {
+      const answered = await json(await asAiko(t, 'POST', `/api/settings-approvals/${approvalId}`, { decision: 'approve' }))
+      expect(answered.body).toMatchObject({ state: 'failed', error: 'Kenji is Dev; this group is Admin. Nothing was changed.' })
+    }
+    expect((await createGroupStore().list()).map(group => [group.name, group.people])).toEqual([['Duo', ['u-1']]])
+  })
+
   test('a bot lists and reads groups; making, changing and deleting post cards; group chats stay person-only', async () => {
     const t = await setup()
     const { token } = await t.turn()
