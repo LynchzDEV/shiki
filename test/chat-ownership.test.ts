@@ -4,6 +4,7 @@ import { basename, dirname, join } from 'node:path'
 
 import { shownDropName } from '../server/drop-name'
 import { Elysia } from 'elysia'
+import { createBotStore } from '../server/bots'
 import { createJobManager, type JobRecord } from '../server/jobs'
 import { jobsRoutes } from '../server/routes/jobs'
 import { decideTool, type ToolGuard } from '../server/tool-guard'
@@ -371,6 +372,68 @@ describe('chats belong to a person', () => {
     const own = ((await (await team.call('POST', '/api/chat/drops', { cookie, body: imageForm('mine.png', PNG, 'image/png') })).json()) as { path: string }).path
     const accepted = await team.call('POST', `/api/jobs/${chat.id}/reply`, { cookie, body: { message: 'look', images: [{ path: own }] } })
     expect(accepted.status).toBe(200)
+  })
+
+  test("a member's queued reply refuses an image path from another person's drops", async () => {
+    const team = await teamApp()
+    const cookie = await mai(team)
+    const foreign = join(team.dir, 'drops', 'u-5', '0a1b2c3d-photo.png')
+    await mkdir(dirname(foreign), { recursive: true })
+    await writeFile(foreign, PNG)
+    const own = ((await (await team.call('POST', '/api/chat/drops', { cookie, body: imageForm('mine.png', PNG, 'image/png') })).json()) as { path: string }).path
+    const running = await startChat(team, { cookie }, { prompt: 'fixture:slow' })
+    const queuedReply = (path: string) => team.call('POST', `/api/jobs/${running.id}/reply`, { cookie, body: { message: '', images: [{ path }] } })
+    const refused = await queuedReply(foreign)
+    expect(refused.status).toBe(400)
+    expect(await refused.json()).toEqual({ error: 'Image photo.png cannot be sent: attach it again' })
+    const accepted = await queuedReply(own)
+    expect(accepted.status).toBe(202)
+    expect(await accepted.json()).toMatchObject({ item: { text: own } })
+    await team.call('POST', `/api/jobs/${running.id}/kill`, { bearer: team.bearer })
+  })
+
+  test("a member's new chat with a Codex bot refuses an image path from another person's drops", async () => {
+    const team = await teamApp()
+    const cookie = await mai(team)
+    const foreign = join(team.dir, 'drops', 'u-5', '0a1b2c3d-photo.png')
+    await mkdir(dirname(foreign), { recursive: true })
+    await writeFile(foreign, PNG)
+    const store = createBotStore()
+    const bot = (await store.get(await makeBot(team)))!
+    await store.save({ ...bot, engine: 'codex', tools: { read: true, edit: true, web: true } })
+    const refused = await team.call('POST', '/api/jobs', { cookie, body: { purpose: 'chat', engine: 'codex', bot: bot.id, cwd: team.home, prompt: 'look', images: [{ path: foreign }] } })
+    expect(refused.status).toBe(400)
+    expect(await refused.json()).toEqual({ error: 'Image photo.png cannot be sent: attach it again' })
+  })
+
+  test('an admin Codex chat refuses an image path outside the drops root', async () => {
+    const team = await teamApp()
+    const outside = join(team.home, 'outside.png')
+    await writeFile(outside, PNG)
+    const refused = await team.call('POST', '/api/jobs', { bearer: team.bearer, body: { purpose: 'chat', engine: 'codex', cwd: team.home, prompt: 'look', images: [{ path: outside }] } })
+    expect(refused.status).toBe(400)
+    expect(await refused.json()).toEqual({ error: 'Image outside.png cannot be sent: attach it again' })
+  })
+
+  test("a member's legacy Codex reply refuses an image path from another person's drops", async () => {
+    const team = await teamApp()
+    const cookie = await mai(team)
+    const foreign = join(team.dir, 'drops', 'u-5', '0a1b2c3d-photo.png')
+    await mkdir(dirname(foreign), { recursive: true })
+    await writeFile(foreign, PNG)
+    const rootDone = Promise.withResolvers<JobRecord>()
+    const manager = createJobManager({ onJobSettled: job => { if (job.parentJobId === null) rootDone.resolve(job) } })
+    const resolver = () => ({ cmd: 'echo', args: ['{"type":"thread.started","thread_id":"codex-session"}'], env: {} })
+    const created = await manager.createJob({ purpose: 'chat', engine: 'codex', cwd: team.home, label: 'Legacy chat', prompt: 'hi', owner: 'u-2' }, resolver)
+    if (!created.ok) throw new Error(created.error)
+    await rootDone.promise
+    const app = new Elysia().use(jobsRoutes(manager, resolver))
+    const reply = await app.handle(new Request(`http://localhost/api/jobs/${created.job.id}/reply`, {
+      method: 'POST', headers: { cookie, 'content-type': 'application/json' },
+      body: JSON.stringify({ message: '', images: [{ path: foreign }] }),
+    }))
+    expect(reply.status).toBe(400)
+    expect(await reply.json()).toEqual({ error: 'Image photo.png cannot be sent: attach it again' })
   })
 
   test("asks of a chat are read only by its owner and by admins", async () => {

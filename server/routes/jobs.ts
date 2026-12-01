@@ -79,32 +79,41 @@ export const memberDropsFolder = (request: Request): string | undefined => {
 
 export type ChatImages = { images: BridgeImage[]; tokens: string[] } | Failure
 
-export async function resolveChatImages(payload: Record<string, unknown>, folder?: string): Promise<ChatImages> {
-  const raw = payload.images
-  if (raw === undefined) return { images: [], tokens: [] }
+type DropPath = { path: string; real: string }
+
+const imageRefusal = (path: string, reason: string): Failure => ({ status: 400, error: `Image ${path === '' ? 'file' : shownDropName(path)} cannot be sent: ${reason}` })
+
+async function checkImagePaths(payload: Record<string, unknown> | null, folder?: string): Promise<DropPath[] | Failure> {
+  const raw = payload?.images
+  if (raw === undefined) return []
   if (!Array.isArray(raw)) return { status: 400, error: 'images must be a list of paths' }
   if (raw.length > IMAGE_MAX_COUNT) return { status: 400, error: `An image list may hold at most ${IMAGE_MAX_COUNT} files` }
   const root = await dropsRoot(folder)
-  const images: BridgeImage[] = []
-  const tokens: string[] = []
+  const paths: DropPath[] = []
   for (const entry of raw) {
     const path = typeof entry === 'object' && entry !== null && typeof (entry as { path?: unknown }).path === 'string' ? (entry as { path: string }).path : ''
-    const bad = (reason: string): Failure => ({ status: 400, error: `Image ${path === '' ? 'file' : shownDropName(path)} cannot be sent: ${reason}` })
-    if (path === '') return bad('a path is required')
-    let real: string
-    try {
-      real = await realpath(path)
-    } catch {
-      return bad('attach it again')
-    }
+    if (path === '') return imageRefusal(path, 'a path is required')
+    const real = await realpath(path).catch(() => null)
+    if (real === null) return imageRefusal(path, 'attach it again')
     if (root === null || (real !== root && !real.startsWith(`${root}/`))) {
-      if (folder !== undefined || !returnedOriginals.has(real)) return bad('attach it again')
+      if (folder !== undefined || !returnedOriginals.has(real)) return imageRefusal(path, 'attach it again')
     }
+    paths.push({ path, real })
+  }
+  return paths
+}
+
+export async function resolveChatImages(payload: Record<string, unknown>, folder?: string): Promise<ChatImages> {
+  const paths = await checkImagePaths(payload, folder)
+  if (isFailure(paths)) return paths
+  const images: BridgeImage[] = []
+  const tokens: string[] = []
+  for (const { path, real } of paths) {
     const info = await stat(real).catch(() => null)
-    if (info === null || !info.isFile()) return bad('attach it again')
-    if (info.size > IMAGE_MAX_BYTES) return bad('it is larger than 3.75 MB')
+    if (info === null || !info.isFile()) return imageRefusal(path, 'attach it again')
+    if (info.size > IMAGE_MAX_BYTES) return imageRefusal(path, 'it is larger than 3.75 MB')
     const mediaType = imageMediaType(new Uint8Array(await readFile(real).catch(() => new ArrayBuffer(0))))
-    if (mediaType === null) return bad('it is not a PNG, JPEG, GIF or WebP image')
+    if (mediaType === null) return imageRefusal(path, 'it is not a PNG, JPEG, GIF or WebP image')
     images.push({ path: real, mediaType })
     for (const token of new Set([path, real])) tokens.push(token)
   }
@@ -121,14 +130,11 @@ export function stripImageTokens(text: string, tokens: readonly string[]): strin
   return next.replace(/[ \t]{2,}/g, ' ').trim()
 }
 
-function imagePathsAsText(prompt: string, images: unknown): string {
-  if (!Array.isArray(images)) return prompt
-  const paths = images.flatMap((entry: { path?: unknown } | null) => {
-    if (typeof entry?.path !== 'string' || entry.path === '') return []
-    const quoted = shellQuote(entry.path)
-    return prompt.includes(quoted) ? [] : [quoted]
-  })
-  return [prompt, ...paths].filter(Boolean).join(' ')
+async function imagePathsAsText(prompt: string, payload: Record<string, unknown> | null, folder?: string): Promise<string | Failure> {
+  const checked = await checkImagePaths(payload, folder)
+  if (isFailure(checked)) return checked
+  const quoted = [...new Set(checked.map(({ path }) => shellQuote(path)))].filter(path => !prompt.includes(path))
+  return [prompt, ...quoted].filter(Boolean).join(' ')
 }
 
 type Placement = { prevTurnId: string | null; versionOf?: string; branchFrom?: string; rootless?: boolean } | Failure
@@ -724,6 +730,7 @@ export function jobsRoutes(manager: JobManager, resolver: EngineResolver, option
 
       let images: BridgeImage[] = []
       let imageTokens: string[] = []
+      let prompt = payload.prompt
       if (isChat && chatUsesBridge(payload.engine, 'chat')) {
         const resolved = await resolveChatImages(payload, memberDropsFolder(request))
         if (isFailure(resolved)) {
@@ -732,6 +739,14 @@ export function jobsRoutes(manager: JobManager, resolver: EngineResolver, option
         }
         images = resolved.images
         imageTokens = resolved.tokens
+        if (images.length > 0) prompt = stripImageTokens(payload.prompt, imageTokens)
+      } else if (isChat) {
+        const withPaths = await imagePathsAsText(payload.prompt, payload, memberDropsFolder(request))
+        if (isFailure(withPaths)) {
+          set.status = withPaths.status
+          return { error: withPaths.error }
+        }
+        prompt = withPaths
       }
 
       const model = typeof payload?.model === 'string' && payload.model !== '' ? payload.model : undefined
@@ -758,7 +773,7 @@ export function jobsRoutes(manager: JobManager, resolver: EngineResolver, option
         {
           engine: payload.engine,
           cwd: payload.cwd,
-          prompt: images.length > 0 ? stripImageTokens(payload.prompt, imageTokens) : isChat ? imagePathsAsText(payload.prompt, payload.images) : payload.prompt,
+          prompt,
           label,
           worktree: payload.worktree === true,
           ...(typeof payload.terminalId === 'string' ? { terminalId: payload.terminalId } : {}),
@@ -980,7 +995,11 @@ export function jobsRoutes(manager: JobManager, resolver: EngineResolver, option
           set.status = 409
           return { error: 'Wait for the reply to finish' }
         }
-        const queuedText = imagePathsAsText(message, payload?.images)
+        const queuedText = await imagePathsAsText(message, payload, memberDropsFolder(request))
+        if (isFailure(queuedText)) {
+          set.status = queuedText.status
+          return { error: queuedText.error }
+        }
         if (queuedText === '') {
           set.status = 400
           return { error: 'message is required' }
@@ -1017,7 +1036,11 @@ export function jobsRoutes(manager: JobManager, resolver: EngineResolver, option
         replyImages = resolved.images
         replyTokens = resolved.tokens
       }
-      const replyText = isChat && !chatUsesBridge(parent.engine, 'chat') ? imagePathsAsText(message, payload?.images) : message
+      const replyText = isChat && !chatUsesBridge(parent.engine, 'chat') ? await imagePathsAsText(message, payload, memberDropsFolder(request)) : message
+      if (isFailure(replyText)) {
+        set.status = replyText.status
+        return { error: replyText.error }
+      }
       if (replyText === '' && replyImages.length === 0) {
         set.status = 400
         return { error: 'message is required' }

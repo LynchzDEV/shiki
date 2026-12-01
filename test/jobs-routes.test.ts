@@ -1308,6 +1308,43 @@ describe('chat images', () => {
     expect((await app.handle(post('/api/jobs', body(join(drops, 'missing.png'))))).status).toBe(400)
   })
 
+  test('text-only image paths outside drops are refused for a new Codex chat, a Codex reply and a queued reply', async () => {
+    await makeDrops()
+    const outside = join(repo, 'outside.png')
+    await writeFile(outside, pngBytes)
+    const refusal = { error: 'Image outside.png cannot be sent: attach it again' }
+    const prompts: string[] = []
+    const manager = createJobManager()
+    const app = buildApp(manager, params => {
+      prompts.push(params.prompt)
+      return sleepResolver(params)
+    })
+    const fresh = await app.handle(post('/api/jobs', { engine: 'codex', cwd: repo, prompt: 'look', purpose: 'chat', images: [{ path: outside }] }))
+    expect(fresh.status).toBe(400)
+    expect(await fresh.json()).toEqual(refusal)
+    expect(prompts).toEqual([])
+
+    const sessionResolver: EngineResolver = () => ({ cmd: 'echo', args: ['{"type":"thread.started","thread_id":"codex-session"}'], env: {} })
+    const idle = buildApp(createJobManager(), sessionResolver)
+    const created = await idle.handle(post('/api/jobs', { engine: 'codex', cwd: repo, prompt: 'hi', purpose: 'chat' }))
+    const { id: idleId } = (await created.json()) as { id: string }
+    await pollUntilDone(idle, idleId)
+    const reply = await idle.handle(post(`/api/jobs/${idleId}/reply`, { message: 'look', images: [{ path: outside }] }))
+    expect(reply.status).toBe(400)
+    expect(await reply.json()).toEqual(refusal)
+
+    const running = await app.handle(post('/api/jobs', { engine: 'claude', cwd: repo, prompt: 'hi', purpose: 'chat' }))
+    const { id } = (await running.json()) as { id: string }
+    try {
+      const queued = await app.handle(post(`/api/jobs/${id}/reply`, { message: '', images: [{ path: outside }] }))
+      expect(queued.status).toBe(400)
+      expect(await queued.json()).toEqual(refusal)
+      expect(await (await app.handle(get(`/api/jobs/${id}/queue`))).json()).toMatchObject({ items: [] })
+    } finally {
+      await manager.killJob(id)
+    }
+  })
+
   test('a reply carries its images onto the new turn', async () => {
     const drops = await makeDrops()
     const path = join(drops, 'reply.png')
