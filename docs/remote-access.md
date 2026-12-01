@@ -90,3 +90,34 @@ It answers there only while team mode is on, and only to requests that carry a t
 - **Sessions stay with the Access identity.** A Shikidan session made under one Access email stops working under another. The CLI token is refused through the address.
 
 To turn it off, remove the three lines, restart Shikidan, and delete the tunnel's public hostname.
+
+## Your own domain with Google sign-in
+
+Use this when the domain's DNS isn't on Cloudflare (for example an A record at another registrar pointing at the server). Caddy serves HTTPS on the server, oauth2-proxy signs people in with Google, and only accounts in your Google Workspace domain get through. Shikidan then asks for its own sign-in as usual.
+
+It answers there only while team mode is on, and only to requests that carry a Google ID token for your OAuth client and domain. Everything else on that address gets `403`.
+
+1. **OAuth client.** In Google Cloud Console, in a project under your Workspace organisation, the consent screen's audience must be **Internal**. Create a **Web application** client with the redirect URI `https://<address>/oauth2/callback`.
+
+2. **oauth2-proxy.** Run it on the server, listening on `127.0.0.1:4180`, with `--provider=google`, `--email-domain=<your domain>`, `--set-authorization-header`, `--reverse-proxy` and a cookie refresh shorter than an hour (Google ID tokens last an hour). Keep the client secret and cookie secret in a root-only file.
+
+3. **Caddy.** For the address, send `/oauth2/*` to oauth2-proxy, and put `forward_auth 127.0.0.1:4180 { uri /oauth2/auth; copy_headers Authorization>X-Google-Id-Token }` in front of `reverse_proxy 127.0.0.1:7777`. Strip any `X-Google-Id-Token` the browser sends. Shikidan must not receive the token as `Authorization`, because that header is the CLI token's.
+
+4. **Tell Shikidan.** Add these to the server's environment, then restart Shikidan:
+
+   ```sh
+   export SKD_PUBLIC_HOST=kbot.example.com
+   export SKD_GOOGLE_CLIENT_ID=<id>.apps.googleusercontent.com
+   export SKD_GOOGLE_DOMAIN=example.com
+   ```
+
+   Don't set the Cloudflare settings at the same time; with both, the address stays off and the log says why. `shiki auth status` shows the address with `(Google sign-in)`.
+
+5. **Check it.** From outside, the address sends you to Google, then shows Shikidan's sign-in page. From the server itself, `curl -s -o /dev/null -w '%{http_code}\n' -H 'Host: <address>' -H 'X-Forwarded-For: 1.2.3.4' http://127.0.0.1:7777/` must print `403`.
+
+### What keeps it safe
+
+- **Google first.** oauth2-proxy lets in only signed-in accounts from your Workspace domain.
+- **Signed token on every request.** Shikidan checks the Google ID token's signature against Google's public keys, its issuer, its audience (your client ID), its expiry, its `hd` domain and `email_verified`. A program on the server that sends the address as its Host gets nothing without a real token.
+- **Team mode only, sessions stay with the Google identity, CLI token refused**: the same as with Cloudflare Access.
+- **Open ports.** Unlike the tunnel, the server has to accept ports 80 and 443 from the internet. Keep every other port closed.

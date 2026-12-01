@@ -23,7 +23,7 @@ function statusText(value: unknown): string {
     `Plugin     ${String(status.plugin)} (${String(status.pluginState)})`,
     `People     ${typeof status.users === 'number' ? `${status.users}${admins}` : '-'}`,
     `Sessions   ${String(status.sessions)}`,
-    `Address    ${typeof status.publicHost === 'string' ? `https://${status.publicHost} (Cloudflare Access)` : '-'}`,
+    `Address    ${typeof status.publicHost === 'string' ? `https://${status.publicHost} (${typeof status.publicGate === 'string' ? status.publicGate : 'Cloudflare Access'})` : '-'}`,
   ].join('\n') + '\n'
 }
 

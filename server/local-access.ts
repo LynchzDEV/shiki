@@ -3,7 +3,7 @@ import { readEnv } from './env'
 const LOCAL_HOSTS = new Set(['127.0.0.1', 'localhost', '[::1]'])
 const DATA_PATH_PREFIXES = ['/api/', '/ws/']
 const TAILSCALE_HOST_PATTERN = /^[a-z0-9-]+(\.[a-z0-9-]+)*\.ts\.net$/
-const FORWARDING_HEADERS = ['x-forwarded-for', 'x-forwarded-host', 'x-forwarded-proto', 'forwarded', 'cf-connecting-ip', 'cf-access-jwt-assertion']
+const FORWARDING_HEADERS = ['x-forwarded-for', 'x-forwarded-host', 'x-forwarded-proto', 'forwarded', 'cf-connecting-ip', 'cf-access-jwt-assertion', 'x-google-id-token']
 const TAILSCALE_HEADER_PREFIX = 'tailscale-'
 const LOOPBACK_PEER_PATTERN = /^(127\.\d{1,3}\.\d{1,3}\.\d{1,3}|::1|::ffff:127\.\d{1,3}\.\d{1,3}\.\d{1,3})$/
 

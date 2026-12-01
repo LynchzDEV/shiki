@@ -261,6 +261,7 @@ export function authRoutes(team: Team): Elysia {
       sessions: team.sessions.count(),
       firstAdmin: team.mode().firstAdmin,
       publicHost: accessConfig()?.host ?? null,
+      publicGate: accessConfig()?.gate ?? null,
     }))
     .post('/api/auth/on', async ({ body, request, set }) => await byBot(team, request) ? answer(set, 403, PEOPLE_LOCKED) : turnOn(team, set, request, bodyOf(body)))
     .post('/api/auth/off', async ({ request, set }) => await byBot(team, request) ? answer(set, 403, PEOPLE_LOCKED) : turnOff(team, set, request, actorOf(principalOf(request))))

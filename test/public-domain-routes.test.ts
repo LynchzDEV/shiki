@@ -195,3 +195,108 @@ describe('the terminal socket through the domain', () => {
     await expect(refused.opened).rejects.toBeDefined()
   })
 })
+
+describe('the public domain behind the Google sign-in gate', () => {
+  const CLIENT = '1234-abc.apps.googleusercontent.com'
+  const CADDY = { 'x-forwarded-for': '203.0.113.9', 'x-forwarded-proto': 'https', 'x-forwarded-host': HOST }
+  const googleToken = (email: string, claims: Record<string, unknown> = {}, signer: Keys = keys): Promise<string> =>
+    new SignJWT({ email, hd: 'kumo.co', email_verified: true, ...claims })
+      .setProtectedHeader({ alg: 'RS256', kid: 'k1' })
+      .setIssuer('https://accounts.google.com')
+      .setAudience(CLIENT)
+      .setIssuedAt()
+      .setExpirationTime('10m')
+      .sign(signer.privateKey)
+
+  const viaGate = (path: string, token: string | null, init: { method?: string; headers?: Record<string, string>; body?: unknown } = {}): Promise<Response> =>
+    fetch(`http://127.0.0.1:${server.port}${path}`, {
+      method: init.method ?? 'GET',
+      headers: {
+        ...CADDY,
+        host: HOST,
+        ...(token === null ? {} : { 'x-google-id-token': token }),
+        ...(init.body === undefined ? {} : { 'content-type': 'application/json' }),
+        ...init.headers,
+      },
+      body: init.body === undefined ? undefined : JSON.stringify(init.body),
+    })
+
+  const signIn = async (token?: string) =>
+    viaGate('/api/auth/login', token ?? await googleToken('aiko@kumo.co'), { method: 'POST', headers: SAME_ORIGIN, body: { email: 'aiko@kumo.co', password: 'long-password-1' } })
+
+  beforeEach(() => {
+    for (const name of ['SKD_ACCESS_TEAM', 'SKD_ACCESS_AUD']) delete process.env[name]
+    Object.assign(process.env, { SKD_PUBLIC_HOST: HOST, SKD_GOOGLE_CLIENT_ID: CLIENT, SKD_GOOGLE_DOMAIN: 'kumo.co' })
+  })
+
+  afterEach(() => {
+    for (const name of ['SKD_GOOGLE_CLIENT_ID', 'SKD_GOOGLE_DOMAIN']) delete process.env[name]
+  })
+
+  test('a person Google let in signs in and reads the API', async () => {
+    team = await teamApp()
+    server = listen(team)
+    const page = await viaGate('/', await googleToken('aiko@kumo.co'), { headers: NAVIGATION })
+    expect(page.status).toBe(200)
+    const signedIn = await signIn()
+    expect(signedIn.status).toBe(200)
+    const me = await viaGate('/api/auth/me', await googleToken('aiko@kumo.co'), { headers: { ...SAME_ORIGIN, cookie: cookieOf(signedIn) } })
+    expect((await me.json()).user.email).toBe('aiko@kumo.co')
+  })
+
+  test('auth status and the Settings note name the Google gate', async () => {
+    team = await teamApp()
+    server = listen(team)
+    const status = await (await team.call('GET', '/api/auth/status', { bearer: team.bearer })).json()
+    expect(status.publicHost).toBe(HOST)
+    expect(status.publicGate).toBe('Google sign-in')
+    const page = await viaGate('/', await googleToken('aiko@kumo.co'), { headers: { ...NAVIGATION, cookie: cookieOf(await signIn()) } })
+    expect(await page.text()).toContain(`This app answers on this machine and at ${HOST} to people who sign in with a kumo.co Google account.`)
+  })
+
+  test('refuses no token, a forged or foreign-domain token, and a Cloudflare token in the Google header', async () => {
+    team = await teamApp()
+    server = listen(team)
+    const refused = [
+      null,
+      'garbage',
+      await googleToken('aiko@kumo.co', {}, stranger),
+      await googleToken('aiko@gmail.com', { hd: undefined }),
+      await googleToken('aiko@kumo.co', { email_verified: false }),
+      await accessToken('aiko@kumo.co'),
+    ]
+    for (const token of refused) {
+      expect((await viaGate('/', token, { headers: NAVIGATION })).status).toBe(403)
+      expect((await signIn(token ?? '')).status).toBe(403)
+    }
+  })
+
+  test('a Cloudflare Access token in its own header does not pass the Google gate', async () => {
+    team = await teamApp()
+    server = listen(team)
+    const response = await viaGate('/', null, { headers: { ...NAVIGATION, 'cf-access-jwt-assertion': await accessToken('aiko@kumo.co') } })
+    expect(response.status).toBe(403)
+  })
+
+  test('takes the token with the Bearer prefix that Caddy copies from oauth2-proxy', async () => {
+    team = await teamApp()
+    server = listen(team)
+    const page = await viaGate('/', `Bearer ${await googleToken('aiko@kumo.co')}`, { headers: NAVIGATION })
+    expect(page.status).toBe(200)
+  })
+
+  test('a session stays with the Google identity that signed in', async () => {
+    team = await teamApp()
+    server = listen(team)
+    const cookie = cookieOf(await signIn())
+    const other = await viaGate('/api/auth/me', await googleToken('mai@kumo.co'), { headers: { ...SAME_ORIGIN, cookie } })
+    expect(other.status).toBe(401)
+  })
+
+  test('the CLI token is refused through the domain', async () => {
+    team = await teamApp()
+    server = listen(team)
+    const response = await viaGate('/api/roles', await googleToken('aiko@kumo.co'), { headers: { authorization: `Bearer ${team.bearer}` } })
+    expect(response.status).toBe(403)
+  })
+})

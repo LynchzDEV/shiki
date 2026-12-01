@@ -3,9 +3,14 @@ import { createRemoteJWKSet, jwtVerify, type JWTVerifyGetKey } from 'jose'
 import { readEnv } from './env'
 import { markAccessVerified, requestHostname } from './local-access'
 
-export type AccessConfig = { host: string; issuer: string; audience: string }
+export type AccessGate = 'Cloudflare Access' | 'Google sign-in'
+export type AccessConfig = { host: string; gate: AccessGate; issuer: string; audience: string; domain?: string }
 
 export const ACCESS_TOKEN_HEADER = 'cf-access-jwt-assertion'
+export const GOOGLE_TOKEN_HEADER = 'x-google-id-token'
+const GOOGLE_ISSUERS = ['https://accounts.google.com', 'accounts.google.com']
+const GOOGLE_KEYS = 'https://www.googleapis.com/oauth2/v3/certs'
+const GOOGLE_CLIENT_PATTERN = /^[a-z0-9-]+\.apps\.googleusercontent\.com$/
 export const DOMAIN_NEEDS_TEAM_MODE = 'Turn team mode on before using this address.'
 const ACCESS_REFUSED = 'local access only'
 const HOST_PATTERN = /^[a-z0-9-]+(\.[a-z0-9-]+)+$/
@@ -19,55 +24,80 @@ export function useAccessKeys(keys: JWTVerifyGetKey | null): void {
   injectedKeys = keys
 }
 
-function configProblem(host: string | undefined, team: string | undefined, audience: string | undefined): string | null {
+type Settings = { host?: string; team?: string; audience?: string; client?: string; domain?: string }
+
+function configProblem({ host, team, audience, client, domain }: Settings): string | null {
   if (host === undefined || !HOST_PATTERN.test(host) || host.endsWith('.ts.net')) return 'SKD_PUBLIC_HOST must be a domain name such as kbot.example.com'
+  if (client !== undefined || domain !== undefined) {
+    if (team !== undefined || audience !== undefined) return 'set either SKD_ACCESS_TEAM and SKD_ACCESS_AUD, or SKD_GOOGLE_CLIENT_ID and SKD_GOOGLE_DOMAIN, not both'
+    if (client === undefined || !GOOGLE_CLIENT_PATTERN.test(client)) return 'SKD_GOOGLE_CLIENT_ID must be the OAuth client ID (<id>.apps.googleusercontent.com)'
+    if (domain === undefined || !HOST_PATTERN.test(domain)) return 'SKD_GOOGLE_DOMAIN must be your Google Workspace domain such as example.com'
+    return null
+  }
   if (team === undefined || !TEAM_PATTERN.test(team)) return 'SKD_ACCESS_TEAM must be <team>.cloudflareaccess.com'
   if (audience === undefined) return 'SKD_ACCESS_AUD must be the Access application audience tag'
   return null
 }
 
+const setting = (name: string, lower = true): string | undefined => {
+  const value = readEnv(name)?.trim()
+  return (lower ? value?.toLowerCase() : value) || undefined
+}
+
 export function accessConfig(): AccessConfig | null {
-  const host = readEnv('PUBLIC_HOST')?.trim().toLowerCase() || undefined
-  const team = readEnv('ACCESS_TEAM')?.trim().toLowerCase() || undefined
-  const audience = readEnv('ACCESS_AUD')?.trim() || undefined
-  if (host === undefined && team === undefined && audience === undefined) return null
-  const problem = configProblem(host, team, audience)
+  const settings: Settings = { host: setting('PUBLIC_HOST'), team: setting('ACCESS_TEAM'), audience: setting('ACCESS_AUD', false), client: setting('GOOGLE_CLIENT_ID'), domain: setting('GOOGLE_DOMAIN') }
+  if (Object.values(settings).every(value => value === undefined)) return null
+  const problem = configProblem(settings)
   if (problem !== null) {
     if (problem !== warnedProblem) console.warn(`The public address is off: ${problem}`)
     warnedProblem = problem
     return null
   }
-  return { host: host!, issuer: `https://${team}`, audience: audience! }
+  const { host, team, audience, client, domain } = settings
+  if (client !== undefined) return { host: host!, gate: 'Google sign-in', issuer: GOOGLE_ISSUERS[0]!, audience: client, domain: domain! }
+  return { host: host!, gate: 'Cloudflare Access', issuer: `https://${team}`, audience: audience! }
 }
 
-function keysFor(issuer: string): JWTVerifyGetKey {
+const googleGate = (config: AccessConfig): boolean => config.gate === 'Google sign-in'
+
+function keysFor(config: AccessConfig): JWTVerifyGetKey {
   if (injectedKeys !== null) return injectedKeys
-  let keys = remoteKeys.get(issuer)
+  const url = googleGate(config) ? GOOGLE_KEYS : `${config.issuer}/cdn-cgi/access/certs`
+  let keys = remoteKeys.get(url)
   if (keys === undefined) {
-    keys = createRemoteJWKSet(new URL(`${issuer}/cdn-cgi/access/certs`))
-    remoteKeys.set(issuer, keys)
+    keys = createRemoteJWKSet(new URL(url))
+    remoteKeys.set(url, keys)
   }
   return keys
+}
+
+function inWorkspace(payload: Record<string, unknown>, email: string, domain: string | undefined): boolean {
+  return domain === undefined || (payload.hd === domain && payload.email_verified === true && email.endsWith(`@${domain}`))
 }
 
 export async function verifiedAccessEmail(token: string | null, config: AccessConfig): Promise<string | null> {
   if (token === null || token === '') return null
   try {
-    const { payload } = await jwtVerify(token, keysFor(config.issuer), { issuer: config.issuer, audience: config.audience, algorithms: ['RS256'] })
-    return typeof payload.email === 'string' && payload.email.trim() !== '' ? payload.email.trim().toLowerCase() : null
+    const issuer = googleGate(config) ? GOOGLE_ISSUERS : config.issuer
+    const { payload } = await jwtVerify(token, keysFor(config), { issuer, audience: config.audience, algorithms: ['RS256'] })
+    const email = typeof payload.email === 'string' ? payload.email.trim().toLowerCase() : ''
+    if (email === '') return null
+    if (inWorkspace(payload, email, config.domain)) return email
+    warnRefused(config, `${email} is not a verified ${config.domain} account`)
+    return null
   } catch (error) {
-    warnRefused(error instanceof Error ? error.message : String(error))
+    warnRefused(config, error instanceof Error ? error.message : String(error))
     return null
   }
 }
 
 let lastRefusal = { reason: '', at: 0 }
 
-function warnRefused(reason: string): void {
+function warnRefused(config: AccessConfig, reason: string): void {
   const now = Date.now()
   if (reason === lastRefusal.reason && now - lastRefusal.at < 60_000) return
   lastRefusal = { reason, at: now }
-  console.warn(`Refused a Cloudflare Access token: ${reason}`)
+  console.warn(`Refused a ${config.gate} token: ${reason}`)
 }
 
 const refusal = (error: string): Response => Response.json({ error }, { status: 403 })
@@ -76,7 +106,8 @@ export async function admitPublicHost(request: Request, teamModeOn: () => boolea
   const config = accessConfig()
   if (config === null || requestHostname(request) !== config.host) return undefined
   if (!teamModeOn()) return refusal(DOMAIN_NEEDS_TEAM_MODE)
-  const email = await verifiedAccessEmail(request.headers.get(ACCESS_TOKEN_HEADER), config)
+  const token = googleGate(config) ? request.headers.get(GOOGLE_TOKEN_HEADER)?.replace(/^Bearer\s+/i, '') ?? null : request.headers.get(ACCESS_TOKEN_HEADER)
+  const email = await verifiedAccessEmail(token, config)
   if (email === null) return refusal(ACCESS_REFUSED)
   markAccessVerified(request, config.host, email)
   return undefined

@@ -385,7 +385,7 @@ describe('the team mode switch', () => {
   test('status reports the plugin and the counts', async () => {
     const team = await teamApp()
     await team.signIn('mai@kumo.co', 'long-password-2')
-    expect(await (await team.call('GET', '/api/auth/status', { bearer: team.bearer })).json()).toEqual({ on: true, plugin: 'auth', pluginState: 'ok', users: 5, admins: 2, sessions: 1, firstAdmin: 'u-1', publicHost: null })
+    expect(await (await team.call('GET', '/api/auth/status', { bearer: team.bearer })).json()).toEqual({ on: true, plugin: 'auth', pluginState: 'ok', users: 5, admins: 2, sessions: 1, firstAdmin: 'u-1', publicHost: null, publicGate: null })
   })
 
   test('status reports a turned-off plugin', async () => {
