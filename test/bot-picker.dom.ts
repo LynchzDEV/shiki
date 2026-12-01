@@ -420,8 +420,9 @@ test('starting a chat sends no model, permission mode, edit or project', () => {
   for (const field of ['model', 'permissionMode', 'edit', 'project']) expect(start.body, field).not.toHaveProperty(field)
 })
 
-test('the chip in an open chat does not open', async () => {
+test('the chip in an open chat does not open and is hidden', async () => {
   expect(chip().dataset.kind).toBe('locked')
+  expect(chip().hidden).toBe(true)
   expect(chipName()).toBe('Market research')
   expect(chip().hasAttribute('aria-expanded')).toBe(false)
   expect(chip().hasAttribute('aria-haspopup')).toBe(false)
@@ -476,8 +477,10 @@ test('a chat whose bot was deleted shows its saved name asleep, else Removed bot
   await flush(12)
   expect(chipName()).toBe('Removed bot')
   expect(chip().querySelector('shiki-spirit')?.getAttribute('state')).toBe('sleep')
+  expect(chip().hidden).toBe(false)
   newChat()
   expect(chip().dataset.kind).toBe('bot')
+  expect(chip().hidden).toBe(false)
 })
 
 test('a plugin start-chat keeps its project, edit and permission mode', async () => {

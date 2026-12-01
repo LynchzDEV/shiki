@@ -179,6 +179,7 @@ export function initBotPicker(): void {
   function paintChip(): void {
     const state = chipState()
     chip.dataset.kind = state.kind
+    chip.hidden = state.kind === 'locked' && !state.asleep
     const opens = state.kind === 'bot' || state.kind === 'pick'
     chip.tabIndex = opens ? 0 : -1
     for (const [name, value] of [['aria-haspopup', 'true'], ['aria-controls', 'bot-menu'], ['aria-expanded', String(isOpen())]]) {
