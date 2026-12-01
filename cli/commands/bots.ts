@@ -16,7 +16,8 @@ const SHARED_KINDS = ['preset', 'general'] as const
 const TOOLS = ['read', 'edit', 'web'] as const
 const ROLES = ['admin', 'biz', 'po', 'dev'] as const
 const ACCESS = ['allowed', 'ask', 'off'] as const
-const CHARACTERS = ['mochi', 'kitsune', 'kumo', 'ofuda', 'hoshi', 'tama'] as const
+const CUSTOM_KIND = /^c-[0-9a-f]{16}$/
+export const CHARACTERS = ['mochi', 'kitsune', 'kumo', 'ofuda', 'hoshi', 'tama', 'daruma', 'onigiri', 'usagi'] as const
 const COLOURS = ['sakura', 'lilac', 'sky', 'mint', 'peach', 'paper'] as const
 const POLICY_TOOLS = ['read', 'edit', 'web', 'terminal', 'slack-read', 'slack-post', 'drive', 'clickup', 'github'] as const
 const APPS = ['slack', 'drive', 'clickup', 'github'] as const
@@ -46,7 +47,7 @@ const BOT_OPTIONS: Record<string, OptionSpec> = {
   role: { type: 'string', multiple: true, description: 'role that may use the bot; an empty value clears them', placeholder: 'ROLE' },
   instructions: { type: 'string', description: 'the bot instructions', placeholder: 'TEXT' },
   'instructions-file': { type: 'string', description: 'file with the bot instructions', placeholder: 'FILE' },
-  character: { type: 'string', description: 'mochi, kitsune, kumo, ofuda, hoshi or tama', placeholder: 'KIND' },
+  character: { type: 'string', description: 'mochi, kitsune, kumo, ofuda, hoshi, tama, daruma, onigiri, usagi, or a c- kind from shiki looks', placeholder: 'KIND' },
   colour: { type: 'string', description: 'sakura, lilac, sky, mint, peach or paper', placeholder: 'COLOUR' },
   description: { type: 'string', description: 'one-line description', placeholder: 'TEXT' },
   starter: { type: 'string', multiple: true, description: 'starter prompt shown on New chat, up to 4; an empty value clears them', placeholder: 'TEXT' },
@@ -82,11 +83,13 @@ function lookOpt(ctx: Context, saved: unknown): Json | undefined {
   const kind = stringOpt(ctx, 'character')
   const palette = stringOpt(ctx, 'colour')
   if (kind === undefined && palette === undefined) return undefined
-  return {
-    ...(isRecord(saved) ? saved : DEFAULT_LOOK),
-    ...(kind === undefined ? {} : { kind: oneOf(kind, CHARACTERS, '--character') }),
-    ...(palette === undefined ? {} : { palette: oneOf(palette, COLOURS, '--colour') }),
-  }
+  const current = isRecord(saved) ? saved : DEFAULT_LOOK
+  const base = kind === undefined ? current : { kind: characterOpt(kind), palette: current.palette }
+  return { ...base, ...(palette === undefined ? {} : { palette: oneOf(palette, COLOURS, '--colour') }) }
+}
+
+function characterOpt(kind: string): string {
+  return CUSTOM_KIND.test(kind) ? kind : oneOf(kind, CHARACTERS, '--character')
 }
 
 async function instructionsOpt(ctx: Context): Promise<string | undefined> {

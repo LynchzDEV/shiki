@@ -324,3 +324,24 @@ describe('resolveBotTurn with a draft', () => {
     expect(instructions).toContain("From a bot's turn you can't open, list or change terminals either; tell the owner to do it in the app.")
   })
 })
+
+describe('characters', () => {
+  test('all nine characters parse, and the server, CLI and client lists agree', async () => {
+    const { BOT_CHARACTERS } = await import('../server/bots')
+    const { CHARACTERS: cliCharacters } = await import('../cli/commands/bots')
+    const { CHARACTERS: clientCharacters } = await import('../client/bot-fields')
+    const names = BOT_CHARACTERS.map(([kind]) => kind)
+    expect(names.toSorted()).toEqual(['daruma', 'hoshi', 'kitsune', 'kumo', 'mochi', 'ofuda', 'onigiri', 'tama', 'usagi'])
+    expect([...cliCharacters].toSorted()).toEqual(names.toSorted())
+    expect([...clientCharacters].toSorted()).toEqual(names.toSorted())
+    for (const kind of names) expect(botSchema.safeParse(bot({ look: { kind, palette: 'mint' } })).success).toBe(true)
+  })
+
+  test('old bots and removed-bot records with the first six characters still parse', async () => {
+    const store = createBotStore()
+    for (const kind of ['mochi', 'kitsune', 'kumo', 'ofuda', 'hoshi', 'tama']) await store.save(bot({ id: kind, name: kind, look: { kind, palette: 'sky' } as Bot['look'] }))
+    await writeFile(join(configDir, 'bots-removed.json'), JSON.stringify({ gone: { name: 'Gone', look: { kind: 'tama', palette: 'peach' } } }))
+    expect((await store.list()).length).toBe(7)
+    expect((await readRemovedBots(configDir)).gone?.look).toEqual({ kind: 'tama', palette: 'peach' })
+  })
+})

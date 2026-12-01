@@ -2,6 +2,7 @@ import { LEGACY_STORAGE_COPY } from './legacy-storage'
 import { accessConfig, type AccessConfig } from '../cloudflare-access'
 import { remoteAccessEnabled } from '../local-access'
 import { SCREEN_LINK } from './screen-link'
+import { BOT_CHARACTERS, BOT_COLOURS } from '../bots'
 import { SYMBOLS } from './symbols'
 import { USERS_DIALOG, USERS_SCREEN } from './users'
 
@@ -27,8 +28,6 @@ function accessNote(): string {
   return remoteAccessEnabled() ? TAILSCALE_NOTE : LOCAL_ONLY_NOTE
 }
 
-const BOT_CHARACTERS = [['kitsune', 'peach'], ['mochi', 'sakura'], ['kumo', 'sky'], ['ofuda', 'paper'], ['hoshi', 'lilac'], ['tama', 'lilac']]
-const BOT_COLOURS = ['sakura', 'lilac', 'sky', 'mint', 'peach', 'paper']
 const capital = (word: string): string => word[0]!.toUpperCase() + word.slice(1)
 const BOT_DIALOGS = `
   <dialog id="bot-new" class="bot-new" aria-labelledby="bot-new-title">

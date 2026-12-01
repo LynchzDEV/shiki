@@ -26,6 +26,14 @@ const KINDS: Record<string, Kind> = {
   ofuda: { pal: 'paper', d: 'M37 18H63Q72 18 72 27V81Q72 90 63 90H37Q28 90 28 81V27Q28 18 37 18Z', f: [50, 57], e: 9.5, es: .9, spec: [37, 30], float: 5 },
   hoshi: { pal: 'lilac', d: 'M50 12Q61 41 88 52Q61 63 50 92Q39 63 12 52Q39 41 50 12Z', f: [50, 55], e: 8.5, es: .82, spec: [43, 36], round: 9 },
   tama: { pal: 'lilac', f: [50, 69], e: 10.5, es: .95, spec: [38, 55], float: 6, dyn: true },
+  daruma: { pal: 'sakura', d: 'M50 14C73 14 87 34 87 59C87 82 71 94 50 94C29 94 13 82 13 59C13 34 27 14 50 14Z', f: [50, 52], e: 9.5, es: .95, spec: [34, 28] },
+  onigiri: { pal: 'paper', d: 'M50 14C56 14 60 18 64 25L86 66C92 78 86 91 72 91H28C14 91 8 78 14 66L36 25C40 18 44 14 50 14Z', f: [50, 53], e: 8.5, es: .9, spec: [44, 30] },
+  usagi: { pal: 'lilac', d: 'M50 43C71 43 85 56 85 72C85 87 70 94 50 94C30 94 15 87 15 72C15 56 29 43 50 43Z', f: [50, 69], e: 10.5, es: .95, spec: [36, 55] },
+}
+type EarSpec = [number, string, string]
+const EARS: Record<string, { specs: EarSpec[]; pivot: [number, number, number] }> = {
+  kitsune: { specs: [[-1, 'M18 56C13 40 15 24 21 15C28 19 38 30 44 41Z', 'M22 46C20 36 21 28 24 23C28 27 33 33 37 40Z'], [1, 'M82 56C87 40 85 24 79 15C72 19 62 30 56 41Z', 'M78 46C80 36 79 28 76 23C72 27 67 33 63 40Z']], pivot: [33, 67, 47] },
+  usagi: { specs: [[-1, 'M37 50C30 36 29 15 36 10C44 11 46 32 45 48Z', 'M38.5 43C34.5 33 34 20 37.5 16C41 18 42.5 31 42 43Z'], [1, 'M63 50C70 36 71 15 64 10C56 11 54 32 55 48Z', 'M61.5 43C65.5 33 66 20 62.5 16C59 18 57.5 31 58 43Z']], pivot: [41, 59, 48] },
 }
 
 interface Spring { v: number; t: number; vel: number; k: number; d: number }
@@ -108,6 +116,7 @@ class Spirit extends HTMLElement {
   private sat?: SVGElement
   private rig!: SVGElement
   private ears?: Array<{ g: SVGElement; side: number }>
+  private earPivot: [number, number, number] = [33, 67, 47]
   private tassel?: SVGElement
   private body!: SVGElement
   private vol!: SVGElement
@@ -200,13 +209,14 @@ class Spirit extends HTMLElement {
     const rig = this.rig = mk('g', {}, svg)
     const back = mk('g', {}, rig)
     this.ears = undefined
-    if (kind === 'kitsune') {
-      const earSpecs: Array<[number, string, string]> = [[-1, 'M18 56C13 40 15 24 21 15C28 19 38 30 44 41Z', 'M22 46C20 36 21 28 24 23C28 27 33 33 37 40Z'], [1, 'M82 56C87 40 85 24 79 15C72 19 62 30 56 41Z', 'M78 46C80 36 79 28 76 23C72 27 67 33 63 40Z']]
-      this.ears = earSpecs.map(([side, o, i]) => {
+    this.earPivot = EARS[kind]?.pivot ?? [33, 67, 47]
+    if (Object.hasOwn(EARS, kind)) {
+      const inner = kind === 'usagi' ? P[1] : '#f2b9cc'
+      this.ears = EARS[kind].specs.map(([side, o, i]) => {
         const g = mk('g', {}, back)
         mk('path', { d: o, fill }, g)
         mk('path', { d: o, fill: `url(#${id}v)` }, g)
-        mk('path', { d: i, fill: '#f2b9cc', opacity: .9 }, g)
+        mk('path', { d: i, fill: inner, opacity: .9 }, g)
         return { g, side }
       })
     }
@@ -227,6 +237,10 @@ class Spirit extends HTMLElement {
       mk('path', { d: 'M50 70C50.5 75 49 80 50.5 84', stroke: '#8062bd', 'stroke-width': 2.6, 'stroke-linecap': 'round', fill: 'none', opacity: .55 }, bodyG)
       mk('path', { d: 'M45 76.5H55', stroke: '#8062bd', 'stroke-width': 2, 'stroke-linecap': 'round', opacity: .45 }, bodyG)
     }
+    if (kind === 'onigiri') {
+      mk('path', { d: 'M33 69H67V91H33Z', fill: '#3f4b55' }, bodyG)
+      mk('path', { d: 'M33 69H67', stroke: '#56636e', 'stroke-width': 1.4 }, bodyG)
+    }
     this.specG = mk('g', {}, bodyG)
     mk('ellipse', { cx: K.spec[0], cy: K.spec[1], rx: kind === 'ofuda' ? 7 : 10, ry: kind === 'ofuda' ? 4 : 6, fill: `url(#${id}h)`, transform: `rotate(-28 ${K.spec[0]} ${K.spec[1]})` }, this.specG)
     this.bloom = undefined
@@ -239,6 +253,10 @@ class Spirit extends HTMLElement {
     const es = K.es * (L === 0 ? 1.45 : 1)
     const sw = L === 0 ? 4.4 : 2.3
     const face = this.face = mk('g', {}, rig)
+    if (kind === 'daruma') {
+      mk('ellipse', { cx: 50, cy: 51, rx: 23, ry: 19, fill: W, opacity: .88 }, face)
+      mk('path', { d: 'M33 80q8.5 6 17 0q8.5 6 17 0', stroke: '#f2c96b', 'stroke-width': 2.4, 'stroke-linecap': 'round', fill: 'none' }, rig)
+    }
     this.blush = L >= 1 ? [-1, 1].map(sd => mk('ellipse', { cx: F[0] + sd * (K.e + 8.5), cy: F[1] + 5.5, rx: 5.2, ry: 3, fill: `url(#${id}k)` }, face)) : []
     const arc = (d: string): SVGElement => mk('path', { d, fill: 'none', stroke: INK, 'stroke-width': sw, 'stroke-linecap': 'round', 'stroke-linejoin': 'round', opacity: 0 }, face)
     this.eyes = [-1, 1].map(sd => {
@@ -454,7 +472,8 @@ class Spirit extends HTMLElement {
     this.mouth.setAttribute('d', `M${mx - mw} ${my}Q${mx} ${my + ms * 3.4} ${mx + mw} ${my}Q${mx} ${my + ms * 3.4 + mo * 9} ${mx - mw} ${my}Z`)
     this.mouth.setAttribute('opacity', showMouth ? '1' : '0')
     for (const b of this.blush) b.setAttribute('opacity', String(clamp(s.blush.v, 0, 1.2)))
-    if (this.ears) for (const { g, side } of this.ears) g.setAttribute('transform', `rotate(${side * (side < 0 ? s.app.v : s.app2.v) - rot * .45} ${side < 0 ? 33 : 67} 47)`)
+    const [pl, pr, py] = this.earPivot
+    if (this.ears) for (const { g, side } of this.ears) g.setAttribute('transform', `rotate(${side * (side < 0 ? s.app.v : s.app2.v) - rot * .45} ${side < 0 ? pl : pr} ${py})`)
     if (this.bloom) this.bloom.setAttribute('transform', `translate(69 37) rotate(${22 + s.app.v * .8 - rot * .4}) scale(${L === 0 ? 1.15 : .95})`)
     if (this.tassel) this.tassel.setAttribute('transform', `rotate(${s.app.v * .9} 50 89)`)
     if (this.puff) {

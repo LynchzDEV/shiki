@@ -19,6 +19,9 @@ export type AppId = 'slack' | 'drive' | 'clickup' | 'github' | `mcp:${string}`
 const appIds = z.array(z.string().regex(APP_ID)).max(40)
 
 const MISSING_BOT = 'This bot is no longer available'
+export const BOT_CHARACTERS = [['kitsune', 'peach'], ['mochi', 'sakura'], ['kumo', 'sky'], ['ofuda', 'paper'], ['hoshi', 'lilac'], ['tama', 'lilac'], ['daruma', 'sakura'], ['onigiri', 'paper'], ['usagi', 'lilac']] as const
+export const BOT_COLOURS = ['sakura', 'lilac', 'sky', 'mint', 'peach', 'paper'] as const
+const characterNames = BOT_CHARACTERS.map(([kind]) => kind) as [typeof BOT_CHARACTERS[number][0], ...Array<typeof BOT_CHARACTERS[number][0]>]
 
 export const botSchema = z.object({
   id: identifier,
@@ -28,8 +31,8 @@ export const botSchema = z.object({
   ownerId: z.string().min(1).max(200),
   presetId: identifier.nullable(),
   look: z.object({
-    kind: z.enum(['mochi', 'kitsune', 'kumo', 'ofuda', 'hoshi', 'tama']),
-    palette: z.enum(['sakura', 'lilac', 'sky', 'mint', 'peach', 'paper']),
+    kind: z.enum(characterNames),
+    palette: z.enum(BOT_COLOURS),
   }),
   engine: z.string().min(1).max(100),
   model: z.string().min(1).max(200).nullable(),

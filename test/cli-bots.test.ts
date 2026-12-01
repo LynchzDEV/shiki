@@ -179,6 +179,19 @@ describe('shiki bots', () => {
     expect(h.calls[1]!.body).toMatchObject({ look: { kind: 'mochi', palette: 'peach' } })
   })
 
+  test('bots edit takes a new character or a c- kind and drops the old shape; a colour-only change keeps it', async () => {
+    const shape = { d: 'M10 10L90 10L50 90Z', f: [50, 50], e: 10, es: 1, spec: [40, 30], parts: [] }
+    const custom = { ...BOT, look: { kind: 'c-0123456789abcdef', palette: 'sky', shape } }
+    const h = harness(() => Response.json({ bot: custom }))
+    expect(await main(['bots', 'edit', 'bot-1', '--character', 'usagi'], h.deps)).toBe(0)
+    expect(h.calls[1]!.body!.look).toEqual({ kind: 'usagi', palette: 'sky' })
+    expect(await main(['bots', 'edit', 'bot-1', '--character', 'c-fedcba9876543210'], h.deps)).toBe(0)
+    expect(h.calls[3]!.body!.look).toEqual({ kind: 'c-fedcba9876543210', palette: 'sky' })
+    expect(await main(['bots', 'edit', 'bot-1', '--colour', 'mint'], h.deps)).toBe(0)
+    expect(h.calls[5]!.body!.look).toEqual({ kind: 'c-0123456789abcdef', palette: 'mint', shape })
+    expect(await main(['bots', 'edit', 'bot-1', '--character', 'c-nothex'], h.deps)).toBe(2)
+  })
+
   test("bots add prints the server's duplicate-name refusal", async () => {
     const h = harness(() => Response.json({ error: 'You already have a bot called Grill.', field: 'name' }, { status: 400 }))
     expect(await main(['bots', 'add', 'Grill', '--kind', 'personal', '--from', 'biz'], h.deps)).toBe(1)

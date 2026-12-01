@@ -76,3 +76,39 @@ test('loading the module twice does not throw and adds no listener, media query 
   expect(calls).toEqual([])
   expect(customElements.get('shiki-spirit')).toBe(before)
 })
+
+const KIND_LIST = ['mochi', 'kitsune', 'kumo', 'ofuda', 'hoshi', 'tama', 'daruma', 'onigiri', 'usagi']
+const PALETTE_LIST = ['sakura', 'lilac', 'sky', 'mint', 'peach', 'paper']
+const bodyOf = (el: HTMLElement): string => el.shadowRoot!.querySelectorAll('path[fill^="url(#"]')[0]?.getAttribute('d') ?? ''
+
+test('the client character list holds all nine kinds', async () => {
+  const { CHARACTERS } = await import('../client/bot-fields')
+  expect([...CHARACTERS].toSorted()).toEqual(KIND_LIST.toSorted())
+})
+
+test.each(KIND_LIST)('%s draws its own body in all six colours', kind => {
+  const stops = new Set<string>()
+  for (const palette of PALETTE_LIST) {
+    const el = make({ kind, palette, size: '64' })
+    expect(bodyOf(el)).not.toBe('')
+    if (kind !== 'mochi') expect(bodyOf(el)).not.toBe(bodyOf(make({ kind: 'mochi', size: '64' })))
+    stops.add(firstStop(el))
+  }
+  expect(stops.size).toBe(PALETTE_LIST.length)
+})
+
+test('daruma has a white face patch and a gold swirl, onigiri a nori band, usagi two ears', () => {
+  const daruma = make({ kind: 'daruma', size: '64' }).shadowRoot!
+  expect(daruma.querySelector('ellipse[rx="23"][ry="19"]')).not.toBeNull()
+  expect(daruma.querySelector('path[stroke="#f2c96b"]')).not.toBeNull()
+  expect(make({ kind: 'onigiri', size: '64' }).shadowRoot!.querySelector('path[d="M33 69H67V91H33Z"]')).not.toBeNull()
+  const usagi = make({ kind: 'usagi', size: '64' }).shadowRoot!
+  expect(usagi.querySelector('path[d="M37 50C30 36 29 15 36 10C44 11 46 32 45 48Z"]')).not.toBeNull()
+  expect(usagi.querySelector('path[d="M63 50C70 36 71 15 64 10C56 11 54 32 55 48Z"]')).not.toBeNull()
+})
+
+test('new characters default to their own colour', () => {
+  expect(firstStop(make({ kind: 'daruma' }))).toBe(firstStop(make({ kind: 'mochi', palette: 'sakura' })))
+  expect(firstStop(make({ kind: 'onigiri' }))).toBe(firstStop(make({ kind: 'ofuda', palette: 'paper' })))
+  expect(firstStop(make({ kind: 'usagi' }))).toBe(firstStop(make({ kind: 'hoshi', palette: 'lilac' })))
+})
