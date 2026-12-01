@@ -132,6 +132,8 @@ export function stripImageTokens(text: string, tokens: readonly string[]): strin
   return next.replace(/[ \t]{2,}/g, ' ').trim()
 }
 
+const hasWholeToken = (text: string, token: string): boolean => new RegExp(`(?:^|\\s)${token.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?:\\s|$)`).test(text)
+
 async function imagePathsAsText(prompt: string, payload: Record<string, unknown> | null, folder?: string): Promise<string | Failure> {
   const listed = await imageEntries(payload, folder)
   if (isFailure(listed)) return listed
@@ -141,7 +143,7 @@ async function imagePathsAsText(prompt: string, payload: Record<string, unknown>
     if (isFailure(checked)) return checked
     quoted.add(shellQuote(checked.real))
   }
-  return [prompt, ...[...quoted].filter(path => !prompt.includes(path))].filter(Boolean).join(' ')
+  return [prompt, ...[...quoted].filter(token => !hasWholeToken(prompt, token))].filter(Boolean).join(' ')
 }
 
 type Placement = { prevTurnId: string | null; versionOf?: string; branchFrom?: string; rootless?: boolean } | Failure

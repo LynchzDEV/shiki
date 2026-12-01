@@ -1288,6 +1288,27 @@ describe('chat images', () => {
     }
   })
 
+  test('a queued reply adds a path that the message only mentions as part of a longer name, and never repeats a whole token', async () => {
+    const drops = await realpath(await makeDrops())
+    const path = join(drops, 'photo.png')
+    const spaced = join(drops, 'screen shot.png')
+    await writeFile(path, pngBytes)
+    await writeFile(spaced, pngBytes)
+    const manager = createJobManager()
+    const app = buildApp(manager, sleepResolver)
+    const created = await app.handle(post('/api/jobs', { engine: 'codex', cwd: repo, prompt: 'hi', purpose: 'chat' }))
+    const { id } = (await created.json()) as { id: string }
+    try {
+      const reply = `/api/jobs/${id}/reply`
+      const longer = await app.handle(post(reply, { message: `compare ${path}.backup`, images: [{ path }] }))
+      expect(await longer.json()).toMatchObject({ item: { text: `compare ${path}.backup ${path}` } })
+      const present = await app.handle(post(reply, { message: `${path} and '${spaced}'\tagain`, images: [{ path }, { path: spaced }] }))
+      expect(await present.json()).toMatchObject({ item: { text: `${path} and '${spaced}'\tagain` } })
+    } finally {
+      await manager.killJob(id)
+    }
+  })
+
   test('rejects a text file named .png, an oversized image, nine images and a path outside drops', async () => {
     const drops = await makeDrops()
     const textPath = join(drops, 'fake.png')
