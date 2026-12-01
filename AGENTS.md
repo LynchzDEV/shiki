@@ -56,8 +56,9 @@ Owner steps to turn it on. Each one needs the owner, so ask before running it:
 1. Install the plugin: `shiki plugin add file:///home/lynchz/Work/kingpinggroup/skd-plugin-auth --ref v0.1.0` shows what it is (isolated, no permissions), then `shiki plugin add file:///home/lynchz/Work/kingpinggroup/skd-plugin-auth --ref v0.1.0 --yes` installs it. `shiki plugin list` then shows `auth` turned on.
 2. Before anyone else gets an account, make sure the server's Claude connection uses a Console API key, because everyone's chats run on it.
 3. Turn team mode on: `shiki auth on --email <owner email> --password-stdin`, then type the password (at least 10 characters), press Enter and Ctrl-D. Never put a password on the command line. This makes the owner's account.
-4. Add people: `shiki users add <email> --name "<name>" --role biz|po|dev|admin`. It prints a temporary password once; Shikidan sends no email, so the owner shares it. People change it from the account menu (Change password).
-5. Check: `shiki auth status` shows the plugin answering and the counts.
+4. Optional, email: with a Resend account and a verified sending domain, the owner runs `shiki mail set-from "Shikidan <noreply@their-domain>"`, then `shiki mail set-key -` (the key on standard input), then `shiki mail test --to <their email>`. With email set up, new people get an invite link and the sign-in page offers "Forgot your password?".
+5. Add people: `shiki users add <email> --name "<name>" --role biz|po|dev|admin`. It prints a temporary password once. With email set up, the person also gets an invite to choose their own password; without it, the owner shares the password. People change it from the account menu (Change password).
+6. Check: `shiki auth status` shows the plugin answering and the counts.
 
 Other commands: `shiki users` lists people, `shiki users role <user> <role>`, `shiki users reset <user>` (new password, signs them out everywhere) and `shiki users remove <user> --yes` (their own bots go, their chats stay). If the plugin stops answering or `auth.json` can't be read, the browser shows "Sign-in is unavailable" and the CLI keeps working; `shiki auth off --yes` turns team mode off and keeps people, roles and the owner.
 

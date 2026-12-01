@@ -204,6 +204,27 @@ to read it from stdin and keep it out of shell history.
 .B shiki notify clear
 Remove the url and key. Events still waiting to be delivered are dropped.
 .TP
+.BR "shiki mail" ", " "shiki mail status"
+Whether email is set up, the From address, whether a Resend key is set, and the address links in mail point to (the public address when one is set, else this machine).
+.TP
+.BI "shiki mail set\-from " address
+Set the From address, for example
+.BR "Shikidan <noreply@example.com>" .
+Its domain must be verified in Resend.
+.TP
+.BI "shiki mail set\-key " key
+Set the Resend API key. Pass
+.B \-
+to read it from stdin and keep it out of shell history. It is never shown again and is hidden from logs.
+.TP
+.BI "shiki mail test " "\fR[\fB\-\-to\fR \fIemail\fR]"
+Send a test email now. Without
+.BR \-\-to ,
+it goes to the signed\-in admin; the CLI token must name an address.
+.TP
+.B shiki mail clear
+Remove the key and the From address. Shikidan stops sending invites and reset links, and the sign\-in page goes back to "Your admin can reset it".
+.TP
 .B shiki policy
 The policy template every workflow step receives.
 .SH WAITING ON YOU
@@ -970,7 +991,7 @@ Turn team mode off. Everyone is signed out and anyone who can reach the server g
 List people: name, email, role, chats and last active, marking a temporary password, and a removal or reset the sign\-in plugin didn't confirm.
 .TP
 .BI "shiki users add " email " \fB\-\-name\fR \fIname\fR \fB\-\-role\fR \fIrole\fR \fR[\fB\-\-password\-stdin\fR]"
-Add a person and print their temporary password once, or use the password read from standard input. Shikidan sends no email.
+Add a person and print their temporary password once, or use the password read from standard input. With email set up (\fBshiki mail\fR), they also get an invite with a link, good for 7 days, to choose their own password; the output says whether it went out.
 .TP
 .BI "shiki users role " "user role"
 Change a person's role. The owner stays admin, so any role change for them is refused, and the last admin can't be demoted. Giving someone the role they already have changes nothing. The change reaches the person's browser and new chats at once, and their running chat turns and bot asks are stopped, because they carry the old role's tools. They stay signed in.
