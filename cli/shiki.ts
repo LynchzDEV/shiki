@@ -27,6 +27,7 @@ import { queueCommands } from './commands/queue'
 import { studioCommands } from './commands/studio'
 import { mailCommands } from './commands/mail'
 import { claudeAccountCommands } from './commands/claude-accounts'
+import { updateCommands } from './commands/update'
 import { notifyCommands } from './commands/notify'
 import { systemCommands } from './commands/system'
 import { teamCommands } from './commands/team'
@@ -45,7 +46,7 @@ export type MainDeps = {
   pollMs?: number
 }
 
-export const COMMANDS: Command[] = [...systemCommands, ...jobCommands, ...studioCommands, ...pluginCommands, ...botCommands, ...lookCommands, ...groupCommands, ...pageCommands, ...connectorCommands, ...approvalCommands, ...mcpCommands, ...projectCommands, ...clickupCommands, ...queueCommands, ...doctorCommands, ...messageCommands, ...notifyCommands, ...mailCommands, ...claudeAccountCommands, ...teamCommands, ...badAppleCommands]
+export const COMMANDS: Command[] = [...systemCommands, ...jobCommands, ...studioCommands, ...pluginCommands, ...botCommands, ...lookCommands, ...groupCommands, ...pageCommands, ...connectorCommands, ...approvalCommands, ...mcpCommands, ...projectCommands, ...clickupCommands, ...queueCommands, ...doctorCommands, ...messageCommands, ...notifyCommands, ...mailCommands, ...claudeAccountCommands, ...updateCommands, ...teamCommands, ...badAppleCommands]
 
 const GLOBAL_OPTIONS: Record<string, OptionSpec> = {
   url: { type: 'string', description: `Shikidan URL (default: $SKD_URL, then ${DEFAULT_URL})`, placeholder: 'URL' },

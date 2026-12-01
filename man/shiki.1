@@ -244,6 +244,19 @@ Codes stay on this machine, are never shown again and are hidden from logs.
 .BI "shiki claude\-accounts remove " name " \-\-yes"
 Remove an account. Bots on it stop with an error until they get another AI; they never fall back to the main login.
 .TP
+.B shiki update
+Check for a new Shikidan version and list what is new. Admin only. Off unless the server starts with
+.B SKD_UPDATE_REF
+set to the branch it follows, for example
+.BR origin/main ;
+the copy must have no changes or commits of its own.
+.TP
+.B shiki update apply \-\-yes
+Update the way the app's Update button does: new replies wait in each chat's queue and new chats are refused, running replies finish, then the copy moves to the new version, installs packages if they changed and restarts. Open terminals close on restart. Without a service manager it asks you to restart instead. If the new version fails to start twice, the service puts the previous one back (needs the service to run scripts/update-guard.ts before each start).
+.TP
+.B shiki update cancel
+Stop waiting to update; queued messages go out.
+.TP
 .B shiki policy
 The policy template every workflow step receives.
 .SH WAITING ON YOU
