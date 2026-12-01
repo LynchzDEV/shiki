@@ -19,6 +19,7 @@ import { askCard, cardFieldsChanged, hasPowers, settingsCaller } from '../settin
 import type { SettingsApprovals } from '../settings-approvals'
 import { settingsScope, withSettingsLock } from '../settings-lock'
 import { createLooksStore } from '../looks-store'
+import { UPDATING, updateHeld } from '../self-update'
 
 const OWNER = 'owner'
 const NOT_FOUND = 'bot not found'
@@ -254,6 +255,7 @@ export function botsRoutes(manager: JobManager, resolver: EngineResolver, knownD
       if (role === null) { set.status = 400; return { error: NOT_SHARED_ROLE } }
       const resolved = await resolveDraftBot(store(), draft)
       if ('unavailable' in resolved) { set.status = 409; return { error: resolved.unavailable } }
+      if (updateHeld()) { set.status = 503; return { error: UPDATING } }
       const start = await botChatStart(resolved, role, isMember(principal) ? undefined : payload.cwd, knownDirectories)
       if ('error' in start) { set.status = start.status; return { error: start.error } }
       const result = await manager.createJob({

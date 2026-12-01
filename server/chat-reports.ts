@@ -9,6 +9,7 @@ import { hiddenThread, type JobManager, type JobRecord } from './jobs'
 import type { EngineResolver } from './jobs-engine-iface'
 import { firstAdminNow, ownerOf } from './ownership'
 import { replySessionId, threadChain, threadIsRunning, threadRootOf } from './threads'
+import { updateHeld } from './self-update'
 import { buildTurnTree, nearestSessionId } from './thread-tree'
 import { LIVE_STATUSES, type WorkflowAttempt, type WorkflowRun } from './workflow-runner'
 
@@ -246,7 +247,7 @@ export function createChatFlusher(manager: JobManager, resolver: EngineResolver,
 
   const flush = async (chatId: string): Promise<void> => {
     const root = chatRootFor(chatId)
-    if (root === undefined) return
+    if (root === undefined || updateHeld()) return
     if (root.group !== undefined) {
       await flushGroup(root, { ...groupDeps, manager, resolver, queue: opts.queue, readLog: await opts.logReader(), wait: (waiting) => wait(waiting, [], true), needsYou: async (waiting, text) => { await opts.needsYou?.(waiting, text) } })
       return

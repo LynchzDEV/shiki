@@ -25,6 +25,7 @@ import type { ChatQueue } from '../chat-queue'
 import { chatQueuePath, createChatQueue } from '../chat-queue'
 import { attentionKey, type AttentionStore } from '../attention'
 import { returnedOriginals } from '../drops'
+import { UPDATING, updateHeld } from '../self-update'
 import { shellQuote, shownDropName } from '../drop-name'
 import { plainFolderError, validateWorkspaceCwd } from '../workspace'
 import { APP_TOOL_PREFIX } from '../apps-proxy'
@@ -697,6 +698,10 @@ export function jobsRoutes(manager: JobManager, resolver: EngineResolver, option
         set.status = 403
         return { error: OWN_CHAT_ONLY }
       }
+      if (principal === null && updateHeld()) {
+        set.status = 503
+        return { error: UPDATING }
+      }
       if (isChat && payload.bot === SHIKI_ALIAS) payload.bot = SHIKIDAN_BOT_ID
       if (isMember(principalOf(request))) {
         if (!isChat || MEMBER_REFUSED_KEYS.some(key => payload[key] !== undefined)) {
@@ -1010,11 +1015,11 @@ export function jobsRoutes(manager: JobManager, resolver: EngineResolver, option
         set.status = 202
         return { queued: true, item }
       }
-      if (isChat && threadIsRunning(chain)) {
+      if (isChat && (threadIsRunning(chain) || updateHeld())) {
         const branching = (body as { from?: unknown } | null)?.from
         if (branching !== undefined) {
-          set.status = 409
-          return { error: 'Wait for the reply to finish' }
+          set.status = threadIsRunning(chain) ? 409 : 503
+          return { error: threadIsRunning(chain) ? 'Wait for the reply to finish' : UPDATING }
         }
         const queuedText = await imagePathsAsText(message, payload, memberDropsFolder(request))
         if (isFailure(queuedText)) {

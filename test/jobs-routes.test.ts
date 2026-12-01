@@ -25,6 +25,7 @@ import { seedProject } from './support/projects'
 import { executionPlan } from './support/execution-plan'
 import { BOTS_ASK_ONLY, OWN_CHAT_ONLY, turnOf, turnPrincipal, turnToken } from '../server/turn-tokens'
 import { botsRoutes } from '../server/routes/bots'
+import { holdTurnsWith, UPDATING } from '../server/self-update'
 import { effectiveTools, readPolicy } from '../server/tool-policy'
 
 const echoResolver: EngineResolver = ({ prompt }) => ({ cmd: 'echo', args: [prompt], env: {} })
@@ -994,6 +995,32 @@ describe('chat jobs', () => {
     expect(JSON.parse(await readFile(join(configDir, 'chat-queue.json'), 'utf8')).items).toHaveLength(1)
     await manager.killJob(root.id)
     await pollUntilDone(app, root.id)
+  })
+
+  describe('while an update holds new turns', () => {
+    afterEach(() => holdTurnsWith(() => false))
+
+    test('a reply to an idle chat is queued instead of starting a turn', async () => {
+      const manager = createJobManager({ home: homedir() })
+      const app = buildApp(manager, capturingResolver([]))
+      const root = await (await post(app, chatBody())).json()
+      await pollUntilDone(app, root.id)
+      holdTurnsWith(() => true)
+      const reply = await replyTo(app, root.id, 'after the update')
+      expect(reply.status).toBe(202)
+      expect((await reply.json()).item.text).toBe('after the update')
+      expect(manager.listJobs()).toHaveLength(1)
+    })
+
+    test('a new chat is refused with a try-again message', async () => {
+      const manager = createJobManager({ home: homedir() })
+      const app = buildApp(manager, capturingResolver([]))
+      holdTurnsWith(() => true)
+      const refused = await post(app, chatBody())
+      expect(refused.status).toBe(503)
+      expect((await refused.json()).error).toBe(UPDATING)
+      expect(manager.listJobs()).toHaveLength(0)
+    })
   })
 
   test('DELETE removes a queued message and a missing one is a 404', async () => {

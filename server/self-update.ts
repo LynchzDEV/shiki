@@ -49,6 +49,11 @@ export type SelfUpdate = {
 export const NOTHING_TO_UPDATE = 'There is nothing new to update to.'
 export const ALREADY_UPDATING = 'An update is already under way.'
 export const NOT_WAITING = 'There is no update waiting to cancel.'
+export const UPDATING = 'Shikidan is updating. Try again in a minute.'
+
+let heldNow: () => boolean = () => false
+export function holdTurnsWith(check: () => boolean): void { heldNow = check }
+export const updateHeld = (): boolean => heldNow()
 
 function gitIn(dir: string): Run {
   return async (args) => {
@@ -142,6 +147,10 @@ export function createSelfUpdate(deps: SelfUpdateDeps): SelfUpdate {
       return
     }
     set({ phase: 'restarting', reason: null })
+    while (deps.runningTurns().length > 0) {
+      set({ waitingFor: deps.runningTurns() })
+      await Bun.sleep(pollMs)
+    }
     deps.exit()
   }
 

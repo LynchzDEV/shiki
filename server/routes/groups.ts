@@ -14,6 +14,7 @@ import type { Team } from '../team'
 import { askCard, settingsCaller, type SettingsCaller } from '../settings-cards'
 import type { SettingsApprovals } from '../settings-approvals'
 import { settingsScope, withSettingsLock } from '../settings-lock'
+import { UPDATING, updateHeld } from '../self-update'
 
 export const GROUPS_PEOPLE_ONLY = 'Only a person can use group chats.'
 const NOT_FOUND = 'group not found'
@@ -207,6 +208,7 @@ export function groupsRoutes(deps: GroupsDeps) {
       const group = await deps.groups.get(params.id)
       if (group === null || !canSeeGroup(principal, group)) return refused(set, 404, NOT_FOUND)
       if (!canUseGroup(principal, group)) return refused(set, 403, GROUP_PEOPLE_ONLY)
+      if (updateHeld()) return refused(set, 503, UPDATING)
       const mode = isMember(principal) ? undefined : promptingMode((body as { permissionMode?: unknown } | null)?.permissionMode)
       const started = await startGroupChat(group, { text: message, by: principal.via === 'open' ? null : principal.userId, ...(mode === undefined ? {} : { mode }) }, deps.flush)
       if (!started.ok) return refused(set, started.status, started.error)

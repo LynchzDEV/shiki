@@ -10,6 +10,8 @@ import { admitPublicHost } from './cloudflare-access'
 import { createMailer } from './mail'
 import { mailRoutes } from './routes/mail'
 import { claudeAccountsRoutes } from './routes/claude-accounts'
+import { updateRoutes } from './routes/update'
+import { createSelfUpdate, holdTurnsWith, UPDATE_MARKER_FILE } from './self-update'
 import { passwordResetRoutes } from './routes/password-reset'
 import { createResetLinks } from './reset-links'
 import { localRequestAllowed, peerAddress } from './local-access'
@@ -457,6 +459,22 @@ export async function createApp(options: AppOptions = {}): Promise<Elysia> {
   await workflowBuilder.recover()
   await attention.prune(jobId => jobManager.getJob(jobId)?.status === 'running')
   void chatFlusher.recoverAll().catch(error => console.error('Chat catch-up failed', error))
+  const selfUpdate = createSelfUpdate({
+    repoDir: ROOT,
+    ref: readEnv('UPDATE_REF') ?? null,
+    markerPath: join(configDir(), UPDATE_MARKER_FILE),
+    supervised: process.env.INVOCATION_ID !== undefined,
+    runningTurns: () => jobManager.listJobs().filter(job => job.status === 'running').map(job => job.label),
+    release: () => { void chatFlusher.recoverAll().catch(error => console.error('Chat catch-up failed', error)) },
+    exit: () => process.exit(0),
+    install: async () => {
+      const proc = Bun.spawn([process.execPath, 'install', '--frozen-lockfile'], { cwd: ROOT, stdout: 'pipe', stderr: 'pipe', stdin: 'ignore' })
+      const [out, err, code] = await Promise.all([new Response(proc.stdout).text(), new Response(proc.stderr).text(), proc.exited])
+      return { ok: code === 0, out: `${err}\n${out}` }
+    },
+  })
+  holdTurnsWith(selfUpdate.holding)
+  await selfUpdate.booted()
   const botAsks = createBotAsks({ dir: configDir(), manager: jobManager, resolver, knownDirectories, ownerRole, groups, readLog: (id) => readRedactedLog(jobManager.logPath(id)) })
   const groupFlush: GroupFlushDeps = { ...groupParts, manager: jobManager, resolver, queue: chatQueue, readLog: id => readRedactedLog(jobManager.logPath(id)), wait: () => {}, needsYou: attentionOn.needsYou }
   asks = botAsks
@@ -544,6 +562,7 @@ export async function createApp(options: AppOptions = {}): Promise<Elysia> {
     .use(notifyRoutes(notifier, () => queueStore.list()))
     .use(mailRoutes(mailer, jobManager.getJob))
     .use(claudeAccountsRoutes(jobManager.getJob))
+    .use(updateRoutes({ update: selfUpdate, getJob: jobManager.getJob, openTerminals: () => terminalRegistry.list().length }))
     .use(rolesRoutes)
     .use(flowApprovalRoutes)
     .use(modelsRoutes)
