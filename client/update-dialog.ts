@@ -1,5 +1,5 @@
 type Change = { sha: string; title: string }
-type Finished = { from: string; to: string; result: 'updated' | 'rolled-back' }
+type Finished = { from: string; to: string; at?: number; result: 'updated' | 'rolled-back' }
 type Status = {
   phase: string
   ref: string | null
@@ -61,6 +61,7 @@ function build(): HTMLDialogElement {
   document.body.append(dialog)
 
   let timer: ReturnType<typeof setTimeout> | null = null
+  let updatingSince: number | null | undefined
   const stopPolling = (): void => { if (timer !== null) clearTimeout(timer); timer = null }
 
   function render(status: Status): void {
@@ -102,7 +103,8 @@ function build(): HTMLDialogElement {
     timer = setTimeout(async () => {
       try {
         const answer = await call('GET', '/api/update')
-        if (answer.ok) render(answer.status!)
+        if (answer.ok && restartedSince(answer.status!)) location.reload()
+        else if (answer.ok) render(answer.status!)
         else fail(answer.error!)
       } catch {
         void waitForRestart()
@@ -110,11 +112,15 @@ function build(): HTMLDialogElement {
     }, POLL_MS)
   }
 
+  const restartedSince = (status: Status): boolean => updatingSince !== undefined && (status.lastUpdate?.at ?? null) !== updatingSince
+
   async function act(method: string, path: string): Promise<void> {
     error.hidden = true
     go.disabled = stop.disabled = true
     try {
       const answer = await call(method, path)
+      if (answer.ok && method === 'POST' && path === '/api/update') updatingSince = answer.status!.lastUpdate?.at ?? null
+      if (answer.ok && method === 'DELETE') updatingSince = undefined
       if (answer.ok) render(answer.status!)
       else fail(answer.error!)
     } catch {
