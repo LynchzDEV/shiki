@@ -8,6 +8,8 @@ import { writeConnector } from '../server/connectors/token-store'
 import { createJobManager, JOBS_FILE, LOGS_DIR, type JobManager, type JobRecord } from '../server/jobs'
 import type { EngineResolver } from '../server/jobs-engine-iface'
 import { createMcpStore } from '../server/mcp-store'
+import { rememberSecrets } from '../server/remembered-secrets'
+import { createLatestReplies } from '../server/reply-preview'
 import { historyRoutes } from '../server/routes/history'
 import { jobsRoutes } from '../server/routes/jobs'
 import { writeSecrets } from '../server/secrets'
@@ -159,5 +161,51 @@ describe('sidebar reply previews follow the current secret list', () => {
     await writeSecrets({ zaiAuthToken: long, notifyWebhookKey: short })
 
     expect(await replyOf(app, id)).toBe('Key [REDACTED]')
+  })
+
+  test('a preview is dropped once its log is deleted, even after it was cached', async () => {
+    await seedChat('deleted-log-chat', {}, assistantLine('Cached before the log went away'))
+    const app = serve(createJobManager({ home }))
+    expect(await replyOf(app, 'deleted-log-chat')).toBe('Cached before the log went away')
+
+    await rm(logOf('deleted-log-chat'))
+
+    expect(await replyOf(app, 'deleted-log-chat')).toBeUndefined()
+  })
+})
+
+describe('createLatestReplies', () => {
+  test('a secret added while the request builds another chat is redacted in every chat it returns', async () => {
+    const secret = 'midway-leak-P4rT9xLw'
+    await writeLog('chat-a', assistantLine(`Token ${secret} here`))
+    await writeLog('chat-b', assistantLine('Plain reply'))
+    let addSecretOnB = false
+    const latest = createLatestReplies(id => {
+      if (id === 'chat-b' && addSecretOnB) rememberSecrets(configDir, [secret])
+      return logOf(id)
+    })
+    expect(await latest([chatRecord('chat-a')])).toEqual(new Map([['chat-a', `Token ${secret} here`]]))
+
+    addSecretOnB = true
+
+    expect(await latest([chatRecord('chat-a'), chatRecord('chat-b')])).toEqual(new Map([['chat-a', 'Token [REDACTED] here'], ['chat-b', 'Plain reply']]))
+  })
+
+  test('a secret set that keeps changing during the request gives no previews at all', async () => {
+    await writeLog('chat-a', assistantLine('Reply A'))
+    let added = 0
+    const latest = createLatestReplies(id => {
+      rememberSecrets(configDir, [`moving-secret-${added++}-value`])
+      return logOf(id)
+    })
+
+    expect(await latest([chatRecord('chat-a')])).toEqual(new Map())
+  })
+
+  test('a log path that throws gives no preview instead of failing the request', async () => {
+    await writeLog('chat-a', assistantLine('Reply A'))
+    const latest = createLatestReplies(() => { throw new Error('no log path') })
+
+    expect(await latest([chatRecord('chat-a')])).toEqual(new Map())
   })
 })

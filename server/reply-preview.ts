@@ -1,3 +1,5 @@
+import { stat } from 'node:fs/promises'
+
 import { Lexer, type MarkedToken, type Token } from 'marked'
 
 import { lastText } from './activity'
@@ -51,17 +53,26 @@ export async function replyPreviewFrom(log: string, engine: string): Promise<str
 
 export type LatestReplies = (jobs: readonly JobRecord[]) => Promise<Map<string, string>>
 
+const LATEST_REPLIES_TRIES = 3
+
 export function createLatestReplies(logPath: (id: string) => string): LatestReplies {
   const built = new Map<string, { revision: number; preview: Promise<string | undefined> }>()
-  const previewOf = (turn: JobRecord, revision: number): Promise<string | undefined> => {
-    const cached = built.get(turn.id)
-    if (cached?.revision === revision) return cached.preview
-    const preview = readLogFile(logPath(turn.id)).then(log => replyPreviewFrom(log, turn.engine)).catch(() => undefined)
-    built.set(turn.id, { revision, preview })
-    return preview
+  const previewOf = async (turn: JobRecord, revision: number): Promise<string | undefined> => {
+    try {
+      const path = logPath(turn.id)
+      let entry = built.get(turn.id)
+      if (entry?.revision !== revision) {
+        entry = { revision, preview: readLogFile(path).then(log => replyPreviewFrom(log, turn.engine)) }
+        built.set(turn.id, entry)
+      }
+      const preview = await entry.preview
+      if (preview !== undefined) await stat(path)
+      return preview
+    } catch {
+      return undefined
+    }
   }
-  return async (jobs) => {
-    const revision = await logSecretsRevision()
+  const repliesAt = async (jobs: readonly JobRecord[], revision: number): Promise<Map<string, string>> => {
     const threads = new Map(jobs.filter(job => job.purpose === 'chat' && job.threadRoot === job.id && job.deletedAt === undefined).map(root => [root.id, [] as JobRecord[]]))
     for (const turn of jobs) if (turn.purpose === 'chat' && turn.status !== 'running') threads.get(turn.threadRoot)?.push(turn)
     const replies = new Map<string, string>()
@@ -74,5 +85,15 @@ export function createLatestReplies(logPath: (id: string) => string): LatestRepl
       }
     }
     return replies
+  }
+  return async (jobs) => {
+    let revision = await logSecretsRevision()
+    for (let tries = 0; tries < LATEST_REPLIES_TRIES; tries++) {
+      const replies = await repliesAt(jobs, revision)
+      const after = await logSecretsRevision()
+      if (after === revision) return replies
+      revision = after
+    }
+    return new Map()
   }
 }
