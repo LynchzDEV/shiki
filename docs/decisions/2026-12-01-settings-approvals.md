@@ -25,9 +25,9 @@ Date: 2026-12-01. Owner approved the plan ("go") the same day.
 - A bot making a bot with no powers saves it straight away. One with powers gets a card when the turn qualifies, and `BOT_ACCESS_LOCKED` otherwise. It is never silently stripped as before; this replaces ruling I2 in the team-bots spec. Powers are:
   - any tool, app, project or role;
   - being askable (the Bots switch);
-  - a Can ask list;
-  - limits other than the defaults.
+  - a Can ask list.
   A general bot always counts as having powers.
+- Limits other than the defaults also count as a power. This was the implementer's call, not an owner decision: a bot could otherwise give a new bot longer time limits without a card. Owner to confirm.
 - A bot edit is free only when it changes nothing but name, description, look, instructions or starters. Any other field, including one added to the schema later, needs a card. `test/settings-approvals-routes.test.ts` fails when a new field is not classified.
 
 ## The settings lock
@@ -53,6 +53,7 @@ Date: 2026-12-01. Owner approved the plan ("go") the same day.
 - A failure is retried up to three times. After that the record stays `applying`.
 - While any record is `applying`, settings writes in that config folder answer 503 and name `shiki approvals retry <id>`. Only that approval's own retry may write.
 - Server start re-runs `applying` records before listening.
+- Not covered by tests: the races between deleting a project and editing a bot, and between editing and deleting a group. The MCP-removal race test accepts either order.
 
 ## Live context
 

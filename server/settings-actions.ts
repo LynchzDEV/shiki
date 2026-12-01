@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto'
 
-import { ROLE_NAMES, SHIKIDAN_BOT_ID, resolveDraftBot, takesBotQuestions, type Bot, type ResolvedBot, type createBotStore } from './bots'
+import { showHiddenChars } from './hidden-chars'
+import { BOT_TOOLS, ROLE_NAMES, SHIKIDAN_BOT_ID, resolveDraftBot, takesBotQuestions, type Bot, type ResolvedBot, type createBotStore } from './bots'
 import { mergeGroup, type Group, type GroupPatch, type GroupStore } from './groups'
 import { groupPeople } from './ownership'
 import { droppedReposLines, newReposLines, projectUsers, removeProjectEverywhere, removedProjectLines } from './project-access'
@@ -72,8 +73,10 @@ function describeBot(bot: ResolvedBot, names: Names): Record<string, string> {
     Kind: KIND_LABEL[bot.kind],
     ...(bot.kind === 'personal' ? { 'Made from': names.bots.get(bot.presetId ?? '') ?? 'a removed preset' } : {}),
     AI: `${engineLabel(bot.engine)} ${bot.model ?? 'default model'}`,
-    ...(bot.kind === 'preset' ? { 'Models people can pick': listed(bot.allowedModels) } : {}),
+    ...(bot.kind === 'preset' || bot.allowedModels.length > 0 ? { 'Models people can pick': listed(bot.allowedModels) } : {}),
     Tools: `${POWER_LABEL[powerTag(tools)]}${tools.web === 'off' ? ', no web search' : ', web search'}`,
+    'Tool switches': listed(BOT_TOOLS.filter(tool => bot.tools[tool])),
+    Owner: bot.ownerId,
     Apps: listed(bot.apps),
     Projects: listed(bot.projects.map(id => names.projects.get(id) ?? id)),
     ...shared,
@@ -87,6 +90,7 @@ function describeBot(bot: ResolvedBot, names: Names): Record<string, string> {
 }
 
 const SUMMARY_FIELDS = ['Kind', 'Made from', 'AI', 'Tools', 'Apps', 'Projects', 'Shared with', 'Can ask', 'Time limits']
+const TRACKED_BOT_FIELDS = ['kind', 'ownerId', 'presetId', 'engine', 'model', 'allowedModels', 'tools', 'toolsOff', 'apps', 'appsOff', 'projects', 'roles', 'canAsk', 'botsCanAsk', 'limits', 'name', 'description', 'look', 'instructions', 'starters'] as const
 
 function diffLines(was: Record<string, string> | null, now: Record<string, string>): string[] {
   if (was === null) return SUMMARY_FIELDS.filter(field => now[field] !== undefined).map(field => `${field}: ${now[field]}`)
@@ -126,8 +130,10 @@ async function whoUses(deps: ActionDeps, bots: Array<Bot | null>): Promise<strin
   return [...(roles.length === 0 ? [] : [`Roles that use it: ${roles.join(', ')}`]), ...[...new Set(people)].map(name => `Owner: ${name}`)]
 }
 
-const preview = (target: string, title: string, lines: string[], affected: string[], before: unknown, basis: unknown): Preview =>
-  ({ target, title, lines, affected, before: fingerprint(before), shown: fingerprint({ title, lines, affected, basis }) })
+function preview(target: string, rawTitle: string, rawLines: string[], rawAffected: string[], before: unknown, basis: unknown): Preview {
+  const [title, lines, affected] = [showHiddenChars(rawTitle), rawLines.map(showHiddenChars), rawAffected.map(showHiddenChars)]
+  return { target, title, lines, affected, before: fingerprint(before), shown: fingerprint({ title, lines, affected, basis }) }
+}
 
 async function botChangePreview(deps: ActionDeps, bot: Bot, stored: Bot | null): Promise<Preview | Gone> {
   const names = await namesOf(deps)
@@ -135,7 +141,9 @@ async function botChangePreview(deps: ActionDeps, bot: Bot, stored: Bot | null):
   if ('unavailable' in now) return { gone: now.unavailable }
   const was = stored === null ? null : await resolvedOrNull(deps.bots, stored)
   const effects = stored === null ? { lines: [], states: [] } : await personalEffects(deps, stored, bot, names)
-  const lines = diffLines(was === null ? null : describeBot(was, names), describeBot(now, names))
+  const described = diffLines(was === null ? null : describeBot(was, names), describeBot(now, names))
+  const raw = stored === null ? [] : TRACKED_BOT_FIELDS.filter(field => fingerprint(stored[field]) !== fingerprint(bot[field]))
+  const lines = described.length > 0 || raw.length === 0 ? described : [`Other settings: ${raw.join(', ')}`]
   const affected = [...await whoUses(deps, [stored, bot]), ...effects.lines]
   const title = stored === null ? `Make ${bot.name}` : `Change ${stored.name}`
   return preview(bot.id, title, lines, affected, withoutStamps(stored), { now: resolvedCore(now), personal: effects.states })

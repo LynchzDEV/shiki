@@ -72,7 +72,7 @@ describe('settings approvals', () => {
     const change: SettingsChange = { action: 'bot-edit', bot: bot({ id: 'overview', name: 'Overview', engine: 'codex', model: 'gpt-6.2-sol', tools: { read: true, edit: true, web: true }, canAsk: ['a'] }) }
     const card = await opened(approvals, change)
     expect(card.title).toBe('Change Overview')
-    expect(card.lines).toEqual(['AI: Claude sonnet → Codex gpt-6.2-sol', 'Tools: Reads files, no web search → Full access, web search', 'Can ask: no bots → 1 bot (Alpha)'])
+    expect(card.lines).toEqual(['AI: Claude sonnet → Codex gpt-6.2-sol', 'Tools: Reads files, no web search → Full access, web search', 'Tool switches: read → read, edit, web', 'Can ask: no bots → 1 bot (Alpha)'])
     expect(card.affected).toEqual(['Roles that use it: Admin'])
     expect((await createBotStore(base).get('overview'))?.engine).toBe('claude')
 

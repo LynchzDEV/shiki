@@ -53,7 +53,7 @@ export function settingsApprovalsRoutes(deps: SettingsApprovalDeps) {
     .get('/api/settings-approvals', async ({ query, request, set }) => {
       const chat = await ownChat(request)
       if (chat === 'refused') return failed(set, 401, 'This turn token is no longer valid.')
-      const wanted = typeof query.chat === 'string' ? query.chat : chat
+      const wanted = chat ?? (typeof query.chat === 'string' ? query.chat : null)
       const listed = (await approvals.list()).filter(approval => (wanted === null || approval.chatId === wanted) && (query.state === undefined || approval.state === query.state))
       return { approvals: await Promise.all(listed.map(approvalView)) }
     })

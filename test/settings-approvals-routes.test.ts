@@ -84,6 +84,28 @@ describe('who gets an Approve card', () => {
     expect(await json(await asBot(t, token, 'PUT', '/api/bots/reader', { model: 'opus' }))).toEqual({ status: 403, body: { error: BOT_ACCESS_LOCKED } })
   })
 
+  test('a bot answering another bot’s ask keeps the old refusal', async () => {
+    const t = await setup()
+    await createBotStore().save(fixture({ id: 'overview', name: 'Overview', botsCanAsk: true }))
+    const { token } = await t.turn()
+    const asked = await json(await asBot(t, token, 'POST', '/api/bots/ask', { bot: 'overview', question: 'change Reader' }))
+    expect(asked.status).toBe(200)
+    const askToken = turnToken(asked.body.thread as string, t.bearer)
+    expect(await json(await asBot(t, askToken, 'PUT', '/api/bots/reader', { model: 'opus' }))).toEqual({ status: 403, body: { error: BOT_ACCESS_LOCKED } })
+  })
+
+  test('a group turn keeps the old refusal', async () => {
+    const t = await setup()
+    const made = await json(await asAiko(t, 'POST', '/api/groups', { bots: ['overview', 'web-only'] }))
+    expect(made.status).toBe(201)
+    const started = await json(await asAiko(t, 'POST', `/api/groups/${made.body.id as string}/chats`, { message: 'hi' }))
+    expect(started.status).toBe(201)
+    const chat = started.body.chat as { id?: string } | string
+    const chatId = typeof chat === 'string' ? chat : chat.id!
+    const running = ((await (await t.call('GET', `/api/jobs?chat=${chatId}`, { bearer: t.bearer })).json()) as { jobs: JobRecord[] }).jobs.find(job => job.status === 'running')!
+    expect(await json(await asBot(t, turnToken(running.id, t.bearer), 'PUT', '/api/bots/reader', { model: 'opus' }))).toEqual({ status: 403, body: { error: BOT_ACCESS_LOCKED } })
+  })
+
   test('a member’s chat is refused before it reaches the card', async () => {
     const t = await setup()
     const { token } = await t.turn('reader', await t.signIn(MAI.email, MAI.password))
@@ -120,6 +142,32 @@ describe('bot changes from a bot turn', () => {
     await asAiko(t, 'POST', `/api/jobs/${id}/kill`)
   })
 
+  test('the bell holds the card after the turn ends, and lets go once it is answered', async () => {
+    const t = await setup()
+    const { id, token } = await t.turn()
+    const asked = await card(await asBot(t, token, 'PUT', '/api/bots/reader', { model: 'opus' }))
+    const items = async () => ((await (await asAiko(t, 'GET', '/api/attention')).json()) as { items: Array<Record<string, unknown>> }).items
+    const key = `settings:${asked.approvalId}`
+    expect(await items()).toContainEqual(expect.objectContaining({ key, kind: 'approval', title: 'Shiki wants to: Change Reader', command: `shiki approvals approve ${asked.approvalId}`, chatId: id }))
+    expect((await asAiko(t, 'POST', `/api/jobs/${id}/kill`)).status).toBe(200)
+    await Bun.sleep(200)
+    expect((await items()).some(item => item.key === key)).toBeTrue()
+    expect((await asAiko(t, 'POST', `/api/settings-approvals/${asked.approvalId}`, { decision: 'skip' })).status).toBe(200)
+    await Bun.sleep(50)
+    expect((await items()).some(item => item.key === key)).toBeFalse()
+  })
+
+  test('a bot lists only its own chat’s cards, whatever chat it names', async () => {
+    const t = await setup()
+    const first = await t.turn()
+    const second = await t.turn()
+    const mine = await card(await asBot(t, first.token, 'PUT', '/api/bots/reader', { model: 'opus' }))
+    await card(await asBot(t, second.token, 'PUT', '/api/bots/reader', { model: 'haiku' }))
+    const listed = await json(await asBot(t, first.token, 'GET', `/api/settings-approvals?chat=${second.id}`))
+    expect((listed.body.approvals as Array<{ id: string }>).map(entry => entry.id)).toEqual([mine.approvalId])
+    expect((await json(await asAiko(t, 'GET', '/api/settings-approvals'))).body.approvals).toHaveLength(2)
+  })
+
   test('free fields save straight away', async () => {
     const t = await setup()
     const { token } = await t.turn()
@@ -135,7 +183,14 @@ describe('bot changes from a bot turn', () => {
       ['tools', { tools: { read: true, edit: false, web: true } }], ['apps', { apps: ['clickup'] }], ['roles', { roles: ['admin', 'biz'] }],
       ['canAsk', { canAsk: ['overview'] }], ['botsCanAsk', { botsCanAsk: false }], ['limits', { limits: { maxRunMinutes: 30, answersPerDay: 0, generalAsks: 3 } }],
     ]
-    for (const [, edit] of edits) await card(await asBot(t, (await t.turn()).token, 'PUT', '/api/bots/preset', edit))
+    for (const [field, edit] of edits) {
+      const asked = await card(await asBot(t, (await t.turn()).token, 'PUT', '/api/bots/preset', edit))
+      expect([field, asked.card.lines.length > 0]).toEqual([field, true])
+    }
+    for (const [target, edit] of [['overview', { allowedModels: ['opus'] }], ['overview', { tools: { read: false, edit: true, web: true } }]] as const) {
+      const asked = await card(await asBot(t, (await t.turn()).token, 'PUT', `/api/bots/${target}`, edit))
+      expect(asked.card.lines.length).toBeGreaterThan(0)
+    }
   })
 
   test('making a bot with powers posts a card; making one with none saves it; removing posts a card', async () => {

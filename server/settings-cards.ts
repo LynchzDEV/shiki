@@ -1,7 +1,9 @@
 import { DEFAULT_LIMITS, SHIKIDAN_BOT_ID, botSchema, createBotStore, engineTools, resolveBot, takesBotQuestions, type Bot, type ResolvedBot } from './bots'
 import { attentionKey, type AttentionItem } from './attention'
+import { showHiddenChars } from './hidden-chars'
 import { principalOf } from './gate'
 import { hiddenThread, type JobRecord } from './jobs'
+import { groupRootOf } from './threads'
 import { fingerprint, type SettingsChange } from './settings-actions'
 import type { SettingsApproval, SettingsApprovals } from './settings-approvals'
 import { readPolicy } from './tool-policy'
@@ -31,7 +33,7 @@ export async function settingsCaller(request: Request, getJob: (id: string) => J
     chat: root.purpose === 'chat' && root.threadRoot === root.id,
     ephemeral: root.ephemeral === true || job.ephemeral === true,
     askThread: hiddenThread(root) || job.askChat !== undefined,
-    group: root.group !== undefined,
+    group: root.group !== undefined || groupRootOf(job, getJob) !== undefined,
     deleted: root.deletedAt !== undefined,
     ownerAdmin: principalOf(request).role === 'admin',
     draft: root.bot === 'draft',
@@ -88,7 +90,7 @@ export function cardFieldsChanged(was: Bot, now: Bot): string[] {
 export async function settingsAttention(approval: SettingsApproval): Promise<Omit<AttentionItem, 'createdAt'>> {
   const bot = await createBotStore().get(approval.askedBy)
   return {
-    key: attentionKey.settings(approval.id), kind: 'approval', title: `${bot?.name ?? 'A bot'} wants to: ${approval.title}`, detail: approval.lines.join('\n'),
-    command: `shiki approvals approve ${approval.id}`, chatId: approval.chatId, jobId: approval.jobId, requestId: approval.id,
+    key: attentionKey.settings(approval.id), kind: 'approval', title: showHiddenChars(`${bot?.name ?? 'A bot'} wants to: ${approval.title}`), detail: showHiddenChars(approval.lines.join('\n')),
+    command: `shiki approvals approve ${approval.id}`, chatId: approval.chatId, jobId: null, requestId: approval.id,
   }
 }
