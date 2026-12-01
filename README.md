@@ -225,10 +225,12 @@ SKD_ALLOWED_USERS=you@example.com \
 bun start
 ```
 
-Then open `https://my-box.your-tailnet.ts.net` from any device on your tailnet. Proxied requests are accepted only when the host is a `*.ts.net` name listed in `SKD_ALLOWED_HOSTS`, the connection comes from loopback (Tailscale on the same machine), and the Tailscale login is listed in `SKD_ALLOWED_USERS`. Anything else that arrives through a proxy is refused, so a generic reverse proxy (nginx, Caddy, etc.) won't work today, even with auth in front of it. Turn sharing off with `tailscale serve --https=443 off`.
+Then open `https://my-box.your-tailnet.ts.net` from any device on your tailnet. Proxied requests are accepted only when the host is a `*.ts.net` name listed in `SKD_ALLOWED_HOSTS`, the connection comes from loopback (Tailscale on the same machine), and the Tailscale login is listed in `SKD_ALLOWED_USERS`. Anything else that arrives through a proxy is refused, so a generic reverse proxy (nginx, Caddy, etc.) won't work, even with auth in front of it. Turn sharing off with `tailscale serve --https=443 off`.
+
+For a team, you can also serve it on your own domain through a Cloudflare Tunnel with Cloudflare Access in front. It works only while team mode is on, and every request must carry a token Access signed. See [docs/remote-access.md](docs/remote-access.md#your-own-domain-through-cloudflare).
 
 > [!WARNING]
-> Shikidan gives **full terminal and agent access** to the machine it runs on: shells, your repos, and every credential the AIs use. Never expose it to the public internet, and never use `tailscale funnel` for it. Keep it on a private network, behind authentication you control, for users you trust.
+> Shikidan gives **full terminal and agent access** to the machine it runs on: shells, your repos, and every credential the AIs use. Never expose it to the public internet without Cloudflare Access in front (above), and never use `tailscale funnel` for it. Keep it on a private network, behind authentication you control, for users you trust.
 
 ## Security
 

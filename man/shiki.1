@@ -956,7 +956,7 @@ shiki users add mai@example.com \-\-name "Mai Tan" \-\-role biz
 Type the password on standard input and end it with Ctrl\-D; never put a password on the command line.
 .TP
 .BR "shiki auth" ", " "shiki auth status"
-Show whether team mode is on, which plugin it uses and whether that plugin answers, how many people and admins there are, and how many sessions are open.
+Show whether team mode is on, which plugin it uses and whether that plugin answers, how many people and admins there are, how many sessions are open, and the public address served through Cloudflare Access, if one is set.
 .TP
 .BI "shiki auth on " "\fR[\fB\-\-email\fR \fIemail\fR \fB\-\-password\-stdin\fR] [\fB\-\-name\fR \fIname\fR] [\fB\-\-owner\fR \fIemail\fR]"
 Turn team mode on. With no admins yet, it makes the first admin from the email and the password read from standard input (at least 10 characters). With admins and no owner yet,

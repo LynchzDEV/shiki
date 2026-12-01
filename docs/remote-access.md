@@ -58,3 +58,35 @@ It must print `403`. Anything else means requests through Tailscale are being tr
 
 1. `sudo tailscale serve --https=443 off`
 2. Remove the two `export` lines and restart the autostart task.
+
+## Your own domain through Cloudflare
+
+For a team on a server, Shikidan can answer at your own address (for example `kbot.shikidan.com`) through a Cloudflare Tunnel, with Cloudflare Access in front. Access signs people in with their work email before any request reaches Shikidan; Shikidan then asks for its own sign-in as usual.
+
+It answers there only while team mode is on, and only to requests that carry a token Access signed for this application. Everything else on that address gets `403`.
+
+1. **Access application.** In Cloudflare Zero Trust → Access → Applications, add a self-hosted application for the address. Add a policy that allows only your team (their emails, or your email domain). Copy the application's **Audience (AUD) tag**, and note your team domain (`<team>.cloudflareaccess.com`).
+
+2. **Tunnel.** On the server, create a tunnel with a public hostname for the address that points at `http://127.0.0.1:7777`. Run `cloudflared` on the same machine as Shikidan. Leave the HTTP Host header as the address; don't override it.
+
+3. **Tell Shikidan.** Add these to the server's environment (the systemd unit or `~/.profile`), then restart Shikidan:
+
+   ```sh
+   export SKD_PUBLIC_HOST=kbot.shikidan.com
+   export SKD_ACCESS_TEAM=<team>.cloudflareaccess.com
+   export SKD_ACCESS_AUD=<the AUD tag>
+   ```
+
+   All three are needed; if one is missing or malformed, the address stays off and the log says why. `shiki auth status` shows the address when it is on.
+
+4. **Check it.** From a browser outside the server, open the address: Access asks you to sign in, then Shikidan shows its sign-in page. From the server itself, `curl -s -o /dev/null -w '%{http_code}\n' -H 'Host: kbot.shikidan.com' -H 'X-Forwarded-For: 1.2.3.4' http://127.0.0.1:7777/` must print `403`, because it carries no Access token.
+
+### What keeps it safe
+
+- **No open port.** The server still listens on `127.0.0.1` only, and the VM needs no public IP; `cloudflared` connects out to Cloudflare.
+- **Access first.** Only people your Access policy allows reach the address at all.
+- **Signed token on every request.** Shikidan checks the `Cf-Access-Jwt-Assertion` token's signature against your team's public keys, and its issuer, audience and expiry. A program on the server that sends the address as its Host gets nothing without a real token.
+- **Team mode only.** With team mode off the address is refused, so it never gets the open, sign-in-free access the machine itself has.
+- **Sessions stay with the Access identity.** A Shikidan session made under one Access email stops working under another. The CLI token is refused through the address.
+
+To turn it off, remove the three lines, restart Shikidan, and delete the tunnel's public hostname.

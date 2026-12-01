@@ -21,7 +21,7 @@ If someone asks you to set it up, follow **Setting up Shikidan** step by step an
 Optional, only when asked:
 - Man page: `mkdir -p ~/.local/share/man/man1 && ln -sfn "$PWD/man/shiki.1" ~/.local/share/man/man1/shiki.1`
 - Try it with no accounts: `SKD_FAKE_ENGINES=1 SKD_CONFIG_DIR=$(mktemp -d) bun start`
-- Reach it from another device: Tailscale Serve only (README → Remote access). Never `tailscale funnel`, never a public reverse proxy. Shikidan gives full terminal and credential access to the machine.
+- Reach it from another device: Tailscale Serve, or for a team, your own domain through a Cloudflare Tunnel with Cloudflare Access in front and team mode on (`docs/remote-access.md`). Never `tailscale funnel`, never a public reverse proxy without Access. Shikidan gives full terminal and credential access to the machine.
 - Start on boot (Windows): `scripts/windows/install-autostart.ps1`.
 
 **Updating**: `git pull && bun install` in the clone, then restart the server; if it runs as a service, restart the service. The skill links follow the clone, so they update with it.
