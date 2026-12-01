@@ -24,7 +24,7 @@ Optional, only when asked:
 - Reach it from another device: Tailscale Serve, or for a team, your own domain with team mode on and either Cloudflare Access or the Google sign-in gate in front (`docs/remote-access.md`). Never `tailscale funnel`, never a public reverse proxy without one of those gates. Shikidan gives full terminal and credential access to the machine.
 - Start on boot (Windows): `scripts/windows/install-autostart.ps1`.
 
-**Updating**: `git pull && bun install` in the clone, then restart the server; if it runs as a service, restart the service. The skill links follow the clone, so they update with it.
+**Updating**: `git pull && bun install` in the clone, then restart the server; if it runs as a service, restart the service. The skill links follow the clone, so they update with it. A server started with `SKD_UPDATE_REF` (for example `origin/main`) can also update itself: an admin picks **Update Shikidan** in the account menu or runs `shiki update apply --yes`. It waits for running replies, queues new messages and restarts; see `docs/decisions/2026-12-01-self-update.md`.
 
 ## Bots and chats
 
