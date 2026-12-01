@@ -1249,6 +1249,45 @@ describe('chat images', () => {
     expect((await app.handle(get(`/api/jobs/${job.id}/images/x`))).status).toBe(404)
   })
 
+  test('a Codex chat puts quoted image paths in the engine prompt', async () => {
+    const path = join(await makeDrops(), 'screen shot.png')
+    await writeFile(path, pngBytes)
+    const prompts: string[] = []
+    const app = buildApp(createJobManager(), params => {
+      prompts.push(params.prompt)
+      return echoResolver(params)
+    })
+    const response = await app.handle(post('/api/jobs', { engine: 'codex', cwd: repo, prompt: 'look', purpose: 'chat', images: [{ path }] }))
+    expect(response.status).toBe(200)
+    expect(await response.json()).toMatchObject({ prompt: `look '${path}'` })
+    expect(prompts).toEqual([`look '${path}'`])
+  })
+
+  test('a queued Codex reply keeps quoted image paths and refuses an empty reply', async () => {
+    const drops = await makeDrops()
+    const path = join(drops, 'screen shot.png')
+    const alreadyQuoted = join(drops, 'already quoted.png')
+    await writeFile(path, pngBytes)
+    await writeFile(alreadyQuoted, pngBytes)
+    const manager = createJobManager()
+    const app = buildApp(manager, sleepResolver)
+    const created = await app.handle(post('/api/jobs', { engine: 'codex', cwd: repo, prompt: 'hi', purpose: 'chat' }))
+    expect(created.status).toBe(200)
+    const { id } = await created.json() as { id: string }
+    try {
+      const reply = `/api/jobs/${id}/reply`
+      const queued = await app.handle(post(reply, { message: `check '${alreadyQuoted}'`, images: [{ path: alreadyQuoted }, { path }] }))
+      expect(queued.status).toBe(202)
+      expect(await queued.json()).toMatchObject({ item: { text: `check '${alreadyQuoted}' '${path}'` } })
+      expect(await (await app.handle(get(`/api/jobs/${id}/queue`))).json()).toMatchObject({ items: [{ text: `check '${alreadyQuoted}' '${path}'` }] })
+      for (const body of [{ message: '' }, { message: '', images: [] }]) {
+        expect((await app.handle(post(reply, body))).status).toBe(400)
+      }
+    } finally {
+      await manager.killJob(id)
+    }
+  })
+
   test('rejects a text file named .png, an oversized image, nine images and a path outside drops', async () => {
     const drops = await makeDrops()
     const textPath = join(drops, 'fake.png')

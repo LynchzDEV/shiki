@@ -3,7 +3,9 @@ import { mkdir, readdir, symlink, truncate, utimes, writeFile } from 'node:fs/pr
 import { basename, dirname, join } from 'node:path'
 
 import { shownDropName } from '../server/drop-name'
-import type { JobRecord } from '../server/jobs'
+import { Elysia } from 'elysia'
+import { createJobManager, type JobRecord } from '../server/jobs'
+import { jobsRoutes } from '../server/routes/jobs'
 import { decideTool, type ToolGuard } from '../server/tool-guard'
 import { turnToken } from '../server/turn-tokens'
 import { closeTeamApps, teamApp, type TeamApp } from './support/team-app'
@@ -324,6 +326,35 @@ describe('chats belong to a person', () => {
     const guard = team.resolved.find(entry => entry.params.prompt?.includes(`summarise ${path}`))!.params.toolGuard as ToolGuard
     expect((await decideTool(guard, 'Read', { file_path: path })).decision).toBe('allow')
     expect((await decideTool(guard, 'Read', { file_path: join(foreign, 'other.pdf') })).decision).toBe('deny')
+  })
+
+  test('a member sends their uploaded image as a quoted path in a legacy Codex chat', async () => {
+    const team = await teamApp()
+    const cookie = await mai(team)
+    const saved = await team.call('POST', '/api/chat/drops', { cookie, body: imageForm('screen shot.png', PNG, 'image/png') })
+    expect(saved.status).toBe(200)
+    const { path } = await saved.json() as { path: string }
+
+    const rootDone = Promise.withResolvers<JobRecord>()
+    const replyDone = Promise.withResolvers<JobRecord>()
+    const manager = createJobManager({ onJobSettled: job => {
+      const done = job.parentJobId === null ? rootDone : replyDone
+      done.resolve(job)
+    } })
+    const resolver = () => ({ cmd: 'echo', args: ['{"type":"thread.started","thread_id":"codex-session"}'], env: {} })
+    const created = await manager.createJob({ purpose: 'chat', engine: 'codex', cwd: team.home, label: 'Legacy chat', prompt: 'hi', owner: 'u-2' }, resolver)
+    if (!created.ok) throw new Error(created.error)
+    const { id } = created.job
+    expect(await rootDone.promise).toMatchObject({ sessionId: 'codex-session' })
+    const app = new Elysia().use(jobsRoutes(manager, resolver))
+    const reply = await app.handle(new Request(`http://localhost/api/jobs/${id}/reply`, {
+      method: 'POST', headers: { cookie, 'content-type': 'application/json' },
+      body: JSON.stringify({ message: '', images: [{ path }] }),
+    }))
+    expect(reply.status).toBe(200)
+    const turn = await reply.json() as JobRecord
+    expect(turn).toMatchObject({ engine: 'codex', owner: 'u-2', prompt: `'${path}'` })
+    await replyDone.promise
   })
 
   test("a member's chat refuses an image path from another person's drops", async () => {
