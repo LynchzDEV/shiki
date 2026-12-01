@@ -8,6 +8,7 @@ import { chatHome, realHome, sharedRoot, underHome } from './chat-home'
 import type { ConnectorRow } from './connectors/catalog'
 import { createMcpStore } from './mcp-store'
 import { plainFolderError, validateWorkspaceCwd } from './workspace'
+import { settingsWrite } from './settings-lock'
 
 export { BOT_TOOLS, ROLES }
 export type Access = 'allowed' | 'ask' | 'off'
@@ -67,14 +68,16 @@ function assertMemberRole(role: string): asserts role is MemberRole {
 
 let policyWrites: Promise<unknown> = Promise.resolve()
 
-function queued(change: () => Promise<Policy>): Promise<Policy> {
-  const write = policyWrites.then(change)
-  policyWrites = write.catch(() => undefined)
-  return write
+function queued(change: () => Promise<Policy>, base: string): Promise<Policy> {
+  return settingsWrite(base, () => {
+    const write = policyWrites.then(change)
+    policyWrites = write.catch(() => undefined)
+    return write
+  })
 }
 
 export function setAccess(role: Role, tool: string, level: Access, base = configDir()): Promise<Policy> {
-  return queued(() => changeAccess(role, tool, level, base))
+  return queued(() => changeAccess(role, tool, level, base), base)
 }
 
 async function changeAccess(role: Role, tool: string, level: Access, base: string): Promise<Policy> {
@@ -100,7 +103,7 @@ export function removeAppRows(rows: readonly string[], base = configDir()): Prom
     const policy = await readPolicy(base)
     const without = (role: MemberRole) => ({ ...policy[role], apps: Object.fromEntries(Object.entries(policy[role].apps).filter(([row]) => !rows.includes(row))) })
     return save({ biz: without('biz'), po: without('po'), dev: { ...without('dev'), terminal: policy.dev.terminal } }, base)
-  })
+  }, base)
 }
 
 export function setReadProjects(role: Role, projects: string[], base = configDir()): Promise<Policy> {
@@ -108,7 +111,7 @@ export function setReadProjects(role: Role, projects: string[], base = configDir
     assertMemberRole(role)
     const policy = await readPolicy(base)
     return save({ ...policy, [role]: { ...policy[role], readProjects: readProjectsSchema.parse(projects) } }, base)
-  })
+  }, base)
 }
 
 async function save(policy: Policy, base: string): Promise<Policy> {

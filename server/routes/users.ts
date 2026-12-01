@@ -19,6 +19,7 @@ import { dropQueuedOf, endAskedBy, groupRootsOf } from '../group-flush'
 import { mayOpenTerminal, readPolicy } from '../tool-policy'
 import { clearResetUnconfirmed, confirmRemovedUser, forgetRemovedUser, markResetUnconfirmed, readRemovedUsers, readUnconfirmedResets, recordRemovedUser } from '../removed-users'
 import { PEOPLE_LOCKED, turnPrincipal } from '../turn-tokens'
+import { withSettingsLock } from '../settings-lock'
 import { PLUGIN_FIRST, actorOf, writeFailure } from './auth'
 
 export const OWNER_STAYS = 'The owner stays admin.'
@@ -118,9 +119,9 @@ export function usersRoutes(team: Team, deps: UsersDeps) {
     await revokeAccessOf(userId, actor)
     await clearResetUnconfirmed(userId, team.dir).catch((error: unknown) => console.error('Clearing a reset mark failed', error))
     const removedBots: string[] = []
-    for (const bot of await personalBotsOf(userId).catch(() => [])) {
+    for (const bot of await withSettingsLock(() => personalBotsOf(userId)).catch(() => [])) {
       try {
-        await store().remove(bot.id)
+        await withSettingsLock(async () => { if (await store().stored(bot.id)) await store().remove(bot.id) })
         removedBots.push(bot.id)
       } catch (error) {
         console.error(`Removing ${bot.id} failed`, error)

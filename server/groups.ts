@@ -7,6 +7,7 @@ import { isPersonName } from './auth-plugin'
 import { ROLES, ROLE_NAMES, botUsableBy, type ResolvedBot, type Role } from './bots'
 import { configDir } from './secrets'
 import { atomicJson } from './workflows'
+import { settingsWrite } from './settings-lock'
 
 export const GROUP_MIN_BOTS = 2
 export const GROUP_MAX_BOTS = 8
@@ -88,16 +89,33 @@ function groupName(name: string): string {
   return trimmed
 }
 
+export type GroupMaker = { userId: string | null; role: Role }
+
+export function newGroupRecord(input: NewGroup, by: GroupMaker, names: string[], now = Date.now()): Group {
+  const bots = unique(input.bots)
+  return {
+    id: `g-${randomBytes(6).toString('hex')}`,
+    name: input.name === undefined || input.name.trim() === '' ? defaultGroupName(names) : groupName(input.name),
+    bots,
+    lead: bots[0] ?? '',
+    people: by.userId === null ? [] : unique([by.userId, ...(input.people ?? [])]),
+    role: by.role,
+    owner: by.userId,
+    createdAt: now,
+    updatedAt: now,
+  }
+}
+
 export function createGroupStore(dir = configDir()) {
   const root = join(dir, 'groups')
   const fileOf = (id: string) => join(root, `${id}.json`)
   let writes: Promise<unknown> = Promise.resolve()
 
-  const serial = <T>(work: () => Promise<T>): Promise<T> => {
+  const serial = <T>(work: () => Promise<T>): Promise<T> => settingsWrite(dir, () => {
     const run = writes.then(work)
     writes = run.catch(() => undefined)
     return run
-  }
+  })
 
   async function read(file: string): Promise<Group | null> {
     try {
@@ -135,20 +153,12 @@ export function createGroupStore(dir = configDir()) {
     return parsed.data
   }
 
-  async function create(input: NewGroup, by: { userId: string | null; role: Role }, names: string[]): Promise<Group> {
-    const bots = unique(input.bots)
-    const now = Date.now()
-    return serial(() => write({
-      id: `g-${randomBytes(6).toString('hex')}`,
-      name: input.name === undefined || input.name.trim() === '' ? defaultGroupName(names) : groupName(input.name),
-      bots,
-      lead: bots[0] ?? '',
-      people: by.userId === null ? [] : unique([by.userId, ...(input.people ?? [])]),
-      role: by.role,
-      owner: by.userId,
-      createdAt: now,
-      updatedAt: now,
-    }))
+  async function create(input: NewGroup, by: GroupMaker, names: string[]): Promise<Group> {
+    return serial(() => write(newGroupRecord(input, by, names)))
+  }
+
+  async function insert(group: Group): Promise<Group> {
+    return serial(async () => (await getAny(group.id)) ?? write(group))
   }
 
   async function update(id: string, patch: GroupPatch): Promise<Group> {
@@ -166,7 +176,7 @@ export function createGroupStore(dir = configDir()) {
     })
   }
 
-  return { list, listAny, get, getAny, create, update, remove }
+  return { list, listAny, get, getAny, create, insert, update, remove }
 }
 
 export type GroupStore = ReturnType<typeof createGroupStore>

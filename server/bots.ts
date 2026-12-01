@@ -6,6 +6,7 @@ import { configDir } from './secrets'
 import { resolveProjects, type Project } from './projects'
 import { MAX_TERMINAL_PINS, TERMINAL_PIN_KEY } from './terminal-pin-key'
 import { bridgedEngine } from './jobs-engine-iface'
+import { settingsWrite } from './settings-lock'
 
 export const ROLES = ['admin', 'biz', 'po', 'dev'] as const
 export const ROLE_NAMES = { admin: 'Admin', biz: 'Biz', po: 'PO', dev: 'Dev' } as const
@@ -92,19 +93,23 @@ export function createBotStore(base = configDir()) {
     const saved = await Promise.all(files.filter(file => /^[a-zA-Z0-9][a-zA-Z0-9_-]{0,63}\.json$/.test(file)).map(file => get(file.slice(0, -5))))
     return [SHIKIDAN_BOT, ...saved.filter((bot): bot is Bot => bot !== null)]
   }
-  async function save(input: unknown): Promise<Bot> {
-    const bot = botSchema.parse(input)
-    if (bot.id === SHIKIDAN_BOT_ID) throw new Error('Shiki is built in and can’t be changed')
-    await mkdir(root, { recursive: true, mode: 0o700 })
-    await atomicJson(join(root, `${bot.id}.json`), bot)
-    return bot
+  function save(input: unknown): Promise<Bot> {
+    return settingsWrite(base, async () => {
+      const bot = botSchema.parse(input)
+      if (bot.id === SHIKIDAN_BOT_ID) throw new Error('Shiki is built in and can’t be changed')
+      await mkdir(root, { recursive: true, mode: 0o700 })
+      await atomicJson(join(root, `${bot.id}.json`), bot)
+      return bot
+    })
   }
-  async function remove(id: string): Promise<void> {
-    if (id === SHIKIDAN_BOT_ID) throw new Error('Shiki is built in and can’t be removed')
-    const file = join(root, `${identifier.parse(id)}.json`)
-    const bot = await get(id).catch(() => null)
-    if (bot) await recordRemovedBot(base, bot.id, { name: bot.name, look: bot.look, removedAt: new Date().toISOString() })
-    await rm(file, { force: true })
+  function remove(id: string): Promise<void> {
+    return settingsWrite(base, async () => {
+      if (id === SHIKIDAN_BOT_ID) throw new Error('Shiki is built in and can’t be removed')
+      const file = join(root, `${identifier.parse(id)}.json`)
+      const bot = await get(id).catch(() => null)
+      if (bot) await recordRemovedBot(base, bot.id, { name: bot.name, look: bot.look, removedAt: new Date().toISOString() })
+      await rm(file, { force: true })
+    })
   }
   return { base, get, stored, list, save, remove }
 }

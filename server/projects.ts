@@ -5,6 +5,7 @@ import { z, ZodError } from 'zod'
 import { configDir } from './secrets'
 import { atomicJson, identifier } from './workflows'
 import { validateWorkspaceCwd } from './workspace'
+import { settingsWrite } from './settings-lock'
 
 export const PROJECT_NAME_MAX = 40
 export const PROJECT_DESCRIPTION_MAX = 200
@@ -38,14 +39,16 @@ export function createProjectStore(base = configDir()) {
     const saved = await Promise.all(files.filter(file => /^[a-zA-Z0-9][a-zA-Z0-9_-]{0,63}\.json$/.test(file)).map(file => get(file.slice(0, -5))))
     return saved.filter((project): project is Project => project !== null).sort((a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: 'base' }))
   }
-  async function save(input: unknown): Promise<Project> {
-    const project = projectSchema.parse(input)
-    await mkdir(root, { recursive: true, mode: 0o700 })
-    await atomicJson(join(root, `${project.id}.json`), project)
-    return project
+  function save(input: unknown): Promise<Project> {
+    return settingsWrite(base, async () => {
+      const project = projectSchema.parse(input)
+      await mkdir(root, { recursive: true, mode: 0o700 })
+      await atomicJson(join(root, `${project.id}.json`), project)
+      return project
+    })
   }
-  async function remove(id: string): Promise<void> {
-    await rm(join(root, `${identifier.parse(id)}.json`), { force: true })
+  function remove(id: string): Promise<void> {
+    return settingsWrite(base, () => rm(join(root, `${identifier.parse(id)}.json`), { force: true }))
   }
   return { get, list, save, remove }
 }

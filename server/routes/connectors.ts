@@ -17,6 +17,7 @@ import type { JobRecord } from '../jobs'
 import { proxied } from '../local-access'
 import { readPolicy, setAccess, type Access } from '../tool-policy'
 import { APPS_PEOPLE_ONLY, turnPrincipal } from '../turn-tokens'
+import { withSettingsLock } from '../settings-lock'
 
 export type ConnectorDeps = {
   fetch: typeof fetch
@@ -66,8 +67,10 @@ function onLocalHost(request: Request, port: number): boolean {
   return LOCAL_NAMES.some(name => host === `${name}:${port}`)
 }
 
-async function pickRoles(id: ConnectorId, picked: readonly MemberRole[]): Promise<void> {
-  for (const role of picked) for (const row of entryOf(id).rows) await setAccess(role, row, row === 'slack-post' ? 'ask' : 'allowed')
+function pickRoles(id: ConnectorId, picked: readonly MemberRole[]): Promise<void> {
+  return withSettingsLock(async () => {
+    for (const role of picked) for (const row of entryOf(id).rows) await setAccess(role, row, row === 'slack-post' ? 'ask' : 'allowed')
+  })
 }
 
 const audit = (principal: Principal | { userId: string | null; via: string }, action: string, params: Record<string, unknown>) =>

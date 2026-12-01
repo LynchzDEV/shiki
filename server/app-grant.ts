@@ -7,6 +7,7 @@ import { bridgedEngine } from './jobs-engine-iface'
 import type { McpServer } from './mcp-store'
 import { configDir } from './secrets'
 import { removeAppRows, type Access, type AppRow, type Policy } from './tool-policy'
+import { withSettingsLock } from './settings-lock'
 
 import { APP_TOOL_PREFIX as FULL_PREFIX } from './apps-proxy'
 
@@ -122,11 +123,13 @@ export function appGrantFor(input: GrantInput): AppGrant {
   return { tools: [...fromConnectors, ...fromServers], notes: grantNotes(bot, connectors, mcp) }
 }
 
-export async function removeAppEverywhere(id: string, dir = configDir()): Promise<void> {
-  await removeAppRows(CATALOG.find(entry => entry.id === id)?.rows ?? [id], dir)
-  const store = createBotStore(dir)
-  for (const bot of await store.list()) {
-    if (bot.id === SHIKIDAN_BOT_ID || (!bot.apps.includes(id) && !bot.appsOff?.includes(id))) continue
-    await store.save({ ...bot, apps: bot.apps.filter(app => app !== id), ...(bot.appsOff === undefined ? {} : { appsOff: bot.appsOff.filter(app => app !== id) }) })
-  }
+export function removeAppEverywhere(id: string, dir = configDir()): Promise<void> {
+  return withSettingsLock(async () => {
+    await removeAppRows(CATALOG.find(entry => entry.id === id)?.rows ?? [id], dir)
+    const store = createBotStore(dir)
+    for (const bot of await store.list()) {
+      if (bot.id === SHIKIDAN_BOT_ID || (!bot.apps.includes(id) && !bot.appsOff?.includes(id))) continue
+      await store.save({ ...bot, apps: bot.apps.filter(app => app !== id), ...(bot.appsOff === undefined ? {} : { appsOff: bot.appsOff.filter(app => app !== id) }) })
+    }
+  })
 }
