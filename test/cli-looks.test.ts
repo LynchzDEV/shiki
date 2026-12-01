@@ -36,11 +36,12 @@ function harness(reply: (call: Call) => Response | undefined = () => undefined) 
 
 describe('shiki looks', () => {
   test('lists my characters with their words', async () => {
-    const h = harness(() => Response.json({ looks: [{ kind: KIND, shape: SHAPE, prompt: 'a round cat', createdAt: new Date().toISOString() }] }))
+    const h = harness(() => Response.json({ looks: [{ kind: KIND, shape: SHAPE, prompt: 'a round cat', createdAt: new Date(Date.now() - 3 * 60 * 60 * 1000).toISOString() }] }))
     expect(await main(['looks'], h.deps)).toBe(0)
     expect(h.calls[0]).toMatchObject({ method: 'GET', path: '/api/looks' })
     expect(h.out()).toContain(KIND)
     expect(h.out()).toContain('a round cat')
+    expect(h.out()).toMatch(/a round cat\s+3h\n/)
   })
 
   test('says so when there are none', async () => {

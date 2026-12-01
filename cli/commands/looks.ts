@@ -12,7 +12,7 @@ async function listLooks(ctx: Context): Promise<void> {
   emit(ctx, listed, () => looks.length === 0 ? NONE_YET : table(looks, [
     { header: 'KIND', value: look => cell(look.kind) },
     { header: 'WORDS', value: look => cell(look.prompt) },
-    { header: 'MADE', value: look => relativeAge(look.createdAt) },
+    { header: 'MADE', value: look => relativeAge(typeof look.createdAt === 'string' ? Date.parse(look.createdAt) : undefined) },
   ]))
 }
 
