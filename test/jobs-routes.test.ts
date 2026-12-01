@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, test } from 'bun:test'
 import { mkdtempSync } from 'node:fs'
 import { appendFile, mkdir, mkdtemp, readFile, realpath, rm, stat, writeFile } from 'node:fs/promises'
 import { homedir, tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { join, relative } from 'node:path'
 
 import { Elysia } from 'elysia'
 
@@ -1343,6 +1343,30 @@ describe('chat images', () => {
     } finally {
       await manager.killJob(id)
     }
+  })
+
+  test('a Codex chat writes the approved absolute path, never a relative spelling', async () => {
+    const path = join(await makeDrops(), 'rel.png')
+    await writeFile(path, pngBytes)
+    const spelled = relative(process.cwd(), path)
+    expect(spelled.startsWith('/')).toBe(false)
+    const prompts: string[] = []
+    const app = buildApp(createJobManager(), params => {
+      prompts.push(params.prompt)
+      return echoResolver(params)
+    })
+    const response = await app.handle(post('/api/jobs', { engine: 'codex', cwd: repo, prompt: 'look', purpose: 'chat', images: [{ path: spelled }] }))
+    expect(response.status).toBe(200)
+    expect(prompts).toEqual([`look ${await realpath(path)}`])
+  })
+
+  test('a Claude chat inspects each image before checking the next entry', async () => {
+    const textPath = join(await makeDrops(), 'invalid.png')
+    await writeFile(textPath, 'definitely not an image')
+    const app = buildApp(createJobManager(), echoResolver)
+    const response = await app.handle(post('/api/jobs', { engine: 'claude', cwd: repo, prompt: 'look', purpose: 'chat', images: [{ path: textPath }, {}] }))
+    expect(response.status).toBe(400)
+    expect(await response.json()).toEqual({ error: 'Image invalid.png cannot be sent: it is not a PNG, JPEG, GIF or WebP image' })
   })
 
   test('a reply carries its images onto the new turn', async () => {

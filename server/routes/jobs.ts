@@ -83,32 +83,34 @@ type DropPath = { path: string; real: string }
 
 const imageRefusal = (path: string, reason: string): Failure => ({ status: 400, error: `Image ${path === '' ? 'file' : shownDropName(path)} cannot be sent: ${reason}` })
 
-async function checkImagePaths(payload: Record<string, unknown> | null, folder?: string): Promise<DropPath[] | Failure> {
+async function imageEntries(payload: Record<string, unknown> | null, folder?: string): Promise<{ entries: unknown[]; root: string | null } | Failure> {
   const raw = payload?.images
-  if (raw === undefined) return []
+  if (raw === undefined) return { entries: [], root: null }
   if (!Array.isArray(raw)) return { status: 400, error: 'images must be a list of paths' }
   if (raw.length > IMAGE_MAX_COUNT) return { status: 400, error: `An image list may hold at most ${IMAGE_MAX_COUNT} files` }
-  const root = await dropsRoot(folder)
-  const paths: DropPath[] = []
-  for (const entry of raw) {
-    const path = typeof entry === 'object' && entry !== null && typeof (entry as { path?: unknown }).path === 'string' ? (entry as { path: string }).path : ''
-    if (path === '') return imageRefusal(path, 'a path is required')
-    const real = await realpath(path).catch(() => null)
-    if (real === null) return imageRefusal(path, 'attach it again')
-    if (root === null || (real !== root && !real.startsWith(`${root}/`))) {
-      if (folder !== undefined || !returnedOriginals.has(real)) return imageRefusal(path, 'attach it again')
-    }
-    paths.push({ path, real })
+  return { entries: raw, root: await dropsRoot(folder) }
+}
+
+async function checkDropPath(entry: unknown, root: string | null, folder?: string): Promise<DropPath | Failure> {
+  const path = typeof entry === 'object' && entry !== null && typeof (entry as { path?: unknown }).path === 'string' ? (entry as { path: string }).path : ''
+  if (path === '') return imageRefusal(path, 'a path is required')
+  const real = await realpath(path).catch(() => null)
+  if (real === null) return imageRefusal(path, 'attach it again')
+  if (root === null || (real !== root && !real.startsWith(`${root}/`))) {
+    if (folder !== undefined || !returnedOriginals.has(real)) return imageRefusal(path, 'attach it again')
   }
-  return paths
+  return { path, real }
 }
 
 export async function resolveChatImages(payload: Record<string, unknown>, folder?: string): Promise<ChatImages> {
-  const paths = await checkImagePaths(payload, folder)
-  if (isFailure(paths)) return paths
+  const listed = await imageEntries(payload, folder)
+  if (isFailure(listed)) return listed
   const images: BridgeImage[] = []
   const tokens: string[] = []
-  for (const { path, real } of paths) {
+  for (const entry of listed.entries) {
+    const checked = await checkDropPath(entry, listed.root, folder)
+    if (isFailure(checked)) return checked
+    const { path, real } = checked
     const info = await stat(real).catch(() => null)
     if (info === null || !info.isFile()) return imageRefusal(path, 'attach it again')
     if (info.size > IMAGE_MAX_BYTES) return imageRefusal(path, 'it is larger than 3.75 MB')
@@ -131,10 +133,15 @@ export function stripImageTokens(text: string, tokens: readonly string[]): strin
 }
 
 async function imagePathsAsText(prompt: string, payload: Record<string, unknown> | null, folder?: string): Promise<string | Failure> {
-  const checked = await checkImagePaths(payload, folder)
-  if (isFailure(checked)) return checked
-  const quoted = [...new Set(checked.map(({ path }) => shellQuote(path)))].filter(path => !prompt.includes(path))
-  return [prompt, ...quoted].filter(Boolean).join(' ')
+  const listed = await imageEntries(payload, folder)
+  if (isFailure(listed)) return listed
+  const quoted = new Set<string>()
+  for (const entry of listed.entries) {
+    const checked = await checkDropPath(entry, listed.root, folder)
+    if (isFailure(checked)) return checked
+    quoted.add(shellQuote(checked.real))
+  }
+  return [prompt, ...[...quoted].filter(path => !prompt.includes(path))].filter(Boolean).join(' ')
 }
 
 type Placement = { prevTurnId: string | null; versionOf?: string; branchFrom?: string; rootless?: boolean } | Failure
