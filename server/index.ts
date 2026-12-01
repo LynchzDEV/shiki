@@ -41,7 +41,7 @@ import { migrateFolderProjects, migrationLog } from './projects-migration'
 import { withSettingsLock } from './settings-lock'
 import { jobsRoutes } from './routes/jobs'
 import { chatRoutes } from './routes/chat'
-import { projectChecker, projectsRoutes } from './routes/projects'
+import { projectApprovalCheck, projectsRoutes } from './routes/projects'
 import { metaRoutes } from './routes/meta'
 import { modelsRoutes } from './routes/models'
 import { providersRoutes } from './routes/providers'
@@ -465,7 +465,7 @@ export async function createApp(options: AppOptions = {}): Promise<Elysia> {
       endGroup: id => endGroup(id, groupFlush),
       endGroupPerson: (id, person) => endGroupPerson(id, person, groupFlush),
       checkGroup: groupChecker(createBotStore(), () => team),
-      checkProject: async (project, stored) => { const checked = await projectChecker()(project, stored); return 'error' in checked ? checked.error : null },
+      checkProject: projectApprovalCheck(),
     },
     onOpen: approval => { void settingsAttention(approval).then(item => attention.raise(item)).catch(error => console.error('Attention raise failed', error)) },
     onLeave: approval => { void attention.resolve(attentionKey.settings(approval.id)).catch(error => console.error('Attention resolve failed', error)) },

@@ -20,6 +20,7 @@ import { identifier } from '../workflows'
 export type ProjectsDeps = { knownDirectories: () => string[]; getJob: (id: string) => JobRecord | undefined; home?: string; approvals?: SettingsApprovals }
 
 const NOT_FOUND = 'project not found'
+export const REPO_MOVED = 'A repo on this card now points to a different folder.'
 type Failure = { error: string; field?: 'name' }
 type Fields = { name: string; description: string; repos: string[] }
 
@@ -73,6 +74,15 @@ export function projectChecker(given?: string) {
   }
 
   return checked
+}
+
+export function projectApprovalCheck(given?: string): (project: Project, stored: Project) => Promise<string | null> {
+  const checked = projectChecker(given)
+  return async (project, stored) => {
+    const result = await checked(project, stored)
+    if ('error' in result) return result.error
+    return sameRepos(result.repos, project.repos) ? null : REPO_MOVED
+  }
 }
 
 export function projectsRoutes(deps: ProjectsDeps): Elysia {

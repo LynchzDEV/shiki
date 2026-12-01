@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, test } from 'bun:test'
-import { mkdir, realpath } from 'node:fs/promises'
+import { mkdir, realpath, rm, symlink } from 'node:fs/promises'
 import { join } from 'node:path'
 
 import { createBotStore, type Bot } from '../server/bots'
@@ -10,6 +10,7 @@ import { cardEligible, cardFieldsChanged, FREE_BOT_FIELDS, UNTRACKED_BOT_FIELDS,
 import { BOT_ACCESS_LOCKED, BOTS_REMOVE_LOCKED, PROJECT_REPOS_LOCKED, turnToken } from '../server/turn-tokens'
 import { GROUPS_PEOPLE_ONLY } from '../server/routes/groups'
 import { OWN_REQUEST } from '../server/routes/settings-approvals'
+import { REPO_MOVED } from '../server/routes/projects'
 import { botSchema } from '../server/bots'
 import { initScratchGitRepo } from './support/scratch-git-repo'
 import { seedProject } from './support/projects'
@@ -293,6 +294,21 @@ describe('project and group changes from a bot turn', () => {
     const answered = await json(await asAiko(t, 'POST', `/api/settings-approvals/${renamed.approvalId}`, { decision: 'approve' }))
     expect(answered.body).toMatchObject({ state: 'failed', error: 'A project with that name already exists. Nothing was changed.' })
     expect((await createProjectStore().get('proj-a'))?.name).toBe('Alpha')
+  })
+
+  test('a project card fails its Approve when a repo it adds now points somewhere else', async () => {
+    const t = await setup()
+    const [first, second, other] = [join(t.home, 'repo-a'), join(t.home, 'repo-b'), join(t.home, 'repo-c')]
+    for (const path of [first, second, other]) { await mkdir(path); await initScratchGitRepo(path) }
+    await seedProject(t.dir, { id: 'proj-a', name: 'Alpha', repos: [await realpath(first)] })
+    const { token } = await t.turn()
+    const proposed = await realpath(second)
+    const added = await card(await asBot(t, token, 'PUT', '/api/projects/proj-a', { repos: [await realpath(first), proposed] }))
+    await rm(second, { recursive: true, force: true })
+    await symlink(await realpath(other), proposed)
+    const answered = await json(await asAiko(t, 'POST', `/api/settings-approvals/${added.approvalId}`, { decision: 'approve' }))
+    expect(answered.body).toMatchObject({ state: 'failed', error: `${REPO_MOVED} Nothing was changed.` })
+    expect((await createProjectStore().get('proj-a'))?.repos).toEqual([await realpath(first)])
   })
 
   test('a group card fails its Approve when a person it adds can no longer join', async () => {
