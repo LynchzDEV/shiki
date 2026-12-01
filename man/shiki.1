@@ -225,6 +225,25 @@ it goes to the signed\-in admin; the CLI token must name an address.
 .B shiki mail clear
 Remove the key and the From address. Shikidan stops sending invites and reset links, and the sign\-in page goes back to "Your admin can reset it".
 .TP
+.B shiki claude\-accounts
+List the named Claude accounts, the AI name a bot picks for each
+.RB ( claude:\fIname\fR )
+and the bots on it. Admin only; bots can't read or change them.
+.TP
+.BI "shiki claude\-accounts add " "name code"
+Add a Claude account, or replace its code. The code is what
+.B claude setup\-token
+prints while signed in to that account; pass
+.B \-
+to read it from stdin. A bot runs on it once its AI is
+.BI claude: name
+(Manage AIs or
+.BI "shiki bots edit " "bot " "\-\-engine claude:" name\fR).
+Codes stay on this machine, are never shown again and are hidden from logs.
+.TP
+.BI "shiki claude\-accounts remove " name " \-\-yes"
+Remove an account. Bots on it stop with an error until they get another AI; they never fall back to the main login.
+.TP
 .B shiki policy
 The policy template every workflow step receives.
 .SH WAITING ON YOU

@@ -1,6 +1,6 @@
 import { renderMarkdown } from './markdown'
 import { blendColor, morph, reveal, rollText } from './morph'
-import { PHONE_QUERY, copyButton, enterIntent, errorText, getJson, openChatHome, postJson, readArray, shellQuote, showInBackground, stored } from './shared'
+import { PHONE_QUERY, copyButton, enterIntent, errorText, getJson, openChatHome, postJson, readArray, providerIcon, shellQuote, showInBackground, stored } from './shared'
 import { type LaunchProvider } from './shell-launch'
 import { POWER, botCardParts, readFeed, type BotAsk, type BotLook, type BotsFeed, type PickerBot } from './bot-picker'
 import { createOutcomeStrip } from './outcome-strip'
@@ -491,7 +491,7 @@ function teamCard(rows: TeamRow[], project: string | null): HTMLElement {
     item.dataset.state = row.state
     item.style.setProperty('--engine', ENGINE_COLORS[row.engine] ?? '#b5a5d8')
     const disc = document.createElement('span'); disc.className = 'engine-disc'
-    const logo = document.createElement('img'); logo.src = `/providers/${row.engine}.svg`; logo.alt = engineName(row.engine)
+    const logo = document.createElement('img'); logo.src = providerIcon(row.engine); logo.alt = engineName(row.engine)
     disc.append(logo)
     const body = document.createElement('div')
     const title = document.createElement('strong'); title.textContent = row.label
@@ -714,7 +714,7 @@ function agentRow(turn: Turn): HTMLElement {
   const disc = document.createElement('span'); disc.className = 'engine-tile'
   if (report.engine === 'workflow') disc.insertAdjacentHTML('afterbegin', '<svg aria-hidden="true" style="width:14px;height:14px"><use href="#flow-icon"/></svg>')
   else {
-    const logo = document.createElement('img'); logo.src = `/providers/${report.engine}.svg`; logo.alt = engineName(report.engine)
+    const logo = document.createElement('img'); logo.src = providerIcon(report.engine); logo.alt = engineName(report.engine)
     disc.append(logo)
   }
   const label = document.createElement('span'); label.className = 'agent-report-label'; label.textContent = report.label

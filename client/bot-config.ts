@@ -4,7 +4,8 @@ import { POWER, icon, readFeed, spirit, tag, type PickerBot } from './bot-picker
 import { confirmRemoveBot, type BotConfigRequest, type BotConfigTarget } from './bots-screen'
 import { toolsSummary } from './mcp-dialog'
 import { openProjectsDialog, readProjectList, type ProjectInfo } from './projects-dialog'
-import { PHONE_QUERY, getJson, postJson, providerName, putJson, readArray, readRecord, type ApiResult, type JsonRecord } from './shared'
+import { PHONE_QUERY, getJson, postJson, providerIcon, providerName, putJson, readArray, readRecord, type ApiResult, type JsonRecord } from './shared'
+import { baseEngine } from '../server/claude-account-name'
 import { createTestChat } from './test-chat'
 import { isAdmin } from './viewer'
 
@@ -99,7 +100,10 @@ scroller.prepend(failure)
 const bots = (): PickerBot[] => feed.filter(bot => bot.usable)
 const preset = (): PickerBot | undefined => feed.find(bot => bot.id === presetId)
 const madeFrom = (): PickerBot[] => id === null ? [] : feed.filter(bot => bot.kind === 'personal' && bot.presetId === id)
-const provider = (engine: string): Provider => providers.find(entry => entry.id === engine) ?? { id: engine, name: providerName(engine), models: [], live: false }
+const provider = (engine: string): Provider => {
+  const listed = providers.find(entry => entry.id === engine) ?? providers.find(entry => entry.id === baseEngine(engine))
+  return listed === undefined ? { id: engine, name: providerName(engine), models: [], live: false } : { ...listed, id: engine, name: providerName(engine) }
+}
 const sharedRoles = (): string[] => personal ? (preset()?.roles ?? []).filter(role => role !== 'admin') : form.roles.filter(role => role !== 'admin')
 const chatsOf = (botId: string): number => chats.get(botId) ?? 0
 const kindLabel = (): string => personal ? 'My bot' : form.kind === 'general' ? 'General bot' : 'Preset'
@@ -364,7 +368,7 @@ function paintAi(): void {
     option.setAttribute('aria-checked', String(entry.id === form.engine))
     option.toggleAttribute('data-dim', full && shared.length > 0 && entry.id !== form.engine)
     option.title = full && shared.length > 0 ? `${entry.name} bots always edit projects and run commands, which is off for ${roleNames(shared)}.` : ''
-    option.replaceChildren(Object.assign(tag('img', ''), { src: `/providers/${entry.id}.svg`, alt: '' }), el('span', 'cfg-engine-text', el('span', 'cfg-engine-name', entry.name), el('span', 'cfg-engine-sub', full ? 'Always edits and runs' : 'Any tools')), el('span', 'cfg-radio'))
+    option.replaceChildren(Object.assign(tag('img', ''), { src: providerIcon(entry.id), alt: '' }), el('span', 'cfg-engine-text', el('span', 'cfg-engine-name', entry.name), el('span', 'cfg-engine-sub', full ? 'Always edits and runs' : 'Any tools')), el('span', 'cfg-radio'))
     return option
   }))
   regions.engines.setAttribute('role', 'radiogroup')
@@ -383,7 +387,7 @@ function paintAi(): void {
   modelError.hidden = retired === null
   modelError.textContent = retired === null ? '' : `${retired} was retired. Pick another model.`
   regions.modelField.toggleAttribute('data-locked', inputs.model.disabled)
-  regions.modelField.querySelector('img')!.setAttribute('src', `/providers/${form.engine}.svg`)
+  regions.modelField.querySelector('img')!.setAttribute('src', providerIcon(form.engine))
   aiNote.textContent = from && from.allowedModels.length > 0 ? `The ${from.name} allows ${listed(from.allowedModels)}.` : `Set by ${from?.name ?? 'the preset'}.`
   regions.models.replaceChildren(...provider(form.engine).models.map(model => {
     const isDefault = model === form.model
@@ -718,10 +722,17 @@ async function chatHomePath(): Promise<string> {
   return result.data.ok === true ? text(result.data.path) : ''
 }
 
+function withAccounts(listed: Provider[], engines: string[]): Provider[] {
+  const at = listed.findIndex(entry => entry.id === 'claude')
+  if (at === -1) return listed
+  const accounts = engines.map(engine => ({ ...listed[at]!, id: engine, name: providerName(engine) }))
+  return [...listed.slice(0, at + 1), ...accounts, ...listed.slice(at + 1)]
+}
+
 async function loadContext(): Promise<void> {
-  const [bots_, providers_, policy_, home_, projects_, connectors_, servers_] = await Promise.all([getJson('/api/bots'), getJson('/api/providers'), getJson('/api/policy'), isAdmin() ? chatHomePath() : '', getJson('/api/projects'), getJson('/api/connectors'), isAdmin() ? getJson('/api/mcp') : null])
+  const [bots_, providers_, policy_, home_, projects_, connectors_, servers_, accounts_] = await Promise.all([getJson('/api/bots'), getJson('/api/providers'), getJson('/api/policy'), isAdmin() ? chatHomePath() : '', getJson('/api/projects'), getJson('/api/connectors'), isAdmin() ? getJson('/api/mcp') : null, isAdmin() ? getJson('/api/claude-accounts') : null])
   feed = readFeed(bots_.data)?.bots ?? feed
-  providers = readArray(providers_.data.providers).filter(entry => entry.signedIn === true && typeof entry.id === 'string').map(entry => ({ id: String(entry.id), name: text(entry.name) || providerName(String(entry.id)), models: strings(entry.models), live: entry.modelsLive !== false }))
+  providers = withAccounts(readArray(providers_.data.providers).filter(entry => entry.signedIn === true && typeof entry.id === 'string').map(entry => ({ id: String(entry.id), name: text(entry.name) || providerName(String(entry.id)), models: strings(entry.models), live: entry.modelsLive !== false })), accounts_?.ok ? readArray(accounts_.data.accounts).map(entry => text(entry.engine)).filter(engine => engine !== '') : [])
   policy = readRecord(policy_.data.policy) as unknown as Record<string, RolePolicy>
   home = home_
   projects = readProjectList(projects_.data)

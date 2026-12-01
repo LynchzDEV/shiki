@@ -4,7 +4,7 @@ import type { DiscoveryState } from '../server/model-discovery'
 import { discoveryLine, modelsLabel } from './connection-models'
 import type { WorkflowNode } from '../server/workflows'
 import { normalizeUsage, weeklyOnly, type ProviderUsage, type QuotaWindow } from './provider-usage'
-import { readRecord } from './shared'
+import { providerName, readRecord } from './shared'
 import { api, apiDelete } from './studio-api'
 import { BUILTIN_ROLES, roleOptions, roleWord, rolesBody, validRoleName, type RoleAssignment, type RoleOption } from './studio-graph'
 import { DISARM_MS } from './confirm-button'
@@ -111,6 +111,56 @@ function MailSettings({ report, onError }: { report: (text: string) => void; onE
       <label>Resend API key<input type="password" autoComplete="off" value={key} placeholder={view?.resendApiKeyConfigured ? 'Configured · type to replace' : 'Paste your Resend API key'} onChange={event => setKey(event.target.value)} /></label>
       <p className="muted connection-small">The From domain must be verified in Resend. The key stays on this machine and is never shown again.</p>
       <div className="connection-foot"><button className="connection-button primary" type="submit" disabled={busy || !view}>Save</button><button type="button" className="connection-button" disabled={busy || !ready} title={ready ? undefined : 'Save a From address and a key first'} onClick={sendTest}>Send test email</button><button type="button" className="connection-button" disabled={busy || !view} onClick={clear}>Clear</button></div>
+    </form>
+  </section>
+}
+
+type AccountRow = { name: string; engine: string; bots: Array<{ id: string; name: string }> }
+
+function ClaudeAccountsSettings({ report, onError }: { report: (text: string) => void; onError: (text: string) => void }) {
+  const [accounts, setAccounts] = useState<AccountRow[] | null>(null)
+  const [name, setName] = useState('')
+  const [code, setCode] = useState('')
+  const [busy, setBusy] = useState(false)
+  const call = async (method: string, path: string, body?: Record<string, unknown>): Promise<Record<string, unknown>> => {
+    const response = await fetch(path, { method, headers: body === undefined ? {} : { 'content-type': 'application/json' }, ...(body === undefined ? {} : { body: JSON.stringify(body) }) })
+    const data = await response.json() as Record<string, unknown>
+    if (!response.ok) throw new Error(typeof data.error === 'string' ? data.error : 'Could not save')
+    return data
+  }
+  const load = async () => setAccounts((await call('GET', '/api/claude-accounts')).accounts as AccountRow[])
+  useEffect(() => { void load().catch(error => onError((error as Error).message)) }, [])
+  const run = async (work: () => Promise<string>) => {
+    setBusy(true)
+    try { report(await work()); await load() } catch (error) { onError((error as Error).message) } finally { setBusy(false) }
+  }
+  const add = (event: React.FormEvent) => {
+    event.preventDefault()
+    void run(async () => {
+      await call('POST', '/api/claude-accounts', { name: name.trim(), code: code.trim() })
+      const saved = name.trim()
+      setName('')
+      setCode('')
+      return `Saved ${saved}. Pick “Claude · ${saved}” as a bot’s AI to use it.`
+    })
+  }
+  const remove = (account: AccountRow) => void run(async () => {
+    const stopped = ((await call('DELETE', `/api/claude-accounts/${encodeURIComponent(account.name)}`)).stopped as AccountRow['bots']).map(bot => bot.name)
+    return `Removed ${account.name}.${stopped.length === 0 ? '' : ` These bots stop until you pick another AI: ${stopped.join(', ')}.`}`
+  })
+  return <section className="connection-settings claude-accounts-settings" aria-labelledby="claude-accounts-title">
+    <header><h2 id="claude-accounts-title">Claude accounts</h2><p className="muted connection-small">Run bots on different Claude subscriptions. Bots without one use this machine’s own Claude login.</p></header>
+    {accounts !== null && accounts.length > 0 && <ul className="claude-accounts">
+      {accounts.map(account => <li key={account.name}>
+        <span><strong>{providerName(account.engine)}</strong><small className="muted">{account.bots.length === 0 ? 'No bots yet' : account.bots.map(bot => bot.name).join(', ')}</small></span>
+        <ConfirmRemove label={`Remove ${account.name}`} busy={busy} warning={account.bots.length === 0 ? 'No bots use it.' : `${account.bots.map(bot => bot.name).join(', ')} stop until you pick another AI.`} onConfirm={() => remove(account)} />
+      </li>)}
+    </ul>}
+    <form className="field-stack" onSubmit={add}>
+      <label>Name<input value={name} placeholder="palm" autoComplete="off" onChange={event => setName(event.target.value)} /></label>
+      <label>Login code<input type="password" autoComplete="off" value={code} placeholder="Paste what claude setup-token prints" onChange={event => setCode(event.target.value)} /></label>
+      <p className="muted connection-small">Run <code>claude setup-token</code> while signed in to that Claude account, and paste the code it prints. The code stays on this machine and is never shown again. Using a name again replaces its code.</p>
+      <div className="connection-foot"><button className="connection-button primary" type="submit" disabled={busy || accounts === null || name.trim() === '' || code.trim() === ''}>Add account</button></div>
     </form>
   </section>
 }
@@ -267,6 +317,7 @@ export function Connections({ list, refresh, report, onError, onConnect }: { lis
     <RolesSettings read={details.roles} ais={ais} models={{ ...details.models, ...list.models }} onSaved={saved => { setDetails(current => ({ ...current, roles: saved })); void refresh() }} />
     <NotifySettings report={report} onError={onError} />
     <MailSettings report={report} onError={onError} />
+    <ClaudeAccountsSettings report={report} onError={onError} />
     <aside className="connection-list" aria-label="AI connections">
       <h2>AIs <span className="muted">{list.builtins.length + list.connections.length} connected</span></h2>
       {list.builtins.map(id => <button key={id} type="button" className="connection-choice" aria-pressed={current(item => item.kind === 'builtin' && item.id === id)} onClick={() => pick({ kind: 'builtin', id })}><Logo id={id} size={28} /><span><strong>{BUILTIN[id]?.name ?? id}</strong><small>{BUILTIN[id]?.line ?? 'Built in'}</small></span><i className="connection-dot" /></button>)}

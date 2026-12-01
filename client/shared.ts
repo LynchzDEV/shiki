@@ -1,5 +1,6 @@
 export { shellQuote } from '../server/drop-name'
 import { isPane } from './viewer'
+import { baseEngine, engineAccount } from '../server/claude-account-name'
 
 export type JsonRecord = Record<string, unknown>
 
@@ -158,8 +159,12 @@ export function pathsFromUriList(text: string): string[] {
 }
 
 export function providerName(engine: string): string {
+  const account = engineAccount(engine)
+  if (account !== null) return `Claude · ${account}`
   return ({claude:'Claude',codex:'Codex',glm:'GLM'} as Record<string,string>)[engine] ?? engine
 }
+
+export const providerIcon = (engine: string): string => `/providers/${baseEngine(engine)}.svg`
 
 export function showInBackground(screen: string): void {
   dispatchEvent(Object.assign(new CustomEvent('quiet:show', { detail: screen }), { background: true }))

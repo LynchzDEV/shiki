@@ -10,7 +10,6 @@ export const ACCOUNT_CODE_RULE = 'Paste the login code that claude setup-token p
 
 const ACCOUNT_NAME = /^[a-z0-9][a-z0-9-]{0,31}$/
 const ACCOUNT_CODE = /^sk-ant-oat[0-9A-Za-z_-]{10,1000}$/
-const ACCOUNT_ENGINE = /^claude:([a-z0-9][a-z0-9-]{0,31})$/
 const CLAUDE_CREDENTIALS = ['ANTHROPIC_API_KEY', 'ANTHROPIC_AUTH_TOKEN', 'ANTHROPIC_BASE_URL', 'CLAUDE_CODE_OAUTH_TOKEN']
 
 export class ClaudeAccountError extends Error {}
@@ -20,9 +19,7 @@ export type ClaudeAccount = { name: string; addedAt: string }
 const fileSchema = z.object({ accounts: z.record(z.string(), z.object({ token: z.string(), addedAt: z.string() })) })
 type AccountsFile = z.infer<typeof fileSchema>
 
-export const accountEngine = (name: string): string => `claude:${name}`
-export const engineAccount = (engine: string): string | null => ACCOUNT_ENGINE.exec(engine)?.[1] ?? null
-export const baseEngine = (engine: string): string => engineAccount(engine) === null ? engine : 'claude'
+export { accountEngine, baseEngine, engineAccount } from './claude-account-name'
 
 export function accountTokenEnv(env: Record<string, string>, token: string): Record<string, string> {
   const kept = Object.fromEntries(Object.entries(env).filter(([key]) => !CLAUDE_CREDENTIALS.includes(key)))

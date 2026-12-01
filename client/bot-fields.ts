@@ -1,5 +1,6 @@
 import { takesQuestions, type BotLook, type BotTools } from './bot-picker'
 import { readRecord, type JsonRecord } from './shared'
+import { baseEngine } from '../server/claude-account-name'
 
 export type Section = 'identity' | 'instructions' | 'ai' | 'tools' | 'roles' | 'ask' | 'limits'
 export type Limits = { maxRunMinutes: number; answersPerDay: number; generalAsks: number }
@@ -37,7 +38,7 @@ export const same = (a: unknown, b: unknown): boolean => JSON.stringify(a) === J
 export const clone = (fields: Fields): Fields => structuredClone(fields)
 export const strings = (value: unknown): string[] => Array.isArray(value) ? value.filter((entry): entry is string => typeof entry === 'string') : []
 export const text = (value: unknown): string => typeof value === 'string' ? value : ''
-export const alwaysFull = (engine: string): boolean => !BRIDGE_ENGINES.includes(engine)
+export const alwaysFull = (engine: string): boolean => !BRIDGE_ENGINES.includes(baseEngine(engine))
 export const withSlash = (path: string): string => path.endsWith('/') ? path : `${path}/`
 export const roleNames = (roles: string[]): string => listed(roles.map(role => ROLE_NAMES[role] ?? role))
 

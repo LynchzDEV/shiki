@@ -1,6 +1,7 @@
 import { POWER, icon, isTheirs, readFeed, readableProjects, spirit, tag, type BotLook, type BotsFeed, type PickerBot } from './bot-picker'
 import { personalModels } from './bot-fields'
-import { PHONE_QUERY, getJson, providerName, readArray } from './shared'
+import { PHONE_QUERY, getJson, providerIcon, providerName, readArray } from './shared'
+import { baseEngine } from '../server/claude-account-name'
 import { startChat } from './sidebar'
 import { me, people, seesEveryone, type Me, type Person } from './people'
 import { isAdmin } from './viewer'
@@ -44,7 +45,7 @@ let names: ReadonlyMap<string, Person> = new Map()
 
 const listed = (): PickerBot[] => feed?.bots.filter(bot => bot.usable) ?? []
 const botById = (id: string | null | undefined): PickerBot | undefined => feed?.bots.find(bot => bot.id === id)
-const engineName = (engine: string): string => providers.get(engine)?.name ?? providerName(engine)
+const engineName = (engine: string): string => engine === baseEngine(engine) ? providers.get(engine)?.name ?? providerName(engine) : providerName(engine)
 const chatsOf = (id: string): number => chats.get(id) ?? 0
 const madeFrom = (id: string): PickerBot[] => feed?.bots.filter(bot => bot.kind === 'personal' && bot.presetId === id) ?? []
 const copyable = (): PickerBot[] => listed().filter(bot => bot.kind === 'preset' && bot.id !== SHIKIDAN_BOT_ID)
@@ -153,7 +154,7 @@ function newBotDialog(onCreated: (id: string) => void) {
     dialog.querySelector('.bot-new-from')!.textContent = `from ${preset.name}`
     name.value = ''
     instructions.value = copy?.instructions ?? preset.instructions
-    const offered = personalModels(preset, providers.get(preset.engine)?.models ?? [])
+    const offered = personalModels(preset, providers.get(baseEngine(preset.engine))?.models ?? [])
     const models = offered.length > 0 ? offered : ['']
     const label = (entry: string | null): string => entry ? `${engineName(preset.engine)} · ${entry}` : engineName(preset.engine)
     model.replaceChildren(...models.map(entry => Object.assign(tag('option', '', label(entry || preset.model)), { value: entry })))
@@ -164,7 +165,7 @@ function newBotDialog(onCreated: (id: string) => void) {
     fixedModel.hidden = !locked
     fixedModel.textContent = locked ? model.options[0]!.textContent : ''
     model.parentElement!.toggleAttribute('data-locked', locked)
-    $<HTMLImageElement>('bot-new-engine').src = `/providers/${preset.engine}.svg`
+    $<HTMLImageElement>('bot-new-engine').src = providerIcon(preset.engine)
     const asks = (copy ?? preset).canAsk.flatMap(id => listed().filter(bot => bot.id === id))
     $('bot-new-ask').replaceChildren(...(asks.length === 0 ? ['None'] : asks.flatMap(bot => [spirit(bot.look, 20), bot.name])))
     const tools = [POWER[preset.power].label, ...(preset.tools.web ? ['Web'] : [])].join(', ')
@@ -393,7 +394,7 @@ export function initBotsScreen(): void {
     tile.style.setProperty('--tone', `var(--tone-${bot.look.palette})`)
     tile.append(spirit(bot.look, phone.matches ? 36 : 34, { calm: '1', track: '1' }))
     const ai = tag('span', 'bots-ai')
-    ai.append(Object.assign(tag('img', 'bots-logo'), { src: `/providers/${bot.engine}.svg`, alt: '' }), [engineName(bot.engine), bot.model].filter(Boolean).join(' · '))
+    ai.append(Object.assign(tag('img', 'bots-logo'), { src: providerIcon(bot.engine), alt: '' }), [engineName(bot.engine), bot.model].filter(Boolean).join(' · '))
     const who = tag('span', 'bots-who')
     who.append(tag('strong', 'bots-name', bot.name), ai)
     const power = tag('span', 'bot-tag')

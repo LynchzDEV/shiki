@@ -506,6 +506,11 @@ textarea { line-height: 1.6; }
 .connection-button.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
 .connection-button:disabled { opacity: .55; cursor: default; }
 .connection-settings .field-stack label { gap: 6px; font-size: 13px; margin-bottom: 12px; }
+.claude-accounts-settings { grid-column: 1 / -1; }
+.claude-accounts { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+.claude-accounts li { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 10px 12px; border: 1px solid var(--line); border-radius: var(--r-md); corner-shape: var(--corner); }
+.claude-accounts li > span { display: grid; gap: 2px; min-width: 0; }
+.claude-accounts small { overflow-wrap: anywhere; }
 .connection-settings .field-stack :is(input:not([type="checkbox"]), select, textarea) { box-shadow: none; background: var(--field); border: 1px solid transparent; border-radius: var(--r-button); corner-shape: var(--corner); padding: 9px 12px; font-size: 13px; }
 .connection-settings .field-stack :is(input, select, textarea):focus-visible { border-color: #c9c0e3; outline: none; }
 .connection-settings .field-stack .switch-label { display: flex; padding: 8px 0 16px; margin: 0; }
