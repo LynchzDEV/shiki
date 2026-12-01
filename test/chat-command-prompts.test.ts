@@ -179,12 +179,12 @@ async function until<T>(read: () => Promise<T | undefined> | T | undefined): Pro
   throw new Error('timed out')
 }
 
-async function queuedReplyLaunch(setting: string, extra: Record<string, unknown>): Promise<unknown> {
+async function queuedReplyLaunch(setting: string, ...replies: Array<Record<string, unknown>>): Promise<unknown> {
   const team = await teamApp({ spawnAs: heldFirstTurn() })
   expect((await save(team, setting)).status).toBe(200)
   const id = await start(team)
   await until(async () => (await (await team.call('GET', `/api/jobs?chat=${id}`, { bearer: team.bearer })).json() as { jobs: Array<{ sessionId: string | null }> }).jobs[0]?.sessionId ?? undefined)
-  expect((await team.call('POST', `/api/jobs/${id}/reply`, { bearer: team.bearer, body: { message: 'queued', ...extra } })).status).toBe(202)
+  for (const extra of replies) expect((await team.call('POST', `/api/jobs/${id}/reply`, { bearer: team.bearer, body: { message: 'queued', ...extra } })).status).toBe(202)
   expect((await team.call('POST', `/api/jobs/${id}/kill`, { bearer: team.bearer })).status).toBe(200)
   await until(() => team.resolved.length >= 2 ? true : undefined)
   expect(await savedModes(team, id)).not.toContain('bypass')
@@ -202,7 +202,7 @@ test('a setting flip between reads never launches a new chat sent with plan in b
     const team = await teamApp()
     reads = 0
     const id = await start(team, { permissionMode: 'plan' })
-    expect(reads).toBeGreaterThan(0)
+    expect(reads).toBe(1)
     expect(team.resolved.at(-1)?.launch?.permissionMode).not.toBe('bypass')
     expect(await savedModes(team, id)).not.toContain('bypass')
   } finally {
@@ -214,6 +214,12 @@ test('never ask launches a queued reply with the mode it was sent with', async (
   expect(await queuedReplyLaunch('never-ask', { permissionMode: 'plan' })).toBe('plan')
 })
 
+test('never ask keeps a queued plan when a later queued reply sends settings or bypass', async () => {
+  expect(await queuedReplyLaunch('never-ask', { permissionMode: 'plan' }, { permissionMode: 'settings' })).toBe('plan')
+  expect(await queuedReplyLaunch('never-ask', { permissionMode: 'ask' }, { permissionMode: 'bypass' })).toBe('ask')
+  expect(await queuedReplyLaunch('never-ask', { permissionMode: 'plan' }, { permissionMode: 'acceptEdits' })).toBe('acceptEdits')
+})
+
 test('never ask launches a queued reply sent without a mode in bypass', async () => {
   expect(await queuedReplyLaunch('never-ask', {})).toBe('bypass')
 })
@@ -222,15 +228,15 @@ test('unset command prompts launch a queued reply as before never-ask', async ()
   expect(await queuedReplyLaunch('settings', { permissionMode: 'plan' })).toBe('settings')
 })
 
-async function queuedGroupReplyLaunches(cookie: string, team: TeamApp, extra: Record<string, unknown>): Promise<unknown[]> {
+async function queuedGroupReplyLaunches(cookie: string, team: TeamApp, extra: Record<string, unknown>, message = 'again', launches = 1): Promise<unknown[]> {
   const group = (await (await team.call('POST', '/api/groups', { cookie, body: { bots: ['one', 'two'], name: 'Pair' } })).json() as { id: string }).id
   const started = await team.call('POST', `/api/groups/${group}/chats`, { cookie, body: { message: 'hello' } })
   expect(started.status).toBe(201)
   const chat = (await started.json() as { chat: string }).chat
   await until(async () => (await (await team.call('GET', `/api/jobs?chat=${chat}`, { cookie })).json() as { jobs: Array<{ status: string }> }).jobs.every(job => job.status !== 'running') ? true : undefined)
   const before = team.resolved.length
-  expect((await team.call('POST', `/api/jobs/${chat}/reply`, { cookie, body: { message: 'again', ...extra } })).status).toBe(202)
-  await until(() => team.resolved.length > before ? true : undefined)
+  expect((await team.call('POST', `/api/jobs/${chat}/reply`, { cookie, body: { message, ...extra } })).status).toBe(202)
+  await until(() => team.resolved.length >= before + launches ? true : undefined)
   expect(await savedModes(team, chat)).not.toContain('bypass')
   return team.resolved.slice(before).map(entry => entry.launch?.permissionMode)
 }
@@ -242,6 +248,7 @@ test('never ask launches a queued admin group reply with the mode it was sent wi
   expect((await save(team, 'never-ask')).status).toBe(200)
   const aiko = await team.signIn('aiko@kumo.co', 'long-password-1')
   expect(await queuedGroupReplyLaunches(aiko, team, { permissionMode: 'plan' })).toEqual(['plan'])
+  expect(await queuedGroupReplyLaunches(aiko, team, { permissionMode: 'plan' }, '@one @two compare', 2)).toEqual(['plan', 'plan'])
 })
 
 test('never ask keeps a queued member group reply out of bypass', async () => {

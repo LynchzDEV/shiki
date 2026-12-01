@@ -24,13 +24,20 @@ describe('createChatQueue', () => {
     expect(queue.chats()).toEqual([])
   })
 
-  test('a queued mode survives a new instance, the newest one wins, and an unknown mode on disk drops the item', async () => {
+  test('a queued mode survives a new instance, the newest prompting mode beats settings and bypass, and an unknown mode on disk drops the item', async () => {
     const queue = createChatQueue(path)
     await queue.add('c1', 'first', undefined, 'plan')
     await queue.add('c1', 'second')
     expect(latestMode(createChatQueue(path).list('c1'))).toBe('plan')
     await queue.add('c1', 'third', undefined, 'ask')
     expect(latestMode(queue.list('c1'))).toBe('ask')
+    await queue.add('c1', 'fourth', undefined, 'settings')
+    await queue.add('c1', 'fifth', undefined, 'bypass')
+    expect(latestMode(queue.list('c1'))).toBe('ask')
+    expect(latestMode([...queue.list('c1'), { mode: 'settings' }])).toBe('ask')
+    expect(latestMode([{ mode: 'plan' }, { mode: 'acceptEdits' }])).toBe('acceptEdits')
+    expect(latestMode([{ mode: 'settings' }, { mode: 'bypass' }])).toBe('bypass')
+    expect(latestMode([{ mode: 'bypass' }, {}])).toBe('bypass')
     expect(latestMode([])).toBeUndefined()
     await mkdir(join(dir, 'other'))
     const tampered = join(dir, 'other', 'chat-queue.json')

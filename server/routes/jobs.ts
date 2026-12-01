@@ -1088,7 +1088,7 @@ export function jobsRoutes(manager: JobManager, resolver: EngineResolver, option
         return { error: NOT_SHARED_ROLE }
       }
       const earlier = isChat ? await queue.take(rootId) : []
-      const sentMode = askedMode ?? latestMode(earlier)
+      const sentMode = latestMode([...earlier, ...(askedMode === undefined ? [] : [{ mode: askedMode }])])
       const prompt = [...earlier.map((item) => item.text), replyText].filter(Boolean).join('\n\n')
       const created = manager.createJob(
         {

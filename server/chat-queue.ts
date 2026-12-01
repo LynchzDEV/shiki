@@ -20,7 +20,10 @@ export type ChatQueue = {
   chats(): string[]
 }
 
-export const latestMode = (items: readonly ChatQueueItem[]): ChatPermissionMode | undefined => items.findLast(item => item.mode !== undefined)?.mode
+const keepsPrompts = (mode: ChatPermissionMode | undefined): boolean => mode !== undefined && mode !== 'settings' && mode !== 'bypass'
+
+export const latestMode = (items: ReadonlyArray<{ mode?: ChatPermissionMode }>): ChatPermissionMode | undefined =>
+  items.findLast(item => keepsPrompts(item.mode))?.mode ?? items.findLast(item => item.mode !== undefined)?.mode
 
 export function chatQueuePath(): string {
   return join(configDir(), CHAT_QUEUE_FILE)
