@@ -948,7 +948,7 @@ export function jobsRoutes(manager: JobManager, resolver: EngineResolver, option
         ...(isChat && options.asks !== undefined && threadHead !== undefined && !hiddenThread(threadHead) ? { asks: await options.asks.asksOfChat(rootId) } : {}),
         ...(isChat ? await askThreadFields(manager, threadHead) : {}),
         ...(isChat ? { group } : {}),
-        ...(isChat && options.settingsApprovals !== undefined ? { settingsApprovals: await chatCards(options.settingsApprovals, rootId) } : {}),
+        ...(isChat && options.settingsApprovals !== undefined && !isMember(principalOf(request)) ? { settingsApprovals: await chatCards(options.settingsApprovals, rootId) } : {}),
       }
     })
     .post('/api/jobs/:id/reply', async ({ params, body, set, request }) => {

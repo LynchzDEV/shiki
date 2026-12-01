@@ -157,6 +157,25 @@ describe('bot changes from a bot turn', () => {
     expect((await items()).some(item => item.key === key)).toBeFalse()
   })
 
+  test('an owner who is no longer an admin stops seeing the chat’s cards and can’t answer them', async () => {
+    const t = await setup()
+    const kenjiCookie = await t.signIn('kenji@kumo.co', 'long-password-4')
+    const { id, token } = await t.turn('shikidan', kenjiCookie)
+    const asked = await card(await asBot(t, token, 'PUT', '/api/bots/reader', { model: 'opus' }))
+    const asKenji = (method: string, path: string, body?: unknown) => t.call(method, path, { cookie: kenjiCookie, ...(body === undefined ? {} : { body }) })
+    const cards = async () => ((await (await asKenji('GET', `/api/jobs/${id}/thread`)).json()) as { settingsApprovals?: unknown[] }).settingsApprovals ?? []
+    const bell = async () => ((await (await asKenji('GET', '/api/attention')).json()) as { items: Array<{ key: string }> }).items.map(item => item.key)
+    expect(await cards()).toHaveLength(1)
+    expect(await bell()).toContain(`settings:${asked.approvalId}`)
+
+    const users = (await (await asAiko(t, 'GET', '/api/users')).json() as { users: Array<{ id: string; email: string }> }).users
+    expect((await asAiko(t, 'PUT', `/api/users/${users.find(user => user.email === 'kenji@kumo.co')!.id}/role`, { role: 'dev' })).status).toBe(200)
+    expect(await cards()).toEqual([])
+    expect((await asKenji('GET', '/api/attention')).status).toBe(403)
+    expect((await asKenji('POST', `/api/settings-approvals/${asked.approvalId}`, { decision: 'approve' })).status).toBe(403)
+    expect((await createBotStore().get('reader'))?.model).toBe('sonnet')
+  })
+
   test('a bot lists only its own chat’s cards, whatever chat it names', async () => {
     const t = await setup()
     const first = await t.turn()
