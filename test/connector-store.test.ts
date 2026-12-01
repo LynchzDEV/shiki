@@ -180,14 +180,14 @@ describe('the token store', () => {
   test('with no token file there are no secrets', async () => {
     expect(await secretValues(dir)).toEqual([])
     process.env.SKD_CONFIG_DIR = dir
-    expect(await logSecrets()).toEqual([null, null, null])
+    expect(await logSecrets()).toEqual([null, null, null, null])
   })
 
   test('an unreadable token file is never overwritten', async () => {
     await writeFile(join(dir, 'connector-tokens.json'), '{ not json')
     await expect(writeConnector('slack', slack, dir)).rejects.toThrow('connector-tokens.json is unreadable')
     process.env.SKD_CONFIG_DIR = dir
-    expect(await logSecrets()).toEqual([null, null, null])
+    expect(await logSecrets()).toEqual([null, null, null, null])
   })
 })
 

@@ -15,7 +15,7 @@ import { closeTeamApps, teamApp, type TeamApp } from './support/team-app'
 
 afterEach(closeTeamApps)
 
-const PUBLIC_ROUTES = ['GET /api/health', 'GET /js/:file', 'GET /sw.js', 'GET /', 'GET /lanes', 'GET /dispatch', 'GET /terminals', 'GET /review', 'GET /settings', 'GET /studio', 'POST /api/auth/login', 'GET /connect/drive/callback', 'GET /*']
+const PUBLIC_ROUTES = ['GET /api/health', 'GET /js/:file', 'GET /sw.js', 'GET /', 'GET /lanes', 'GET /dispatch', 'GET /terminals', 'GET /review', 'GET /settings', 'GET /studio', 'POST /api/auth/login', 'POST /api/auth/forgot', 'POST /api/auth/reset', 'GET /reset', 'GET /connect/drive/callback', 'GET /*']
 
 const routeKey = (route: { method: string; path: string }) => `${route.method} ${route.path}`
 const filled = (path: string) => path.replaceAll(/:[a-zA-Z]+/g, 'x').replace('*', 'x')
