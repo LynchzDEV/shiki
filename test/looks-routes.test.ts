@@ -110,6 +110,8 @@ describe('making a character', () => {
     const headers = { authorization: `Bearer ${turnToken(crypto.randomUUID(), await readApiToken())}` }
     expect((await send('POST', '/api/looks', { shape: GOOD_SHAPE, prompt: 'a cat' }, headers)).status).toBe(403)
     expect((await send('POST', '/api/looks/make', { description: 'a cat' }, headers)).status).toBe(403)
+    await createLooksStore().add('admin', GOOD_SHAPE as Shape, 'a private note')
+    expect(await send('GET', '/api/looks', undefined, headers)).toEqual({ status: 403, body: { error: 'Only people make characters.' } })
   })
 })
 

@@ -122,7 +122,10 @@ export function looksRoutes(deps: { manager: JobManager; maker: LookMaker; limit
   return new Elysia()
     .use(settingsScope)
     .onBeforeHandle(gate)
-    .get('/api/looks', async ({ request }) => ({ looks: await looks().list(recentsKeyOf(request)) }))
+    .get('/api/looks', async ({ request, set }) => {
+      const refused = await personOnly(request)
+      return refused === null ? { looks: await looks().list(recentsKeyOf(request)) } : answer(set, refused)
+    })
     .post('/api/looks/make', async ({ request, body, set }) => answer(set, await personOnly(request) ?? await make(request, body)))
     .post('/api/looks', async ({ request, body, set }) => answer(set, await personOnly(request) ?? await withSettingsLock(() => keep(request, body))))
     .delete('/api/looks/:kind', async ({ request, params, set }) => {
