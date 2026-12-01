@@ -6,12 +6,13 @@ import { parseArgs } from 'node:util'
 
 import { readEnv } from '../server/env'
 import { BANNER } from './banner'
-import { ApiError, createClient, UnreachableError, type FetchLike } from './client'
+import { ApiError, CardAnswered, createClient, UnreachableError, type FetchLike } from './client'
 import { UsageError, type Command, type Context, type OptionSpec, type OptionValues } from './command'
 import { secretReader } from './hidden-input'
 import { badAppleCommands } from './commands/badapple'
 import { clickupCommands } from './commands/clickup'
 import { connectorCommands } from './commands/connectors'
+import { approvalCommands } from './commands/approvals'
 import { mcpCommands } from './commands/mcp'
 import { jobCommands } from './commands/jobs'
 import { botCommands } from './commands/bots'
@@ -43,7 +44,7 @@ export type MainDeps = {
   pollMs?: number
 }
 
-export const COMMANDS: Command[] = [...systemCommands, ...jobCommands, ...studioCommands, ...pluginCommands, ...botCommands, ...groupCommands, ...pageCommands, ...connectorCommands, ...mcpCommands, ...projectCommands, ...clickupCommands, ...queueCommands, ...doctorCommands, ...messageCommands, ...notifyCommands, ...mailCommands, ...claudeAccountCommands, ...teamCommands, ...badAppleCommands]
+export const COMMANDS: Command[] = [...systemCommands, ...jobCommands, ...studioCommands, ...pluginCommands, ...botCommands, ...groupCommands, ...pageCommands, ...connectorCommands, ...approvalCommands, ...mcpCommands, ...projectCommands, ...clickupCommands, ...queueCommands, ...doctorCommands, ...messageCommands, ...notifyCommands, ...mailCommands, ...claudeAccountCommands, ...teamCommands, ...badAppleCommands]
 
 const GLOBAL_OPTIONS: Record<string, OptionSpec> = {
   url: { type: 'string', description: `Shikidan URL (default: $SKD_URL, then ${DEFAULT_URL})`, placeholder: 'URL' },
@@ -205,7 +206,7 @@ async function dispatch(argv: string[], deps: MainDeps): Promise<number> {
 
   const args = bindArgs(command, parsed.positionals.slice(command.path.length))
   const url = typeof parsed.values.url === 'string' ? parsed.values.url : readEnv('URL', deps.env) ?? DEFAULT_URL
-  const client = createClient({ url, token: await resolveToken(deps.env), fetch: deps.fetch })
+  const client = createClient({ url, token: await resolveToken(deps.env), fetch: deps.fetch, pollMs: deps.pollMs ?? DEFAULT_POLL_MS * 2, notify: deps.stderr })
   const ctx: Context = {
     client,
     args,
@@ -235,6 +236,11 @@ export async function main(argv: string[], deps: MainDeps): Promise<number> {
     if (error instanceof UsageError) {
       deps.stderr(`shiki: ${error.message}\nRun 'shiki ${error.group === undefined ? '' : `${error.group} `}--help' for usage.\n`)
       return 2
+    }
+    if (error instanceof CardAnswered) {
+      if (error.approved) deps.stdout(`${error.message}\n`)
+      else deps.stderr(`${error.message}\n`)
+      return error.approved ? 0 : 1
     }
     if (error instanceof UnreachableError) {
       deps.stderr(`${error.message}\n`)

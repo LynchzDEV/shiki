@@ -16,7 +16,33 @@ export class UnreachableError extends Error {
   }
 }
 
-export type ClientOptions = { url: string; token: string | null; fetch: FetchLike }
+export class CardAnswered extends Error {
+  constructor(readonly approved: boolean, message: string) {
+    super(message)
+    this.name = 'CardAnswered'
+  }
+}
+
+export type ClientOptions = { url: string; token: string | null; fetch: FetchLike; pollMs?: number; notify?: (text: string) => void }
+
+type Card = { approvalId: string; poll: string; card: { title: string } }
+type CardView = { state?: string; title?: string; deciderName?: string | null; error?: string }
+
+const isCard = (body: unknown): body is Card => typeof body === 'object' && body !== null && typeof (body as Card).approvalId === 'string' && typeof (body as Card).poll === 'string'
+
+const CARD_STAYS = 'The card stays in the chat; nothing changes until the owner clicks Approve.'
+
+export function cardOutcomeText(view: CardView): string {
+  const title = view.title ?? 'This change'
+  const who = view.deciderName ?? 'The owner'
+  switch (view.state) {
+    case 'approved': return `Approved by ${who}: ${title}.`
+    case 'skipped': return `${who} skipped it: ${title}. Nothing changed.`
+    case 'expired': return `Nobody answered within a day: ${title}. Nothing changed.`
+    case 'applying': return `Half-applied: ${view.error ?? title}`
+    default: return `Not changed: ${view.error ?? title}`
+  }
+}
 
 export type Client = {
   url: string
@@ -97,14 +123,31 @@ export function createClient(options: ClientOptions): Client {
     return response
   }
 
+  async function waitForCard(card: Card): Promise<never> {
+    options.notify?.(`${card.card.title}: waiting for the owner to click Approve in the chat.\n`)
+    for (;;) {
+      await Bun.sleep(options.pollMs ?? 2000)
+      const view = await send('GET', card.poll).then(readBody, (error: unknown) => {
+        if (error instanceof ApiError && (error.status === 401 || error.status === 404)) throw new CardAnswered(false, `This turn ended before the owner answered. ${CARD_STAYS}`)
+        throw error
+      }) as CardView
+      if (view.state !== 'pending') throw new CardAnswered(view.state === 'approved', cardOutcomeText(view))
+    }
+  }
+
+  async function settled(response: Response): Promise<unknown> {
+    const body = await readBody(response)
+    return response.status === 202 && isCard(body) ? waitForCard(body) : body
+  }
+
   return {
     url: base,
     get: async (path, query) => readBody(await send('GET', path, { query })),
     getText: async (path, query) => (await send('GET', path, { query })).text(),
-    post: async (path, body) => readBody(await send('POST', path, { body })),
-    put: async (path, body) => readBody(await send('PUT', path, { body })),
+    post: async (path, body) => settled(await send('POST', path, { body })),
+    put: async (path, body) => settled(await send('PUT', path, { body })),
     patch: async (path, body) => readBody(await send('PATCH', path, { body })),
-    del: async (path, body) => readBody(await send('DELETE', path, body === undefined ? {} : { body })),
+    del: async (path, body) => settled(await send('DELETE', path, body === undefined ? {} : { body })),
     stream: (path, query, signal) => send('GET', path, { query, signal }),
   }
 }

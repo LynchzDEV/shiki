@@ -1,6 +1,7 @@
 import { segment } from '../client'
 import { arg, emit, flag, listOpt, records, stringOpt, UsageError, type Command, type Context } from '../command'
 import { cell, keyValue, table } from '../format'
+import { newReposLines, removedProjectLines, type MemberRole, type ProjectUsers } from '../../server/project-access-wording'
 
 type Json = Record<string, unknown>
 type FoundRepo = { name: string; path: string }
@@ -14,6 +15,7 @@ const folderName = (path: string): string => path.split('/').filter(Boolean).pop
 const lastPart = (name: string): string => name.split('/').pop() ?? name
 const named = (value: unknown): string[] => (Array.isArray(value) ? value.map((entry) => String((entry as Json | null)?.name)) : [])
 const roleNames = (roles: unknown): string[] => strings(roles).map((role) => ROLE_NAMES[role] ?? role)
+const usersOf = (project: Json): ProjectUsers => ({ bots: named(project.bots).map(name => ({ id: name, name })), roles: strings(project.roles) as MemberRole[] })
 const joined = (names: string[]): string => names.join(', ') || 'none'
 const projectPath = (project: Json): string => `/api/projects/${segment(String(project.id))}`
 
@@ -115,27 +117,12 @@ async function editProject(ctx: Context): Promise<void> {
   const body = Object.fromEntries(Object.entries({ name: stringOpt(ctx, 'name'), description: stringOpt(ctx, 'description'), repos }).filter(([, value]) => value !== undefined))
   const saved = await ctx.client.put(projectPath(project), body)
   const added = (repos ?? []).some((repo) => !current.includes(repo))
-  const bots = named(project.bots)
-  const roles = roleNames(project.roles)
-  emit(ctx, saved, () => [
-    `Project ${savedName(saved, String(project.name))} saved.\n`,
-    added && bots.length > 0 ? `Now reading the new repos: ${bots.join(', ')}.\n` : '',
-    added && roles.length > 0 ? `Roles that can read them too: ${roles.join(', ')}.\n` : '',
-  ].join(''))
+  emit(ctx, saved, () => [`Project ${savedName(saved, String(project.name))} saved.`, ...(added ? newReposLines(usersOf(project)) : [])].map(line => `${line}\n`).join(''))
 }
 
 async function removeProject(ctx: Context): Promise<void> {
   const project = projectIn(await projectList(ctx), arg(ctx, 'name'))
-  const bots = named(project.bots)
-  const roles = roleNames(project.roles)
-  if (!flag(ctx, 'yes')) {
-    throw new UsageError([
-      `This removes project ${String(project.name)}.`,
-      bots.length > 0 ? `Bots using it lose it: ${bots.join(', ')}.` : '',
-      roles.length > 0 ? `Roles that can read it lose it too: ${roles.join(', ')}.` : '',
-      'Re-run with --yes.',
-    ].filter((part) => part !== '').join(' '))
-  }
+  if (!flag(ctx, 'yes')) throw new UsageError([`This removes project ${String(project.name)}.`, ...removedProjectLines(usersOf(project)), 'Re-run with --yes.'].join(' '))
   const result = await ctx.client.del(projectPath(project))
   const takenOff = named(result !== null && typeof result === 'object' ? (result as Json).removedFrom : [])
   emit(ctx, result, () => `Project ${String(project.name)} removed.\n${takenOff.length > 0 ? `Taken off: ${takenOff.join(', ')}.\n` : ''}`)

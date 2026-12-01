@@ -286,7 +286,7 @@ test('adding repos to a project a role may read says so', async () => {
   byId('projects-save').click()
   await flush()
   expect(confirmDialog().open).toBe(true)
-  expect(byId('project-confirm-body').textContent).toBe('They can read backoffice from their next message. Biz can read them too.')
+  expect(byId('project-confirm-body').textContent).toBe('They can read backoffice from their next message. Roles that can read them too: Biz.')
   expect(confirmDialog().querySelectorAll('.cfg-confirm-row')).toHaveLength(0)
 })
 

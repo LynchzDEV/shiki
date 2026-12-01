@@ -1,4 +1,5 @@
 import { listed, plural, roleNames, strings, text } from './bot-fields'
+import { newReposLines, type MemberRole } from '../server/project-access-wording'
 import { basename, icon, readFeed, spirit, tag, type BotLook } from './bot-picker'
 import { getJson, openChatHome, postJson, putJson, readArray, readRecord, type ApiResult, type JsonRecord } from './shared'
 
@@ -199,7 +200,7 @@ async function save(): Promise<void> {
   const repos = candidates().filter(path => ticked.includes(path))
   const added = before === null ? [] : repos.filter(path => !before.repos.includes(path))
   if (before !== null && added.length > 0 && (before.bots.length > 0 || before.roles.length > 0)) {
-    const body = `They can read ${listed(added.map(repoLabel))} from their next message.${before.roles.length > 0 ? ` ${roleNames(before.roles)} can read them too.` : ''}`
+    const body = [`They can read ${listed(added.map(repoLabel))} from their next message.`, ...newReposLines({ bots: [], roles: before.roles as MemberRole[] })].join(' ')
     if (!(await confirmFirst('Give these bots the new repos?', body, before.bots, 'Save project', false))) return
   }
   saving = true

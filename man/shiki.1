@@ -932,6 +932,15 @@ Revokes a connector's token at Slack and Google, then forgets it. For GitHub, al
 .BI "shiki apps show " id ", shiki apps approve " id " \fR[\fB\-\-edit\fR [\fB\-\-field\fR \fIname\fR]]" ", shiki apps skip " id
 Answers a connector write that waits for an OK. The id is the last part of the \fBapproval:\fIjob\fB:\fIid\fR key that \fBshiki attention\fR shows. \fBshow\fR prints every field the write will publish, such as a GitHub issue's repo, title and body. \fBapprove\fR posts it once and prints what was sent, or, when the app doesn't answer within a minute, says it may have been posted and exits 1 (it never retries); \fB\-\-edit\fR opens the main text in \fB$VISUAL\fR or \fB$EDITOR\fR first, and \fB\-\-field\fR picks another text field to edit, such as \fBtitle\fR (where a write goes, like a channel, repo or list, can't be edited). \fBskip\fR sends nothing. The CLI acts as the first admin, so it answers that admin's requests and requests with no single approver; a group request goes to the person whose message the bot answered.
 .TP
+.BR "shiki approvals" ", " "shiki approvals show \fIid\fR"
+Lists the bot, project and group changes a bot asked for that wait for your OK, or shows one card: each changed field as old \(-> new, and every bot, role and person whose access it changes. Only Shiki or a saved Full access bot, in an admin's own chat, can ask; everywhere else a bot is refused as before. Cards wait a day; at most five wait per chat.
+.TP
+.BI "shiki approvals approve " id ", shiki approvals skip " id
+Answers a card. \fBapprove\fR checks that nothing the card showed has changed since, then makes the change as you and records who asked and who approved in the settings audit; if something changed it fails and nothing is changed. \fBskip\fR changes nothing. A bot can't answer a card. When a bot's \fBshiki bots\fR, \fBshiki projects\fR or \fBshiki groups\fR command gets a card, it waits and prints who approved or skipped it, or that the card stays in the chat if the turn ends first.
+.TP
+.BI "shiki approvals retry " id
+Finishes a change that was approved but only half applied. Until then every bot, project, group and Tools and access save answers 503 and names this command; a restart also finishes it.
+.TP
 .BR "shiki mcp" ", " "shiki mcp show \fIid\fR"
 Lists MCP servers, their tools and status; show adds the line and the names of its secrets.
 .TP
