@@ -1,4 +1,5 @@
 import { allowToken, requireLocal, verifyBearerToken, type GuardContext } from './auth'
+import { gateSignIn } from './gate-sign-in'
 import { SIGN_IN_UNAVAILABLE, type PublicUser } from './auth-plugin'
 import type { Role } from './bots'
 import { localRequestAllowed, loopbackPeer, peerAddress, proxied, type PeerServer } from './local-access'
@@ -191,7 +192,20 @@ function touch(team: Team, id: string, session: Session): void {
   void team.sessions.touch(id).catch(error => console.error('Session touch failed', error))
 }
 
-export type PageViewer = { kind: 'shell'; principal: Principal } | { kind: 'sign-in'; banner: 'none' | 'ended' | 'unavailable' } | { kind: 'refused' }
+export type PageViewer = { kind: 'shell'; principal: Principal; sessionToken?: string } | { kind: 'sign-in'; banner: 'none' | 'ended' | 'unavailable' | 'removed' } | { kind: 'refused' }
+
+async function signInThroughGate(team: Team, request: Request, otherwise: PageViewer): Promise<PageViewer> {
+  let signedIn: Awaited<ReturnType<typeof gateSignIn>>
+  try {
+    signedIn = await gateSignIn(team, request)
+  } catch (error) {
+    console.error('Google sign-in failed', error)
+    return { kind: 'sign-in', banner: 'unavailable' }
+  }
+  if (signedIn === null) return otherwise
+  if (signedIn === 'removed') return { kind: 'sign-in', banner: 'removed' }
+  return { kind: 'shell', principal: principal('session', signedIn.user.role, signedIn.user.id, { user: signedIn.user, sessionId: signedIn.sessionId }), sessionToken: signedIn.token }
+}
 
 export async function pageViewer(request: Request, server: PeerServer | null): Promise<PageViewer> {
   if (!localRequestAllowed(request, peerAddress(server, request))) return { kind: 'refused' }
@@ -202,7 +216,8 @@ export async function pageViewer(request: Request, server: PeerServer | null): P
   }
   if (team.mode().broken) return { kind: 'sign-in', banner: 'unavailable' }
   const signedIn = await sessionPrincipal(team, request)
-  if (signedIn === 'ended' || signedIn === 'unavailable') return { kind: 'sign-in', banner: signedIn }
-  if (signedIn === 'signin' || signedIn === 'replaced' || signedIn === 'invalid') return { kind: 'sign-in', banner: 'none' }
+  if (signedIn === 'unavailable') return { kind: 'sign-in', banner: signedIn }
+  if (signedIn === 'ended') return signInThroughGate(team, request, { kind: 'sign-in', banner: 'ended' })
+  if (signedIn === 'signin' || signedIn === 'replaced' || signedIn === 'invalid') return signInThroughGate(team, request, { kind: 'sign-in', banner: 'none' })
   return { kind: 'shell', principal: signedIn }
 }

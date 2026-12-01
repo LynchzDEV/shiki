@@ -93,7 +93,9 @@ To turn it off, remove the three lines, restart Shikidan, and delete the tunnel'
 
 ## Your own domain with Google sign-in
 
-Use this when the domain's DNS isn't on Cloudflare (for example an A record at another registrar pointing at the server). Caddy serves HTTPS on the server, oauth2-proxy signs people in with Google, and only accounts in your Google Workspace domain get through. Shikidan then asks for its own sign-in as usual.
+Use this when you can't put the address behind a tunnel in your own Cloudflare account (for example an A record in a DNS zone someone else manages, pointing at the server). Caddy serves HTTPS on the server, oauth2-proxy signs people in with Google, and only accounts in your Google Workspace domain get through.
+
+Google sign-in is the only sign-in on this address: there is no password page. Shikidan finds the person by their Google email and signs them in. Someone new from the Workspace gets an account with the **Biz** role, and an admin changes the role in Users or with `shiki users role`. A person an admin removed is turned away and is not made again until an admin adds them back. Password sign-in is refused on this address; it still works on the machine itself and for the CLI. Signing out also signs out of the Google gate.
 
 It answers there only while team mode is on, and only to requests that carry a Google ID token for your OAuth client and domain. Everything else on that address gets `403`.
 
@@ -120,4 +122,5 @@ It answers there only while team mode is on, and only to requests that carry a G
 - **Google first.** oauth2-proxy lets in only signed-in accounts from your Workspace domain.
 - **Signed token on every request.** Shikidan checks the Google ID token's signature against Google's public keys, its issuer, its audience (your client ID), its expiry, its `hd` domain and `email_verified`. A program on the server that sends the address as its Host gets nothing without a real token.
 - **Team mode only, sessions stay with the Google identity, CLI token refused**: the same as with Cloudflare Access.
+- **New people start as Biz.** Check what Biz may do in Tools and access (`shiki access`) before you open the address to the whole Workspace.
 - **Open ports.** Unlike the tunnel, the server has to accept ports 80 and 443 from the internet. Keep every other port closed.

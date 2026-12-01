@@ -3,6 +3,7 @@ import './spirit'
 
 const UNAVAILABLE = 'Sign-in isn’t available right now. Ask your admin to check Shikidan.'
 const ENDED = 'You were signed out after 7 days. Sign in again to pick up where you left off.'
+const REMOVED = 'You were removed from Shikidan. Ask an admin to add you back.'
 const CAPS_LOCK = 'Caps Lock is on.'
 const unreachable = (host: string): string => `Can’t reach Shikidan at ${host}. Check it’s running, then try again.`
 const tooManyTries = (email: string, seconds: number): string => `Too many tries for ${email}. Try again in ${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}, or ask your admin to reset your password.`
@@ -183,6 +184,7 @@ export function startSignIn(main: HTMLElement): void {
   const banner = main.dataset.banner
   if (banner === 'ended') showBanner({ tone: 'plain', icon: 'history-icon', text: ENDED })
   if (banner === 'unavailable') { showBanner(red(UNAVAILABLE)); setRetry(true); setSpirit('blocked') }
+  if (banner === 'removed') { showBanner(red(REMOVED)); setSpirit('blocked') }
   sync()
   email.focus()
   void fetch('/api/auth/me').then(async (response) => {

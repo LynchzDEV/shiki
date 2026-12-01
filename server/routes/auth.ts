@@ -5,6 +5,7 @@ import { accessConfig } from '../cloudflare-access'
 import { verifyBearerToken } from '../auth'
 import { ChangeUnconfirmed, ENTER_A_NAME, PluginDown, Refused, SIGN_IN_UNAVAILABLE, isPersonName, type PublicUser } from '../auth-plugin'
 import { gate, LOCAL_ONLY, principalOf, type Principal } from '../gate'
+import { onGoogleGate } from '../gate-sign-in'
 import { closeAllUsers, closeSession, closeUser } from '../live-connections'
 import { localRequestAllowed, peerAddress } from '../local-access'
 import { Busy, type LoginTry } from '../login-limit'
@@ -24,6 +25,8 @@ export const PLUGIN_FIRST = 'Install and turn on the sign-in plugin first.'
 export const NAME_THE_OWNER = 'Name the owner: shiki auth on --owner <admin email>.'
 export const SESSION_ONLY = 'Change your password from the account menu while signed in.'
 export const ENTER_PASSWORDS = 'Enter your current and new password.'
+export const GOOGLE_SIGNS_IN = 'This address signs you in with Google. Reload the page.'
+const GATE_SIGN_OUT = '/oauth2/sign_out'
 const BUSY_RETRY_SECONDS = 5
 
 type Set = { status?: number | string; headers: Record<string, string | number> }
@@ -107,6 +110,7 @@ function loginRoute(team: Team): Elysia {
   return new Elysia().post('/api/auth/login', async ({ body, request, server, set }) => {
     if (!localRequestAllowed(request, peerAddress(server, request)) || request.headers.get('origin') === 'null') return answer(set, 403, LOCAL_ONLY)
     if (!team.mode().on) return answer(set, 409, TEAM_MODE_OFF)
+    if (onGoogleGate(request)) return answer(set, 403, GOOGLE_SIGNS_IN)
     const payload = bodyOf(body)
     const email = text(payload.email)?.trim().toLowerCase() || null
     const password = text(payload.password)
@@ -247,12 +251,13 @@ export function authRoutes(team: Team): Elysia {
     })
     .post('/api/auth/logout', async ({ request, set }) => {
       const principal = principalOf(request)
-      if (principal.via !== 'session' || principal.sessionId === null) return { ok: true }
+      const done = onGoogleGate(request) ? { ok: true, next: GATE_SIGN_OUT } : { ok: true }
+      if (principal.via !== 'session' || principal.sessionId === null) return done
       await team.sessions.revoke(principal.sessionId)
       closeSession(principal.sessionId)
       await audit({ actor: actorOf(principal), action: 'sign-out', result: 'ok' })
       set.headers['set-cookie'] = clearedCookie(request)
-      return { ok: true }
+      return done
     })
     .get('/api/auth/status', async () => ({
       on: team.mode().on,

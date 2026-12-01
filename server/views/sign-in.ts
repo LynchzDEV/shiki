@@ -1,7 +1,7 @@
 import { LEGACY_STORAGE_COPY } from './legacy-storage'
 import { SYMBOLS } from './symbols'
 
-export type SignInBanner = 'none' | 'ended' | 'unavailable'
+export type SignInBanner = 'none' | 'ended' | 'unavailable' | 'removed'
 export type SignInProps = { banner: SignInBanner; canReset?: boolean }
 
 export function SignInPage(props: SignInProps): string {

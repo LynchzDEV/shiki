@@ -12,8 +12,12 @@ const RAIL_GAP = 8
 const show = (screen: string) => (): void => { dispatchEvent(new CustomEvent('quiet:show', { detail: screen })) }
 
 async function signOut(): Promise<void> {
-  try { await fetch('/api/auth/logout', { method: 'POST' }) } catch {}
-  location.replace('/')
+  let next = '/'
+  try {
+    const answer = await (await fetch('/api/auth/logout', { method: 'POST' })).json() as { next?: unknown }
+    if (answer.next === '/oauth2/sign_out') next = answer.next
+  } catch {}
+  location.replace(next)
 }
 
 export function accountEntries(): Entry[] {

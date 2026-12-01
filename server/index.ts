@@ -93,6 +93,7 @@ import { currentTeam, pageViewer, useTeam, type Principal } from './gate'
 import { authRoutes } from './routes/auth'
 import { SignInPage, type SignInBanner } from './views/sign-in'
 import { createTeam } from './team'
+import { sessionCookie } from './sessions'
 import { usersRoutes } from './routes/users'
 import { endGroup, endGroupPerson, groupChecker, groupsRoutes } from './routes/groups'
 import { settingsApprovalsRoutes } from './routes/settings-approvals'
@@ -495,7 +496,10 @@ export async function createApp(options: AppOptions = {}): Promise<Elysia> {
     .get('/', async ({ request, server, set }) => {
       const viewer = await pageViewer(request, server)
       if (viewer.kind === 'refused') { set.status = 403; return 'local access only' }
-      return viewer.kind === 'sign-in' ? signInPage(viewer.banner, await mailer.ready()) : appShellPage(viewer.principal, new URL(request.url).searchParams.get('pane') === '1')
+      if (viewer.kind === 'sign-in') return signInPage(viewer.banner, await mailer.ready())
+      const shell = await appShellPage(viewer.principal, new URL(request.url).searchParams.get('pane') === '1')
+      if (viewer.sessionToken !== undefined) shell.headers.set('set-cookie', sessionCookie(viewer.sessionToken, request))
+      return shell
     })
     .get('/js/:file', async ({ params, set }) => {
       if (params.file.endsWith('.css')) {

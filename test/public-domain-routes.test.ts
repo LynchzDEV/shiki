@@ -2,6 +2,7 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test } fr
 import { SignJWT, createLocalJWKSet, exportJWK, generateKeyPair } from 'jose'
 
 import { useAccessKeys } from '../server/cloudflare-access'
+import { recordRemovedUser } from '../server/removed-users'
 import { CLOSE_TERMINAL_NOT_FOUND } from '../server/routes/terminals'
 import { closeTeamApps, cookieOf, teamApp, type TeamApp } from './support/team-app'
 
@@ -233,15 +234,111 @@ describe('the public domain behind the Google sign-in gate', () => {
     for (const name of ['SKD_GOOGLE_CLIENT_ID', 'SKD_GOOGLE_DOMAIN']) delete process.env[name]
   })
 
-  test('a person Google let in signs in and reads the API', async () => {
+  const visit = async (email: string, init: { path?: string; cookie?: string } = {}) =>
+    viaGate(init.path ?? '/', await googleToken(email), { headers: { ...NAVIGATION, ...(init.cookie === undefined ? {} : { cookie: init.cookie }) } })
+  const meWith = async (email: string, cookie: string) =>
+    (await viaGate('/api/auth/me', await googleToken(email), { headers: { ...SAME_ORIGIN, cookie } })).json()
+
+  test('a person Google let in lands in the app, signed in, with no password page', async () => {
     team = await teamApp()
     server = listen(team)
-    const page = await viaGate('/', await googleToken('aiko@kumo.co'), { headers: NAVIGATION })
+    const page = await visit('aiko@kumo.co')
     expect(page.status).toBe(200)
-    const signedIn = await signIn()
-    expect(signedIn.status).toBe(200)
-    const me = await viaGate('/api/auth/me', await googleToken('aiko@kumo.co'), { headers: { ...SAME_ORIGIN, cookie: cookieOf(signedIn) } })
-    expect((await me.json()).user.email).toBe('aiko@kumo.co')
+    expect(await page.text()).not.toContain('class="si"')
+    const me = await meWith('aiko@kumo.co', cookieOf(page))
+    expect(me.user.email).toBe('aiko@kumo.co')
+    expect(me.role).toBe('admin')
+  })
+
+  test('a signed-in visit keeps its session and the address it asked for', async () => {
+    team = await teamApp()
+    server = listen(team)
+    const cookie = cookieOf(await visit('aiko@kumo.co'))
+    const again = await visit('aiko@kumo.co', { path: '/?chat=abc&pane=1', cookie })
+    expect(again.status).toBe(200)
+    expect(again.headers.get('set-cookie')).toBeNull()
+  })
+
+  test('someone new from the Workspace gets a Biz account named from their email', async () => {
+    team = await teamApp()
+    server = listen(team)
+    const page = await visit('Nok.Saetang@kumo.co')
+    expect(page.status).toBe(200)
+    const me = await meWith('nok.saetang@kumo.co', cookieOf(page))
+    expect(me.user).toMatchObject({ email: 'nok.saetang@kumo.co', name: 'Nok Saetang' })
+    expect(me.role).toBe('biz')
+    expect([...team.fake.users.values()].filter(user => user.email === 'nok.saetang@kumo.co')).toHaveLength(1)
+  })
+
+  test('an existing person keeps the role an admin gave them', async () => {
+    team = await teamApp()
+    server = listen(team)
+    expect((await meWith('ravi@kumo.co', cookieOf(await visit('ravi@kumo.co')))).role).toBe('dev')
+  })
+
+  test('two first visits at once make one account', async () => {
+    team = await teamApp()
+    server = listen(team)
+    const pages = await Promise.all([visit('pim@kumo.co'), visit('pim@kumo.co')])
+    expect(pages.map(page => page.status)).toEqual([200, 200])
+    expect([...team.fake.users.values()].filter(user => user.email === 'pim@kumo.co')).toHaveLength(1)
+  })
+
+  test('a removed person is turned away and not made again, until an admin adds them back', async () => {
+    team = await teamApp()
+    server = listen(team)
+    await recordRemovedUser('u-gone', { name: 'Old Hand', email: 'Old.Hand@kumo.co', role: 'dev', removedAt: new Date(0).toISOString() }, team.dir)
+    const refused = await visit('old.hand@kumo.co')
+    expect(refused.headers.get('set-cookie')).toBeNull()
+    expect(await refused.text()).toContain('data-banner="removed"')
+    expect([...team.fake.users.values()].some(user => user.email === 'old.hand@kumo.co')).toBe(false)
+
+    const added = await team.call('POST', '/api/users', { bearer: team.bearer, body: { name: 'Old Hand', email: 'old.hand@kumo.co', role: 'po', password: 'plum-river-48' } })
+    expect(added.status).toBeLessThan(300)
+    const back = await visit('old.hand@kumo.co')
+    expect((await meWith('old.hand@kumo.co', cookieOf(back))).role).toBe('po')
+  })
+
+  test('a person whose removal is still going through is turned away', async () => {
+    team = await teamApp()
+    server = listen(team)
+    await recordRemovedUser('u-2', { name: 'Mai Tan', email: 'mai@kumo.co', role: 'biz', removedAt: new Date(0).toISOString(), unconfirmed: true }, team.dir)
+    const page = await visit('mai@kumo.co')
+    expect(page.headers.get('set-cookie')).toBeNull()
+    expect(await page.text()).toContain('data-banner="removed"')
+  })
+
+  test('another person\'s session in the browser gives way to the Google identity', async () => {
+    team = await teamApp()
+    server = listen(team)
+    const aikoCookie = cookieOf(await visit('aiko@kumo.co'))
+    const page = await visit('mai@kumo.co', { cookie: aikoCookie })
+    expect(page.status).toBe(200)
+    expect((await meWith('mai@kumo.co', cookieOf(page))).user.email).toBe('mai@kumo.co')
+  })
+
+  test('password sign-in is refused on the Google address', async () => {
+    team = await teamApp()
+    server = listen(team)
+    expect((await signIn()).status).toBe(403)
+  })
+
+  test('signing out sends the browser to sign out of the Google gate too', async () => {
+    team = await teamApp()
+    server = listen(team)
+    const cookie = cookieOf(await visit('aiko@kumo.co'))
+    const out = await viaGate('/api/auth/logout', await googleToken('aiko@kumo.co'), { method: 'POST', headers: { ...SAME_ORIGIN, cookie } })
+    expect(out.status).toBe(200)
+    expect((await out.json()).next).toBe('/oauth2/sign_out')
+  })
+
+  test('shows the unavailable sign-in page when the sign-in plugin is down', async () => {
+    team = await teamApp()
+    server = listen(team)
+    team.fake.fail(true)
+    const page = await visit('aiko@kumo.co')
+    expect(page.headers.get('set-cookie')).toBeNull()
+    expect(await page.text()).toContain('data-banner="unavailable"')
   })
 
   test('auth status and the Settings note name the Google gate', async () => {
@@ -250,7 +347,7 @@ describe('the public domain behind the Google sign-in gate', () => {
     const status = await (await team.call('GET', '/api/auth/status', { bearer: team.bearer })).json()
     expect(status.publicHost).toBe(HOST)
     expect(status.publicGate).toBe('Google sign-in')
-    const page = await viaGate('/', await googleToken('aiko@kumo.co'), { headers: { ...NAVIGATION, cookie: cookieOf(await signIn()) } })
+    const page = await visit('aiko@kumo.co')
     expect(await page.text()).toContain(`This app answers on this machine and at ${HOST} to people who sign in with a kumo.co Google account.`)
   })
 
@@ -267,7 +364,7 @@ describe('the public domain behind the Google sign-in gate', () => {
     ]
     for (const token of refused) {
       expect((await viaGate('/', token, { headers: NAVIGATION })).status).toBe(403)
-      expect((await signIn(token ?? '')).status).toBe(403)
+      expect((await viaGate('/api/auth/me', token, { headers: SAME_ORIGIN })).status).toBe(403)
     }
   })
 
@@ -283,12 +380,13 @@ describe('the public domain behind the Google sign-in gate', () => {
     server = listen(team)
     const page = await viaGate('/', `Bearer ${await googleToken('aiko@kumo.co')}`, { headers: NAVIGATION })
     expect(page.status).toBe(200)
+    expect(cookieOf(page)).not.toBe('')
   })
 
   test('a session stays with the Google identity that signed in', async () => {
     team = await teamApp()
     server = listen(team)
-    const cookie = cookieOf(await signIn())
+    const cookie = cookieOf(await visit('aiko@kumo.co'))
     const other = await viaGate('/api/auth/me', await googleToken('mai@kumo.co'), { headers: { ...SAME_ORIGIN, cookie } })
     expect(other.status).toBe(401)
   })
