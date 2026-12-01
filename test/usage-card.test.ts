@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test'
-import { cycleMs, scrollPlan, stripProviders, usageItems } from '../client/usage-card'
-import { normalizeUsage } from '../client/provider-usage'
+import { cycleMs, scrollPlan, usageItems } from '../client/usage-card'
+import { normalizeUsage, usageValues } from '../client/provider-usage'
 
 describe('usageItems', () => {
   test('one item per provider with logo path, primary percent and weekly percent', () => {
@@ -39,12 +39,15 @@ describe('scrollPlan', () => {
   })
 })
 
-describe('stripProviders', () => {
-  test('every connected provider gets a card, even one with no usage data', () => {
-    expect(stripProviders(['claude', 'glm', 'codex', 'grok'])).toEqual(['claude', 'glm', 'codex', 'grok'])
+describe('strip providers', () => {
+  const ids = (providers: unknown) => usageItems(usageValues(providers, null)).map(item => item.provider)
+
+  test('only signed-in AIs get a card, in /api/providers order', () => {
+    const providers = [{ id: 'claude', signedIn: true }, { id: 'glm', signedIn: false }, { id: 'codex', signedIn: true }, { id: 'grok', signedIn: true }]
+    expect(ids({ providers })).toEqual(['claude', 'codex', 'grok'])
   })
 
   test('falls back to the built-in three when the provider list fails to load', () => {
-    expect(stripProviders(null)).toEqual(['claude', 'glm', 'codex'])
+    expect(ids(null)).toEqual(['claude', 'glm', 'codex'])
   })
 })

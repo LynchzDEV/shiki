@@ -1,9 +1,8 @@
-import { getJson, readArray } from './shared'
-import { normalizeUsage, weeklyOnly, type ProviderUsage } from './provider-usage'
+import { getJson } from './shared'
+import { usageValues, weeklyOnly, type ProviderUsage } from './provider-usage'
 import { isAdmin, isPane } from './viewer'
 
 const VISIBLE = 3, PAUSE_MS = 5000, PIXELS_PER_SECOND = 14
-const BUILTINS = ['claude', 'glm', 'codex']
 
 export type UsageItem = { provider: string; name: string; logo: string; period: '5h' | 'Week'; primary: string; primaryPercent: number | null; weekly: string | null; weeklyPercent: number | null; unavailable: boolean }
 
@@ -23,8 +22,6 @@ export function usageItems(values: ProviderUsage[]): UsageItem[] {
     }
   })
 }
-
-export const stripProviders = (connected: string[] | null): string[] => connected ?? BUILTINS
 
 export function cycleMs(distance: number, pps = PIXELS_PER_SECOND): number {
   return (distance / pps) * 1000 * 2 + PAUSE_MS * 2
@@ -82,8 +79,7 @@ function startScroll(track: HTMLElement, viewport: HTMLElement, current: Scroll)
 async function refresh(track: HTMLElement, viewport: HTMLElement, current: Scroll): Promise<void> {
   if (document.hidden) return
   const [quota, providers] = await Promise.all([getJson('/api/quota'), getJson('/api/providers')])
-  const ids = stripProviders(providers.ok ? readArray(providers.data.providers).map(p => (p as { id: string }).id) : null)
-  renderUsageCard(track, ids.map(id => normalizeUsage(id, quota.ok ? quota.data[id] : null)))
+  renderUsageCard(track, usageValues(providers.ok ? providers.data : null, quota.ok ? quota.data : null))
   startScroll(track, viewport, current)
 }
 
