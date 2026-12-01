@@ -492,16 +492,23 @@ async function confirmRemove(user: User): Promise<void> {
   }
 }
 
+function announceInvite(added: Record<string, unknown>, address: string, first: string): void {
+  if (added.invite === 'sent') toast(`Emailed an invite to ${address}.`)
+  if (added.invite === 'failed') toast(`Couldn’t email the invite: ${String(added.inviteError)} Share the temporary password with ${first} yourself.`)
+}
+
 async function addUser(): Promise<void> {
-  const generated = await getJson('/api/users/password')
+  const [generated, mail] = await Promise.all([getJson('/api/users/password'), getJson('/api/mail')])
   const password = typeof generated.data.password === 'string' ? generated.data.password : ''
   if (password === '') { failed(generated, 'Couldn’t make a password. Try again.'); return }
+  const invites = mail.ok && mail.data.configured === true
+  const emailHelp = invites ? 'Used to sign in. They’ll get an email with a link to choose a password.' : 'Used to sign in. Shikidan sends no email.'
   const name = textInput('text', 'off')
   name.maxLength = 80
   const email = textInput('email', 'off')
   email.maxLength = 254
   const nameField = field('Name', name)
-  const emailField = field('Email', email, 'Used to sign in. Shikidan sends no email.')
+  const emailField = field('Email', email, emailHelp)
   const secret = secretField('Temporary password', password)
   let role: Role = 'biz'
   let blurred = false
@@ -532,9 +539,9 @@ async function addUser(): Promise<void> {
     const valid = EMAIL_PATTERN.test(address)
     if (taken) setHelp(emailField, `${address} already has an account.`, true)
     else if (blurred && address !== '' && !valid) setHelp(emailField, 'That email doesn’t look right.', true)
-    else setHelp(emailField, 'Used to sign in. Shikidan sends no email.', false)
+    else setHelp(emailField, emailHelp, false)
     const first = name.value.trim() === '' ? 'them' : firstName(name.value)
-    secret.querySelector('.users-help')!.textContent = `Share it with ${first} directly. You can reset it any time.`
+    secret.querySelector('.users-help')!.textContent = invites ? `${first === 'them' ? 'They' : first} can also sign in with this. You can reset it any time.` : `Share it with ${first} directly. You can reset it any time.`
     segButtons.forEach((element, index) => element.setAttribute('aria-pressed', String(ROLES[index] === role)))
     create.disabled = saving || name.value.trim() === '' || !valid || taken
   }
@@ -545,7 +552,13 @@ async function addUser(): Promise<void> {
     const result = await postJson('/api/users', { name: name.value.trim(), email: email.value.trim(), role, password })
     saving = false
     check()
-    if (result.ok) { closeDialog(); forgetPeople(); await load(); return }
+    if (result.ok) {
+      closeDialog()
+      forgetPeople()
+      announceInvite(result.data, email.value.trim().toLowerCase(), firstName(name.value))
+      await load()
+      return
+    }
     void load()
     const message = refusal(result, 'Couldn’t add the person. Try again.')
     const target = result.data.field === 'email' ? emailField : result.data.field === 'name' ? nameField : null

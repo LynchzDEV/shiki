@@ -37,6 +37,8 @@ let myId = 'u-1'
 let myRole = 'admin'
 let usersAsked = 0
 let generated = 0
+let mailOn = false
+let addReply: ((payload: Json) => Response) | null = null
 const sent: Sent[] = []
 const toasts: unknown[] = []
 const copied: string[] = []
@@ -104,7 +106,8 @@ beforeAll(async () => {
     if (url.includes('/impact?role=')) return Response.json({ stops: [], chats: 6 })
     if (url.endsWith('/role') && method === 'PUT') return roleReply ? roleReply() : Response.json({ user: { ...users.find(entry => url.includes(`/${String(entry.id)}/`)), role: payload.role } })
     if (url === '/api/users/u-2/reset') return Response.json({ user: users[1], password: 'cedar-lamp-17' })
-    if (url === '/api/users' && method === 'POST') return Response.json({ user: { id: 'u-7', ...payload } })
+    if (url === '/api/mail') return Response.json({ configured: mailOn })
+    if (url === '/api/users' && method === 'POST') return addReply ? addReply(payload) : Response.json({ user: { id: 'u-7', ...payload } })
     if (url.startsWith('/api/users/') && method === 'DELETE') return Response.json({ ok: true, removedBots: ['deal', 'research'] })
     if (url === '/api/auth/on' || url === '/api/auth/off') return Response.json({ on: url.endsWith('/on') })
     if (url === '/api/bots') return Response.json({ bots: BOTS, recent: [], lastBotId: null, removed: [] })
@@ -129,6 +132,8 @@ beforeEach(async () => {
   myId = 'u-1'
   myRole = 'admin'
   generated = 0
+  mailOn = false
+  addReply = null
   sent.length = 0
   toasts.length = 0
   copied.length = 0
@@ -364,6 +369,32 @@ describe('dialogs', () => {
     await flush()
     expect(sent).toEqual([{ method: 'POST', url: '/api/users', body: { name: 'Kenji Ito', email: 'kenji@kumo.co', role: 'po', password: 'plum-river-48' } }])
     expect(dialog().open).toBe(false)
+  })
+
+  test('with email set up, Add user says an invite goes out and confirms it was sent', async () => {
+    mailOn = true
+    addReply = payload => Response.json({ user: { id: 'u-7', ...payload }, invite: 'sent' })
+    byId('users-add').click()
+    await flush()
+    expect(help('Email')).toBe('Used to sign in. They’ll get an email with a link to choose a password.')
+    type(field('Name'), 'Kenji Ito')
+    type(field('Email'), 'kenji@kumo.co')
+    expect(help('Temporary password')).toBe('Kenji can also sign in with this. You can reset it any time.')
+    button('Add user').click()
+    await flush()
+    expect(toasts).toContain('Emailed an invite to kenji@kumo.co.')
+  })
+
+  test('a failed invite says why and to share the password', async () => {
+    mailOn = true
+    addReply = payload => Response.json({ user: { id: 'u-7', ...payload }, invite: 'failed', inviteError: 'Resend refused the mail (403): The shikidan.com domain is not verified.' })
+    byId('users-add').click()
+    await flush()
+    type(field('Name'), 'Kenji Ito')
+    type(field('Email'), 'kenji@kumo.co')
+    button('Add user').click()
+    await flush()
+    expect(toasts).toContain('Couldn’t email the invite: Resend refused the mail (403): The shikidan.com domain is not verified. Share the temporary password with Kenji yourself.')
   })
 
   test('a refused add shows the reason on its field', async () => {

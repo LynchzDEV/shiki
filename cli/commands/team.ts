@@ -74,8 +74,15 @@ async function addUser(ctx: Context): Promise<void> {
   const password = chosen ?? String(record(await ctx.client.get('/api/users/password')).password)
   const added = await ctx.client.post('/api/users', { name, email: arg(ctx, 'email'), role, password })
   emit(ctx, chosen === null ? { ...record(added), password } : added, () => chosen === null
-    ? `Temporary password for ${emailOf(added)}: ${password}\nShikidan sends no email; pass it on yourself.\n`
-    : `Added ${emailOf(added)}.\n`)
+    ? `Temporary password for ${emailOf(added)}: ${password}\n${inviteLine(added, 'Pass the password on yourself.')}\n`
+    : `Added ${emailOf(added)}.${record(added).invite === 'sent' ? ` ${inviteLine(added, '')}` : ''}\n`)
+}
+
+function inviteLine(added: unknown, fallback: string): string {
+  const result = record(added)
+  if (result.invite === 'sent') return 'Emailed them an invite with a link to choose their own password.'
+  if (result.invite === 'failed') return `Couldn’t email the invite: ${String(result.inviteError)} ${fallback}`.trimEnd()
+  return 'Email isn’t set up; pass it on yourself.'
 }
 
 async function setRole(ctx: Context): Promise<void> {

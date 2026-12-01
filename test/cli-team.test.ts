@@ -281,3 +281,20 @@ describe('owners in lists', () => {
     }
   })
 })
+
+describe('shiki users add with email', () => {
+  test('says the invite was emailed, or why it was not', async () => {
+    const reply = (invite: Record<string, unknown>) => (call: Call) => call.path === '/api/users/password'
+      ? Response.json({ password: 'plum-river-48' })
+      : call.path === '/api/users' ? Response.json({ user: { id: 'u-7', email: 'jun@kumo.co' }, ...invite }) : undefined
+    const sent = harness(reply({ invite: 'sent' }))
+    expect(await main(['users', 'add', 'jun@kumo.co', '--name', 'Jun Mori', '--role', 'po'], sent.deps)).toBe(0)
+    expect(sent.out()).toBe('Temporary password for jun@kumo.co: plum-river-48\nEmailed them an invite with a link to choose their own password.\n')
+    const failed = harness(reply({ invite: 'failed', inviteError: 'Resend refused the mail (403).' }))
+    expect(await main(['users', 'add', 'jun@kumo.co', '--name', 'Jun Mori', '--role', 'po'], failed.deps)).toBe(0)
+    expect(failed.out()).toBe('Temporary password for jun@kumo.co: plum-river-48\nCouldn’t email the invite: Resend refused the mail (403). Pass the password on yourself.\n')
+    const off = harness(reply({ invite: 'off' }))
+    expect(await main(['users', 'add', 'jun@kumo.co', '--name', 'Jun Mori', '--role', 'po'], off.deps)).toBe(0)
+    expect(off.out()).toBe('Temporary password for jun@kumo.co: plum-river-48\nEmail isn’t set up; pass it on yourself.\n')
+  })
+})

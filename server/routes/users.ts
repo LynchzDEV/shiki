@@ -5,9 +5,11 @@ import { CHANGE_UNCONFIRMED, ChangeUnconfirmed, ENTER_A_NAME, PluginDown, Refuse
 import type { BotAsks } from '../bot-asks'
 import type { ChatQueue } from '../chat-queue'
 import type { GroupStore } from '../groups'
-import { ROLES, botUsableBy, createBotStore, type Bot, type Role } from '../bots'
+import { ROLE_NAMES, ROLES, botUsableBy, createBotStore, type Bot, type Role } from '../bots'
 import { gate, principalOf } from '../gate'
 import { hiddenThread, type JobManager, type JobRecord } from '../jobs'
+import { appLink, type Mailer } from '../mail'
+import type { ResetLinks } from '../reset-links'
 import { closeUser, revokeTerminal } from '../live-connections'
 import { botOwnerOf, jobOwnership, ownerOf } from '../ownership'
 import type { Team } from '../team'
@@ -34,7 +36,16 @@ export type UsersDeps = {
   asks?: Pick<BotAsks, 'endAsksTo'>
   queue?: Pick<ChatQueue, 'list' | 'remove'>
   groups?: Pick<GroupStore, 'get'>
+  mail?: { mailer: Mailer; links: ResetLinks }
 }
+
+type Invite = { invite: 'sent' | 'off' } | { invite: 'failed'; inviteError: string }
+
+export const inviteMail = (user: Pick<PublicUser, 'name' | 'email' | 'role'>, inviter: string, token: string) => ({
+  to: user.email,
+  subject: 'You’re invited to Shikidan',
+  text: `Hi ${user.name},\n\n${inviter} added you to Shikidan as ${ROLE_NAMES[user.role]}. Choose your password here:\n\n${appLink(`/reset#${token}`)}\n\nThe link works once, for 7 days. Then sign in at ${appLink('/')} with ${user.email}.`,
+})
 
 type Set = { status?: number | string }
 const isRole = (value: unknown): value is Role => typeof value === 'string' && (ROLES as readonly string[]).includes(value)
@@ -135,6 +146,20 @@ export function usersRoutes(team: Team, deps: UsersDeps) {
     throw error
   }
 
+  async function invite(user: PublicUser, inviter: string): Promise<Invite> {
+    if (deps.mail === undefined || !(await deps.mail.mailer.ready())) return { invite: 'off' }
+    try {
+      const token = await deps.mail.links.issue(user.id, user.epoch, 'invite')
+      await deps.mail.mailer.send(inviteMail(user, inviter, token))
+      await audit({ actor: user.id, action: 'user.invite', target: user.email, result: 'ok' })
+      return { invite: 'sent' }
+    } catch (error) {
+      const reason = error instanceof Error ? error.message : String(error)
+      await audit({ actor: user.id, action: 'user.invite', target: user.email, result: 'refused', error: reason })
+      return { invite: 'failed', inviteError: reason }
+    }
+  }
+
   const storeHasAdmins = async (): Promise<boolean> => (await team.plugin().count().catch(() => ({ admins: 0 }))).admins > 0
 
   async function confirmIfRemoved(userId: string, actor: string, error: unknown): Promise<never> {
@@ -207,8 +232,9 @@ export function usersRoutes(team: Team, deps: UsersDeps) {
       const fields = { name: String(payload.name ?? ''), email: String(payload.email ?? ''), role: payload.role as Role, password: String(payload.password ?? '') }
       if (!isPersonName(fields.name)) { set.status = 400; return { error: ENTER_A_NAME, field: 'name' } }
       const user = await team.plugin().add(fields)
-      await audit({ actor: actorOf(principalOf(request)), action: 'user.add', target: user.email, result: 'ok', detail: { role: user.role } })
-      return { user }
+      const principal = principalOf(request)
+      await audit({ actor: actorOf(principal), action: 'user.add', target: user.email, result: 'ok', detail: { role: user.role } })
+      return { user, ...(await invite(user, principal.user?.name ?? 'Your admin')) }
     }, { request, action: 'user.add', target: String((body as Record<string, unknown> | null)?.email ?? '') }))
     .get('/api/users/:id/impact', async ({ params, query, set }) => {
       if (!isRole(query.role)) { set.status = 400; return { error: 'Pick a role.' } }
