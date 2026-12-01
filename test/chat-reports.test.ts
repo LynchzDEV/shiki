@@ -5,7 +5,8 @@ import { join } from 'node:path'
 
 import type { JobManager, JobRecord } from '../server/jobs'
 import { createJobManager, JOBS_FILE, LOGS_DIR, readLogFile } from '../server/jobs'
-import type { EngineResolver } from '../server/jobs-engine-iface'
+import type { EngineResolver, EngineResolverParams } from '../server/jobs-engine-iface'
+import { writeConfig } from '../server/secrets'
 import { agentReport, createChatFlusher, projectMemory, RESTART_CATCH_UP, runNeedsReport, workflowReport } from '../server/chat-reports'
 import type { ChatFlusherOptions } from '../server/chat-reports'
 import { createChatQueue } from '../server/chat-queue'
@@ -267,6 +268,25 @@ describe('createChatFlusher', () => {
     const turns = chatTurnsAfterRoot(manager, root.id)
     expect(turns[0]?.prompt.startsWith(RESTART_CATCH_UP)).toBe(true)
     await settled(manager, turns[0]!.id)
+  })
+
+  test('a restart catch-up turn of an unguarded admin chat follows the command prompts setting', async () => {
+    const launched: Array<EngineResolverParams['permissionMode']> = []
+    const recordingResolver: EngineResolver = (params) => { launched.push(params.permissionMode); return sessionResolver(params) }
+    for (const mode of ['settings', 'never-ask'] as const) {
+      await writeConfig({ chatCommandPrompts: mode })
+      const manager = createJobManager({ home: homedir() })
+      const root = await chatRoot(manager)
+      await waitForSession(manager, root.id)
+      await settled(manager, root.id)
+      const worker = await agent(manager, root.id, 'Done while the server was down.')
+      await createChatFlusher(manager, recordingResolver, { logReader: logReader(manager), queue: createChatQueue(queueFile()), bootAt: Date.now() + 1 }).onAgentSettled(worker)
+      const turn = chatTurnsAfterRoot(manager, root.id)[0]!
+      expect(turn.prompt.startsWith(RESTART_CATCH_UP)).toBe(true)
+      expect(turn.permissionMode).toBeUndefined()
+      await settled(manager, turn.id)
+    }
+    expect(launched).toEqual([undefined, 'bypass'])
   })
 
   test('the report waits until the chat stops running, then posts', async () => {

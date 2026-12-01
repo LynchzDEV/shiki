@@ -116,6 +116,18 @@ describe('group turns', () => {
     expect(resolver.calls.map(call => call.permissionMode)).toEqual(['bypass', 'bypass'])
   })
 
+  test('never-ask leaves member-role group turns in ask mode', async () => {
+    await writeConfig({ chatCommandPrompts: 'never-ask' })
+    const jobs = manager()
+    const resolver = recording()
+    const root = await started(jobs, groupRoot(), resolver)
+    await started(jobs, {
+      purpose: 'chat', threadRoot: root.id, speaker: 'b', said: { by: 'u-5', text: 'again' },
+      prompt: 'packet', engine: 'claude', cwd: chatHomePath, label: 'hi', permissionMode: 'bypass',
+    }, resolver)
+    expect(resolver.calls.map(call => call.permissionMode)).toEqual(['ask', 'ask'])
+  })
+
   test('a group root records group, speaker and said', async () => {
     const root = await started(manager(), groupRoot(), recording())
     expect(root).toMatchObject({ group: groupId, speaker: 'm', said: { by: 'u-2', text: 'hi' }, bot: 'm', queueBots: ['b'], groupAsk: { by: 'u-2', text: 'hi', at: 1 } })
