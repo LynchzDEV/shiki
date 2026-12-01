@@ -48,6 +48,19 @@ describe('looks store', () => {
     expect(await store.list('user-2')).toHaveLength(1)
   })
 
+  test('writes from separate store objects on the same file never lose each other', async () => {
+    const { kind } = await createLooksStore(base).add('user-2', shapeWith(10), 'old')
+    await Promise.all([
+      createLooksStore(base).remove('user-2', kind),
+      createLooksStore(base).add('admin', shapeWith(11), 'kept'),
+      createLooksStore(base).add('user-3', shapeWith(12), 'also kept'),
+    ])
+    const store = createLooksStore(base)
+    expect((await store.list('admin')).map(entry => entry.prompt)).toEqual(['kept'])
+    expect((await store.list('user-3')).map(entry => entry.prompt)).toEqual(['also kept'])
+    expect(await store.list('user-2')).toEqual([])
+  })
+
   test('drops entries that no longer check out, and survives a broken file', async () => {
     const store = createLooksStore(base)
     await store.add('admin', shapeWith(10), 'a cat')

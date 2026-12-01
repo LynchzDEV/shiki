@@ -22,10 +22,11 @@ const entriesOf = (raw: unknown): MyLook[] => Array.isArray(raw) ? raw.flatMap(e
   return parsed.success ? [parsed.data] : []
 }) : []
 
+const writesByFile = new Map<string, Promise<unknown>>()
+
 export function createLooksStore(base = configDir()) {
   const root = join(base, 'looks')
   const file = join(root, 'mine.json')
-  let writes: Promise<unknown> = Promise.resolve()
 
   async function readStored(): Promise<Stored | null> {
     const raw = await readFile(file, 'utf8').catch((error: NodeJS.ErrnoException) => { if (error.code === 'ENOENT') return '{}'; throw error })
@@ -45,7 +46,7 @@ export function createLooksStore(base = configDir()) {
   }
 
   function change<T>(key: string, edit: (mine: MyLook[]) => { mine: MyLook[]; result: T }): Promise<T> {
-    const write = writes.then(async () => {
+    const write = (writesByFile.get(file) ?? Promise.resolve()).then(async () => {
       const stored = await readStored()
       if (stored === null) {
         const aside = `${file}.bad-${Date.now()}`
@@ -58,7 +59,7 @@ export function createLooksStore(base = configDir()) {
       await atomicJson(file, { byUser: { ...byUser, [key]: mine } })
       return result
     })
-    writes = write.catch(() => undefined)
+    writesByFile.set(file, write.catch(() => undefined))
     return write
   }
 
