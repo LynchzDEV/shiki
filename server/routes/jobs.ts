@@ -772,7 +772,7 @@ export function jobsRoutes(manager: JobManager, resolver: EngineResolver, option
         }
       }
 
-      const permissionMode = isChat && chatUsesBridge(payload.engine, 'chat') ? payload.permissionMode : undefined
+      const permissionMode = isChat && chatUsesBridge(payload.engine, 'chat') && (await readConfig()).chatCommandPrompts === 'never-ask' ? payload.permissionMode : undefined
       if (permissionMode !== undefined && !CHAT_PERMISSION_MODES.includes(permissionMode)) {
         set.status = 400
         return { error: 'permissionMode must be one of settings, ask, acceptEdits, plan or bypass' }

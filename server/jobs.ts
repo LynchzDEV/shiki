@@ -908,14 +908,20 @@ export function createJobManager(options: JobManagerOptions = {}): JobManager {
       person = name === null ? null : { name, role }
       const guarded = turn.guard !== null && !turn.guard.webOnly
       const asking = (root?.askChat ?? input.askChat) !== undefined
+      const turnEngine = turn.builtIn ? input.engine : turn.overrides.engine
+      const neverAsk = !guarded && !asking && role === 'admin' && ownerAnswer === 'admin'
+        && BRIDGE_ENGINES.some(engine => engine === turnEngine)
+        && (await readConfig()).chatCommandPrompts === 'never-ask'
+        && (scope === null || chatOwner === scope.asker || await ownerRole(chatOwner) === 'admin')
       if (!turn.builtIn || guarded || asking) {
         const { permissionMode: _mode, model: _model, ...rest } = input
         params = { ...rest, ...turn.overrides, ...(guarded || asking ? { permissionMode: 'ask' as const } : {}) }
       }
-      if (!guarded && !asking && role === 'admin' && ownerAnswer === 'admin' && BRIDGE_ENGINES.some(engine => engine === params.engine)
-        && (await readConfig()).chatCommandPrompts === 'never-ask'
-        && (scope === null || chatOwner === scope.asker || await ownerRole(chatOwner) === 'admin')) {
-        launchPermissionMode = input.permissionMode === undefined || input.permissionMode === 'settings' ? 'bypass' : input.permissionMode
+      if (neverAsk) {
+        const chosen = input.permissionMode === 'settings' || input.permissionMode === 'bypass' ? undefined : input.permissionMode
+        const { permissionMode: _mode, ...rest } = params
+        params = { ...rest, ...(chosen === undefined ? {} : { permissionMode: chosen }) }
+        launchPermissionMode = chosen ?? 'bypass'
       }
       params = { ...params, ...(chatOwner === undefined ? {} : { owner: chatOwner }) }
     }

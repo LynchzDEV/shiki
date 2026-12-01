@@ -1,4 +1,5 @@
 import { afterEach, expect, test } from 'bun:test'
+import { createBotStore, type Bot } from '../server/bots'
 import { turnToken } from '../server/turn-tokens'
 import { closeTeamApps, teamApp, type TeamApp } from './support/team-app'
 
@@ -16,12 +17,25 @@ async function start(team: TeamApp, extra: Record<string, unknown> = {}, cookie?
   return (await response.json() as { id: string }).id
 }
 
-async function reply(team: TeamApp, id: string): Promise<void> {
+async function saveBot(id: string, tools: Bot['tools']): Promise<void> {
+  await createBotStore().save({
+    id, name: id, description: '', kind: 'general', ownerId: 'u-1', presetId: null, look: { kind: 'kumo', palette: 'sky' }, engine: 'claude', model: null,
+    allowedModels: [], instructions: '', starters: [], tools, projects: [], roles: ['admin'], canAsk: [],
+    limits: { maxRunMinutes: 5, answersPerDay: 0, generalAsks: 3 },
+  })
+}
+
+async function savedModes(team: TeamApp, id: string): Promise<Array<string | undefined>> {
+  const response = await team.call('GET', `/api/jobs?chat=${id}`, { bearer: team.bearer })
+  return (await response.json() as { jobs: Array<{ permissionMode?: string }> }).jobs.map(job => job.permissionMode)
+}
+
+async function reply(team: TeamApp, id: string, extra: Record<string, unknown> = {}): Promise<void> {
   for (let i = 0; i < 200; i++) {
     const response = await team.call('GET', `/api/jobs?chat=${id}`, { bearer: team.bearer })
     const { jobs } = await response.json() as { jobs: Array<{ status: string }> }
     if (jobs.every(job => job.status !== 'running')) {
-      expect((await team.call('POST', `/api/jobs/${id}/reply`, { bearer: team.bearer, body: { message: 'again' } })).status).toBe(200)
+      expect((await team.call('POST', `/api/jobs/${id}/reply`, { bearer: team.bearer, body: { message: 'again', ...extra } })).status).toBe(200)
       return
     }
     await Bun.sleep(25)
@@ -84,4 +98,59 @@ test('a running turn token cannot change command prompts', async () => {
   } finally {
     expect((await team.call('POST', `/api/jobs/${id}/kill`, { bearer: team.bearer })).status).toBe(200)
   }
+})
+
+test('unset command prompts ignore the mode a new chat asks for, as before never-ask', async () => {
+  const team = await teamApp()
+  const id = await start(team, { permissionMode: 'bypass' })
+  expect(team.resolved.at(-1)?.launch?.permissionMode).toBe('settings')
+  expect(await savedModes(team, id)).toEqual([undefined])
+  await start(team, { permissionMode: 'not-a-mode' })
+  expect(team.resolved.at(-1)?.launch?.permissionMode).toBe('settings')
+})
+
+test('never ask takes the mode a new chat asks for and never saves bypass', async () => {
+  const team = await teamApp()
+  expect((await save(team, 'never-ask')).status).toBe(200)
+  expect((await team.call('POST', '/api/jobs', { bearer: team.bearer, body: { purpose: 'chat', engine: 'claude', prompt: 'hello', cwd: team.home, permissionMode: 'not-a-mode' } })).status).toBe(400)
+  const asked = await start(team, { permissionMode: 'ask' })
+  expect(team.resolved.at(-1)?.launch?.permissionMode).toBe('ask')
+  expect(await savedModes(team, asked)).toEqual(['ask'])
+  const bypassed = await start(team, { permissionMode: 'bypass' })
+  expect(team.resolved.at(-1)?.launch?.permissionMode).toBe('bypass')
+  expect(await savedModes(team, bypassed)).toEqual([undefined])
+})
+
+test('never ask keeps guarded admin bots in ask mode', async () => {
+  const team = await teamApp()
+  await saveBot('talk', { read: false, edit: false, web: false })
+  await saveBot('reader', { read: true, edit: false, web: false })
+  expect((await save(team, 'never-ask')).status).toBe(200)
+  for (const bot of ['talk', 'reader']) {
+    await start(team, { bot, permissionMode: 'bypass' })
+    expect(team.resolved.at(-1)?.launch?.permissionMode).toBe('ask')
+    await start(team, { bot })
+    expect(team.resolved.at(-1)?.launch?.permissionMode).toBe('ask')
+  }
+})
+
+test('an explicit mode on an unguarded custom bot is dropped by default and is saved and launched under never ask', async () => {
+  const team = await teamApp()
+  await saveBot('full', { read: true, edit: true, web: true })
+  const id = await start(team, { bot: 'full' })
+  await reply(team, id, { permissionMode: 'bypass' })
+  expect(team.resolved.at(-1)?.launch?.permissionMode).toBe('settings')
+  await reply(team, id, { permissionMode: 'plan' })
+  expect(team.resolved.at(-1)?.launch?.permissionMode).toBe('settings')
+  expect((await save(team, 'never-ask')).status).toBe(200)
+  await reply(team, id, { permissionMode: 'plan' })
+  expect(team.resolved.at(-1)?.launch?.permissionMode).toBe('plan')
+  await reply(team, id)
+  expect(team.resolved.at(-1)?.launch?.permissionMode).toBe('plan')
+  await reply(team, id, { permissionMode: 'bypass' })
+  expect(team.resolved.at(-1)?.launch?.permissionMode).toBe('bypass')
+  expect(await savedModes(team, id)).not.toContain('bypass')
+  expect((await save(team, 'settings')).status).toBe(200)
+  await reply(team, id)
+  expect(team.resolved.at(-1)?.launch?.permissionMode).toBe('settings')
 })
