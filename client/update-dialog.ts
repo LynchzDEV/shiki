@@ -33,9 +33,12 @@ export function lastUpdateLine(last: Finished | null): string {
   return last.result === 'updated' ? `Updated ${short(last.from)} → ${short(last.to)}.` : `The update to ${short(last.to)} kept failing to start, so ${short(last.from)} is back.`
 }
 
+const UNREACHABLE = 'unreachable'
+
 async function call(method: string, path: string): Promise<{ ok: boolean; status?: Status; error?: string }> {
-  const response = await fetch(path, { method })
-  const body = await response.json().catch(() => ({})) as Status & { error?: string }
+  const response = await fetch(path, { method, cache: 'no-store' })
+  const body = await response.json().catch(() => null) as (Status & { error?: string }) | null
+  if (body === null || response.status >= 502) return { ok: false, error: UNREACHABLE }
   return response.ok ? { ok: true, status: body } : { ok: false, error: body.error ?? `Shikidan answered ${response.status}.` }
 }
 
@@ -93,7 +96,9 @@ function build(): HTMLDialogElement {
     go.hidden = true
     stop.hidden = true
     try {
-      if ((await fetch('/api/health', { cache: 'no-store' })).ok) { location.reload(); return }
+      const answer = await call('GET', '/api/update')
+      if (answer.ok && restartedSince(answer.status!)) { location.reload(); return }
+      if (answer.ok) { render(answer.status!); return }
     } catch {}
     timer = setTimeout(() => void waitForRestart(), POLL_MS)
   }
@@ -105,6 +110,7 @@ function build(): HTMLDialogElement {
         const answer = await call('GET', '/api/update')
         if (answer.ok && restartedSince(answer.status!)) location.reload()
         else if (answer.ok) render(answer.status!)
+        else if (answer.error === UNREACHABLE) void waitForRestart()
         else fail(answer.error!)
       } catch {
         void waitForRestart()
@@ -122,7 +128,7 @@ function build(): HTMLDialogElement {
       if (answer.ok && method === 'POST' && path === '/api/update') updatingSince = answer.status!.lastUpdate?.at ?? null
       if (answer.ok && method === 'DELETE') updatingSince = undefined
       if (answer.ok) render(answer.status!)
-      else fail(answer.error!)
+      else fail(answer.error === UNREACHABLE ? `Can’t reach Shikidan at ${location.host}.` : answer.error!)
     } catch {
       fail(`Can’t reach Shikidan at ${location.host}.`)
     } finally {

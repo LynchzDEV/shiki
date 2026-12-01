@@ -11,7 +11,7 @@ import { createMailer } from './mail'
 import { mailRoutes } from './routes/mail'
 import { claudeAccountsRoutes } from './routes/claude-accounts'
 import { updateRoutes } from './routes/update'
-import { createSelfUpdate, holdTurnsWith, UPDATE_MARKER_FILE } from './self-update'
+import { BOOT_GRACE_MS, createSelfUpdate, holdTurnsWith } from './self-update'
 import { passwordResetRoutes } from './routes/password-reset'
 import { createResetLinks } from './reset-links'
 import { localRequestAllowed, peerAddress } from './local-access'
@@ -462,9 +462,13 @@ export async function createApp(options: AppOptions = {}): Promise<Elysia> {
   const selfUpdate = createSelfUpdate({
     repoDir: ROOT,
     ref: readEnv('UPDATE_REF') ?? null,
-    markerPath: join(configDir(), UPDATE_MARKER_FILE),
+    configDir: configDir(),
+    guardSource: join(ROOT, 'scripts', 'update-guard.ts'),
     supervised: process.env.INVOCATION_ID !== undefined,
-    runningTurns: () => jobManager.listJobs().filter(job => job.status === 'running').map(job => job.label),
+    runningTurns: () => [
+      ...jobManager.listJobs().filter(job => job.status === 'running').map(job => job.label),
+      ...Array.from({ length: jobManager.starting() }, () => 'a reply that is starting'),
+    ],
     release: () => { void chatFlusher.recoverAll().catch(error => console.error('Chat catch-up failed', error)) },
     exit: () => process.exit(0),
     install: async () => {
@@ -475,6 +479,7 @@ export async function createApp(options: AppOptions = {}): Promise<Elysia> {
   })
   holdTurnsWith(selfUpdate.holding)
   await selfUpdate.booted()
+  setTimeout(() => { void selfUpdate.confirmBoot().catch(error => console.error('Update marker cleanup failed', error)) }, BOOT_GRACE_MS).unref()
   const botAsks = createBotAsks({ dir: configDir(), manager: jobManager, resolver, knownDirectories, ownerRole, groups, readLog: (id) => readRedactedLog(jobManager.logPath(id)) })
   const groupFlush: GroupFlushDeps = { ...groupParts, manager: jobManager, resolver, queue: chatQueue, readLog: id => readRedactedLog(jobManager.logPath(id)), wait: () => {}, needsYou: attentionOn.needsYou }
   asks = botAsks

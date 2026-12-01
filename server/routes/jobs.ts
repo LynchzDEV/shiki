@@ -1034,6 +1034,10 @@ export function jobsRoutes(manager: JobManager, resolver: EngineResolver, option
         set.status = 202
         return { queued: true, item }
       }
+      if (updateHeld()) {
+        set.status = 503
+        return { error: UPDATING }
+      }
       const tree = isChat ? buildTurnTree(rootId, manager.listJobs()) : null
       const placement = tree === null ? { prevTurnId: undefined, versionOf: undefined, branchFrom: undefined, rootless: undefined } as Placement : placeReply(tree, body as Record<string, unknown>)
       if (isFailure(placement)) {
@@ -1323,6 +1327,10 @@ export function jobsRoutes(manager: JobManager, resolver: EngineResolver, option
       return { ok: true }
     })
     .post('/api/jobs/:id/land', async ({ params, set }) => {
+      if (updateHeld()) {
+        set.status = 503
+        return { error: UPDATING }
+      }
       const result = await manager.landJob(params.id)
       if (!result.ok) {
         set.status = result.status

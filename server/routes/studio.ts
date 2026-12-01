@@ -17,6 +17,7 @@ import { scopeSnapshot, versionView } from '../run-view'
 import type { JobRecord } from '../jobs'
 import { logEvent } from '../log-events'
 import { ASKED_NO_JOBS, turnPrincipal } from '../turn-tokens'
+import { UPDATING, updateHeld } from '../self-update'
 
 const changeBody = z.object({ graph: z.unknown(), reason: z.string().trim().min(1).max(500), scopeGrew: z.boolean().optional() })
 const sessionBody = z.object({ chat: z.string().min(1).max(200).optional(), terminalId: identifier.optional(), version: z.number().int().min(1).optional() }).default({})
@@ -137,6 +138,7 @@ export function studioRoutes(store: WorkflowStore, runner: WorkflowRunner, build
       const root = typeof chat === 'string' ? getJob(chat) : undefined
       if (root?.group !== undefined) { set.status = 409; return { error: GROUP_NO_AGENTS } }
       if (root !== undefined && !canWriteChat(principalOf(request), root, null)) { set.status = 403; return { error: CHAT_OWNER_ONLY } }
+      if (principal === null && updateHeld()) { set.status = 503; return { error: UPDATING } }
       return runner.start(body, { startedByUser: fromBrowser(request) }).then(publicRun)
     })
     .get('/api/studio/runs/:id', ({ params, set }) => {

@@ -205,6 +205,7 @@ export type JobManager = {
   releaseWorkspace(cwd: string, owner: string): void
   landJob(id: string): Promise<LandJobResult>
   createJob(params: CreateJobParams, resolver: EngineResolver): Promise<CreateJobResult>
+  starting(): number
   killJob(id: string): Promise<KillJobResult>
   sendControl(id: string, line: object): boolean
   markReviewed(id: string, at?: number): Promise<MarkReviewedResult>
@@ -1202,7 +1203,12 @@ export function createJobManager(options: JobManagerOptions = {}): JobManager {
   function releaseWorkspace(cwd: string, owner: string): void {
     if (workspaceOwners.get(cwd) === owner) workspaceOwners.delete(cwd)
   }
-  return { createJob, killJob, sendControl, landJob, markReviewed, updateJob, listJobs, getJob, currentActivity: jobActivity, logPath, claimWorkspace, releaseWorkspace }
+  let starting = 0
+  const counted = <A extends unknown[], R>(work: (...args: A) => Promise<R>) => async (...args: A): Promise<R> => {
+    starting += 1
+    try { return await work(...args) } finally { starting -= 1 }
+  }
+  return { createJob: counted(createJob), starting: () => starting, killJob, sendControl, landJob: counted(landJob), markReviewed, updateJob, listJobs, getJob, currentActivity: jobActivity, logPath, claimWorkspace, releaseWorkspace }
 }
 
 export async function readLogFile(path: string): Promise<string> {

@@ -1,9 +1,10 @@
 import { afterEach, describe, expect, test } from 'bun:test'
 import { mkdtemp, rm, readFile, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { dirname, join } from 'node:path'
 
-import { createSelfUpdate, gitIn, guardBoot, NOT_WAITING, NOTHING_TO_UPDATE, readMarker, type SelfUpdateDeps } from '../server/self-update'
+import { ALREADY_UPDATING, createSelfUpdate, NOT_WAITING, NOTHING_TO_UPDATE, REF_SHAPE, type SelfUpdateDeps } from '../server/self-update'
+import { gitIn, guardBoot, readMarker } from '../scripts/update-guard'
 
 const IDENTITY = ['-c', 'user.name=Test', '-c', 'user.email=test@example.com', '-c', 'commit.gpgsign=false', '-c', 'init.defaultBranch=main']
 const dirs: string[] = []
@@ -31,6 +32,7 @@ async function repos() {
   await commit(dev, 'app.txt', 'one', 'first')
   await git(dev, 'push', '-q', 'origin', 'HEAD:main')
   await git(root, 'clone', '-q', '--branch', 'main', remote, served)
+  await writeFile(join(root, 'guard-source.ts'), '// guard')
   return { root, remote, dev, served, marker: join(root, 'update.json') }
 }
 
@@ -41,7 +43,8 @@ function updater(served: string, marker: string, overrides: Partial<SelfUpdateDe
   const update = createSelfUpdate({
     repoDir: served,
     ref: 'origin/main',
-    markerPath: marker,
+    configDir: dirname(marker),
+    guardSource: join(dirname(marker), 'guard-source.ts'),
     supervised: true,
     runningTurns: () => h.running,
     release: () => { h.releases += 1 },
@@ -121,6 +124,7 @@ describe('self-update', () => {
     expect(h.exits).toBe(1)
     expect(await git(served, 'rev-parse', 'HEAD')).toBe(to)
     expect(await readMarker(marker)).toMatchObject({ from, to })
+    expect(await readFile(join(dirname(marker), 'update-guard.ts'), 'utf8')).toBe('// guard')
     expect(h.installs).toBe(0)
     expect(update.status().phase).toBe('restarting')
   })
@@ -184,7 +188,9 @@ describe('self-update', () => {
     await update.apply()
     await settle(() => update.status().phase === 'restart-needed')
     expect(h.exits).toBe(0)
-    expect(update.holding()).toBe(true)
+    expect(update.holding()).toBe(false)
+    expect(h.releases).toBe(1)
+    await expect(update.apply()).rejects.toThrow(ALREADY_UPDATING)
   })
 
   test('after a restart it reports the update, or a rollback, and clears the marker', async () => {
@@ -198,6 +204,8 @@ describe('self-update', () => {
     const { update } = updater(served, marker)
     await update.booted()
     expect(update.status().lastUpdate).toMatchObject({ from, to, result: 'updated' })
+    expect(await readMarker(marker)).not.toBeNull()
+    await update.confirmBoot()
     expect(await readMarker(marker)).toBeNull()
 
     await git(served, 'reset', '-q', '--hard', from)
@@ -205,6 +213,7 @@ describe('self-update', () => {
     const again = updater(served, marker).update
     await again.booted()
     expect(again.status().lastUpdate?.result).toBe('rolled-back')
+    await again.confirmBoot()
     expect(await readFile(marker, 'utf8').catch(() => null)).toBeNull()
   })
 
@@ -229,12 +238,81 @@ describe('self-update', () => {
     expect(update.status().lastUpdate?.result).toBe('rolled-back')
   })
 
-  test('the boot guard leaves a copy someone moved by hand alone', async () => {
+  test('the boot guard leaves a copy someone moved or edited by hand alone, and drops the marker', async () => {
+    const { dev, served, marker } = await repos()
+    const head = await git(served, 'rev-parse', 'HEAD')
+    const keep = { markerPath: marker, git: gitIn(served), install: async () => ({ ok: true, out: '' }) }
+    await writeFile(marker, JSON.stringify({ from: head, to: 'f'.repeat(40), at: 1, boots: 5 }))
+    expect(await guardBoot(keep)).toBe('moved-by-hand')
+    expect(await git(served, 'rev-parse', 'HEAD')).toBe(head)
+    expect(await readMarker(marker)).toBeNull()
+    const to = await commit(dev, 'app.txt', 'two', 'second')
+    await git(dev, 'push', '-q', 'origin', 'HEAD:main')
+    await git(served, 'fetch', '-q')
+    await git(served, 'merge', '-q', '--ff-only', 'origin/main')
+    await writeFile(join(served, 'app.txt'), 'hand fix')
+    await writeFile(marker, JSON.stringify({ from: head, to, at: 1, boots: 5 }))
+    expect(await guardBoot(keep)).toBe('moved-by-hand')
+    expect(await readFile(join(served, 'app.txt'), 'utf8')).toBe('hand fix')
+  })
+
+  test('a marker that does not name two commits is ignored', async () => {
+    const { served, marker } = await repos()
+    await writeFile(marker, JSON.stringify({ from: '--hard', to: 'x', at: 1, boots: 9 }))
+    expect(await guardBoot({ markerPath: marker, git: gitIn(served), install: async () => ({ ok: true, out: '' }) })).toBe('no-update')
+  })
+
+  test('a check that lands during an update leaves it alone, and a second apply is refused', async () => {
+    const { dev, served, marker } = await repos()
+    await commit(dev, 'app.txt', 'two', 'second')
+    await git(dev, 'push', '-q', 'origin', 'HEAD:main')
+    const { update, h } = updater(served, marker)
+    h.running = ['busy']
+    const late = update.check()
+    const [applied, second] = await Promise.allSettled([update.apply(), update.apply()])
+    await late
+    expect(applied.status).toBe('fulfilled')
+    expect(second.status).toBe('rejected')
+    expect(update.status().phase).toBe('waiting')
+    await update.check()
+    expect(update.status().phase).toBe('waiting')
+    update.cancel()
+    expect(update.holding()).toBe(false)
+  })
+
+  test('a failure after the merge puts the old commit back and lets messages go', async () => {
+    const { dev, served, marker } = await repos()
+    await commit(dev, 'package.json', '{}', 'deps')
+    await git(dev, 'push', '-q', 'origin', 'HEAD:main')
+    const from = await git(served, 'rev-parse', 'HEAD')
+    const { update, h } = updater(served, marker, { install: async () => { throw new Error('spawn failed') } })
+    await update.apply()
+    await settle(() => update.status().phase === 'failed')
+    expect(update.status().reason).toContain('spawn failed')
+    expect(update.status().reason).toContain('undone')
+    expect(await git(served, 'rev-parse', 'HEAD')).toBe(from)
+    expect(update.holding()).toBe(false)
+    expect(h.releases).toBe(1)
+    expect(await readMarker(marker)).toBeNull()
+  })
+
+  test('a ref without a remote says how to name one', async () => {
+    const { served, marker } = await repos()
+    const { update } = updater(served, marker, { ref: 'main' })
+    const status = await update.check()
+    expect(status.phase).toBe('cant-check')
+    expect(status.reason).toBe(REF_SHAPE)
+  })
+
+  test('confirming the boot keeps a marker a newer update wrote', async () => {
     const { served, marker } = await repos()
     const head = await git(served, 'rev-parse', 'HEAD')
-    await writeFile(marker, JSON.stringify({ from: head, to: 'f'.repeat(40), at: 1, boots: 5 }))
-    expect(await guardBoot({ markerPath: marker, git: gitIn(served), install: async () => ({ ok: true, out: '' }) })).toBe('moved-by-hand')
-    expect(await git(served, 'rev-parse', 'HEAD')).toBe(head)
+    await writeFile(marker, JSON.stringify({ from: head, to: head, at: 1 }))
+    const { update } = updater(served, marker)
+    await update.booted()
+    await writeFile(marker, JSON.stringify({ from: head, to: head, at: 2 }))
+    await update.confirmBoot()
+    expect(await readMarker(marker)).toMatchObject({ at: 2 })
   })
 
   test('the boot guard does nothing without an update', async () => {

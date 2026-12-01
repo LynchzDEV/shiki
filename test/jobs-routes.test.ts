@@ -1012,6 +1012,15 @@ describe('chat jobs', () => {
       expect(manager.listJobs()).toHaveLength(1)
     })
 
+    test('landing a job waits until the update is done', async () => {
+      const manager = createJobManager({ home: homedir() })
+      const app = buildApp(manager, capturingResolver([]))
+      holdTurnsWith(() => true)
+      const refused = await app.handle(new Request('http://127.0.0.1:7777/api/jobs/any/land', { method: 'POST', headers: { host: '127.0.0.1:7777' } }))
+      expect(refused.status).toBe(503)
+      expect((await refused.json()).error).toBe(UPDATING)
+    })
+
     test('a new chat is refused with a try-again message', async () => {
       const manager = createJobManager({ home: homedir() })
       const app = buildApp(manager, capturingResolver([]))
