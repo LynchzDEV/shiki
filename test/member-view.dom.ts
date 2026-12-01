@@ -435,9 +435,9 @@ test.if(AS === 'dev')('a dev viewer with terminals keeps New terminal and Termin
 test.if(AS === 'admin')('the admin account menu in team mode', () => {
   openMenu()
   expect(doc.querySelector('.acct-head')!.textContent).toBe('Signed in as aiko@kumo.co')
-  expect(labels()).toEqual(['Users', 'Tools and access', 'Settings', 'Change password', 'Sign out'])
-  expect(menuItems().map(entry => entry.querySelector('use')?.getAttribute('href'))).toEqual(['#users-icon', '#key-icon', '#settings-icon', '#lock-icon', '#signout-icon'])
-  expect(doc.querySelector('.acct-menu .divider')!.previousElementSibling).toBe(item('Settings'))
+  expect(labels()).toEqual(['Users', 'Tools and access', 'Settings', 'Update Shikidan', 'Change password', 'Sign out'])
+  expect(menuItems().map(entry => entry.querySelector('use')?.getAttribute('href'))).toEqual(['#users-icon', '#key-icon', '#settings-icon', '#down-icon', '#lock-icon', '#signout-icon'])
+  expect(doc.querySelector('.acct-menu .divider')!.previousElementSibling).toBe(item('Update Shikidan'))
   closeMenu()
   expect([...doc.querySelectorAll<HTMLElement>('[data-admin]')].some(element => element.hidden)).toBe(false)
   expect(byId('settings-team').textContent).toBe('Team mode · On · Manage in Users')

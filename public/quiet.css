@@ -2863,6 +2863,10 @@ button.ta-status:hover:not(:disabled) { transform: none; }
 .pw-help { font-size: 11.5px; color: var(--muted); }
 .pw-help[data-kind="error"], .pw-error { color: var(--danger); }
 .pw-error { margin: 0; font-size: 12px; }
+.update-dialog [hidden] { display: none; }
+.update-list { display: grid; gap: 6px; max-height: 220px; margin: 0; padding: 0; overflow-y: auto; list-style: none; font-size: 12.5px; color: var(--text); }
+.update-list code { font-size: 11.5px; color: var(--muted); }
+.update-warn { color: var(--danger); }
 .pw-dialog .cfg-confirm-primary:disabled { opacity: 1; background: var(--field); box-shadow: none; color: var(--muted); }
 body:not([data-role="admin"]) .toolbar { min-height: 82px; }
 @media (max-width: 899px) {

@@ -1,6 +1,7 @@
 import { icon, tag } from './bot-picker'
 import { openChangePassword } from './change-password'
 import { isDarkTheme, setDarkTheme } from './theme'
+import { openUpdate } from './update-dialog'
 import { viewer } from './viewer'
 
 type Action = { label: string; icon: string; refocus: boolean; run: () => void }
@@ -27,6 +28,7 @@ export function accountEntries(): Entry[] {
         { label: 'Users', icon: 'users-icon', refocus: false, run: show('users') },
         { label: 'Tools and access', icon: 'key-icon', refocus: false, run: show('tools-access') },
         { label: 'Settings', icon: 'settings-icon', refocus: true, run: () => (document.getElementById('settings') as HTMLDialogElement).showModal() },
+        { label: 'Update Shikidan', icon: 'down-icon', refocus: false, run: openUpdate },
       ]
     : [{ label: 'Dark theme', icon: 'moon-icon', switch: isDarkTheme, flip: () => setDarkTheme(!isDarkTheme()) }]
   if (user === null) return settings
