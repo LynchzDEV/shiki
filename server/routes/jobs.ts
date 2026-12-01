@@ -2,6 +2,8 @@ import { watch } from 'node:fs'
 import { readFile, realpath, stat, writeFile } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { join, resolve } from 'node:path'
+import type { SettingsApprovals } from '../settings-approvals'
+import { approvalView } from './settings-approvals'
 
 import { Elysia } from 'elysia'
 
@@ -556,7 +558,7 @@ async function liveTurns(manager: JobManager, rootId: string, spec: string): Pro
 }
 
 type TerminalSessions = { list(): Array<{ id: string; sessionId: string | null }>; ended(): Array<{ id: string; sessionId: string | null }> }
-export type JobsRoutesOptions = { attention?: AttentionStore; queue?: ChatQueue; terminals?: TerminalSessions; readLogBytes?: LogBytesReader; knownDirectories?: () => string[]; asks?: Pick<BotAsks, 'asksOfChat'>; groups?: GroupStore; onQueued?: (rootId: string) => void; onRoundEnded?: (rootId: string) => Promise<void> }
+export type JobsRoutesOptions = { settingsApprovals?: Pick<SettingsApprovals, 'list'>; attention?: AttentionStore; queue?: ChatQueue; terminals?: TerminalSessions; readLogBytes?: LogBytesReader; knownDirectories?: () => string[]; asks?: Pick<BotAsks, 'asksOfChat'>; groups?: GroupStore; onQueued?: (rootId: string) => void; onRoundEnded?: (rootId: string) => Promise<void> }
 
 export const GROUP_NO_EDITS = 'Group chats can’t edit or regenerate messages.'
 export const GROUP_NO_IMAGES = 'Group chats can’t take images yet.'
@@ -659,6 +661,14 @@ function queuedMode(body: unknown, principal: Principal): PromptingMode | undefi
 function notOwnChat(principal: TurnPrincipal | 'invalid' | null, job: JobRecord | undefined, id: string): boolean {
   if (principal === null) return false
   return principal === 'invalid' || principal.chatId !== (job === undefined ? id : threadRootOf(job))
+}
+
+async function chatCards(approvals: Pick<SettingsApprovals, 'list'>, chatId: string) {
+  const mine = (await approvals.list()).filter(approval => approval.chatId === chatId)
+  return Promise.all(mine.map(async approval => {
+    const { id, ...view } = await approvalView(approval)
+    return { approvalId: id, ...view }
+  }))
 }
 
 export function jobsRoutes(manager: JobManager, resolver: EngineResolver, options: JobsRoutesOptions = {}): Elysia {
@@ -938,6 +948,7 @@ export function jobsRoutes(manager: JobManager, resolver: EngineResolver, option
         ...(isChat && options.asks !== undefined && threadHead !== undefined && !hiddenThread(threadHead) ? { asks: await options.asks.asksOfChat(rootId) } : {}),
         ...(isChat ? await askThreadFields(manager, threadHead) : {}),
         ...(isChat ? { group } : {}),
+        ...(isChat && options.settingsApprovals !== undefined ? { settingsApprovals: await chatCards(options.settingsApprovals, rootId) } : {}),
       }
     })
     .post('/api/jobs/:id/reply', async ({ params, body, set, request }) => {

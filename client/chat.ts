@@ -1,3 +1,4 @@
+import { settingsCard, withSettingsCards, type SettingsCardView } from './settings-card'
 import { renderMarkdown } from './markdown'
 import { blendColor, morph, reveal, rollText } from './morph'
 import { PHONE_QUERY, copyButton, enterIntent, errorText, getJson, openChatHome, postJson, readArray, providerIcon, shellQuote, showInBackground, stored } from './shared'
@@ -1255,6 +1256,7 @@ function assistantRow(turn: Turn, rows: TeamRow[], project: string | null): HTML
     if (permission.state === 'pending') body.append(permissionCard(turn.id, permission, rootCwd, senderOf(turn.by, shownGroup(), viewer.userId)))
   }
   for (const approval of turn.approvals) body.append(approvalCard(approval, { ...approvalViewer(), onAnswered: () => void refresh() }))
+  for (const change of turn.settings ?? []) body.append(settingsCard(change, { readOnlyBy: approvalViewer().readOnlyBy, onAnswered: () => void refresh() }))
   if (rows.length) body.append(teamCard(rows, project))
   return row
 }
@@ -1266,7 +1268,7 @@ function askSignature(turn: Turn): unknown[] {
 }
 
 function signature(turn: Turn, rows: TeamRow[], botKey: string): string {
-  return JSON.stringify([botKey, askSignature(turn), askingName(turn), turn.running ? 0 : turn.tools, turn.running, turn.edits.length, turn.failed, turn.stopped, turn.error, turn.permissions.map(permission => [permission.requestId, permission.state]), turn.approvals.map(approval => [approval.approvalId, approval.state, approval.text]), rows.map(row => [row.id, row.state, row.activity])])
+  return JSON.stringify([botKey, askSignature(turn), askingName(turn), turn.running ? 0 : turn.tools, turn.running, turn.edits.length, turn.failed, turn.stopped, turn.error, turn.permissions.map(permission => [permission.requestId, permission.state]), turn.approvals.map(approval => [approval.approvalId, approval.state, approval.text]), (turn.settings ?? []).map(change => [change.approvalId, change.state]), rows.map(row => [row.id, row.state, row.activity])])
 }
 
 function paint(turns: Turn[], project: string | null): void {
@@ -1395,7 +1397,7 @@ async function refresh(): Promise<void> {
   askedBy = (thread.data.askedBy ?? null) as typeof askedBy
   askedIn = (thread.data.askedIn ?? null) as typeof askedIn
   threadGroup = readGroupHead(thread.data.group)
-  paint(turnsFrom(readArray(thread.data.messages) as unknown as ThreadMessage[], turnsJobs, threadGroup?.speakers ?? {}), project)
+  paint(withSettingsCards(turnsFrom(readArray(thread.data.messages) as unknown as ThreadMessage[], turnsJobs, threadGroup?.speakers ?? {}), readArray(thread.data.settingsApprovals) as unknown as SettingsCardView[]), project)
   paintHead()
   revealOpenedTurn()
   const nowRunning = thread.data.running === true

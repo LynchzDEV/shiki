@@ -2,6 +2,7 @@ import type { ApprovalView } from './approval-card'
 import type { BotLook, BotsFeed, Power } from './bot-picker'
 import { parseInput, readableTarget, toolCard, type ToolCard } from './tool-cards'
 import { shownDropName } from '../server/drop-name'
+import type { SettingsCardView } from './settings-card'
 
 export type PermissionState = 'pending' | 'allow_once' | 'allow_always' | 'deny' | 'cancelled'
 
@@ -77,7 +78,7 @@ export type ThreadMessage =
 
 export type TurnJob = { id: string; status: string; startedAt: number; endedAt: number | null; source?: 'user' | 'agent'; stoppedAt?: number | null; versionOf?: string | null; branchFrom?: string | null; images?: { path: string }[] }
 export type AgentJob = { id: string; engine: string; model: string | null; label: string; reason?: string; status: string; startedAt: number; endedAt: number | null; chatTurn?: string; chatId?: string; reviewOf: string | null; reviewedAt: number | null; landedAt?: number | null; stoppedAt?: number | null; currentActivity?: string | null; diffStat: string | null }
-export type Turn = { id: string; source: 'user' | 'agent'; prompt: string; text: string; tools: number; edits: string[]; steps: string[]; cards: ToolCard[]; permissions: PermissionView[]; approvals: ApprovalView[]; images: string[]; imagePaths?: string[]; thinking: boolean; started: number; ended: number | null; running: boolean; failed: boolean; stopped: boolean; error: string; errorDetail: string; versionOf: string | null; branchFrom: string | null; web: boolean; speaker?: string; by?: string | null; skipped?: string[]; strict?: true; promptless?: true }
+export type Turn = { id: string; source: 'user' | 'agent'; prompt: string; text: string; tools: number; edits: string[]; steps: string[]; cards: ToolCard[]; permissions: PermissionView[]; approvals: ApprovalView[]; settings?: SettingsCardView[]; images: string[]; imagePaths?: string[]; thinking: boolean; started: number; ended: number | null; running: boolean; failed: boolean; stopped: boolean; error: string; errorDetail: string; versionOf: string | null; branchFrom: string | null; web: boolean; speaker?: string; by?: string | null; skipped?: string[]; strict?: true; promptless?: true }
 export type TeamState = 'running' | 'reviewing' | 'done' | 'landed' | 'needs-you' | 'retried' | 'stopped'
 export type TeamRow = { id: string; engine: string; model: string | null; label: string; reason: string; state: TeamState; activity: string; started: number; ended: number | null }
 
