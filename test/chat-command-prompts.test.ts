@@ -68,12 +68,20 @@ test('never ask applies with team mode off and skips Codex', async () => {
   expect(team.resolved.at(-1)?.params.permissionMode).toBeUndefined()
 })
 
-test('command prompts rejects members, turn tokens and invalid modes', async () => {
+test('command prompts rejects members and invalid modes', async () => {
   const team = await teamApp()
   const cookie = await team.signIn('mai@kumo.co', 'long-password-2')
   expect((await team.call('GET', endpoint, { cookie })).status).toBe(403)
   expect((await team.call('PUT', endpoint, { cookie, body: { mode: 'never-ask' } })).status).toBe(403)
-  const id = await start(team)
-  expect((await team.call('PUT', endpoint, { bearer: turnToken(id, team.bearer), body: { mode: 'never-ask' } })).status).toBe(403)
   expect((await save(team, 'invalid')).status).toBe(400)
+})
+
+test('a running turn token cannot change command prompts', async () => {
+  const team = await teamApp({ spawnAs: spawn => ({ ...spawn, cmd: 'sleep', args: ['30'] }) })
+  const id = await start(team)
+  try {
+    expect((await team.call('PUT', endpoint, { bearer: turnToken(id, team.bearer), body: { mode: 'never-ask' } })).status).toBe(403)
+  } finally {
+    expect((await team.call('POST', `/api/jobs/${id}/kill`, { bearer: team.bearer })).status).toBe(200)
+  }
 })
