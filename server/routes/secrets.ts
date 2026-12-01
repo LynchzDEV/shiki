@@ -1,6 +1,7 @@
 import { Elysia } from 'elysia'
 
 import { gate } from '../gate'
+import { validMailFrom } from '../mail'
 import type { JobRecord } from '../jobs'
 import { SECRETS_PEOPLE_ONLY, turnPrincipal } from '../turn-tokens'
 import {
@@ -17,9 +18,13 @@ export type SecretsPatch = {
   zaiBaseUrl?: unknown
   notifyWebhookUrl?: unknown
   notifyWebhookKey?: unknown
+  resendApiKey?: unknown
+  mailFrom?: unknown
 }
 
 export type SecretsResponse = PublicSecretsView
+
+export const MAIL_FROM_RULE = 'mailFrom must be one address, like noreply@example.com or Shikidan <noreply@example.com>'
 
 function cleanString(value: unknown): string | null {
   if (typeof value !== 'string') return null
@@ -46,7 +51,7 @@ function validHttpsUrl(value: string): boolean {
 
 type Field = { present: boolean; value: string | null }
 
-function field(patch: SecretsPatch, key: 'notifyWebhookUrl' | 'notifyWebhookKey'): Field {
+function field(patch: SecretsPatch, key: 'notifyWebhookUrl' | 'notifyWebhookKey' | 'resendApiKey' | 'mailFrom'): Field {
   if (patch[key] === null) return { present: true, value: null }
   const value = cleanString(patch[key])
   return { present: value !== null, value }
@@ -65,8 +70,10 @@ export async function applyPatch(
 
   const notifyUrl = field(patch, 'notifyWebhookUrl')
   const notifyKey = field(patch, 'notifyWebhookKey')
+  const resendKey = field(patch, 'resendApiKey')
+  const mailFrom = field(patch, 'mailFrom')
 
-  if (token === null && baseUrl === null && !notifyUrl.present && !notifyKey.present) {
+  if (token === null && baseUrl === null && !notifyUrl.present && !notifyKey.present && !resendKey.present && !mailFrom.present) {
     return { ok: false, status: 400, error: 'nothing to update' }
   }
   if (baseUrl !== null && !validUrl(baseUrl)) {
@@ -76,10 +83,15 @@ export async function applyPatch(
   if (notifyUrl.value !== null && !validHttpsUrl(notifyUrl.value)) {
     return { ok: false, status: 400, error: 'notifyWebhookUrl must be an https url' }
   }
+  if (mailFrom.value !== null && !validMailFrom(mailFrom.value)) {
+    return { ok: false, status: 400, error: MAIL_FROM_RULE }
+  }
 
   await writeSecrets({
     ...(notifyUrl.present ? { notifyWebhookUrl: notifyUrl.value } : {}),
     ...(notifyKey.present ? { notifyWebhookKey: notifyKey.value } : {}),
+    ...(resendKey.present ? { resendApiKey: resendKey.value } : {}),
+    ...(mailFrom.present ? { mailFrom: mailFrom.value } : {}),
     ...(token === null ? {} : { zaiAuthToken: token }),
     ...(baseUrl === null ? {} : { zaiBaseUrl: baseUrl }),
   })

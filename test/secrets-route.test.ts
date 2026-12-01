@@ -56,6 +56,8 @@ describe('GET /api/secrets', () => {
       apiTokenConfigured: true,
       notifyWebhookUrl: null,
       notifyWebhookKeyConfigured: false,
+      resendApiKeyConfigured: false,
+      mailFrom: null,
     })
   })
 })
@@ -120,6 +122,8 @@ describe('POST /api/secrets', () => {
       apiTokenConfigured: true,
       notifyWebhookUrl: null,
       notifyWebhookKeyConfigured: false,
+      resendApiKeyConfigured: false,
+      mailFrom: null,
     })
 
     const stored: unknown = JSON.parse(await readFile(configPath('secrets.json'), 'utf8'))
@@ -185,8 +189,30 @@ describe('POST /api/secrets', () => {
   test('null clears the webhook url and key, a blank key is refused', async () => {
     await app.handle(post({ notifyWebhookUrl: 'https://bot.example/hook', notifyWebhookKey: 'k' }))
     expect((await app.handle(post({ notifyWebhookKey: '  ' }))).status).toBe(400)
-    const cleared = await app.handle(post({ notifyWebhookUrl: null, notifyWebhookKey: null }))
+    const cleared = await app.handle(post({ notifyWebhookUrl: null, notifyWebhookKey: null, resendApiKey: null, mailFrom: null }))
     expect(await cleared.json()).toMatchObject({ notifyWebhookUrl: null, notifyWebhookKeyConfigured: false })
+  })
+
+  test('stores the Resend key and From address, shows the address, never echoes the key', async () => {
+    const key = 're_must_never_be_echoed'
+    const response = await app.handle(post({ resendApiKey: key, mailFrom: 'Shikidan <noreply@shikidan.com>' }))
+    expect(response.status).toBe(200)
+    const text = await response.text()
+    expect(text).not.toContain(key)
+    expect(JSON.parse(text)).toMatchObject({ resendApiKeyConfigured: true, mailFrom: 'Shikidan <noreply@shikidan.com>' })
+    expect(await (await app.handle(get())).text()).not.toContain(key)
+  })
+
+  test('refuses a From that is not one address', async () => {
+    const response = await app.handle(post({ mailFrom: 'a@b.co, c@d.co' }))
+    expect(response.status).toBe(400)
+    expect(await response.json()).toEqual({ error: 'mailFrom must be one address, like noreply@example.com or Shikidan <noreply@example.com>' })
+  })
+
+  test('null clears the Resend key and From address', async () => {
+    await app.handle(post({ resendApiKey: 're_k', mailFrom: 'noreply@shikidan.com' }))
+    const cleared = await app.handle(post({ resendApiKey: null, mailFrom: null }))
+    expect(await cleared.json()).toMatchObject({ resendApiKeyConfigured: false, mailFrom: null })
   })
 
   test('a bind address is not a setting any more', async () => {

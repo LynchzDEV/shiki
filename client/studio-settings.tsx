@@ -74,6 +74,47 @@ function NotifySettings({ report, onError }: { report: (text: string) => void; o
   </section>
 }
 
+type MailView = { mailFrom: string | null; resendApiKeyConfigured: boolean }
+
+function MailSettings({ report, onError }: { report: (text: string) => void; onError: (text: string) => void }) {
+  const [view, setView] = useState<MailView | null>(null)
+  const [from, setFrom] = useState('')
+  const [key, setKey] = useState('')
+  const [busy, setBusy] = useState(false)
+  const apply = (data: MailView) => { setView(data); setFrom(data.mailFrom ?? '') }
+  useEffect(() => { void fetch('/api/secrets').then(response => response.json() as Promise<MailView>).then(apply).catch(error => onError((error as Error).message)) }, [])
+  const call = async (path: string, body: Record<string, unknown>): Promise<Record<string, unknown>> => {
+    const response = await fetch(path, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) })
+    const data = await response.json() as Record<string, unknown>
+    if (!response.ok) throw new Error(typeof data.error === 'string' ? data.error : 'Could not save')
+    return data
+  }
+  const run = async (work: () => Promise<string>) => {
+    setBusy(true)
+    try { report(await work()) } catch (error) { onError((error as Error).message) } finally { setBusy(false) }
+  }
+  const save = (event: React.FormEvent) => {
+    event.preventDefault()
+    void run(async () => {
+      apply(await call('/api/secrets', { ...(from.trim() ? { mailFrom: from.trim() } : {}), ...(key.trim() ? { resendApiKey: key.trim() } : {}) }) as MailView)
+      setKey('')
+      return 'Email settings saved.'
+    })
+  }
+  const sendTest = () => void run(async () => `Sent a test email to ${String((await call('/api/mail/test', {})).to)}.`)
+  const clear = () => void run(async () => { apply(await call('/api/secrets', { resendApiKey: null, mailFrom: null }) as MailView); return 'Email settings cleared.' })
+  const ready = view?.resendApiKeyConfigured === true && view.mailFrom !== null
+  return <section className="connection-settings" aria-labelledby="mail-title">
+    <header><h2 id="mail-title">Email</h2><p className="muted connection-small">Send invites and password-reset links through Resend.</p></header>
+    <form className="field-stack" onSubmit={save}>
+      <label>From address<input value={from} placeholder="Shikidan <noreply@example.com>" onChange={event => setFrom(event.target.value)} /></label>
+      <label>Resend API key<input type="password" autoComplete="off" value={key} placeholder={view?.resendApiKeyConfigured ? 'Configured · type to replace' : 'Paste your Resend API key'} onChange={event => setKey(event.target.value)} /></label>
+      <p className="muted connection-small">The From domain must be verified in Resend. The key stays on this machine and is never shown again.</p>
+      <div className="connection-foot"><button className="connection-button primary" type="submit" disabled={busy || !view}>Save</button><button type="button" className="connection-button" disabled={busy || !ready} title={ready ? undefined : 'Save a From address and a key first'} onClick={sendTest}>Send test email</button><button type="button" className="connection-button" disabled={busy || !view} onClick={clear}>Clear</button></div>
+    </form>
+  </section>
+}
+
 const ENGINE_TINTS: Record<string, string> = { claude: '#d4a091', glm: '#91b0dc', codex: '#bfd38b' }
 const LOGOS = new Set(['claude', 'glm', 'codex', 'qwen', 'grok'])
 type Details = { usage: Record<string, unknown>; roles: Record<string, unknown>; models: Record<string, string[]>; glmConfigured: boolean }
@@ -225,6 +266,7 @@ export function Connections({ list, refresh, report, onError, onConnect }: { lis
   return <section className="studio-view connections-view">
     <RolesSettings read={details.roles} ais={ais} models={{ ...details.models, ...list.models }} onSaved={saved => { setDetails(current => ({ ...current, roles: saved })); void refresh() }} />
     <NotifySettings report={report} onError={onError} />
+    <MailSettings report={report} onError={onError} />
     <aside className="connection-list" aria-label="AI connections">
       <h2>AIs <span className="muted">{list.builtins.length + list.connections.length} connected</span></h2>
       {list.builtins.map(id => <button key={id} type="button" className="connection-choice" aria-pressed={current(item => item.kind === 'builtin' && item.id === id)} onClick={() => pick({ kind: 'builtin', id })}><Logo id={id} size={28} /><span><strong>{BUILTIN[id]?.name ?? id}</strong><small>{BUILTIN[id]?.line ?? 'Built in'}</small></span><i className="connection-dot" /></button>)}

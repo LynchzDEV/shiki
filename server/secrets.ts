@@ -20,6 +20,8 @@ export type Secrets = {
   apiToken: string | null
   notifyWebhookUrl: string | null
   notifyWebhookKey: string | null
+  resendApiKey: string | null
+  mailFrom: string | null
 }
 
 export type RoleAssignment = { engine: string; model: string | null }
@@ -72,6 +74,8 @@ export type PublicSecretsView = {
   apiTokenConfigured: boolean
   notifyWebhookUrl: string | null
   notifyWebhookKeyConfigured: boolean
+  resendApiKeyConfigured: boolean
+  mailFrom: string | null
 }
 
 export type BindTarget = { hostname: '127.0.0.1'; port: number }
@@ -148,6 +152,8 @@ export async function readSecrets(): Promise<Secrets> {
     apiToken: asString(raw.apiToken),
     notifyWebhookUrl: asString(raw.notifyWebhookUrl),
     notifyWebhookKey: asString(raw.notifyWebhookKey),
+    resendApiKey: asString(raw.resendApiKey),
+    mailFrom: asString(raw.mailFrom),
   }
 }
 
@@ -268,5 +274,7 @@ export function publicView(secrets: Secrets): PublicSecretsView {
     apiTokenConfigured: typeof secrets.apiToken === 'string' && secrets.apiToken !== '',
     notifyWebhookUrl: asString(secrets.notifyWebhookUrl),
     notifyWebhookKeyConfigured: asString(secrets.notifyWebhookKey) !== null,
+    resendApiKeyConfigured: asString(secrets.resendApiKey) !== null,
+    mailFrom: asString(secrets.mailFrom),
   }
 }

@@ -43,14 +43,14 @@ async function modeOf(path: string): Promise<number> {
 
 describe('defaults', () => {
   test('missing files fall back to documented defaults', async () => {
-    expect(await readSecrets()).toEqual({ zaiAuthToken: null, zaiBaseUrl: DEFAULT_ZAI_BASE_URL, apiToken: null, notifyWebhookUrl: null, notifyWebhookKey: null })
+    expect(await readSecrets()).toEqual({ zaiAuthToken: null, zaiBaseUrl: DEFAULT_ZAI_BASE_URL, apiToken: null, notifyWebhookUrl: null, notifyWebhookKey: null, resendApiKey: null, mailFrom: null })
     expect(await readConfig()).toEqual({ roles: DEFAULT_ROLES, fallback: DEFAULT_FALLBACK, autoReview: false, chatHome: null, chatCommandPrompts: 'settings', flowApproval: true, marketplaces: [], queueParallel: 1, replyPollMinutes: 2, publishKeepDays: 14, pickAskTo: null, pickNonePhrases: [], pickKeepPhrases: [], cardLimits: {}, doctorAuto: { pick: false, reject: false, keep: false } })
   })
 
   test('corrupt json falls back instead of throwing', async () => {
     await ensureConfigDir()
     await Bun.write(configPath(SECRETS_FILE), '{ not json')
-    expect(await readSecrets()).toEqual({ zaiAuthToken: null, zaiBaseUrl: DEFAULT_ZAI_BASE_URL, apiToken: null, notifyWebhookUrl: null, notifyWebhookKey: null })
+    expect(await readSecrets()).toEqual({ zaiAuthToken: null, zaiBaseUrl: DEFAULT_ZAI_BASE_URL, apiToken: null, notifyWebhookUrl: null, notifyWebhookKey: null, resendApiKey: null, mailFrom: null })
   })
 })
 
@@ -63,6 +63,8 @@ describe('round trip', () => {
       apiToken: null,
       notifyWebhookUrl: null,
       notifyWebhookKey: null,
+      resendApiKey: null,
+      mailFrom: null,
     })
   })
 
@@ -249,30 +251,36 @@ describe('publicView', () => {
       apiTokenConfigured: false,
       notifyWebhookUrl: null,
       notifyWebhookKeyConfigured: false,
+      resendApiKeyConfigured: false,
+      mailFrom: null,
     })
   })
 
   test('shows the webhook url but never the webhook key', () => {
-    const view = publicView({ zaiAuthToken: null, zaiBaseUrl: DEFAULT_ZAI_BASE_URL, apiToken: null, notifyWebhookUrl: 'https://bot.example/hook', notifyWebhookKey: 'whk-secret' })
+    const view = publicView({ zaiAuthToken: null, zaiBaseUrl: DEFAULT_ZAI_BASE_URL, apiToken: null, notifyWebhookUrl: 'https://bot.example/hook', notifyWebhookKey: 'whk-secret', resendApiKey: null, mailFrom: null })
     expect(view.notifyWebhookUrl).toBe('https://bot.example/hook')
     expect(view.notifyWebhookKeyConfigured).toBe(true)
     expect(JSON.stringify(view)).not.toContain('whk-secret')
   })
 
   test('reports unconfigured for missing or empty token', () => {
-    expect(publicView({ zaiAuthToken: null, zaiBaseUrl: DEFAULT_ZAI_BASE_URL, apiToken: null, notifyWebhookUrl: null, notifyWebhookKey: null })).toEqual({
+    expect(publicView({ zaiAuthToken: null, zaiBaseUrl: DEFAULT_ZAI_BASE_URL, apiToken: null, notifyWebhookUrl: null, notifyWebhookKey: null, resendApiKey: null, mailFrom: null })).toEqual({
       zaiBaseUrl: DEFAULT_ZAI_BASE_URL,
       zaiAuthTokenConfigured: false,
       apiTokenConfigured: false,
       notifyWebhookUrl: null,
       notifyWebhookKeyConfigured: false,
+      resendApiKeyConfigured: false,
+      mailFrom: null,
     })
-    expect(publicView({ zaiAuthToken: '', zaiBaseUrl: DEFAULT_ZAI_BASE_URL, apiToken: '', notifyWebhookUrl: '', notifyWebhookKey: '' })).toEqual({
+    expect(publicView({ zaiAuthToken: '', zaiBaseUrl: DEFAULT_ZAI_BASE_URL, apiToken: '', notifyWebhookUrl: '', notifyWebhookKey: '', resendApiKey: null, mailFrom: null })).toEqual({
       zaiBaseUrl: DEFAULT_ZAI_BASE_URL,
       zaiAuthTokenConfigured: false,
       apiTokenConfigured: false,
       notifyWebhookUrl: null,
       notifyWebhookKeyConfigured: false,
+      resendApiKeyConfigured: false,
+      mailFrom: null,
     })
   })
 

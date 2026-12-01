@@ -7,6 +7,8 @@ import { Elysia } from 'elysia'
 
 import { maybeAutoReview } from './auto-review'
 import { admitPublicHost } from './cloudflare-access'
+import { createMailer } from './mail'
+import { mailRoutes } from './routes/mail'
 import { localRequestAllowed, peerAddress } from './local-access'
 import { quotaCache, quotaRoutes } from './routes/quota'
 import { createAvailabilityCheck } from './engine-availability'
@@ -257,6 +259,7 @@ export async function createApp(options: AppOptions = {}): Promise<Elysia> {
   const mcpPool = createMcpPool({ store: mcpStore })
   const shikidanPort = () => listenTarget().port
   const connectorFetch = options.fetch ?? fetch
+  const mailer = createMailer(connectorFetch)
   const plugins = () => clickupCaller({ installed: getInstalled, runtimes: defaultRuntimes })
   const clickupStatusCache = createClickupStatusCache()
   const appsAvailable = async () => ({ connectors: await connectorViews(undefined, await clickupQuickStatus(await plugins())), mcp: await mcpStore.list() })
@@ -500,6 +503,7 @@ export async function createApp(options: AppOptions = {}): Promise<Elysia> {
     .use(studioRoutes(workflowStore, workflowRunner, workflowBuilder, runEvents, () => jobManager.listJobs()))
     .use(secretsRoutes(() => notifier.clear(), jobManager.getJob))
     .use(notifyRoutes(notifier, () => queueStore.list()))
+    .use(mailRoutes(mailer, jobManager.getJob))
     .use(rolesRoutes)
     .use(flowApprovalRoutes)
     .use(modelsRoutes)

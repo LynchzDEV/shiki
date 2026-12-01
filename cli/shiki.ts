@@ -23,6 +23,7 @@ import { doctorCommands } from './commands/doctor'
 import { messageCommands } from './commands/messages'
 import { queueCommands } from './commands/queue'
 import { studioCommands } from './commands/studio'
+import { mailCommands } from './commands/mail'
 import { notifyCommands } from './commands/notify'
 import { systemCommands } from './commands/system'
 import { teamCommands } from './commands/team'
@@ -41,7 +42,7 @@ export type MainDeps = {
   pollMs?: number
 }
 
-export const COMMANDS: Command[] = [...systemCommands, ...jobCommands, ...studioCommands, ...pluginCommands, ...botCommands, ...groupCommands, ...pageCommands, ...connectorCommands, ...mcpCommands, ...projectCommands, ...clickupCommands, ...queueCommands, ...doctorCommands, ...messageCommands, ...notifyCommands, ...teamCommands, ...badAppleCommands]
+export const COMMANDS: Command[] = [...systemCommands, ...jobCommands, ...studioCommands, ...pluginCommands, ...botCommands, ...groupCommands, ...pageCommands, ...connectorCommands, ...mcpCommands, ...projectCommands, ...clickupCommands, ...queueCommands, ...doctorCommands, ...messageCommands, ...notifyCommands, ...mailCommands, ...teamCommands, ...badAppleCommands]
 
 const GLOBAL_OPTIONS: Record<string, OptionSpec> = {
   url: { type: 'string', description: `Shikidan URL (default: $SKD_URL, then ${DEFAULT_URL})`, placeholder: 'URL' },

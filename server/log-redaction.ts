@@ -14,7 +14,7 @@ export async function logSecrets(): Promise<Array<string | null>> {
   const dir = configDir()
   const secrets = await readSecrets()
   const [connectors, mcp] = await Promise.all([unredactedOnError('connector', connectorSecretValues(dir)), unredactedOnError('MCP server', createMcpStore(dir).secretValues())])
-  const own = [secrets.zaiAuthToken, secrets.apiToken, secrets.notifyWebhookKey]
+  const own = [secrets.zaiAuthToken, secrets.apiToken, secrets.notifyWebhookKey, secrets.resendApiKey]
   rememberSecrets(dir, [...own, ...connectors, ...mcp])
   const ordered = [...own, ...rememberedSecrets(dir).filter(value => !own.includes(value)).sort((a, b) => b.length - a.length)]
   noteSecretOrder(dir, ordered)

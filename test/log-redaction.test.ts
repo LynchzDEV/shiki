@@ -34,6 +34,14 @@ describe('logSecrets', () => {
     await rm(dir, { recursive: true, force: true })
   })
 
+  test('includes the Resend key', async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'mc-logsecrets-'))
+    process.env.SKD_CONFIG_DIR = dir
+    await Bun.write(join(dir, 'secrets.json'), JSON.stringify({ resendApiKey: 're_secret_key_1' }))
+    expect(await logSecrets()).toContain('re_secret_key_1')
+    await rm(dir, { recursive: true, force: true })
+  })
+
   test('settings are never redacted, and secrets are', async () => {
     const dir = await mkdtemp(join(tmpdir(), 'mc-logsecrets-'))
     process.env.SKD_CONFIG_DIR = dir
