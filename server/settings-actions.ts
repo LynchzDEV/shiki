@@ -65,7 +65,7 @@ async function namesOf(deps: ActionDeps): Promise<Names> {
   return { bots: new Map(bots.map(bot => [bot.id, bot.name])), projects: new Map(projects.map(project => [project.id, project.name])) }
 }
 
-function describeBot(bot: ResolvedBot, names: Names): Record<string, string> {
+function describeBot(bot: ResolvedBot, names: Names, ownerName = bot.ownerId): Record<string, string> {
   const tools = effectiveTools(bot, 'admin', DEFAULT_POLICY)
   const shared = bot.kind === 'personal' ? {} : { 'Shared with': listed(bot.roles.map(role => ROLE_NAMES[role])), 'Other bots can ask it': takesBotQuestions(bot) ? 'yes' : 'no' }
   return {
@@ -76,7 +76,7 @@ function describeBot(bot: ResolvedBot, names: Names): Record<string, string> {
     ...(bot.kind === 'preset' || bot.allowedModels.length > 0 ? { 'Models people can pick': listed(bot.allowedModels) } : {}),
     Tools: `${POWER_LABEL[powerTag(tools)]}${tools.web === 'off' ? ', no web search' : ', web search'}`,
     'Tool switches': listed(BOT_TOOLS.filter(tool => bot.tools[tool])),
-    Owner: bot.ownerId,
+    Owner: ownerName,
     Apps: listed(bot.apps),
     Projects: listed(bot.projects.map(id => names.projects.get(id) ?? id)),
     ...shared,
@@ -89,11 +89,19 @@ function describeBot(bot: ResolvedBot, names: Names): Record<string, string> {
   }
 }
 
-const SUMMARY_FIELDS = ['Kind', 'Made from', 'AI', 'Tools', 'Apps', 'Projects', 'Shared with', 'Can ask', 'Time limits']
-const TRACKED_BOT_FIELDS = ['kind', 'ownerId', 'presetId', 'engine', 'model', 'allowedModels', 'tools', 'toolsOff', 'apps', 'appsOff', 'projects', 'roles', 'canAsk', 'botsCanAsk', 'limits', 'name', 'description', 'look', 'instructions', 'starters'] as const
+const FREE_FIELDS = new Set(['Name', 'Description', 'Instructions', 'Look', 'Starter prompts'])
+const BOT_FIELD_LABELS = {
+  kind: ['Kind'], ownerId: ['Owner'], presetId: ['Made from'], engine: ['AI'], model: ['AI'], allowedModels: ['Models people can pick'],
+  tools: ['Tools', 'Tool switches'], toolsOff: ['Tools', 'Tool switches'], apps: ['Apps'], appsOff: ['Apps'], projects: ['Projects'],
+  roles: ['Shared with'], canAsk: ['Can ask'], botsCanAsk: ['Other bots can ask it'], limits: ['Time limits'],
+  name: ['Name'], description: ['Description'], look: ['Look'], instructions: ['Instructions'], starters: ['Starter prompts'],
+} as const satisfies Partial<Record<keyof Bot, readonly string[]>>
+type TrackedField = keyof typeof BOT_FIELD_LABELS
+const TRACKED_BOT_FIELDS = Object.keys(BOT_FIELD_LABELS) as TrackedField[]
+const rawValue = (value: unknown): string => value === undefined ? 'none' : JSON.stringify(value)
 
 function diffLines(was: Record<string, string> | null, now: Record<string, string>): string[] {
-  if (was === null) return SUMMARY_FIELDS.filter(field => now[field] !== undefined).map(field => `${field}: ${now[field]}`)
+  if (was === null) return Object.keys(now).filter(field => !FREE_FIELDS.has(field)).map(field => `${field}: ${now[field]}`)
   const fields = [...new Set([...Object.keys(was), ...Object.keys(now)])]
   return fields.filter(field => was[field] !== now[field]).map(field => `${field}: ${was[field] ?? 'none'} → ${now[field] ?? 'none'}`)
 }
@@ -135,15 +143,21 @@ function preview(target: string, rawTitle: string, rawLines: string[], rawAffect
   return { target, title, lines, affected, before: fingerprint(before), shown: fingerprint({ title, lines, affected, basis }) }
 }
 
+function hiddenChanges(stored: Bot, bot: Bot, described: readonly string[]): string[] {
+  const shown = new Set(described.map(line => line.slice(0, line.indexOf(':'))))
+  const hidden = TRACKED_BOT_FIELDS.filter(field => fingerprint(stored[field]) !== fingerprint(bot[field]) && !BOT_FIELD_LABELS[field].some(label => shown.has(label)))
+  return hidden.map(field => `${field}: ${rawValue(stored[field])} → ${rawValue(bot[field])}`)
+}
+
 async function botChangePreview(deps: ActionDeps, bot: Bot, stored: Bot | null): Promise<Preview | Gone> {
   const names = await namesOf(deps)
   const now = await resolveDraftBot(deps.bots, bot)
   if ('unavailable' in now) return { gone: now.unavailable }
   const was = stored === null ? null : await resolvedOrNull(deps.bots, stored)
   const effects = stored === null ? { lines: [], states: [] } : await personalEffects(deps, stored, bot, names)
-  const described = diffLines(was === null ? null : describeBot(was, names), describeBot(now, names))
-  const raw = stored === null ? [] : TRACKED_BOT_FIELDS.filter(field => fingerprint(stored[field]) !== fingerprint(bot[field]))
-  const lines = described.length > 0 || raw.length === 0 ? described : [`Other settings: ${raw.join(', ')}`]
+  const ownerName = async (record: Bot) => await deps.personName(record.ownerId) ?? record.ownerId
+  const described = diffLines(was === null || stored === null ? null : describeBot(was, names, await ownerName(stored)), describeBot(now, names, await ownerName(bot)))
+  const lines = stored === null ? described : [...described, ...hiddenChanges(stored, bot, described)]
   const affected = [...await whoUses(deps, [stored, bot]), ...effects.lines]
   const title = stored === null ? `Make ${bot.name}` : `Change ${stored.name}`
   return preview(bot.id, title, lines, affected, withoutStamps(stored), { now: resolvedCore(now), personal: effects.states })

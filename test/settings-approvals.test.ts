@@ -82,6 +82,22 @@ describe('settings approvals', () => {
     expect(await auditFor(card.id)).toEqual([expect.objectContaining({ approvalId: card.id, askedBy: 'shikidan', approvedBy: 'u-1', action: 'approve-bot-edit', target: 'overview' })])
   })
 
+  test('a card that makes a bot names every power it gets, including who may ask it', async () => {
+    const approvals = await approvalsWith()
+    const card = await opened(approvals, { action: 'bot-create', bot: bot({ id: 'helper', name: 'Helper', ownerId: 'u-1', allowedModels: ['opus'], botsCanAsk: true }) })
+    expect(card.lines).toEqual([
+      'Kind: General', 'AI: Claude sonnet', 'Models people can pick: opus', 'Tools: Reads files, no web search', 'Tool switches: read', 'Owner: Aiko Sato',
+      'Apps: none', 'Projects: none', 'Shared with: Admin', 'Other bots can ask it: yes', 'Can ask: no bots', 'Time limits: 5 min a run, 0 answers a day, 3 asks',
+    ])
+  })
+
+  test('an edit that changes a shown field and a hidden one lists both with the new value', async () => {
+    await createBotStore(base).save(bot({ id: 'overview', name: 'Overview' }))
+    const approvals = await approvalsWith()
+    const card = await opened(approvals, { action: 'bot-edit', bot: bot({ id: 'overview', name: 'Overview', model: 'opus', toolsOff: ['web'], instructions: 'Be brief.' }) })
+    expect(card.lines).toEqual(['AI: Claude sonnet → Claude opus', 'Instructions: none → “Be brief.”', 'toolsOff: none → ["web"]'])
+  })
+
   test('Skip leaves the target as it was, and a second answer is refused', async () => {
     await createBotStore(base).save(bot({ id: 'overview', name: 'Overview' }))
     const approvals = await approvalsWith()
