@@ -7,7 +7,7 @@ import { isPane } from './viewer'
 
 type Session = { id: string; cwd: string }
 type Scope = { kind: 'session'; session: Session } | { kind: 'chat'; chat: string }
-type ChatAgent = { id: string; label: string; engine: string; model: string | null; reason?: string; status: string; reviewedAt: number | null; currentActivity?: string | null; purpose?: string; startedAt?: number; endedAt?: number | null }
+type ChatAgent = { id: string; label: string; engine: string; model: string | null; reason?: string; status: string; reviewedAt: number | null; currentActivity?: string | null; purpose?: string; startedAt?: number; endedAt?: number | null; stoppedAt?: number | null }
 type AgentRow = { id: string; jobId?: string; label: string; engine: string; pill: string; pillState: string; line: string; lineState: 'live' | 'still' | 'none'; startedAt?: number; endedAt?: number | null }
 
 const PLAIN_STEPS: Record<string, string> = { Read: 'Reading', Edit: 'Editing', Write: 'Writing', Bash: 'Running', Grep: 'Searching', Glob: 'Searching' }
@@ -65,6 +65,7 @@ function syncChatScope(): void {
 
 function agentState(job: ChatAgent, all: ChatAgent[]): { text: string; state: string } {
   if (job.status === 'running') return { text: 'Working', state: 'running' }
+  if (job.stoppedAt != null) return { text: 'Stopped', state: 'stopped' }
   if (job.status === 'failed') return { text: 'Needs you', state: 'needs-you' }
   if (job.reviewedAt !== null) return { text: 'Landed', state: 'landed' }
   if (all.some(other => (other as ChatAgent & { reviewOf?: string | null }).reviewOf === job.id && other.status === 'running')) return { text: 'In review', state: 'reviewing' }
@@ -229,6 +230,7 @@ function chatRow(job: ChatAgent, all: ChatAgent[]): AgentRow {
   const base = { id: job.id, jobId: job.id, label: job.label, engine: job.engine, pill, pillState, startedAt: job.startedAt, endedAt: job.endedAt }
   if (state === 'running') return { ...base, line: plainActivity(job.currentActivity || 'Starting…'), lineState: 'live' }
   if (state === 'needs-you') return { ...base, line: lastLine(job.currentActivity) || 'Needs you', lineState: 'still' }
+  if (state === 'stopped') return { ...base, line: lastLine(job.currentActivity), lineState: 'still' }
   return { ...base, line: '', lineState: 'none' }
 }
 
@@ -240,7 +242,7 @@ function paintChatAgents(agents: ChatAgent[]): void {
   rollText($('live-agents-status'), agents.length ? '' : 'No agents in this chat yet.')
   summarize(agents.filter(job => job.status === 'running').length, agents.length)
   tickTimes()
-  const signature = JSON.stringify([agents.map(item => [item.id, item.label, item.status, item.currentActivity, item.reviewedAt]), extraSignature()])
+  const signature = JSON.stringify([agents.map(item => [item.id, item.label, item.status, item.currentActivity, item.reviewedAt, item.stoppedAt]), extraSignature()])
   if (signature === agentSignature) return
   agentSignature = signature
   const byId = new Map(agents.map(job => [job.id, job]))
@@ -313,7 +315,7 @@ async function refreshSession(session: Session, request: number): Promise<void> 
 function extraSignature(): unknown[] | null {
   if (!extra) return null
   const { job, row } = extra
-  return [job.id, job.label, job.status, job.currentActivity, job.reviewedAt, row.pill]
+  return [job.id, job.label, job.status, job.currentActivity, job.reviewedAt, job.stoppedAt, row.pill]
 }
 
 function rebuildExtra(jobId: string, all: ChatAgent[]): void {

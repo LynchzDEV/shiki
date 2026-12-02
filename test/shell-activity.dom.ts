@@ -140,3 +140,24 @@ test('the row added for an outside job is rebuilt from the job list on each refr
   await refreshAgents()
   expect(rows()).toEqual([])
 })
+
+const pillOf = (item: any): any => item.children[0].children[3]
+const agentRow = async (chat: string, job: Record<string, unknown>): Promise<any> => {
+  element('agents').open = true
+  chatJobs = [job]
+  openChat(chat)
+  await Bun.sleep(5)
+  return element('live-agents-list').children[0]
+}
+
+test('a stopped agent reads Stopped, not Needs you', async () => {
+  const pill = pillOf(await agentRow('c5', { ...finished('failed'), stoppedAt: 3 }))
+  expect(pill.textContent).toBe('Stopped')
+  expect(pill.dataset.s).toBe('done')
+})
+
+test('a failed agent nobody stopped still reads Needs you', async () => {
+  const pill = pillOf(await agentRow('c6', finished('failed')))
+  expect(pill.textContent).toBe('Needs you')
+  expect(pill.dataset.s).toBe('needs')
+})
