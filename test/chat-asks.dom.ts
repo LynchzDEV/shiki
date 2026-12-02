@@ -220,3 +220,29 @@ test('going back restores New chat on the notice button', async () => {
   expect(button.querySelector('use')?.getAttribute('href')).toBe('#plus-icon')
   expect(byId('chat-notice').querySelector('.chat-notice-text strong')?.textContent).toBe('This bot is no longer available')
 })
+
+const permissionEntry = (requestId: string, state: string) => ({ role: 'assistant', kind: 'permission', jobId: 'p1', requestId, toolName: 'WebSearch', title: 'Grill wants to search the web', description: '', command: null, target: 'import limits', plan: null, suppressAlways: false, state })
+const permissionChat = (id: string, states: string[]) => {
+  roots[id] = root(id)
+  threads[id] = [{ role: 'user', kind: 'prompt', jobId: id, ts: 1000, text: 'Search the web' }, ...states.map((state, index) => ({ ...permissionEntry(`req_${index}`, state), jobId: id })), { role: 'assistant', kind: 'text', jobId: id, text: 'Done.' }]
+  asksOf[id] = []
+}
+permissionChat('c-allowed', ['allow_always', 'allow_always', 'allow_once'])
+permissionChat('c-refused', ['deny', 'cancelled'])
+permissionChat('c-waiting', ['pending'])
+
+test('allowed permissions leave no boxes of their own', async () => {
+  await openChat('c-allowed')
+  expect(doc.querySelectorAll('#messages .chat-resolved')).toHaveLength(0)
+})
+
+test('refused and cancelled permissions keep one line each', async () => {
+  await openChat('c-refused')
+  const lines = [...doc.querySelectorAll('#messages .chat-resolved')].map(line => line.querySelector('small')?.textContent)
+  expect(lines).toEqual(['denied', 'cancelled'])
+})
+
+test('a pending permission still shows its card', async () => {
+  await openChat('c-waiting')
+  expect(doc.querySelector('#messages .chat-perm')).not.toBeNull()
+})

@@ -915,7 +915,7 @@ function blockedCard(card: ToolCard): HTMLElement {
 
 const PERMISSION_ICONS: Record<string, string> = { Bash: 'terminal-icon', Edit: 'pencil-icon', Write: 'pencil-icon', MultiEdit: 'pencil-icon', NotebookEdit: 'pencil-icon' }
 const permissionIcon = (toolName: string): string => PERMISSION_ICONS[toolName] ?? 'code-icon'
-const PERMISSION_STATE_TEXT: Record<string, string> = { allow_once: 'allowed once', allow_always: 'always allowed', deny: 'denied', cancelled: 'cancelled' }
+const PERMISSION_STATE_TEXT: Record<string, string> = { deny: 'denied', cancelled: 'cancelled' }
 const answering = new Set<string>()
 
 function setPermissionButtons(requestId: string, disabled: boolean): void {
@@ -1026,7 +1026,7 @@ function permissionChip(permission: PermissionView): HTMLElement {
 }
 
 function resolvedPermissionSteps(turn: Turn): HTMLElement | null {
-  const resolved = turn.permissions.filter(permission => permission.state !== 'pending')
+  const resolved = turn.permissions.filter(permission => permission.state === 'deny' || permission.state === 'cancelled')
   if (resolved.length === 0) return null
   const steps = document.createElement('div')
   steps.className = 'chat-steps'

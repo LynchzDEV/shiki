@@ -634,3 +634,25 @@ describe('costText', () => {
     expect(costText(42, null)).toBe('')
   })
 })
+
+describe('an allowed call keeps its tool row', () => {
+  const line = (value: unknown) => JSON.stringify(value)
+  const log = (decision: 'allow_once' | 'allow_always') => [
+    line({ type: 'skd_permission_request', skd: true, requestId: 'r1', toolUseID: 'tu-1', toolName: 'Bash', title: 'Claude wants to run a command', description: '', decisionReason: '', suppressAlways: false, input: { command: 'ls' } }),
+    line({ type: 'skd_permission_resolved', skd: true, requestId: 'r1', decision }),
+    line({ type: 'assistant', message: { role: 'assistant', content: [{ type: 'tool_use', id: 'tu-1', name: 'Bash', input: { command: 'ls' } }] } }),
+    line({ type: 'user', message: { content: [{ tool_use_id: 'tu-1', type: 'tool_result', content: 'a.ts' }] } }),
+  ].join('\n')
+  const record = { id: 'j1', status: 'done', startedAt: 1000, endedAt: 2000, source: 'user', purpose: 'chat', prompt: 'list', cwd: '/work' }
+
+  for (const decision of ['allow_once', 'allow_always'] as const) {
+    test(`${decision} still yields one tool card next to the resolved permission`, async () => {
+      const { jobMessages } = await import('../server/threads')
+      const [turn] = turnsFrom(jobMessages(record as never, log(decision)) as never, [record] as never)
+      expect(turn!.permissions).toMatchObject([{ requestId: 'r1', state: decision }])
+      expect(turn!.cards).toHaveLength(1)
+      expect(turn!.cards[0]).toMatchObject({ blocked: null })
+      expect(turn!.tools).toBe(1)
+    })
+  }
+})
