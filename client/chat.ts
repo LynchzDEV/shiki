@@ -1252,9 +1252,12 @@ function assistantRow(turn: Turn, rows: TeamRow[], project: string | null): HTML
   const md = document.createElement('div'); md.className = 'md'; md.append(renderMarkdown(turn.text, turn.running ? {} : { htmlPreview: turn.web ? 'auto' : 'click', strict: turn.strict === true, chatTitle: () => chatTitle })); body.append(md)
   if (turn.running) body.append(activityNode(turn))
   for (const group of turnAsks(turn)) body.append(askCard(group, askCardBot(feed, group.bot), askActions))
-  for (const permission of turn.permissions) {
-    if (permission.state === 'pending') body.append(permissionCard(turn.id, permission, rootCwd, senderOf(turn.by, shownGroup(), viewer.userId)))
-  }
+  const waiting = turn.permissions.filter(permission => permission.state === 'pending').map(permission => permissionCard(turn.id, permission, rootCwd, senderOf(turn.by, shownGroup(), viewer.userId)))
+  if (waiting.length > 1) {
+    const stack = document.createElement('div'); stack.className = 'chat-perm-stack'
+    stack.append(...waiting)
+    body.append(stack)
+  } else body.append(...waiting)
   for (const approval of turn.approvals) body.append(approvalCard(approval, { ...approvalViewer(), onAnswered: () => void refresh() }))
   for (const change of turn.settings ?? []) body.append(settingsCard(change, { readOnlyBy: approvalViewer().readOnlyBy, onAnswered: () => void refresh() }))
   if (rows.length) body.append(teamCard(rows, project))

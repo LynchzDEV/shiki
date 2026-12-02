@@ -230,6 +230,8 @@ const permissionChat = (id: string, states: string[]) => {
 permissionChat('c-allowed', ['allow_always', 'allow_always', 'allow_once'])
 permissionChat('c-refused', ['deny', 'cancelled'])
 permissionChat('c-waiting', ['pending'])
+permissionChat('c-two-waiting', ['pending', 'pending'])
+permissionChat('c-five-refused', ['deny', 'cancelled', 'deny', 'cancelled', 'deny'])
 
 test('allowed permissions leave no boxes of their own', async () => {
   await openChat('c-allowed')
@@ -245,4 +247,19 @@ test('refused and cancelled permissions keep one line each', async () => {
 test('a pending permission still shows its card', async () => {
   await openChat('c-waiting')
   expect(doc.querySelector('#messages .chat-perm')).not.toBeNull()
+})
+
+test('refused lines sit in one card as plain rows, not separate pills', async () => {
+  await openChat('c-five-refused')
+  const cards = doc.querySelectorAll('#messages .chat-steps')
+  expect(cards).toHaveLength(1)
+  expect([...cards[0]!.children].map(row => row.className)).toEqual(Array(5).fill('chat-step chat-resolved'))
+})
+
+test('two waiting permissions share one scroll stack, one waiting stays alone', async () => {
+  await openChat('c-two-waiting')
+  expect(doc.querySelectorAll('#messages .chat-perm-stack > .chat-perm')).toHaveLength(2)
+  await openChat('c-waiting')
+  expect(doc.querySelectorAll('#messages .chat-perm-stack')).toHaveLength(0)
+  expect(doc.querySelectorAll('#messages .chat-perm')).toHaveLength(1)
 })

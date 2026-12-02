@@ -65,6 +65,23 @@ describe.skipIf(chromiumPath === undefined)('tool calls in a reply, in Chromium'
       await page.close()
     })
 
+    test(`five refused lines show three rows split by dividers and scroll inside one card at ${width}px`, async () => {
+      const page = await chatWith(width, 0)
+      const box = await page.evaluate(() => {
+        const step = '<div class="chat-step chat-resolved"><svg></svg><span>WebSearch <code>import limits</code></span><small>denied</small></div>'
+        document.querySelector('#messages .msg-body')!.insertAdjacentHTML('afterbegin', `<div class="chat-steps">${step.repeat(5)}</div>`)
+        const list = document.querySelector<HTMLElement>('#messages .chat-steps')!
+        const rows = [...list.children] as HTMLElement[]
+        return { client: list.clientHeight, scroll: list.scrollHeight, overflow: getComputedStyle(list).overflowY, height: rows[0]!.getBoundingClientRect().height, divider: getComputedStyle(rows[1]!).borderTopWidth, firstDivider: getComputedStyle(rows[0]!).borderTopColor }
+      })
+      expect(Math.abs(box.client - 3 * box.height)).toBeLessThanOrEqual(2)
+      expect(box.scroll).toBeGreaterThan(box.client)
+      expect(box.overflow).toBe('auto')
+      expect(box.divider).toBe('1px')
+      expect(box.firstDivider).toBe('rgba(0, 0, 0, 0)')
+      await page.close()
+    })
+
     test(`an opened row keeps the card capped at three rows at ${width}px`, async () => {
       const page = await chatWith(width, 10)
       const { before, after } = await page.evaluate(() => {

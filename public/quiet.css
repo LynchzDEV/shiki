@@ -752,7 +752,7 @@ body[data-chat-group] #attach-files { display: none; }
 .chat .md { font-size: 15.5px; }
 .chat .md:empty { display: none; }
 #conversation { margin-top: auto; }
-.chat :is(.tool-card, .tool-fold-list) { display: grid; grid-template-columns: minmax(0, 1fr); gap: 0; padding: 0; box-shadow: none; }
+.chat :is(.tool-card, .tool-fold-list, .chat-steps) { display: grid; grid-template-columns: minmax(0, 1fr); gap: 0; padding: 0; box-shadow: none; }
 .chat :is(.tool-card, .tool-fold) { border: 1px solid var(--line); border-radius: 12px; corner-shape: var(--corner); background: var(--paper); }
 .chat .tool-card:empty { display: none; }
 .tool-blocked { display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; }
@@ -1048,9 +1048,9 @@ a.pill:hover { color: var(--accent); }
 .activity-label { flex: none; }
 .activity-step { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; transition: opacity .3s; }
 .activity-step.out { opacity: 0; }
-.tool-card { border-radius: var(--r-md); corner-shape: var(--corner); background: var(--paper); box-shadow: var(--raised); padding: 4px 0; }
-:is(.tool-card, .tool-fold) { --tool-pad: 9px; --tool-line: 22px; --tool-divider: 1px; }
-:is(.tool-card, .tool-fold-list) { max-height: calc(3 * (var(--tool-line) + 2 * var(--tool-pad) + var(--tool-divider))); overflow-y: auto; overscroll-behavior: contain; }
+:is(.tool-card, .chat-steps) { border-radius: var(--r-md); corner-shape: var(--corner); background: var(--paper); box-shadow: var(--raised); padding: 4px 0; }
+:is(.tool-card, .chat-steps, .tool-fold) { --tool-pad: 9px; --tool-line: 22px; --tool-divider: 1px; }
+:is(.tool-card, .tool-fold-list, .chat-steps) { max-height: calc(3 * (var(--tool-line) + 2 * var(--tool-pad) + var(--tool-divider))); overflow-y: auto; overscroll-behavior: contain; }
 .tool-card:empty { display: none; }
 :is(.tool-row, .tool-fold) { --tool-tone: var(--tone-paper); padding: var(--tool-pad) 12px; line-height: normal; }
 .tool-row { border-top: var(--tool-divider) solid var(--line); }
@@ -1508,14 +1508,14 @@ body:has(#welcome:not([hidden])) :is(.phone-logo, .sb-strip-logo) { display: non
 .chat-attach figcaption { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: 11px; color: var(--muted); }
 .chat-attach figcaption svg { display: inline-block; width: 12px; height: 12px; margin-right: 6px; vertical-align: -2px; }
 
-.chat-steps { display: flex; flex-wrap: wrap; gap: 8px; margin: 0 0 12px; }
-.chat-step { display: flex; align-items: first baseline; gap: 8px; padding: 7px 12px; width: fit-content; max-width: 100%; border: 1px solid var(--line); border-radius: var(--r-sm); corner-shape: var(--corner); background: var(--field); font-size: 12px; color: var(--text-soft); }
-.chat-step svg { width: 14px; height: 14px; flex: none; align-self: flex-start; margin-top: 3px; color: var(--green-ink); }
+.chat-steps { margin: 0 0 12px; }
+.chat-step { display: grid; grid-template-columns: 22px minmax(0, 1fr) auto; align-items: center; column-gap: 9px; padding: var(--tool-pad) 12px; min-height: calc(var(--tool-line) + 2 * var(--tool-pad) + var(--tool-divider)); border-top: var(--tool-divider) solid var(--line); font-size: 12.5px; color: var(--text-strong); }
+.chat-step:first-child { border-top-color: transparent; }
+.chat-step svg { width: 14px; height: 14px; justify-self: center; color: var(--muted); }
+.chat-step span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .chat-step code { font-family: Menlo, monospace; font-size: 12px; color: var(--accent); }
-.chat-step small { flex: none; white-space: nowrap; color: var(--muted); font-size: 11px; }
-.chat-resolved { opacity: .75; }
-.chat-resolved svg { color: var(--muted); }
-.chat-resolved small { padding: 1px 7px; border-radius: 999px; background: var(--green-bg); color: var(--green-ink); }
+.chat-step small { white-space: nowrap; padding: 1px 7px; border-radius: 999px; background: var(--green-bg); color: var(--green-ink); font-size: 11px; }
+.chat-perm-stack { display: grid; gap: 10px; max-height: min(60vh, 420px); overflow-y: auto; overscroll-behavior: contain; }
 
 .approve { display: grid; gap: 10px; padding: 12px 14px; border: 1px solid color-mix(in srgb, var(--tone-sakura) 45%, transparent); border-radius: 14px; corner-shape: var(--corner); background: color-mix(in srgb, var(--tone-sakura) 18%, var(--paper)); }
 .approve-head { display: flex; align-items: center; gap: 9px; font-size: 13px; color: var(--text-strong); }
