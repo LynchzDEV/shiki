@@ -166,9 +166,18 @@ PO or Dev. It stays off until the owner turns it on (`shiki auth on`).
   (`allowMember`): their own chats, bots shared with their role and their own personal bots, the
   project list and their own history to read, `/api/auth/me|logout|password`, and for Dev their own terminals while the Dev
   terminal switch is on. Everything else answers 403, plugins, secrets, Studio, the queue and
-  `/api/users*` included. Handlers check ownership again: another person's chat id is 404 for a
-  member. Writing in a chat is for its owner only, admins and the CLI token included (403 `Only
-  <first name> can reply.`); stopping a turn stays open to admins.
+  `/api/users*` included.
+- **Only your own chats.** A chat is seen only by its owner, admins and the CLI token included; a
+  group chat only by the people in it whose role still fits. Anything started from a chat (agents,
+  reviews, flow runs, terminals opened on its session, outcome entries, pages, approvals) follows
+  that chat. Any other id, and an id that doesn't exist, answers the same 404 `job not found`, on
+  reads and writes. Admins may stop another person's turn by id and get a bare `{ok:true}`, and
+  `POST /api/users/<id>/stop-turns` stops all of a person's running work and returns a count.
+  Chats of removed people and deleted groups can't be opened by anyone. Admins still see every
+  terminal row, but one opened from someone else's chat is a private row with no title or folder.
+  Job streams re-check access before every chunk and close when it's gone. A run started from a
+  chat can't be saved as a shared workflow, and the slow-job webhook pings only for work the server
+  owner can read.
 - **Turn tokens act as their chat's owner.** A turn token's principal has the chat owner's id (the
   server owner's for chats from before team mode) and that person's role as it is now. An Admin
   owner's turn gets the API token's reach, less the bot locks above; a member owner's turn gets only
@@ -192,8 +201,8 @@ PO or Dev. It stays off until the owner turns it on (`shiki auth on`).
   `secrets.json`.
 - Every admin is in effect the server owner: an admin's Full access turn has a shell as the server's
   user, so it can turn team mode off, edit `auth.json` and the plugin's `users.json`, and act as the
-  owner. "The owner stays admin" and "admins write only in their own chats" hold against members and
-  in the app, not against another admin.
+  owner. "The owner stays admin" and "only your own chats" hold against members and in the app, not
+  against another admin. A terminal or a Full access shell can still read chat files on disk.
 - A crashed plugin keeps cached people signed in for up to 30 seconds.
 - The two sandboxed-frame asset routes (plugin frames, card mockups) skip the session check, because
   a sandboxed frame never sends a `SameSite=Strict` cookie; in team mode the mockup one needs the
@@ -376,7 +385,11 @@ resumable. Product intent is in `docs/decisions/system-chat.md`; this section is
   Chat home out itself (400 "Set your projects folder in Chat home first." when there is none). A
   bot chat start ignores `project`. The message box has no project picker; projects are set in bot
   settings only (owner, 2026-11-28 evening, reverses R1 B). `chatHome` prefers the
-  configured path (`config.json.chatHome`) if it resolves under real `$HOME`. Otherwise it derives
+  configured path (`config.json.chatHome`) if it resolves under real `$HOME`. With team mode on,
+  that is the only Chat home: it is never worked out, because job and terminal folders include
+  other people's private work, so without a configured path it reports `{ ok: false, reason: 'none' }`
+  and every start that needs it (private chat, bot ask, group turn) answers "Set your projects
+  folder in Chat home first." (owner decision, 2026-12-03). With team mode off it otherwise derives
   the deepest shared ancestor (`sharedRoot`) of every known job/terminal directory under `$HOME`.
   If that ancestor would be `$HOME` itself, it groups the folders by their top folder under `$HOME`
   and takes the shared root of the biggest group, with ties going to the first name. The Settings

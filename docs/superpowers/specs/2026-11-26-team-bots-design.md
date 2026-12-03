@@ -40,7 +40,7 @@ This round is a proof of concept with one real user (the owner). Later: teammate
 
 1. Bots with tools the engine enforces per role and per bot, picked in the composer, listed in a roster.
 2. A bot can ask another bot (a general bot, or a preset with Bots on) without a shell; "Asks first" tools wait for a person's OK.
-3. Sign-in, four roles, owner on every chat; people see only their own bots and chats, admin sees everything.
+3. Sign-in, four roles, owner on every chat; people see only their own bots and chats, admin sees everything (chats narrowed 2026-12-03: admins see only their own chats too; see the owner decisions).
 4. Later: group chats, connectors, MCP servers, test chat, iPhone Duo layout.
 
 ## Non-goals (later rounds)
