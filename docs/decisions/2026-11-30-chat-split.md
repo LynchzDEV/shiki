@@ -33,5 +33,8 @@ Browsers allow about six HTTP/1.1 connections per host. An earlier bug froze eve
 
 ## Not done
 
-- Dragging a chat from the chat header's history popover (out of scope).
 - A chat deleted while its pane is open shows the welcome screen inside that pane until it is closed; it is dropped from the layout on the next reload.
+
+## 2026-12-03 follow-up
+
+On desktop, drag chats from the main page’s history menu or use **Open beside** there and inside chat panes. Clicking a history row inside a pane also opens it beside. The host accepts `skd:pane-open` only from a known chat pane at the same origin. Pane headers and phone chips use the individual chat titles.
