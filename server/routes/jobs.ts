@@ -47,6 +47,7 @@ import { chatHome, realHome } from '../chat-home'
 import { groupAsker, groupRootOf, previewStrict, replySessionId, threadChain, threadIsRunning, threadRootOf } from '../threads'
 import { assembleCachedThread } from '../thread-cache'
 import { buildTurnTree, forkPointUuid, nearestSessionId, newestLeaf, type TurnTree } from '../thread-tree'
+import { chatUsageOf, type ChatUsage } from '../chat-usage'
 import { isLogEvent, mentionsLogEvent } from '../log-events'
 import type { BotAsks } from '../bot-asks'
 import { ASKED_NO_JOBS, BOTS_ASK_ONLY, OWN_CHAT_ONLY, PEOPLE_ONLY, turnPrincipal, type TurnPrincipal } from '../turn-tokens'
@@ -208,25 +209,8 @@ async function resumeForPlacement(manager: JobManager, tree: TurnTree, placement
 
 export type LiveTurn = { jobId: string; offset: number; partial: boolean }
 
-export type ChatUsage = { contextPercent: number | null; costUsd: number | null }
-
 async function chatUsage(chain: readonly JobRecord[], manager: JobManager, engine: string): Promise<ChatUsage> {
-  let contextPercent: number | null = null
-  let costUsd: number | null = null
-  for (const turn of chain) {
-    const log = await readRedactedLog(manager.logPath(turn.id))
-    for (const line of log.split('\n')) {
-      if (!mentionsLogEvent(line, 'context') && !line.includes('"total_cost_usd"')) continue
-      try {
-        const parsed = JSON.parse(line) as { type?: string; percentage?: unknown; total_cost_usd?: unknown }
-        if (isLogEvent(parsed.type, 'context') && typeof parsed.percentage === 'number' && Number.isFinite(parsed.percentage)) contextPercent = parsed.percentage
-        if (parsed.type === 'result' && typeof parsed.total_cost_usd === 'number' && Number.isFinite(parsed.total_cost_usd)) costUsd = parsed.total_cost_usd
-      } catch {
-        // a torn line mid-write is skipped
-      }
-    }
-  }
-  return { contextPercent, costUsd: engine === 'claude' ? costUsd : null }
+  return chatUsageOf.usage(chain.map(turn => manager.logPath(turn.id)), engine)
 }
 
 type LiveSnapshot = { live: LiveTurn; log: string }
