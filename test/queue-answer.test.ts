@@ -11,8 +11,13 @@ import { createQueueStore } from '../server/queue-store'
 import { queueRoutes } from '../server/routes/queue'
 
 let dir: string
-beforeEach(async () => { dir = await mkdtemp(join(tmpdir(), 'mc-queue-answer-')) })
-afterEach(async () => { await rm(dir, { recursive: true, force: true }) })
+const priorConfigDir = process.env.SKD_CONFIG_DIR
+beforeEach(async () => { dir = await mkdtemp(join(tmpdir(), 'mc-queue-answer-')); process.env.SKD_CONFIG_DIR = join(dir, 'config') })
+afterEach(async () => {
+  if (priorConfigDir === undefined) delete process.env.SKD_CONFIG_DIR
+  else process.env.SKD_CONFIG_DIR = priorConfigDir
+  await rm(dir, { recursive: true, force: true })
+})
 
 const blocked = (id: string, evidence: string[]): RunView => ({ id, status: 'blocked', error: null, attempts: [{ nodeId: 'plan', number: 0, jobId: 'j1', status: 'settled', prompt: '', startedAt: 1, endedAt: 2, result: { outcome: 'blocked', summary: 's', evidence }, checks: [], output: '', workspace: null, tokenId: 't', pathId: 'main', from: [] }] })
 

@@ -8,6 +8,7 @@ import { Elysia } from 'elysia'
 import { createQueueEngine, QueueRefusal, SourceFailure, type QueueEngine } from '../server/queue-engine'
 import { createQueueStore } from '../server/queue-store'
 import { queueRoutes } from '../server/routes/queue'
+import { createClaudeAccounts } from '../server/claude-accounts'
 
 const store = () => createQueueStore(join(mkdtempSync(join(tmpdir(), 'mc-queue-routes-')), 'queue.json'))
 type App = { handle(request: Request): Promise<Response> }
@@ -711,4 +712,28 @@ test('PUT /api/queue/settings refuses a pickAskTo that is not digits and none ph
   for (const pickAskTo of ['12a', '', 101, '1'.repeat(31)]) expect(await put({ pickAskTo })).toEqual([400, 'pickAskTo must be a ClickUp user id of 1 to 30 digits, or null'])
   const rule = 'pickNonePhrases must be at most 30 phrases of 3 to 60 characters'
   for (const pickNonePhrases of [Array.from({ length: 31 }, (_, n) => `p${n}`), ['  '], ['ab'], ['x'.repeat(61)], 'nope', [5]]) expect(await put({ pickNonePhrases })).toEqual([400, rule])
+})
+
+test('queue items are sent without the codes their saved pick summary and questions hold: listed, streamed and after an action', async () => {
+  const code = 'sk-ant-oat01-TESTqueueitem0123456789abcdefg'
+  await createClaudeAccounts(configDir).add('palm', code)
+  const items = store()
+  const app = new Elysia().use(queueRoutes(items, engine(items)))
+  const parked = await items.add(newItem, 'end')
+  await items.update(parked.id, { state: 'waiting-pick', questions: [`Use ${code}?`], pick: { options: ['A', 'B'], path: 'visualizer/x', recommended: null, tester: null, summary: `Blocked on ${code}` } })
+
+  const listed = await (await call(app, '/api/queue')).text()
+  const moved = await (await post(app, `/api/queue/${parked.id}/move`, { to: 0 })).text()
+  const reread = await (await post(app, `/api/queue/${parked.id}/reread`)).text()
+  const aborting = new AbortController()
+  const reader = (await app.handle(new Request('http://127.0.0.1:7777/api/queue/stream', { headers: { host: '127.0.0.1:7777' }, signal: aborting.signal }))).body!.getReader()
+  const streamed = new TextDecoder().decode((await reader.read()).value)
+  aborting.abort()
+  await reader.cancel()
+  for (const served of [listed, moved, reread, streamed]) {
+    expect(served).not.toContain(code)
+    expect(served).toContain('Blocked on [REDACTED]')
+    expect(served).toContain('Use [REDACTED]?')
+  }
+  expect(items.get(parked.id)!.pick!.summary).toBe(`Blocked on ${code}`)
 })

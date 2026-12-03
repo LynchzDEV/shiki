@@ -1,5 +1,6 @@
 import { reportedJobOutcome } from './activity'
 import { readLogTail, type JobRecord } from './jobs'
+import { logSecrets } from './log-redaction'
 import { checkOutcomes, jobOutcome, type Actor, type CheckedAttempt, type OutcomeDraft } from './outcome-sources'
 import type { FileSource, SessionSources, SourceResolver } from './outcomes'
 
@@ -34,22 +35,23 @@ export function createSessionResolver(deps: OutcomeSessionDeps): SourceResolver 
     return { id: `job:${job.id}`, parser: job.engine === 'codex' ? 'codex-exec' : 'claude', path: deps.jobs.logPath(job.id), actor, final: job.status !== 'running' }
   }
 
-  async function settledOutcome(job: JobRecord, actor: Actor): Promise<OutcomeDraft | null> {
+  async function settledOutcome(job: JobRecord, actor: Actor, secrets: ReadonlyArray<string | null>): Promise<OutcomeDraft | null> {
     if (job.status === 'running') return null
-    if (!settled.has(job.id)) settled.set(job.id, jobOutcome(job, await reported(deps.jobs.logPath(job.id)), actor))
+    if (!settled.has(job.id)) settled.set(job.id, jobOutcome(job, await reported(deps.jobs.logPath(job.id)), actor, secrets))
     return settled.get(job.id) ?? null
   }
 
   async function spawned(jobs: JobRecord[], runs: OutcomeRun[]): Promise<SessionSources> {
     const files: FileSource[] = []
     const records: OutcomeDraft[] = []
+    const secrets = await logSecrets()
     for (const job of jobs) {
       const actor = spawnedJobActor(job)
       files.push(logSource(job, actor))
-      const outcome = await settledOutcome(job, actor)
+      const outcome = await settledOutcome(job, actor, secrets)
       if (outcome) records.push(outcome)
     }
-    for (const run of runs) records.push(...checkOutcomes(run.id, run.attempts, { by: 'spawned', label: `Workflow · ${run.label}`, engine: 'claude' }))
+    for (const run of runs) records.push(...checkOutcomes(run.id, run.attempts, { by: 'spawned', label: `Workflow · ${run.label}`, engine: 'claude' }, secrets))
     return { files, records }
   }
 

@@ -5,6 +5,9 @@ import { join } from 'node:path'
 
 import type { Actor, OutcomeDraft } from '../server/outcome-sources'
 import { createOutcomeLedger, originOf, sessionFileStem, type OutcomeOrigin, type SessionSources } from '../server/outcomes'
+import { createSessionResolver } from '../server/outcome-session'
+import type { JobRecord } from '../server/jobs'
+import { leakedRun, withAccountCode } from './support/account-code'
 
 const line = (value: unknown) => `${JSON.stringify(value)}\n`
 const MAIN: Actor = { by: 'main', label: 'Main agent', engine: 'claude' }
@@ -155,6 +158,26 @@ describe('outcome ledger', () => {
     expect(stored).not.toContain('sk-secret-token-123')
   })
 
+  test('a command and a detail line cut at their length limits keep no part of a code that straddles the cut', async () => {
+    const code = 'sk-ant-oat01-TESToutcomecut0123456789abcdefg'
+    await appendFile(transcript, bash('a', `curl ${'t'.repeat(175)}${code} x`) + done('a', `Exit code 1\n${'d'.repeat(140)}${code} rejected\nsecond line`, true))
+    const page = await ledger({ secrets: async () => [code] }).read('terminal:t1', 0, 50)
+    expect(page?.items).toHaveLength(1)
+    expect(leakedRun(JSON.stringify(page), code)).toBeUndefined()
+    expect(page?.items[0]?.detail).toBe(`${'d'.repeat(140)}[REDACTED] rejected\nsecond line`)
+    const stored = await readFile(join(root, 'outcomes', `${sessionFileStem('terminal:t1')}.jsonl`), 'utf8')
+    expect(leakedRun(stored, code)).toBeUndefined()
+  })
+
+  test('an outcome stored before its secret was known is served with the secret replaced', async () => {
+    await appendFile(transcript, bash('a', 'curl -H "x-api-key: sk-later-known-456" x') + done('a', 'Exit code 1\nkey sk-later-known-456 rejected', true))
+    await ledger({ secrets: async () => [] }).read('terminal:t1', 0, 50)
+    const page = await ledger({ secrets: async () => ['sk-later-known-456'] }).read('terminal:t1', 0, 50)
+    expect(page?.items).toHaveLength(1)
+    expect(JSON.stringify(page)).not.toContain('sk-later-known-456')
+    expect(page?.items[0]?.target).toContain('[REDACTED]')
+  })
+
   test('first page returns the newest items; after pages come oldest first up to the limit', async () => {
     await appendFile(transcript, Array.from({ length: 6 }, (_, index) => bash(`c${index}`, `cmd ${index}`) + done(`c${index}`, 'ok')).join(''))
     const store = ledger()
@@ -215,4 +238,21 @@ describe('outcomes a caller may not see', () => {
     sources = { files: [], records: [record('job:h', 1), record('odd:legacy', 2)] }
     expect(await ledger().read('terminal:t1', 0, 50, hidesH)).toEqual({ items: [], totals: { passed: 0, failed: 0 }, last: 0 })
   })
+})
+
+test('a settled job diff stat and a check output are redacted before their length cut, so an outcome detail keeps no part of a code', async () => {
+  const code = 'sk-ant-oat01-TESToutcomesource0123456789abc'
+  const turn = { id: 'root', engine: 'claude', label: 'Chat', status: 'done', purpose: 'chat', threadRoot: 'root', exitCode: 0, endedAt: 4, diffStat: null } as unknown as JobRecord
+  const agent = { id: 'a1', engine: 'codex', label: 'Build', status: 'done', chatId: 'root', threadRoot: 'a1', exitCode: 0, endedAt: 5, diffStat: ` ${'d'.repeat(280)}${code}.ts | 2 +-` } as unknown as JobRecord
+  const check = { command: 'bin/ci', args: [], exitCode: 1, output: `${'e'.repeat(140)}${code} failed`, timedOut: false }
+  const resolve = createSessionResolver({
+    terminals: { get: () => undefined, transcriptPath: async () => null },
+    jobs: { listJobs: () => [turn, agent], logPath: id => join(root, `${id}.log`) },
+    runs: { list: () => [{ id: 'r1', label: 'Flow', chatId: 'root', attempts: [{ number: 1, endedAt: 6, checks: [check] }] }] },
+    reported: async () => null,
+  })
+  const found = await withAccountCode(code, () => resolve('chat:root'))
+  const details = found?.records.map(record => record.detail) ?? []
+  expect(details).toHaveLength(2)
+  for (const detail of details) expect(leakedRun(detail, code)).toBeUndefined()
 })

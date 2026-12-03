@@ -11,6 +11,8 @@ import { createGroupStore, type Group, type GroupStore } from '../server/groups'
 import { createJobManager, readLogFile, type JobManager, type JobRecord } from '../server/jobs'
 import type { EngineResolver, EngineResolverParams } from '../server/jobs-engine-iface'
 import { writeConfig } from '../server/secrets'
+import { createClaudeAccounts } from '../server/claude-accounts'
+import { codeAcrossCut, leakedRun } from './support/account-code'
 
 let configDir: string
 let scratch: string
@@ -272,6 +274,17 @@ describe('group flush', () => {
     expect(running(h.manager, chat)).toHaveLength(0)
     expect(queue.list(chat)).toHaveLength(0)
     expect(h.needs).toEqual(['Needs you: no bot in Market research, Biz grill bot and Super Dev could answer'])
+  })
+
+  test('a group chat titled from a long first line comes out with [REDACTED] when its cut lands in a code', async () => {
+    const code = 'sk-ant-oat01-TESTgrouptitle0123456789abcdef'
+    await createClaudeAccounts(configDir).add('palm', code)
+    const h = harness()
+    const started = await startGroupChat(group, { text: codeAcrossCut(60, code), by: 'u-2' }, h.deps)
+    if (!started.ok) throw new Error(started.error)
+    const label = h.manager.getJob(started.chat)!.label
+    expect(label).toContain('[REDACTED]')
+    expect(leakedRun(label, code, 4)).toBeUndefined()
   })
 
   test('startGroupChat makes the root and starts the rest with it', async () => {

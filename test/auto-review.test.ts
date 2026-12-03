@@ -7,6 +7,7 @@ import { buildReviewPrompt, maybeAutoReview, reviewerReadiness, shouldAutoReview
 import type { CreateJobParams, JobManager, JobRecord } from '../server/jobs'
 import type { QuotaComposite } from '../server/quota'
 import { DEFAULT_ROLES, type EngineRoles, readConfig, writeConfig } from '../server/secrets'
+import { leakedRun, withAccountCode } from './support/account-code'
 
 let dir: string
 
@@ -221,6 +222,16 @@ describe('maybeAutoReview', () => {
 })
 
 describe('buildReviewPrompt', () => {
+  test('a code in a changed file name longer than 80 characters never reaches the review prompt', async () => {
+    const code = 'sk-ant-oat01-TESTreviewprompt0123456789abcd'
+    const record = job({ diffStat: ` src/${'d'.repeat(90)}-${code}.ts | 2 +-\n 1 file changed` })
+    const created: CreateJobParams[] = []
+    await withAccountCode(code, () => maybeAutoReview(record, fakeManager([record], created), deps()))
+    expect(created).toHaveLength(1)
+    expect(leakedRun(created[0]!.prompt, code)).toBeUndefined()
+    expect(created[0]!.prompt).toContain('[REDACTED]')
+  })
+
   test('scopes the reviewer to the diff only: no repo scan, no test suite, no edits', () => {
     const prompt = buildReviewPrompt(job({ engine: 'codex' }))
     expect(prompt).toContain('ticket-a')
@@ -246,5 +257,19 @@ describe('bot-to-bot turns', () => {
   test('a bot-to-bot turn is never auto-reviewed', () => {
     const asked = job({ askChat: 'c1' })
     expect(shouldAutoReview(asked, [asked], DEFAULT_ROLES)).toBe(false)
+  })
+})
+
+describe('auto-review diagnostics', () => {
+  test('a skip and a failed dispatch log the saved label with codes redacted', async () => {
+    const code = 'sk-ant-oat01-TESTqzxu3k9m0123456789bcdfgh'
+    await withAccountCode(code, async () => {
+      const lines: string[] = []
+      const saved = job({ label: `Fix ${code}` })
+      await maybeAutoReview(saved, fakeManager([saved], []), { ...deps(DEFAULT_ROLES, quota({ codex: { available: false, reason: 'missing' } })), log: (line: string) => lines.push(line) })
+      const refusing = { listJobs: () => [saved], createJob: async () => ({ ok: false, status: 409, error: 'busy' }) } as unknown as JobManager
+      await maybeAutoReview(saved, refusing, { ...deps(), log: (line: string) => lines.push(line) })
+      expect(lines).toEqual(['auto-review: skipped for Fix [REDACTED] — codex unavailable', 'auto-review: dispatch failed for Fix [REDACTED] — busy'])
+    })
   })
 })

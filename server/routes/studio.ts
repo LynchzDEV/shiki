@@ -10,12 +10,13 @@ import { listModels } from '../models'
 import { modelsCache } from './models'
 import { composeWorkflowPrompt, identifier, type WorkflowStore } from '../workflows'
 import type { WorkflowBuilder } from '../workflow-builder'
-import { RunActionError, type ApprovalContext, type WorkflowRun, type WorkflowRunner } from '../workflow-runner'
+import { RUN_LABEL_MAX, RunActionError, type ApprovalContext, type WorkflowRun, type WorkflowRunner } from '../workflow-runner'
 import { type AppConfig, readConfig } from '../secrets'
 import { eventStreamResponse, type RunEvents } from '../run-events'
 import { scopeSnapshot, versionView } from '../run-view'
 import type { JobRecord } from '../jobs'
 import { logEvent } from '../log-events'
+import { holdsSecret, logSecrets, parsedLogRedactor, redactAll, redactedHead } from '../log-redaction'
 import { ASKED_NO_JOBS, turnPrincipal } from '../turn-tokens'
 import { UPDATING, updateHeld } from '../self-update'
 
@@ -28,7 +29,15 @@ function approvalContext(request: Request, body: unknown): ApprovalContext {
 
 const STOPPABLE = new Set(['running', 'paused', 'awaiting-approval'])
 export const PRIVATE_RUN_SAVE = 'A run started from a chat stays private, so it can’t be saved as a shared workflow.'
-const publicRun = (run: WorkflowRun) => ({ ...run, versions: run.versions.map(versionView) })
+
+async function labelledFromRequest(body: unknown): Promise<unknown> {
+  const request = typeof body === 'object' && body !== null ? (body as Record<string, unknown>).request : undefined
+  if (typeof request !== 'string') return body
+  const secrets = await logSecrets()
+  return holdsSecret(request, secrets) ? { ...(body as object), label: redactedHead(request.split('\n').map(line => line.trim()).find(Boolean) ?? '', RUN_LABEL_MAX, secrets) } : body
+}
+
+const publicRun = async (run: WorkflowRun) => (await parsedLogRedactor())({ ...run, versions: run.versions.map(versionView) })
 
 function workflowIdFor(label: string, runId: string): string {
   const slug = label.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '')
@@ -145,20 +154,21 @@ export function studioRoutes(store: WorkflowStore, runner: WorkflowRunner, build
       const events = await spawnBridge({ connection, prompt: '', probe: true }, PROBE_TIMEOUT_MS)
       return events.find(event => event.type === logEvent('capabilities')) ?? { error: 'Agent did not advertise capabilities' }
     })
-    .get('/api/studio/events', ({ query, request }) => {
+    .get('/api/studio/events', async ({ query, request }) => {
       if (!events || !jobs) throw new Error('Live updates unavailable')
       const scope = { chat: query.chat || undefined, terminal: query.terminal || undefined, run: query.run || undefined }
       return eventStreamResponse(events, async () => {
         const reader = await requestReader(request)
-        return scopeSnapshot(runner.list().filter(run => reader === null || reader.run(run)), jobs().filter(job => reader === null || reader.job(job)), scope)
+        return (await parsedLogRedactor())(scopeSnapshot(runner.list().filter(run => reader === null || reader.run(run)), jobs().filter(job => reader === null || reader.job(job)), scope))
       }, liveSignal(request))
     })
     .get('/api/studio/runs', async ({ query, request }) => {
       const reader = await requestReader(request)
-      return { runs: runner.list()
+      const redact = await parsedLogRedactor()
+      return redact({ runs: runner.list()
       .filter(run => reader === null || reader.run(run))
       .filter(run => (!query.chat || run.chatId === query.chat) && (!query.terminal || run.terminalId === query.terminal))
-      .map(run => ({ id: run.id, label: run.label, status: run.status, error: run.error, workflowName: run.workflow.name, revision: run.workflow.revision, currentNodeId: run.currentNodeId, workingNodeIds: run.tokens.filter(token => token.state === 'working').map(token => token.nodeId), createdAt: run.createdAt, origin: run.origin, pending: run.versions.some(version => version.state === 'pending') })) }
+      .map(run => ({ id: run.id, label: run.label, status: run.status, error: run.error, workflowName: run.workflow.name, revision: run.workflow.revision, currentNodeId: run.currentNodeId, workingNodeIds: run.tokens.filter(token => token.state === 'working').map(token => token.nodeId), createdAt: run.createdAt, origin: run.origin, pending: run.versions.some(version => version.state === 'pending') })) })
     })
     .post('/api/studio/runs', async ({ body, request, set }) => {
       const getJob = (id: string) => jobs?.().find(job => job.id === id)
@@ -178,7 +188,7 @@ export function studioRoutes(store: WorkflowStore, runner: WorkflowRunner, build
       const source = reader === null ? {} : runStartSource(root, terminal)
       if (source === 'conflict') { set.status = 409; return { error: "Start the run from that terminal's own chat." } }
       if (principal === null && updateHeld()) { set.status = 503; return { error: UPDATING } }
-      const run = await runner.start(body, { startedByUser: fromBrowser(request), ...source })
+      const run = await runner.start(await labelledFromRequest(body), { startedByUser: fromBrowser(request), ...source })
       if (!staleOpen(request)) return publicRun(run)
       set.status = 404
       return { error: 'job not found' }
@@ -190,7 +200,7 @@ export function studioRoutes(store: WorkflowStore, runner: WorkflowRunner, build
     })
     .post('/api/studio/runs/:id/approve', ({ params, body, request }) => runner.approve(params.id, approvalContext(request, body)).then(publicRun))
     .post('/api/studio/runs/:id/reject', ({ params, body, request }) => runner.reject(params.id, approvalContext(request, body)).then(publicRun))
-    .get('/api/studio/runs/:id/steps/:nodeId', ({ params }) => runner.waitingStep(params.id, params.nodeId))
+    .get('/api/studio/runs/:id/steps/:nodeId', async ({ params }) => (await parsedLogRedactor())(runner.waitingStep(params.id, params.nodeId)))
     .post('/api/studio/runs/:id/steps/:nodeId', ({ params, body, request }) => runner.report(params.id, params.nodeId, body, approvalContext(request, body)).then(publicRun))
     .post('/api/studio/runs/:id/steps/:nodeId/remind', ({ params, request }) => {
       if (!fromBrowser(request)) throw new RunActionError('Remind from the drawer', 403)
@@ -202,10 +212,11 @@ export function studioRoutes(store: WorkflowStore, runner: WorkflowRunner, build
       const run = runner.get(params.id)
       if (!run) throw new RunActionError('Run not found', 404)
       if (!openNow(principalOf(request)) && !chatFree(runSource(run, sourceLink.job))) throw new RunActionError(PRIVATE_RUN_SAVE, 409)
-      const id = workflowIdFor(run.label, run.id)
+      const name = redactAll(run.label, await logSecrets())
+      const id = workflowIdFor(name, run.id)
       if (await workflowExists(store, id)) throw new RunActionError('A workflow with that name exists', 409)
       const { revision: _revision, createdAt: _createdAt, ...graph } = run.workflow
-      return store.save({ ...graph, id, name: run.label })
+      return store.save({ ...graph, id, name })
     })
     .post('/api/studio/runs/:id/pause', ({ params }) => runner.pause(params.id).then(publicRun))
     .post('/api/studio/runs/:id/resume', ({ params }) => runner.resume(params.id).then(publicRun))

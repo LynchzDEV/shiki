@@ -17,6 +17,7 @@ import {
   type EngineName,
 } from './engines'
 import { validateWorkspaceCwd } from './workspace'
+import { ActiveAccountMissingError, accountTokenEnv, activeAccountToken } from './claude-accounts'
 import { connectionEnvironment, createConnectionStore, type AgentConnection } from './agent-connections'
 import { modelDiscovery } from './model-discovery'
 import { configDir, listenTarget } from './secrets'
@@ -248,10 +249,19 @@ export function createTerminalRegistry(options: TerminalRegistryOptions = {}): T
       workflow = { id: selected.id, revision: selected.revision, name: selected.name, selectedDefault: !params.workflowId && !params.design, design }
     } catch (error) { return { ok: false, status: 400, error: (error as Error).message } }
 
+    let accountToken: string | null = null
+    if (!connection && engine === 'claude') {
+      try { accountToken = await activeAccountToken() } catch (error) {
+        if (error instanceof ActiveAccountMissingError) return { ok: false, status: 409, error: error.message }
+        throw error
+      }
+    }
+
     let env: Record<string, string>
     try {
       env = connection ? { ...process.env, ...connectionEnvironment(connection), PATH: pathWithFallbackDirs(process.env.PATH) } as Record<string, string> : await buildEnv(engine as EngineName)
       if (connection) for (const key of PARENT_CLAUDE_SESSION_VARS) delete env[key]
+      if (accountToken !== null) env = accountTokenEnv(env, accountToken)
     } catch {
       return { ok: false, status: 400, error: 'engine environment is not configured' }
     }

@@ -1,27 +1,55 @@
 import { afterEach, beforeEach, describe, expect, mock, spyOn, test } from 'bun:test'
-import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { homedir, tmpdir } from 'node:os'
 import { join } from 'node:path'
 
 import type { JobManager, JobRecord } from '../server/jobs'
-import { createJobManager, JOBS_FILE, LOGS_DIR, readLogFile } from '../server/jobs'
+import { captureDiffStat, createJobManager, JOBS_FILE, LOGS_DIR, readLogFile } from '../server/jobs'
 import type { EngineResolver, EngineResolverParams } from '../server/jobs-engine-iface'
 import { writeConfig } from '../server/secrets'
-import { agentReport, createChatFlusher, projectMemory, RESTART_CATCH_UP, runNeedsReport, workflowReport } from '../server/chat-reports'
+import { createClaudeAccounts } from '../server/claude-accounts'
+import { agentReport, createChatFlusher, MEMORY_TEXT_MAX, projectMemory, REPORT_TEXT_MAX, RESTART_CATCH_UP, RUN_LINE_MAX, runNeedsReport, sessionStepNudge, workflowReport } from '../server/chat-reports'
 import type { ChatFlusherOptions } from '../server/chat-reports'
 import { createChatQueue } from '../server/chat-queue'
 import type { ChatQueue } from '../server/chat-queue'
-import { initScratchGitRepo } from './support/scratch-git-repo'
+import { initScratchGitRepo, runGit } from './support/scratch-git-repo'
 import type { WorkflowAttempt, WorkflowRun } from '../server/workflow-runner'
 import { classicWorkflow } from './support/classic-workflow'
 import { useTeam } from '../server/gate'
 import type { Team } from '../server/team'
 import { readerFor, useSourceLinks, type TerminalLink } from '../server/ownership'
+import { codeAcrossCut, leakedRun, withAccountCode } from './support/account-code'
 
 const base: JobRecord = { id: 'j1', engine: 'codex', cwd: '/p', worktree: null, baseRepo: null, baseBranch: null, label: 'Build it', prompt: 'x', pid: 1, status: 'done', startedAt: 1, turns: 3, slowAt: null, lastTool: null, endedAt: 2, exitCode: 0, diffStat: ' 2 files changed', reviewedAt: null, sessionId: null, parentJobId: null, threadRoot: 'j1', terminalId: null, reviewOf: null, model: null, chatId: 'root' }
 const textEvent = (text: string) => JSON.stringify({ type: 'assistant', message: { content: [{ type: 'text', text }] } })
 
 describe('agentReport', () => {
+  test('a job label saved before its code was registered comes out with [REDACTED] when the report cuts it in that code', () => {
+    const code = 'sk-ant-oat01-TESTqzxreport0123456789abcdef'
+    const head = agentReport({ ...base, label: codeAcrossCut(160, code) }, `${textEvent('Done.')}\n`, [code]).message.split('\n')[0]!
+    expect(head).toContain('[REDACTED]')
+    expect(leakedRun(head, code, 4)).toBeUndefined()
+  })
+
+  test('a code in a changed file name longer than 80 characters reaches the report neither whole nor cut by git', async () => {
+    const code = 'sk-ant-oat01-TESTdiffstatreport0123456789ab'
+    const saved = agentReport({ ...base, diffStat: ` src/${'d'.repeat(90)}-${code}.ts | 2 +-\n 1 file changed` }, `${textEvent('Done.')}\n`, [code])
+    expect(leakedRun(saved.message, code)).toBeUndefined()
+    const repo = await mkdtemp(join(tmpdir(), 'skd-diffstat-'))
+    try {
+      await initScratchGitRepo(repo)
+      await writeFile(join(repo, `${code}-${'d'.repeat(40)}.txt`), 'x\n')
+      await runGit(['add', '.'], repo)
+      const captured = await withAccountCode(code, () => captureDiffStat(repo))
+      expect(captured).toContain('1 file changed')
+      expect(leakedRun(captured ?? '', code)).toBeUndefined()
+      const report = agentReport({ ...base, diffStat: captured }, `${textEvent('Done.')}\n`, [code])
+      expect(leakedRun(report.message, code)).toBeUndefined()
+    } finally {
+      await rm(repo, { recursive: true, force: true })
+    }
+  })
+
   test('a finished agent reports done with its last words and the diff', () => {
     const report = agentReport(base, `${textEvent('All tests pass.')}\n`)
     expect(report.message.startsWith('[agent Build it · codex] done')).toBe(true)
@@ -60,6 +88,26 @@ const runFixture = (fields: Partial<WorkflowRun> = {}): WorkflowRun => ({
   status: 'done', error: null, currentNodeId: 'review',
   attempts: [attempt('plan', 'pass', 'Planned the change'), attempt('review', 'pass', 'No findings')],
   createdAt: 1, updatedAt: 2, chatId: 'root', reportedAt: null, ...fields,
+})
+
+describe('workflow names and step titles in reports', () => {
+  const code = 'sk-ant-oat01-TESTqzxb2k9m0123456789bcdfgh'
+  const titled = (): WorkflowRun => {
+    const run = runFixture()
+    return { ...run, workflow: { ...run.workflow, name: codeAcrossCut(160, code), nodes: run.workflow.nodes.map(node => node.id === 'plan' ? { ...node, title: codeAcrossCut(160, code) } : node) } }
+  }
+  const hidesCodeTwice = (message: string) => {
+    expect(message.split('[REDACTED]')).toHaveLength(3)
+    expect(leakedRun(message, code, 4)).toBeUndefined()
+  }
+
+  test('a workflow report redacts the flow name and step titles before cutting them', () => {
+    hidesCodeTwice(workflowReport(titled(), [code]).message)
+  })
+
+  test('an In Session nudge redacts the flow name and step title before cutting them', () => {
+    hidesCodeTwice(sessionStepNudge(titled(), attempt('plan', null), [code]).message)
+  })
 })
 
 describe('workflowReport', () => {
@@ -105,6 +153,13 @@ describe('projectMemory', () => {
     expect(memory).toContain('agent Build it (done)')
     expect(memory).not.toContain('This chat')
     expect(memory).not.toContain('Other')
+  })
+  test('a memory line cut at its length limit carries no part of a code that straddles the cut', async () => {
+    const code = 'sk-ant-oat01-TESTmemorycut0123456789abcdefgh'
+    const chats: JobRecord[] = [{ ...base, id: 'c1', purpose: 'chat', project: '/p', label: 'Login fix', threadRoot: 'c1', chatId: undefined, startedAt: 10 }]
+    const memory = await withAccountCode(code, () => projectMemory(chats, '/p', 'c2', async () => `${textEvent(`${'m'.repeat(MEMORY_TEXT_MAX - 20)}${code} then more`)}\n`, 'shikidan'))
+    expect(leakedRun(memory, code)).toBeUndefined()
+    expect(memory).toContain(`${'m'.repeat(MEMORY_TEXT_MAX - 20)}[REDACTED]`)
   })
   test('keeps at most eight chats and eight agents, and leaves out this chat\'s own agents', async () => {
     const jobs: JobRecord[] = [
@@ -682,6 +737,21 @@ describe('createChatFlusher', () => {
     ...fields,
   })
 
+  test('a nudge for a flow whose name holds a code split at its cut reaches the chat with [REDACTED]', async () => {
+    const code = 'sk-ant-oat01-TESTqzxd4k9m0123456789bcdfgh'
+    await createClaudeAccounts(configDir).add('palm', code)
+    const manager = createJobManager({ home: homedir() })
+    const root = await settled(manager, (await chatRoot(manager)).id)
+    const run = sessionRun({ chatId: root.id })
+    const runs = [{ ...run, workflow: { ...run.workflow, name: codeAcrossCut(160, code) } }]
+    const flusher = flusherFor(manager, { runs: runSource(runs) })
+    await flusher.onSessionStep(runs[0]!)
+    const prompt = agentTurns(manager)[0]!.prompt
+    expect(prompt).toContain('[REDACTED]')
+    expect(leakedRun(prompt, code, 4)).toBeUndefined()
+    await settled(manager, agentTurns(manager)[0]!.id)
+  })
+
   test('a step waiting In Session in a chat-owned run nudges the chat once and marks the attempt notified', async () => {
     const manager = createJobManager({ home: homedir() })
     const root = await settled(manager, (await chatRoot(manager)).id)
@@ -785,6 +855,50 @@ describe('createChatFlusher', () => {
     expect(turns[0]?.prompt).toContain('Agent finished.')
     expect(turns[0]?.prompt).toContain('\n\n[workflow Shipping · done]')
     await settled(manager, turns[0]!.id)
+  })
+
+  test('a workflow run report reaches the chat without the codes its saved run holds', async () => {
+    const code = 'sk-ant-oat01-TESTrunreport0123456789abcdefg'
+    await createClaudeAccounts(configDir).add('palm', code)
+    const manager = createJobManager({ home: homedir() })
+    const root = await settled(manager, (await chatRoot(manager)).id)
+    const runs = [runFixture({ chatId: root.id, status: 'failed', error: `Engine refused ${code}`, attempts: [attempt('execute', 'fail', `Tests used ${code}`)] })]
+    await flusherFor(manager, { runs: runSource(runs), schedule: () => {} }).onRunSettled(runs[0]!)
+    const turns = agentTurns(manager)
+    expect(turns).toHaveLength(1)
+    expect(turns[0]?.prompt).not.toContain(code)
+    expect(turns[0]?.prompt).toContain('Execute · fail · Tests used [REDACTED]')
+    expect(turns[0]?.prompt).toContain('Reason: Engine refused [REDACTED]')
+    await settled(manager, turns[0]!.id)
+  })
+
+  test('a workflow run report cuts its lines with no part of a code that straddles the cut', async () => {
+    const code = 'sk-ant-oat01-TESTrunlinecut0123456789abcdefg'
+    await createClaudeAccounts(configDir).add('palm', code)
+    const manager = createJobManager({ home: homedir() })
+    const root = await settled(manager, (await chatRoot(manager)).id)
+    const clipped = `${'s'.repeat(RUN_LINE_MAX - 20)}${code} then more`
+    const runs = [runFixture({ chatId: root.id, status: 'failed', error: clipped, attempts: [attempt('execute', 'fail', clipped), attempt('review', 'pass', 'No findings')] })]
+    await flusherFor(manager, { runs: runSource(runs), schedule: () => {} }).onRunSettled(runs[0]!)
+    const turn = agentTurns(manager)[0]!
+    expect(leakedRun(turn.prompt, code)).toBeUndefined()
+    expect(turn.prompt).toContain(`Execute · fail · ${'s'.repeat(RUN_LINE_MAX - 20)}[REDACTED] then more`)
+    expect(turn.prompt).toContain(`Reason: ${'s'.repeat(RUN_LINE_MAX - 20)}[REDACTED] then more`)
+    await settled(manager, turn.id)
+  })
+
+  test('an agent report cut at its length limit reaches the chat with no part of a code that straddles the cut', async () => {
+    const code = 'sk-ant-oat01-TESTagentreportcut0123456789abc'
+    await createClaudeAccounts(configDir).add('palm', code)
+    const manager = createJobManager({ home: homedir() })
+    const root = await settled(manager, (await chatRoot(manager)).id)
+    const worker = await agent(manager, root.id, `${'w'.repeat(REPORT_TEXT_MAX - 21)}${code} then more`)
+    await flusherFor(manager).onAgentSettled(worker)
+    const turn = agentTurns(manager)[0]!
+    expect(leakedRun(turn.prompt, code)).toBeUndefined()
+    expect(turn.prompt).toContain(`${'w'.repeat(REPORT_TEXT_MAX - 21)}[REDACTED] then more`)
+    expect(leakedRun(await readFile(join(configDir, JOBS_FILE), 'utf8'), code)).toBeUndefined()
+    await settled(manager, turn.id)
   })
 
   test('recovery catches up a workflow run started before this server run and leaves legacy and running runs alone', async () => {

@@ -78,4 +78,63 @@ describe('shiki claude-accounts', () => {
     expect(h.calls[0]).toMatchObject({ method: 'DELETE', path: '/api/claude-accounts/palm' })
     expect(h.out()).toContain('Palm bot')
   })
+
+  test('use switches Shiki, roles and flows to an account, and main goes back to the login', async () => {
+    const h = harness(call => Response.json({ active: call.body?.name ?? null }))
+    expect(await main(['claude-accounts', 'use', 'palm'], h.deps)).toBe(0)
+    expect(await main(['claude-accounts', 'use', 'main'], h.deps)).toBe(0)
+    expect(h.calls).toEqual([
+      { method: 'PUT', path: '/api/claude-accounts/active', body: { name: 'palm' } },
+      { method: 'PUT', path: '/api/claude-accounts/active', body: { name: null } },
+    ])
+    expect(h.out()).toContain('Shiki, roles and flows now run on Claude account palm.')
+    expect(h.out()).toContain('back on this machine’s Claude login')
+  })
+
+  test('use says why a switch was refused', async () => {
+    const h = harness(() => Response.json({ error: 'There’s no Claude account called nope.' }, { status: 400 }))
+    expect(await main(['claude-accounts', 'use', 'nope'], h.deps)).not.toBe(0)
+    expect(h.err()).toContain('There’s no Claude account called nope.')
+  })
+
+  test('the list marks the active account, and --json carries it', async () => {
+    const doc = { accounts: [{ name: 'palm', engine: 'claude:palm', bots: [] }, { name: 'mac', engine: 'claude:mac', bots: [] }], active: 'palm' }
+    const h = harness(() => Response.json(doc))
+    expect(await main(['claude-accounts'], h.deps)).toBe(0)
+    expect(h.out()).toContain('Active: palm')
+    expect(h.out()).toMatch(/palm\s.*\*/)
+    const json = harness(() => Response.json(doc))
+    expect(await main(['claude-accounts', '--json'], json.deps)).toBe(0)
+    expect(JSON.parse(json.out())).toMatchObject({ active: 'palm' })
+    const main_ = harness(() => Response.json({ ...doc, active: null }))
+    expect(await main(['claude-accounts'], main_.deps)).toBe(0)
+    expect(main_.out()).toContain('Active: main (this machine’s Claude login)')
+  })
+
+  test('an old account called main is listed with a note', async () => {
+    const h = harness(() => Response.json({ accounts: [{ name: 'main', engine: 'claude:main', bots: [] }], active: null }))
+    expect(await main(['claude-accounts'], h.deps)).toBe(0)
+    expect(h.out()).toContain('only bots pinned to it use it; use main means this machine’s login')
+  })
+
+  test('removing the active account says to switch first', async () => {
+    const h = harness(() => Response.json({ error: 'This account is active. Switch to another account or main first.' }, { status: 409 }))
+    expect(await main(['claude-accounts', 'remove', 'palm', '--yes'], h.deps)).not.toBe(0)
+    expect(h.err()).toContain('Switch to another account or main first.')
+  })
+
+  test('status shows which Claude account is in use', async () => {
+    const quota = (account: string | null) => ({ claude: { available: true, fiveHourPct: 10, source: 'ccstatusline cache', account } })
+    for (const [account, line] of [['palm', 'claude account: palm'], [null, 'claude account: main']] as const) {
+      const h = harness(call => call.path === '/api/quota' ? Response.json(quota(account)) : undefined)
+      expect(await main(['status'], h.deps)).toBe(0)
+      expect(h.out()).toContain(line)
+      expect(h.out()).toContain('ccstatusline cache, account not verified')
+    }
+  })
+
+  test('the man page covers use', async () => {
+    const page = await Bun.file(join(import.meta.dir, '..', 'man', 'shiki.1')).text()
+    expect(page).toContain('shiki claude\\-accounts use')
+  })
 })

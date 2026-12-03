@@ -4,8 +4,8 @@ import { Lexer, type MarkedToken, type Token } from 'marked'
 
 import { lastText } from './activity'
 import { ENGINE_NAMES, type EngineName } from './engines'
-import { readLogFile, type JobRecord } from './jobs'
-import { logSecrets, logSecretsRevision, redactAll } from './log-redaction'
+import type { JobRecord } from './jobs'
+import { logSecrets, logSecretsRevision, readRedactedLog, redactAll } from './log-redaction'
 
 function plainText(tokens: Token[]): string {
   return (tokens as MarkedToken[]).map(token => {
@@ -62,7 +62,7 @@ export function createLatestReplies(logPath: (id: string) => string): LatestRepl
       const path = logPath(turn.id)
       let entry = built.get(turn.id)
       if (entry?.revision !== revision) {
-        entry = { revision, preview: readLogFile(path).then(log => replyPreviewFrom(log, turn.engine)) }
+        entry = { revision, preview: readRedactedLog(path, { ended: true }).then(log => replyPreviewFrom(log, turn.engine)) }
         built.set(turn.id, entry)
       }
       const preview = await entry.preview

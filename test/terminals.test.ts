@@ -20,6 +20,7 @@ import { flowDesignRules } from '../server/flow-design'
 import { createTerminalLog } from '../server/terminal-log'
 import { OPEN_ELSEWHERE } from '../server/terminals'
 import { initScratchGitRepo } from './support/scratch-git-repo'
+import { createClaudeAccounts } from '../server/claude-accounts'
 import { createWorkflowStore, defaultWorkflow } from '../server/workflows'
 import { createBotStore } from '../server/bots'
 import type { JobRecord } from '../server/jobs'
@@ -780,5 +781,32 @@ describe('terminal access ends everywhere it reads', () => {
     } finally {
       await closeTeamApps()
     }
+  })
+})
+
+describe('the active Claude account', () => {
+  const CODE = 'sk-ant-oat01-active-account-a-0123456789abcdef'
+  const probe = `[ "$CLAUDE_CODE_OAUTH_TOKEN" = "${CODE}" ] && echo ACCOUNT_$((40+2)) || echo ACCOUNT_$((40+3))\r`
+
+  test('a new Claude terminal runs on it, and a running one keeps the account it started with', async () => {
+    const accounts = createClaudeAccounts(configDir)
+    await accounts.add('a', CODE)
+    await accounts.use('a')
+    const created = await registry.createTerminal({ engine: 'claude', cwd: repo })
+    if (!created.ok) throw new Error('spawn failed')
+    await accounts.use(null)
+    registry.write(created.terminal.id, probe)
+    await waitFor(() => registry.replay(created.terminal.id).includes('ACCOUNT_42'))
+    const plain = await registry.createTerminal({ engine: 'claude', cwd: repo })
+    if (!plain.ok) throw new Error('spawn failed')
+    registry.write(plain.terminal.id, probe)
+    await waitFor(() => registry.replay(plain.terminal.id).includes('ACCOUNT_43'))
+  })
+
+  test('a missing active account refuses a new Claude terminal with the reason', async () => {
+    await writeFile(join(configDir, 'claude-accounts.json'), JSON.stringify({ accounts: {}, active: 'a', retired: [] }))
+    const created = await registry.createTerminal({ engine: 'claude', cwd: repo })
+    expect(created).toEqual({ ok: false, status: 409, error: 'Active Claude account a was removed. Switch accounts in Studio → Manage AIs or run shiki claude-accounts use.' })
+    expect(registry.list()).toEqual([])
   })
 })

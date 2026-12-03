@@ -12,6 +12,7 @@ import { askerCanUseGroup, GROUP_PEOPLE_ONLY } from './ownership'
 import { botStartFolder } from './tool-policy'
 import { baseEngine } from './claude-accounts'
 import { NO_ACTOR, OPEN_ACTOR } from './connectors/actor'
+import { logSecrets, redactedHead } from './log-redaction'
 
 export const NO_BOT_AWAKE = 'No bot in this group can answer right now.'
 const LABEL_MAX = 60
@@ -128,6 +129,7 @@ async function createSpeaker(turn: Turn, deps: GroupFlushDeps): Promise<CreateJo
   const jobs = deps.manager.listJobs()
   const chain = turn.root === null ? [] : threadChain(jobs, turn.root.id)
   const nameOf = (id: string) => turn.cast.find(entry => entry.id === id)?.name ?? id
+  const secrets = await logSecrets()
   const prompt = groupPrompt({
     groupName: turn.group.name,
     speaker: bot.name,
@@ -135,10 +137,11 @@ async function createSpeaker(turn: Turn, deps: GroupFlushDeps): Promise<CreateJo
     people: await packetPeople(turn.group, deps.name),
     items: await groupItems(chain, turn.speaker, turn.ask, deps.readLog, deps.name, nameOf),
     ask: { from: await deps.name(turn.ask.by), text: turn.ask.text },
+    secrets,
   })
   const fields = { engine: baseEngine(bot.engine), cwd: start.path, prompt, purpose: 'chat' as const, source: 'user' as const, speaker: turn.speaker, skipped: turn.skipped, sender: turn.ask.by, actor: turn.ask.actor ?? (turn.ask.by === null ? NO_ACTOR : { kind: 'person' as const, id: turn.ask.by }), ...(turn.said === undefined ? {} : { said: turn.said }), ...(turn.ask.mode === undefined ? {} : { askedMode: turn.ask.mode }) }
   if (turn.root === null) {
-    const label = (turn.ask.text.split('\n')[0] ?? '').trim().slice(0, LABEL_MAX)
+    const label = redactedHead((turn.ask.text.split('\n')[0] ?? '').trim(), LABEL_MAX, secrets)
     return deps.manager.createJob({ ...fields, label, group: turn.group.id, bot: turn.speaker, groupAsk: turn.ask, queueBots: [], ...(turn.ask.by === null ? {} : { owner: turn.ask.by }), ...(start.project === undefined ? {} : { project: start.project }) }, deps.resolver)
   }
   const last = buildTurnTree(turn.root.id, jobs).turns.at(-1)

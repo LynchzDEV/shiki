@@ -1,7 +1,10 @@
 import { expect, test } from 'bun:test'
+import { mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { connectionSchema } from '../server/agent-connections'
 import { parseThread } from '../server/activity'
+import { leakedRun } from './support/account-code'
 
 async function bridge(overrides = {}, extra = {}, env = {}) {
   const connection = connectionSchema.parse({ id: 'fixture', name: 'Fixture', adapter: 'acp', command: process.execPath, args: [join(import.meta.dir, 'fixtures/agents/acp.ts')], ...overrides })
@@ -80,4 +83,31 @@ test('model discovery reports the session models without sending a task, closing
     expect(plain.output).toContain('skd_models')
     expect((await readFile(log, 'utf8')).trim().split('\n')).toEqual(['initialize', 'session/new'])
   } finally { await rm(dir, { recursive: true, force: true }) }
+})
+
+test('output and errors kept from their tail drop a code joined to a long run of letters that the cut lands in', async () => {
+  const code = 'sk-ant-oat01-TESTqzxr9k9m0123456789bcdfgh'
+  const shell = (script: string) => bridge({ adapter: 'cli', command: '/bin/sh', args: ['-c', script, '{{prompt}}'] }, { prompt: code })
+  const stdout = await shell(`printf "%s" "$0"; head -c 2000 /dev/zero | tr '\\0' z; printf ' '; head -c ${2_000_000 + 21 - code.length - 2001} /dev/zero | tr '\\0' y`)
+  const stderr = await shell(`printf "%s" "$0" >&2; head -c 2000 /dev/zero | tr '\\0' z >&2; printf ' ' >&2; head -c ${32_000 + 21 - code.length - 2001} /dev/zero | tr '\\0' y >&2; exit 1`)
+  expect(stdout.exit).toBe(0)
+  expect(stderr.exit).not.toBe(0)
+  expect(leakedRun(stdout.output, code)).toBeUndefined()
+  expect(leakedRun(stderr.output, code)).toBeUndefined()
+  expect(stdout.output).toContain(' yyy')
+  expect(stderr.output).toContain(' yyy')
+})
+
+test('an ACP reply kept from its tail drops a code joined to a long run of letters that the cut lands in', async () => {
+  const code = 'sk-ant-oat01-TESTqzxs1k9m0123456789bcdfgh'
+  const dir = await mkdtemp(join(tmpdir(), 'skd-acp-tail-'))
+  try {
+    const file = join(dir, 'reply.txt')
+    await writeFile(file, `${code}${'z'.repeat(2000)} ${'y'.repeat(2_000_000 + 21 - code.length - 2001)}`)
+    const result = await bridge({ autoApprove: true }, {}, { FIXTURE_TEXT_FILE: file })
+    expect(leakedRun(result.output, code)).toBeUndefined()
+    expect(result.output).toContain(' yyy')
+  } finally {
+    await rm(dir, { recursive: true, force: true })
+  }
 })

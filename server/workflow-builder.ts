@@ -5,7 +5,8 @@ import { z } from 'zod'
 import { parseThread } from './activity'
 import { BUILTIN_AGENTS, createConnectionStore, SESSION_ENGINE } from './agent-connections'
 import { git } from './job-worktrees'
-import { readLogFile, type JobManager, type JobRecord } from './jobs'
+import type { JobManager, JobRecord } from './jobs'
+import { readRedactedLog } from './log-redaction'
 import type { EngineResolver } from './jobs-engine-iface'
 import { readConfig } from './secrets'
 import { identifier, validateWorkflow, workflowSchema, type WorkflowNode, type WorkflowStore } from './workflows'
@@ -97,7 +98,7 @@ User request: ${JSON.stringify(input.description)}`
     try {
       const connections = await createConnectionStore().list()
       const approved = (await deps.store.list()).flatMap(workflow => workflow.nodes)
-      return { id, status: 'done', draft: readWorkflowDraft(await readLogFile(deps.manager.logPath(id)), [...BUILTIN_AGENTS, ...connections.map(item => item.id)], approved) }
+      return { id, status: 'done', draft: readWorkflowDraft(await readRedactedLog(deps.manager.logPath(id), { ended: true }), [...BUILTIN_AGENTS, ...connections.map(item => item.id)], approved) }
     } catch (error) { return { id, status: 'failed', error: (error as Error).message } }
   }
   async function stop(id: string) {

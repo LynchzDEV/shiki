@@ -15,6 +15,8 @@ const post = (app: App, path: string, body: unknown) => call(app, path, { method
 const folderOf = (app: App, path: string) => call(app, `/api/queue/folder?path=${encodeURIComponent(path)}`)
 
 let parent: string
+let configDir: string
+const priorConfigDir = process.env.SKD_CONFIG_DIR
 const git = (cwd: string, ...args: string[]) => { if (Bun.spawnSync(['git', '-C', cwd, '-c', 'user.name=t', '-c', 'user.email=t@t', ...args]).exitCode !== 0) throw new Error(`git ${args[0]} failed`) }
 async function repoAt(path: string) {
   await mkdir(path, { recursive: true })
@@ -25,12 +27,19 @@ async function repoAt(path: string) {
 }
 
 beforeAll(async () => {
+  configDir = await mkdtemp(join(tmpdir(), 'mc-multirepo-routes-config-'))
+  process.env.SKD_CONFIG_DIR = configDir
   parent = await mkdtemp(join(homedir(), 'mc-multirepo-routes-'))
   await repoAt(join(parent, 'api'))
   await repoAt(join(parent, 'backoffice'))
   await mkdir(join(parent, 'empty'))
 })
-afterAll(async () => { await rm(parent, { recursive: true, force: true }) })
+afterAll(async () => {
+  if (priorConfigDir === undefined) delete process.env.SKD_CONFIG_DIR
+  else process.env.SKD_CONFIG_DIR = priorConfigDir
+  await rm(configDir, { recursive: true, force: true })
+  await rm(parent, { recursive: true, force: true })
+})
 
 function appWith(added: AddInput[]) {
   const items = createQueueStore(join(mkdtempSync(join(tmpdir(), 'mc-multirepo-routes-store-')), 'queue.json'))

@@ -20,10 +20,10 @@ import type {
 import { createSdkMcpServer, tool } from '@anthropic-ai/claude-agent-sdk'
 import { z } from 'zod'
 import { APPS_SERVER, APP_TOOL_PREFIX, appsServer, preAllowedApps, runAppTool, type BridgeApps } from './apps-proxy'
-import { clip } from './fence'
 import { ASK_SERVER, ASK_TOOL, ASK_TOOL_NAME, ASK_TOOL_TIMEOUT_MS, askBotCall, askToolDescription, type BridgeAsk, type BridgeTools } from './ask-bot-tool'
 import { logEvent } from './log-events'
 import { decideTool, type ToolGuard } from './tool-guard'
+import { createTailWithoutSplitRun, headWithoutSplitRun } from './text-delta-redaction'
 
 export const CHAT_PERMISSION_MODES = ['settings', 'ask', 'acceptEdits', 'plan', 'bypass'] as const
 export type ChatPermissionMode = typeof CHAT_PERMISSION_MODES[number]
@@ -351,9 +351,9 @@ export async function runBridge(launch: BridgeLaunch, deps: BridgeDeps): Promise
   const abortController = new AbortController()
   if (deps.signal.aborted) abortController.abort()
   else deps.signal.addEventListener('abort', () => abortController.abort(), { once: true })
-  let stderrTail = ''
+  const stderrTail = createTailWithoutSplitRun(STDERR_TAIL_BYTES)
   const onStderr = (text: string): void => {
-    stderrTail = (stderrTail + text).slice(-STDERR_TAIL_BYTES)
+    stderrTail.add(text)
     write({ type: logEvent('stderr'), skd: true, text })
   }
   let child = null as SpawnedProcess | null
@@ -363,7 +363,7 @@ export async function runBridge(launch: BridgeLaunch, deps: BridgeDeps): Promise
   const ask = launch.ask
   const apps = launch.apps
   const askPerson = async (name: string, input: Record<string, unknown>): Promise<string | null> => {
-    const answer = await canUseTool(name, input, { signal: abortController.signal, toolUseID: '', requestId: crypto.randomUUID(), suppressAlwaysAllowRule: true, description: clip(JSON.stringify(input), 2000) })
+    const answer = await canUseTool(name, input, { signal: abortController.signal, toolUseID: '', requestId: crypto.randomUUID(), suppressAlwaysAllowRule: true, description: headWithoutSplitRun(JSON.stringify(input), 2000) })
     if (answer?.behavior === 'allow') return null
     return answer?.behavior === 'deny' ? answer.message : DENY_MESSAGES.declined
   }
@@ -420,7 +420,7 @@ export async function runBridge(launch: BridgeLaunch, deps: BridgeDeps): Promise
   const run = consume().catch((error) => {
     exitCode = 1
     const message = error instanceof Error ? error.message : String(error)
-    const tail = stderrTail.trimEnd()
+    const tail = stderrTail.text().trimEnd()
     write({ type: 'result', subtype: 'error_during_execution', is_error: true, result: tail === '' ? message : `${message}\n${tail}` })
   })
   const stopped = new Promise<true>((resolve) => {

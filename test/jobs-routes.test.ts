@@ -11,7 +11,9 @@ import { createJobManager } from '../server/jobs'
 import type { JobManager } from '../server/jobs'
 import type { EngineResolver, EngineResolverParams } from '../server/jobs-engine-iface'
 import { engineArgs } from '../server/jobs-engine-iface'
-import { LIVE_TURNS_INVALID, jobsRoutes, safeEnqueue } from '../server/routes/jobs'
+import { CHAT_TITLE_MAX, LIVE_TURNS_INVALID, jobsRoutes, safeEnqueue } from '../server/routes/jobs'
+import { createClaudeAccounts } from '../server/claude-accounts'
+import { codeAcrossCut, leakedRun } from './support/account-code'
 import { historyRoutes } from '../server/routes/history'
 import { createChatQueue } from '../server/chat-queue'
 import { attentionKey, createAttentionStore } from '../server/attention'
@@ -740,6 +742,21 @@ describe('POST /api/jobs/:id/land', () => {
     const log = Bun.spawn(['git', '-C', repo, 'log', '-1', '--format=%s'], { stdout: 'pipe' })
     expect((await new Response(log.stdout).text()).trim()).toBe('land-me: landed from cockpit')
     expect(await log.exited).toBe(0)
+  })
+
+  test('a label saved before its code was registered goes into the landing commit as [REDACTED]', async () => {
+    const code = 'sk-ant-oat01-TESTqzxa1k9m0123456789bcdfgh'
+    const manager = createJobManager()
+    const app = buildApp(manager, echoResolver)
+    const job = await (await app.handle(post('/api/jobs', { engine: 'claude', cwd: repo, prompt: 'hello', label: `Ship ${code}`, worktree: true }))).json()
+    await pollUntilDone(app, job.id)
+    await createClaudeAccounts(configDir).add('palm', code)
+    await writeFile(join(job.cwd, 'dirty.txt'), 'auto committed\n')
+    expect((await app.handle(post(`/api/jobs/${job.id}/land`, {}))).status).toBe(200)
+    const log = Bun.spawn(['git', '-C', repo, 'log', '-1', '--format=%B'], { stdout: 'pipe' })
+    const message = (await new Response(log.stdout).text()).trim()
+    expect(message).toBe('Ship [REDACTED]: landed from cockpit')
+    expect(leakedRun(message, code, 4)).toBeUndefined()
   })
 
   test('aborts the entire sequence on conflict and preserves the worktree', async () => {
@@ -2831,3 +2848,83 @@ async function waitFor(condition: () => Promise<boolean>, timeoutMs = 3000): Pro
     await Bun.sleep(20)
   }
 }
+
+describe('chat titles never keep part of a code', () => {
+  const code = 'sk-ant-oat01-TESTchattitle0123456789abcdefgh'
+  const postChat = (app: Elysia, extra: Record<string, unknown>) => app.handle(new Request('http://127.0.0.1:7777/api/jobs', { method: 'POST', headers: { host: '127.0.0.1:7777', 'content-type': 'application/json' }, body: JSON.stringify({ engine: 'claude', cwd: repo, purpose: 'chat', ...extra }) }))
+  const hidesCode = (label: string) => { expect(label).toContain('[REDACTED]'); expect(leakedRun(label, code, 4)).toBeUndefined() }
+
+  test('a chat titled from its first line comes out with [REDACTED] when its cut lands in a code', async () => {
+    await createClaudeAccounts(configDir).add('palm', code)
+    const manager = createJobManager({ home: homedir() })
+    const job = await (await postChat(buildApp(manager, echoResolver), { prompt: `${codeAcrossCut(CHAT_TITLE_MAX, code)}\nmore` })).json()
+    hidesCode(job.label)
+    hidesCode(manager.getJob(job.id)!.label)
+  })
+
+  test('a title the browser cut from a prompt that holds a code is rebuilt from the redacted prompt', async () => {
+    await createClaudeAccounts(configDir).add('palm', code)
+    const manager = createJobManager({ home: homedir() })
+    const prompt = `${codeAcrossCut(CHAT_TITLE_MAX, code)}\nmore`
+    const job = await (await postChat(buildApp(manager, echoResolver), { prompt, label: prompt.slice(0, CHAT_TITLE_MAX) })).json()
+    hidesCode(job.label)
+  })
+
+  test('a rebuilt title takes the first line with text, so a worktree job whose prompt opens with a blank line still starts', async () => {
+    await createClaudeAccounts(configDir).add('palm', code)
+    const manager = createJobManager({ home: homedir() })
+    const response = await buildApp(manager, echoResolver).handle(new Request('http://127.0.0.1:7777/api/jobs', { method: 'POST', headers: { host: '127.0.0.1:7777', 'content-type': 'application/json' }, body: JSON.stringify({ engine: 'claude', cwd: repo, prompt: `\nShip ${code}`, label: `Ship ${code}`.slice(0, 20), worktree: true }) }))
+    expect(response.status).toBe(200)
+    expect((await response.json()).label).toBe('Ship [REDACTED]')
+  })
+
+  test('a chat whose prompt opens with a blank line keeps an empty title', async () => {
+    const manager = createJobManager({ home: homedir() })
+    const root = await (await postChat(buildApp(manager, echoResolver), { prompt: ' \nno title here' })).json()
+    expect(manager.getJob(root.id)!.label).toBe('')
+  })
+
+  test('a chat renamed to a title that holds a code saves it as [REDACTED]', async () => {
+    await createClaudeAccounts(configDir).add('palm', 'sk-ant-oat01-TESTrename0123')
+    const manager = createJobManager({ home: homedir() })
+    const app = buildApp(manager, echoResolver)
+    const root = await (await postChat(app, { prompt: 'Fix the login bug' })).json()
+    const renamed = await app.handle(new Request(`http://127.0.0.1:7777/api/jobs/${root.id}`, { method: 'PATCH', headers: { host: '127.0.0.1:7777', 'content-type': 'application/json' }, body: JSON.stringify({ label: 'Use sk-ant-oat01-TESTrename0123 here', titleLocked: true }) }))
+    expect(renamed.status).toBe(200)
+    expect(manager.getJob(root.id)!.label).toBe('Use [REDACTED] here')
+  })
+})
+
+describe('job labels saved before their code was registered', () => {
+  const code = 'sk-ant-oat01-TESToldlabel0123456789abcdef'
+
+  test('the jobs list, a chat patch and the chat export serve the label with [REDACTED]', async () => {
+    const manager = createJobManager({ home: homedir() })
+    const app = buildApp(manager, echoResolver)
+    const created = await manager.createJob({ engine: 'claude', cwd: repo, prompt: 'hi', label: `Old ${code}`, purpose: 'chat' }, echoResolver)
+    if (!created.ok) throw new Error(created.error)
+    await createClaudeAccounts(configDir).add('palm', code)
+    const listed = (await (await app.handle(new Request('http://localhost/api/jobs'))).json()).jobs.find((job: { id: string }) => job.id === created.job.id)
+    expect(listed.label).toBe('Old [REDACTED]')
+    const patched = await (await app.handle(new Request(`http://localhost/api/jobs/${created.job.id}`, { method: 'PATCH', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ pinned: true }) }))).json()
+    expect(patched.label).toBe('Old [REDACTED]')
+    const exported = await app.handle(new Request(`http://localhost/api/jobs/${created.job.id}/export.md`))
+    expect((await exported.text()).split('\n')[0]).toBe('# Old [REDACTED]')
+    expect(exported.headers.get('content-disposition')).toBe('attachment; filename="old-redacted.md"')
+  })
+  test('the history feed serves a chat title and its agent label with [REDACTED]', async () => {
+    const manager = createJobManager({ home: homedir() })
+    const app = new Elysia().use(jobsRoutes(manager, echoResolver)).use(historyRoutes({ manager, registry: { list: () => [], ended: () => [] } }))
+    const root = await manager.createJob({ engine: 'claude', cwd: repo, prompt: 'hi', label: `Old ${code}`, purpose: 'chat' }, echoResolver)
+    if (!root.ok) throw new Error(root.error)
+    await pollUntilDone(app, root.job.id)
+    const agent = await manager.createJob({ engine: 'claude', cwd: repo, prompt: 'go', label: `Agent ${code}`, chatId: root.job.id }, echoResolver)
+    if (!agent.ok) throw new Error(agent.error)
+    await createClaudeAccounts(configDir).add('palm', code)
+    const history = await (await app.handle(new Request('http://localhost/api/history'))).json() as { items: Array<{ id: string; title?: string; agents?: Array<{ label: string }> }> }
+    const item = history.items.find(entry => entry.id === root.job.id)!
+    expect(item.title).toBe('Old [REDACTED]')
+    expect(item.agents?.map(entry => entry.label)).toEqual(['Agent [REDACTED]'])
+    expect(JSON.stringify(history)).not.toContain('TESToldlabel')
+  })
+})

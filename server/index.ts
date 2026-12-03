@@ -353,7 +353,8 @@ export async function createApp(options: AppOptions = {}): Promise<Elysia> {
       void maybeAutoReview(record, jobManager, { resolver }).catch(() => {})
     },
   })
-  const pages = createPageIndex({ manager: jobManager, readLog: id => readRedactedLog(jobManager.logPath(id)) })
+  const readJobLog = (id: string) => readRedactedLog(jobManager.logPath(id), { ended: jobManager.getJob(id)?.status !== 'running' })
+  const pages = createPageIndex({ manager: jobManager, readLog: readJobLog })
   pageIndex = pages
   void pages.backfill().catch(error => console.error('Page index backfill failed', error))
   const terminalRegistry = createTerminalRegistry({ log: createTerminalLog() })
@@ -402,7 +403,7 @@ export async function createApp(options: AppOptions = {}): Promise<Elysia> {
     needsYou: attentionOn.needsYou,
     logReader: async () => {
       const read = await redactedTailReader()
-      return id => read(jobManager.logPath(id))
+      return id => read(jobManager.logPath(id), jobManager.getJob(id)?.status !== 'running')
     },
   })
   const workflowBuilder = createWorkflowBuilder({ manager: jobManager, resolver, store: workflowStore })
@@ -515,8 +516,8 @@ export async function createApp(options: AppOptions = {}): Promise<Elysia> {
   holdTurnsWith(selfUpdate.holding)
   await selfUpdate.booted()
   setTimeout(() => { void selfUpdate.confirmBoot().catch(error => console.error('Update marker cleanup failed', error)) }, BOOT_GRACE_MS).unref()
-  const botAsks = createBotAsks({ dir: configDir(), manager: jobManager, resolver, knownDirectories, ownerRole, groups, readLog: (id) => readRedactedLog(jobManager.logPath(id)) })
-  const groupFlush: GroupFlushDeps = { ...groupParts, manager: jobManager, resolver, queue: chatQueue, readLog: id => readRedactedLog(jobManager.logPath(id)), wait: () => {}, needsYou: attentionOn.needsYou }
+  const botAsks = createBotAsks({ dir: configDir(), manager: jobManager, resolver, knownDirectories, ownerRole, groups, readLog: readJobLog })
+  const groupFlush: GroupFlushDeps = { ...groupParts, manager: jobManager, resolver, queue: chatQueue, readLog: readJobLog, wait: () => {}, needsYou: attentionOn.needsYou }
   asks = botAsks
   botAsks.rearm()
   const settingsApprovals = await createSettingsApprovals({

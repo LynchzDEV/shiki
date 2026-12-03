@@ -7,15 +7,17 @@ import { readRoles } from './routes/roles'
 import { readConfig, type EngineRoles } from './secrets'
 import { BUILTIN_AGENTS, connectionEnvironment, createConnectionStore } from './agent-connections'
 import { modelDiscovery } from './model-discovery'
+import { createClaudeAccounts } from './claude-accounts'
+import { logSecrets, redactAll } from './log-redaction'
 
-export function buildReviewPrompt(source: JobRecord): string {
+export function buildReviewPrompt(source: JobRecord, secrets: ReadonlyArray<string | null> = []): string {
   return [
     `Cross-family review of a finished ${source.engine} implementation job (${source.label}). You are in the job's working tree.`,
     `Scope: ONLY the diff — \`git status --porcelain\`; dirty tree → \`git diff HEAD\` plus untracked files; clean tree → \`git diff HEAD~1\`.`,
     `Start from the files in that diff. You MAY read callers and dependents of the changed code to trace side effects, but do NOT scan unrelated parts of the repository, do NOT run the full test suite, do NOT edit anything.`,
     `Ignore worktree-local setup noise: database names, ports, .env values, generated files.`,
     `Output: first line exactly SHIP or NO-SHIP, then findings ranked most severe first as file:line — what is wrong — why it matters. Only report bugs, data loss, security, or broken behavior; style is not a finding. SHIP with no findings → one line.`,
-    `Reported diff stat: ${source.diffStat ?? 'unknown'}.`,
+    `Reported diff stat: ${source.diffStat === null ? 'unknown' : redactAll(source.diffStat, secrets)}.`,
     `Where the output contract above differs from the rubric below, the output contract wins.`,
     `Review rubric (from pstack thermo-nuclear-review):`,
     CODE_REVIEW_RUBRIC,
@@ -42,6 +44,13 @@ export function reviewerReadiness(engine: string, quota: QuotaComposite): Review
   return { ok: false, reason: `unknown reviewer engine ${engine}` }
 }
 
+async function activeClaudeReadiness(): Promise<ReviewerReadiness | null> {
+  const accounts = createClaudeAccounts()
+  const active = await accounts.active()
+  if (active === null) return null
+  return await accounts.token(active) === null ? { ok: false, reason: `active Claude account ${active} is missing` } : { ok: true }
+}
+
 export type AutoReviewDeps = {
   resolver: EngineResolver
   roles?: () => Promise<EngineRoles>
@@ -63,13 +72,17 @@ export async function maybeAutoReview(
   const { review } = roles
 
   let readiness: ReviewerReadiness
-  if (BUILTIN_AGENTS.includes(review.engine as typeof BUILTIN_AGENTS[number])) readiness = reviewerReadiness(review.engine, await (deps.probeQuota ?? (() => quotaCache.get()))())
+  const activeAccount = review.engine === 'claude' ? await activeClaudeReadiness() : null
+  if (activeAccount !== null) readiness = activeAccount
+  else if (BUILTIN_AGENTS.includes(review.engine as typeof BUILTIN_AGENTS[number])) readiness = reviewerReadiness(review.engine, await (deps.probeQuota ?? (() => quotaCache.get()))())
   else {
     try { connectionEnvironment(await modelDiscovery().effective(await createConnectionStore().get(review.engine))); readiness = { ok: true } }
     catch { readiness = { ok: false, reason: 'reviewer connection is not configured' } }
   }
+  const secrets = await logSecrets()
+  const label = redactAll(record.label, secrets)
   if (!readiness.ok) {
-    log(`auto-review: skipped for ${record.label} — ${readiness.reason}`)
+    log(`auto-review: skipped for ${label} — ${readiness.reason}`)
     return
   }
 
@@ -78,7 +91,7 @@ export async function maybeAutoReview(
       engine: review.engine,
       cwd: record.cwd,
       label: record.label,
-      prompt: buildReviewPrompt(record),
+      prompt: buildReviewPrompt(record, secrets),
       parentJobId: record.id,
       threadRoot: record.threadRoot,
       reviewOf: record.id,
@@ -87,5 +100,5 @@ export async function maybeAutoReview(
     },
     deps.resolver,
   )
-  if (!result.ok) log(`auto-review: dispatch failed for ${record.label} — ${result.error}`)
+  if (!result.ok) log(`auto-review: dispatch failed for ${label} — ${result.error}`)
 }

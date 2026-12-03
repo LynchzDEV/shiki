@@ -13,6 +13,7 @@ import { listUserSessions } from '../transcripts'
 import { createLatestReplies } from '../reply-preview'
 import { attentionFor, canWriteChat, firstAdminNow, firstNameOf, isMember, isServerOwner, ownerOf, readsJob, requestReader } from '../ownership'
 import { mayOpenTerminal, readPolicy } from '../tool-policy'
+import { logSecrets, redactAll } from '../log-redaction'
 
 const SESSION_WINDOW_MS = 30 * 24 * 60 * 60 * 1000
 const SESSION_LIMIT = 60
@@ -41,7 +42,8 @@ export function historyRoutes(deps: HistoryDeps) {
     .onBeforeHandle(gate)
     .get('/api/history', async ({ request }) => {
       const principal = principalOf(request)
-      const jobs = deps.manager.listJobs()
+      const secrets = await logSecrets()
+      const jobs = deps.manager.listJobs().map(job => ({ ...job, label: redactAll(job.label, secrets) }))
       const firstAdmin = firstAdminNow()
       const getJob = deps.manager.getJob ?? (() => undefined)
       const everyGroup = await deps.groups?.listAny() ?? []

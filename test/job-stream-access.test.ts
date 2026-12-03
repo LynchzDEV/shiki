@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
 import type { LogChunk } from '../server/jobs'
+import { streamRedactor } from '../server/log-redaction'
 import { createLiveStreamResponse, createLogStreamResponse, type LogReads, type StreamAccess } from '../server/routes/jobs'
 
 const dirs: string[] = []
@@ -34,7 +35,7 @@ const firstChunk = async (reader: ReadableStreamDefaultReader<Uint8Array>): Prom
 test('a log stream closes and sends nothing more once the reader loses access', async () => {
   const path = await logFile('{"line":"before"}\n')
   let allowed = true
-  const reader = createLogStreamResponse(path, new AbortController().signal, [], undefined, async () => allowed).body!.getReader()
+  const reader = createLogStreamResponse(path, new AbortController().signal, undefined, undefined, undefined, async () => allowed).body!.getReader()
   expect(await firstChunk(reader)).toContain('before')
   allowed = false
   await appendFile(path, '{"line":"AFTER-REVOKE"}\n')
@@ -43,16 +44,16 @@ test('a log stream closes and sends nothing more once the reader loses access', 
 
 test('a log stream that starts without access sends nothing at all', async () => {
   const path = await logFile('{"line":"NEVER-SENT"}\n')
-  const reader = createLogStreamResponse(path, new AbortController().signal, [], 0, async () => false).body!.getReader()
+  const reader = createLogStreamResponse(path, new AbortController().signal, undefined, 0, undefined, async () => false).body!.getReader()
   expect(await untilClosed(reader)).toBe('')
 })
 
 test('a stream handed a signal that is already aborted sends nothing at all, its first tail included', async () => {
   const path = await logFile('{"line":"NEVER-SENT"}\n')
   const streams = [
-    createLogStreamResponse(path, AbortSignal.abort(), [], undefined, async () => true),
-    createLogStreamResponse(path, AbortSignal.abort(), [], 0, async () => true),
-    createLiveStreamResponse([{ id: 't-1', path, offset: 0 }], AbortSignal.abort(), [], async () => true),
+    createLogStreamResponse(path, AbortSignal.abort(), undefined, undefined, undefined, async () => true),
+    createLogStreamResponse(path, AbortSignal.abort(), undefined, 0, undefined, async () => true),
+    createLiveStreamResponse([{ id: 't-1', path, offset: 0, isRunning: () => true }], AbortSignal.abort(), () => streamRedactor([]), async () => true),
   ]
   expect(await Promise.all(streams.map(response => untilClosed(response.body!.getReader())))).toEqual(['', '', ''])
 })
@@ -60,7 +61,7 @@ test('a stream handed a signal that is already aborted sends nothing at all, its
 test('a live stream of a chat’s replies closes once the reader loses access', async () => {
   const path = await logFile('{"line":"before"}\n')
   let allowed = true
-  const reader = createLiveStreamResponse([{ id: 't-1', path, offset: 0 }], new AbortController().signal, [], async () => allowed).body!.getReader()
+  const reader = createLiveStreamResponse([{ id: 't-1', path, offset: 0, isRunning: () => true }], new AbortController().signal, () => streamRedactor([]), async () => allowed).body!.getReader()
   expect(await firstChunk(reader)).toContain('before')
   allowed = false
   await appendFile(path, '{"line":"AFTER-REVOKE"}\n')
@@ -81,10 +82,10 @@ function heldRead() {
 
 type Open = (path: string, allowed: StreamAccess, read: () => Promise<LogChunk>) => Response
 const streams: Array<[string, Open]> = [
-  ['the first tail of a log stream', (path, allowed, read) => createLogStreamResponse(path, new AbortController().signal, [], undefined, allowed, { ...quiet, tail: read })],
-  ['a log stream following new bytes', (path, allowed, read) => createLogStreamResponse(path, new AbortController().signal, [], undefined, allowed, { ...quiet, since: read })],
-  ['a log stream following whole lines', (path, allowed, read) => createLogStreamResponse(path, new AbortController().signal, [], 0, allowed, { ...quiet, lines: read })],
-  ['a live stream of a chat’s replies', (path, allowed, read) => createLiveStreamResponse([{ id: 't-1', path, offset: 0 }], new AbortController().signal, [], allowed, { ...quiet, lines: read })],
+  ['the first tail of a log stream', (path, allowed, read) => createLogStreamResponse(path, new AbortController().signal, undefined, undefined, undefined, allowed, { ...quiet, tail: read })],
+  ['a log stream following new bytes', (path, allowed, read) => createLogStreamResponse(path, new AbortController().signal, undefined, undefined, () => false, allowed, { ...quiet, since: read })],
+  ['a log stream following whole lines', (path, allowed, read) => createLogStreamResponse(path, new AbortController().signal, undefined, 0, undefined, allowed, { ...quiet, lines: read })],
+  ['a live stream of a chat’s replies', (path, allowed, read) => createLiveStreamResponse([{ id: 't-1', path, offset: 0, isRunning: () => true }], new AbortController().signal, () => streamRedactor([]), allowed, { ...quiet, lines: read })],
 ]
 
 test('a log stream whose request ends while its first tail is re-checked sends nothing', async () => {
@@ -93,7 +94,7 @@ test('a log stream whose request ends while its first tail is re-checked sends n
   let read = false
   const tail = async (): Promise<LogChunk> => { read = true; return HELD_LINE }
   const allowed: StreamAccess = async () => { if (read) request.abort(); return true }
-  const reader = createLogStreamResponse(path, request.signal, [], undefined, allowed, { ...quiet, tail }).body!.getReader()
+  const reader = createLogStreamResponse(path, request.signal, undefined, undefined, undefined, allowed, { ...quiet, tail }).body!.getReader()
   expect(await untilClosed(reader)).toBe('')
 })
 

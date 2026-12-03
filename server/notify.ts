@@ -2,6 +2,7 @@ import { readFileSync } from 'node:fs'
 import { mkdir, readFile, realpath, stat } from 'node:fs/promises'
 import { basename, dirname, join, sep } from 'node:path'
 
+import { deepRedactor, logSecrets, outboundSecrets, redactAll } from './log-redaction'
 import type { FetchLike } from './quota'
 import { configDir } from './secrets'
 import type { QueueState } from './queue-store'
@@ -11,6 +12,8 @@ import { atomicJson } from './workflows'
 export const NOTIFY_OUTBOX_FILE = 'notify-outbox.json'
 export const RETRY_LADDER_MS = [10_000, 60_000, 300_000, 1_800_000]
 export const MAX_DETAIL = 2000
+export const DETAIL_SLACK = 1024
+const STORED_DETAIL = MAX_DETAIL + DETAIL_SLACK
 export const REQUEST_TIMEOUT_MS = 30_000
 const MAX_FINGERPRINTS = 500
 export const MAX_PENDING = 200
@@ -86,6 +89,9 @@ export async function readContainedImage(root: string, relative: string): Promis
   }
 }
 
+// A stored detail cut at STORED_DETAIL may end in part of a code; dropping the slack keeps that end out even when redaction shortened the text.
+const sendableDetail = (stored: string, redacted: string): string => (stored.length < STORED_DETAIL ? redacted : redacted.slice(0, -DETAIL_SLACK)).slice(0, MAX_DETAIL)
+
 function defaultSchedule(run: () => void, ms: number): void {
   setTimeout(run, ms).unref()
 }
@@ -139,19 +145,22 @@ export function createNotifier(deps: NotifyDeps): Notifier {
     if (url === null) return { ok: false, status: null, error: 'no webhook url configured' }
     const headers: Record<string, string> = { 'Content-Type': 'application/json', ...(key === null ? {} : { Authorization: `Bearer ${key}`, 'X-Automation-Key': key }) }
     try {
-      const response = await send(url, { method: 'POST', headers, body: JSON.stringify(await body(event, images, extra)), signal: AbortSignal.timeout(timeoutMs) })
+      const redacted = deepRedactor(await outboundSecrets())(await body(event, images, extra))
+      const payload = { ...redacted, detail: sendableDetail(event.detail, redacted.detail) }
+      const response = await send(url, { method: 'POST', headers, body: JSON.stringify(payload), signal: AbortSignal.timeout(timeoutMs) })
       return response.ok ? { ok: true, status: response.status } : { ok: false, status: response.status }
     } catch (error) {
       return { ok: false, status: null, error: error instanceof Error ? error.message : String(error) }
     }
   }
 
-  function build(input: NotifyInput): Omit<NotifyEvent, 'mockups'> {
+  async function build(input: NotifyInput): Promise<Omit<NotifyEvent, 'mockups'>> {
+    const detail = redactAll(input.detail ?? '', await logSecrets())
     return {
       eventId: newId(), event: input.event, at: now().toISOString(),
       queueItemId: input.queueItemId ?? null, runId: input.runId ?? null, taskId: input.taskId ?? null, taskUrl: input.taskUrl ?? null, title: input.title,
       node: input.node ?? null, itemState: input.itemState ?? null, runStatus: input.runStatus ?? null, clickupStatus: input.clickupStatus ?? null,
-      detail: (input.detail ?? '').slice(0, MAX_DETAIL), questions: input.questions ?? [], options: input.options ?? [], recommended: input.recommended ?? null,
+      detail: detail.slice(0, STORED_DETAIL), questions: input.questions ?? [], options: input.options ?? [], recommended: input.recommended ?? null,
       landStage: input.landStage ?? null,
       host: input.host ?? null, owner: input.owner ?? null, pickedBy: input.pickedBy ?? null,
     }
@@ -185,7 +194,7 @@ export function createNotifier(deps: NotifyDeps): Notifier {
   async function emit(input: NotifyInput): Promise<void> {
     const { url } = await deps.config()
     if (url === null) return
-    const event = build(input)
+    const event = await build(input)
     const fingerprint = input.fingerprint ?? `${event.itemState ?? ''}|${event.detail}`
     if (outbox.last[input.fingerprintKey] === fingerprint) return
     delete outbox.last[input.fingerprintKey]
@@ -200,9 +209,14 @@ export function createNotifier(deps: NotifyDeps): Notifier {
     void start(event.eventId)
   }
 
+  let emitting: Promise<unknown> = Promise.resolve()
   return {
-    emit,
-    send: async (input, extra = []) => post(build(input), input.mockups ?? [], extra),
+    emit: input => {
+      const next = emitting.then(() => emit(input))
+      emitting = next.catch(() => undefined)
+      return next
+    },
+    send: async (input, extra = []) => post(await build(input), input.mockups ?? [], extra),
     pending: () => outbox.pending.length,
     resume: async () => { await Promise.all(outbox.pending.map(entry => start(entry.event.eventId))) },
     drain: async () => { await Promise.all([...inflight.values()]); await writing },

@@ -1,4 +1,4 @@
-import { appendFileSync } from 'node:fs'
+import { appendFileSync, readFileSync } from 'node:fs'
 import { createInterface } from 'node:readline'
 import { defaultWorkflow } from '../../../server/workflows'
 const lines = createInterface({ input: process.stdin })
@@ -30,6 +30,7 @@ for await (const line of lines) {
     }
     const prompt = message.params.prompt.map((part: {text?:string}) => part.text ?? '').join('\n')
     let text = 'SKD_RESULT {"outcome":"pass","summary":"Fixture ran","evidence":["fixture assertion"]}'
+    if (process.env.FIXTURE_TEXT_FILE) text = readFileSync(process.env.FIXTURE_TEXT_FILE, 'utf8')
     if (prompt.startsWith('You are the Shikidan workflow designer.')) {
       const raw = /Current workflow: ([^\n]+)/.exec(prompt)?.[1]
       const current = raw ? JSON.parse(raw) : null

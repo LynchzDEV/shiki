@@ -45,7 +45,17 @@ function usageLine(name: string, quota: unknown): string {
   if (!isRecord(quota)) return `  ${name}: -`
   if (quota.available !== true) return `  ${name}: unavailable${typeof quota.reason === 'string' ? ` (${quota.reason})` : ''}`
   const windows = USAGE_WINDOWS.filter(([key]) => typeof quota[key] === 'number').map(([key, label]) => `${label} ${quota[key]}%`)
-  return `  ${name}: ${windows.length === 0 ? 'available' : windows.join(', ')}`
+  return `  ${name}: ${windows.length === 0 ? 'available' : windows.join(', ')}${name === 'claude' ? claudeSource(quota) : ''}`
+}
+
+function claudeSource(quota: Record<string, unknown>): string {
+  if (quota.source === 'ccstatusline cache') return ' (ccstatusline cache, account not verified)'
+  return typeof quota.blockPercent === 'number' ? ' (ccusage, all accounts, estimated)' : ''
+}
+
+function claudeAccountLine(quota: Record<string, unknown>): string[] {
+  if (!isRecord(quota.claude) || !('account' in quota.claude)) return []
+  return [`  claude account: ${typeof quota.claude.account === 'string' ? quota.claude.account : 'main'}`]
 }
 
 function roleLine(name: string, role: unknown): string {
@@ -59,7 +69,7 @@ function statusText(url: string, doc: { quota: unknown; roles: unknown }): strin
   const roles = isRecord(doc.roles) ? doc.roles : {}
   const roleLines = 'error' in roles ? [`  ${cell(roles.error)}`] : roleNames(roles).map((name) => roleLine(name, roles[name]))
   const fallback = 'fallback' in roles ? [roles.fallback === null ? '  fallback off' : roleLine('fallback', roles.fallback)] : []
-  return [`Shikidan: up at ${url}`, 'Usage:', ...usage, 'Roles:', ...roleLines, ...fallback, ...(typeof roles.autoReview === 'boolean' ? [`  auto-review ${roles.autoReview ? 'on' : 'off'}`] : [])].join('\n') + '\n'
+  return [`Shikidan: up at ${url}`, 'Usage:', ...usage, ...claudeAccountLine(quota), 'Roles:', ...roleLines, ...fallback, ...(typeof roles.autoReview === 'boolean' ? [`  auto-review ${roles.autoReview ? 'on' : 'off'}`] : [])].join('\n') + '\n'
 }
 
 function roleAssignment(value: unknown): RoleAssignment {

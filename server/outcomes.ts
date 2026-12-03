@@ -1,7 +1,7 @@
 import { appendFile, mkdir, open, readdir, readFile, rename, rm, stat, writeFile, type FileHandle } from 'node:fs/promises'
 import { basename, join } from 'node:path'
 
-import { logSecrets, redactAll } from './log-redaction'
+import { deepRedactor, logSecrets, redactAll } from './log-redaction'
 import { emptyParseState, parseClaudeOutcomes, parseCodexExecOutcomes, parseCodexRolloutOutcomes, type Actor, type OutcomeDraft, type ParseContext, type ParseResult, type ParseState } from './outcome-sources'
 import { configDir } from './secrets'
 
@@ -178,12 +178,12 @@ export function createOutcomeLedger(deps: LedgerDeps): OutcomeLedger {
     return session
   }
 
-  async function readFileSource(session: Session, source: FileSource, drafts: OutcomeDraft[]): Promise<ParseState | null> {
+  async function readFileSource(session: Session, source: FileSource, drafts: OutcomeDraft[], known: ReadonlyArray<string | null>): Promise<ParseState | null> {
     const cursor = session.cursors[source.id] ?? { offset: 0, state: emptyParseState() }
     if (cursor.closed) return cursor.state
     const chunk = await readNewLines(source.path, cursor.offset, readBytes, maxLineBytes)
     if (chunk === null) return null
-    const parsed = chunk.text === '' ? { outcomes: [], state: cursor.state } : PARSERS[source.parser](chunk.text, cursor.state, { source: source.id, actor: source.actor, now: Math.min(chunk.modifiedAt, now()) })
+    const parsed = chunk.text === '' ? { outcomes: [], state: cursor.state } : PARSERS[source.parser](redactAll(chunk.text, known), cursor.state, { source: source.id, actor: source.actor, now: Math.min(chunk.modifiedAt, now()) })
     drafts.push(...parsed.outcomes)
     session.cursors[source.id] = { offset: chunk.next, state: parsed.state, ...(source.final && chunk.next === chunk.size ? { closed: true } : {}) }
     return parsed.state
@@ -205,9 +205,10 @@ export function createOutcomeLedger(deps: LedgerDeps): OutcomeLedger {
 
   async function syncNow(session: Session, sources: SessionSources): Promise<void> {
     const drafts: OutcomeDraft[] = []
+    const known = await secrets()
     for (const source of sources.files) {
-      const state = await readFileSource(session, source, drafts)
-      if (source.subagents && state) for (const agent of await subagentSources(source, state.agents)) await readFileSource(session, agent, drafts)
+      const state = await readFileSource(session, source, drafts, known)
+      if (source.subagents && state) for (const agent of await subagentSources(source, state.agents)) await readFileSource(session, agent, drafts, known)
     }
     drafts.push(...sources.records)
     const seen = new Set(session.keys)
@@ -217,7 +218,6 @@ export function createOutcomeLedger(deps: LedgerDeps): OutcomeLedger {
       seen.add(item.key)
       fresh.push(item)
     }
-    const known = await secrets()
     const added = fresh.sort((a, b) => a.at - b.at).map((item): Outcome => {
       session.last += 1
       const origin = originOf(item.key)
@@ -253,9 +253,7 @@ export function createOutcomeLedger(deps: LedgerDeps): OutcomeLedger {
   }
 
   async function redactedNow(items: Outcome[]): Promise<Outcome[]> {
-    if (items.length === 0) return items
-    const current = await secrets()
-    return items.map(item => ({ ...item, target: redactAll(item.target, current), detail: redactAll(item.detail, current), actor: { ...item.actor, label: redactAll(item.actor.label, current) } }))
+    return items.length === 0 ? items : deepRedactor(await secrets())(items)
   }
 
   async function olderThanRecent(session: Session, after: number, limit: number): Promise<Outcome[]> {
@@ -268,7 +266,10 @@ export function createOutcomeLedger(deps: LedgerDeps): OutcomeLedger {
       const session = await load(key)
       const known = await sync(key, session)
       if (!known && session.last === 0) return null
-      if (visible !== undefined) return visiblePage(parseJsonl<Outcome>(await readFile(session.file, 'utf8').catch(() => '')), after, limit, visible)
+      if (visible !== undefined) {
+        const page = visiblePage(parseJsonl<Outcome>(await readFile(session.file, 'utf8').catch(() => '')), after, limit, visible)
+        return { ...page, items: await redactedNow(page.items) }
+      }
       const first = session.recent[0]?.seq ?? 1
       const items = after <= 0 ? session.recent.slice(-limit) : after >= first - 1 ? session.recent.filter((item) => item.seq > after).slice(0, limit) : await olderThanRecent(session, after, limit)
       return { items: await redactedNow(items), totals: { passed: session.passed, failed: session.failed }, last: session.last }

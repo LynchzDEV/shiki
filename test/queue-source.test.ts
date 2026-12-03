@@ -2,6 +2,7 @@ import { expect, test } from 'bun:test'
 
 import type { InstalledPlugin } from '../server/plugins/store'
 import { pluginSource, type SourceDeps } from '../server/queue-source'
+import { withAccountCode, withUnreadableAccounts } from './support/account-code'
 
 type Call = { method: string; params: unknown }
 
@@ -124,4 +125,28 @@ test('status calls source.status and returns the status the source read back', a
   await expect(pluginSource('clickup-board', bad).status({ id: '1', status: 'x' })).rejects.toThrow('clickup-board returned an unexpected source.status result')
   const { deps: refused } = deps(() => new Error('No status "hold" on this list'))
   await expect(pluginSource('clickup-board', refused).status({ id: '1', status: 'hold' })).rejects.toThrow('No status "hold" on this list')
+})
+
+test('post and reply send a saved account code as [REDACTED], never the code', async () => {
+  const code = 'sk-ant-oat01-TESTqueuesource0123456789abcdef'
+  const { deps: d, calls } = deps(({ method }) => ({ commentId: method === 'source.post' ? 'c9' : 'r1' }))
+  await withAccountCode(code, async () => {
+    await pluginSource('clickup-board', d).post({ id: '1', kind: 'ask', lines: ['Which page?', `Blocked on ${code}`], mention: '11' })
+    await pluginSource('clickup-board', d).reply({ id: '1', ref: '9012', lines: [`Use ${code} here`] })
+  })
+  expect(calls).toEqual([
+    { method: 'source.post', params: { id: '1', kind: 'ask', lines: ['Which page?', 'Blocked on [REDACTED]'], mention: '11' } },
+    { method: 'source.reply', params: { id: '1', ref: '9012', lines: ['Use [REDACTED] here'] } },
+  ])
+  expect(JSON.stringify(calls)).not.toContain(code)
+})
+
+test('post and reply fail and send nothing while the account store cannot be read', async () => {
+  const code = 'sk-ant-oat01-TESTunreadablesource0123456789'
+  const { deps: d, calls } = deps(({ method }) => ({ commentId: method === 'source.post' ? 'c9' : 'r1' }))
+  await withUnreadableAccounts(async () => {
+    await expect(pluginSource('clickup-board', d).post({ id: '1', kind: 'update', lines: [`Blocked on ${code}`] })).rejects.toThrow()
+    await expect(pluginSource('clickup-board', d).reply({ id: '1', ref: '9012', lines: [`Use ${code} here`] })).rejects.toThrow()
+  })
+  expect(calls).toEqual([])
 })

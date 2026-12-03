@@ -18,7 +18,7 @@ import { workspaceDiffStat, workspaceRepos } from './repo-workspace'
 import { plainFolderError, validateWorkspaceCwd } from './workspace'
 import { git, prepareWorktree, worktreeBranch } from './job-worktrees'
 import { BRIDGE_ENGINES, type EngineResolver, type EngineResolverParams, type EngineSpawn } from './jobs-engine-iface'
-import { baseEngine, engineAccount } from './claude-accounts'
+import { ActiveAccountMissingError, CONFLICTING_CLAUDE_CREDENTIALS, baseEngine, createClaudeAccounts, engineAccount } from './claude-accounts'
 import { envNames, exportEnv } from './env'
 import { SHIKIDAN_BOT_ID, recordRecentBot, type Role } from './bots'
 import { firstAdminNow, recentsKey } from './ownership'
@@ -33,8 +33,9 @@ import type { BridgeApps } from './apps-proxy'
 import { groupAsker, hiddenThread, threadRootOf } from './threads'
 import { actorAtCreation, type Actor } from './connectors/actor'
 import { modeNow } from './connectors/run'
+import { rememberedSecrets } from './remembered-secrets'
 import { createGroupStore, type Group, type GroupStore } from './groups'
-import { createLogRedactor } from './redact-text'
+import { MIN_REDACTED_SECRET_LENGTH, createLogRedactor } from './redact-text'
 
 export const JOBS_FILE = 'jobs.jsonl'
 export const LOGS_DIR = 'logs'
@@ -195,7 +196,7 @@ export const TEAM_MODE_CHANGED = 'Team mode changed while this message was sent.
 
 export type CreateJobResult =
   | { ok: true; job: JobRecord }
-  | { ok: false; status: number; error: string }
+  | { ok: false; status: number; error: string; code?: 'active-account-missing' }
 
 export type KillJobResult = { ok: true } | { ok: false; status: number; error: string }
 
@@ -303,8 +304,16 @@ async function workspaceDiffStatOf(cwd: string): Promise<string | null> {
 }
 
 export async function captureDiffStat(cwd: string): Promise<string | null> {
+  const stat = await gitDiffStat(cwd)
+  if (stat === null) return null
+  // dynamic: log-redaction imports this module
+  const { logSecrets, redactAll } = await import('./log-redaction')
+  return redactAll(stat, await logSecrets())
+}
+
+async function gitDiffStat(cwd: string): Promise<string | null> {
   try {
-    const proc = Bun.spawn(['git', '-C', cwd, 'diff', '--stat', 'HEAD'], {
+    const proc = Bun.spawn(['git', '-C', cwd, 'diff', '--stat=10000', '--stat-graph-width=40', 'HEAD'], {
       stdout: 'pipe',
       stderr: 'ignore',
     })
@@ -355,6 +364,11 @@ function withoutServerCredentials(env: Record<string, string | undefined>, also:
   return Object.fromEntries(Object.entries(env).filter(([name]) => !SERVER_CREDENTIAL_ENV.includes(name) && !also.includes(name)))
 }
 
+function withoutConflictingCredentials(env: Record<string, string | undefined>, spawn: EngineSpawn): Record<string, string | undefined> {
+  if (spawn.accountSelected !== true) return env
+  return Object.fromEntries(Object.entries(env).filter(([name]) => !CONFLICTING_CLAUDE_CREDENTIALS.includes(name)))
+}
+
 export function createJobManager(options: JobManagerOptions = {}): JobManager {
   const dir = configDir()
   const jsonlPath = join(dir, JOBS_FILE)
@@ -397,6 +411,7 @@ export function createJobManager(options: JobManagerOptions = {}): JobManager {
         continue
       }
       if (!isLogEvent(parsed.type, 'permission_request') || typeof parsed.requestId !== 'string' || parsed.requestId === '') continue
+      if (withoutKnownSecrets(parsed.requestId) !== parsed.requestId) continue
       const key = `${id}:${parsed.requestId}`
       if (notifiedPermissions.has(key)) continue
       notifiedPermissions.add(key)
@@ -408,12 +423,20 @@ export function createJobManager(options: JobManagerOptions = {}): JobManager {
           : typeof parsed.toolName === 'string'
             ? parsed.toolName
             : ''
-      options.onPermissionRequest(record, { requestId: parsed.requestId, title: typeof parsed.title === 'string' && parsed.title !== '' ? parsed.title : 'Permission needed', body })
+      options.onPermissionRequest(record, { requestId: parsed.requestId, title: typeof parsed.title === 'string' && parsed.title !== '' ? withoutKnownSecrets(parsed.title) : 'Permission needed', body: withoutKnownSecrets(body) })
     }
   }
 
   function logPath(id: string): string {
     return join(logsDir, `${id}.log`)
+  }
+
+  const withoutKnownSecrets = (text: string): string => rememberedSecrets(dir).reduce((out, secret) => redactSecrets(out, secret), text)
+  const learnSecrets = async (): Promise<void> => { await (await import('./log-redaction')).logSecrets().catch(() => []) }
+  const engineTextRedactor = async (): Promise<(text: string) => string> => {
+    const { logSecrets, redactAll } = await import('./log-redaction')
+    const secrets = await logSecrets().catch(() => [])
+    return text => redactAll(text, secrets)
   }
 
   function refreshActivity(id: string): void {
@@ -435,7 +458,7 @@ export function createJobManager(options: JobManagerOptions = {}): JobManager {
     }
     sessionScans.delete(id)
     const record = jobs.get(id)
-    if (record === undefined || record.sessionId === found) return
+    if (record === undefined || record.sessionId === found || withoutKnownSecrets(found) !== found) return
     const capability = combined.split('\n').flatMap(line => { try { const value = JSON.parse(line); return value?.type === 'system' && typeof value.resumeSupported === 'boolean' ? [value.resumeSupported] : [] } catch { return [] } }).at(-1)
     void persist({ ...record, sessionId: found, ...(capability === undefined ? {} : { resumeSupported: capability }) }).catch(() => {})
   }
@@ -475,7 +498,7 @@ export function createJobManager(options: JobManagerOptions = {}): JobManager {
         const record = jobs.get(id)
         if (record !== undefined) {
           const nextTurns = Math.max(record.turns, turns)
-          const lastTool = progress.lastTool ?? record.lastTool
+          const lastTool = progress.lastTool === null ? record.lastTool : withoutKnownSecrets(progress.lastTool)
           const subAgents = Math.max(record.subAgents ?? 0, calls.size)
           const subAgentsChanged = subAgents !== (record.subAgents ?? 0)
           if (nextTurns !== record.turns || lastTool !== record.lastTool || subAgentsChanged) {
@@ -614,7 +637,10 @@ export function createJobManager(options: JobManagerOptions = {}): JobManager {
     }
     const root = jobs.get(rootId)
     if (found.length === 0 || root === undefined) return
-    const merged = [...new Set([...(root.allowRules ?? []), ...found])].slice(0, 200)
+    // dynamic: log-redaction imports this module
+    const secrets = (await (await import('./log-redaction')).logSecrets()).filter((secret): secret is string => secret !== null && secret.length >= MIN_REDACTED_SECRET_LENGTH)
+    const kept = found.filter(rule => !secrets.some(secret => rule.includes(secret)))
+    const merged = [...new Set([...(root.allowRules ?? []), ...kept])].slice(0, 200)
     if (merged.length === (root.allowRules ?? []).length) return
     await persist({ ...root, allowRules: merged })
   }
@@ -699,10 +725,11 @@ export function createJobManager(options: JobManagerOptions = {}): JobManager {
   // ponytail: an orphan's exit code is unknowable — a result marker in the log is the best done-signal.
   async function settleAdopted(record: JobRecord): Promise<void> {
     const log = await readLogFile(logPath(record.id)).catch(() => '')
+    await learnSecrets()
     const progress = parseJobProgress(log)
     const current = jobs.get(record.id) ?? record
     const subAgents = Math.max(current.subAgents ?? 0, new Set(progress.subAgentIds).size)
-    await persist({ ...current, turns: Math.max(current.turns, progress.turns), lastTool: progress.lastTool ?? current.lastTool, ...(subAgents > 0 ? { subAgents } : {}) })
+    await persist({ ...current, turns: Math.max(current.turns, progress.turns), lastTool: progress.lastTool === null ? current.lastTool : withoutKnownSecrets(progress.lastTool), ...(subAgents > 0 ? { subAgents } : {}) })
     const done = reportedJobOutcome(log) === 'done'
     await settleJob(record.id, record, null, done ? 'done' : 'failed', log)
   }
@@ -713,11 +740,11 @@ export function createJobManager(options: JobManagerOptions = {}): JobManager {
       return
     }
     const throttle = createActivityThrottle(activityIntervalMs, clock)
-    const stopTail = startLogTail(record.id, collectActivity(record.id, throttle))
+    const stopTail = learnSecrets().then(() => startLogTail(record.id, collectActivity(record.id, throttle)))
     const watcher = setInterval(() => {
       if (pidAlive(record.pid)) return
       clearInterval(watcher)
-      void stopTail()
+      void stopTail.then(stop => stop())
         .catch(() => {})
         .then(() => settleAdopted(jobs.get(record.id) ?? record))
         .catch(() => {})
@@ -803,11 +830,14 @@ export function createJobManager(options: JobManagerOptions = {}): JobManager {
     return options.liveContext({ chatId, home: chatHomePath, since: earlier.length === 0 ? null : Math.max(...earlier) })
   }
 
+  const savedAllowRules = (root: JobRecord | undefined): string[] => (root?.allowRules ?? []).filter(rule => withoutKnownSecrets(rule) === rule)
+
   function chatSpawnContext(params: CreateJobParams, id: string, chatHomePath: string, turn: BotTurn | null, ask: BridgeAsk | undefined, role: Role | null, person: ChatPerson | null, speaking: boolean, live = ''): Partial<EngineResolverParams> {
     if (params.purpose !== 'chat') return {}
     const root = params.threadRoot === undefined ? undefined : jobs.get(params.threadRoot)
     const edit = params.edit ?? root?.edit ?? false
     const project = params.project ?? root?.project ?? null
+    const allowRules = savedAllowRules(root)
     return {
       purpose: 'chat',
       edit,
@@ -821,7 +851,7 @@ export function createJobManager(options: JobManagerOptions = {}): JobManager {
       ...(params.permissionMode === undefined ? {} : { permissionMode: params.permissionMode }),
       ...(params.forkSession === undefined ? {} : { forkSession: params.forkSession }),
       ...(params.resumeSessionAt === undefined ? {} : { resumeSessionAt: params.resumeSessionAt }),
-      ...(!speaking && (!turn?.guard || turn.guard.webOnly) && root?.allowRules && root.allowRules.length > 0 ? { allowedTools: root.allowRules } : {}),
+      ...(!speaking && (!turn?.guard || turn.guard.webOnly) && allowRules.length > 0 ? { allowedTools: allowRules } : {}),
     }
   }
 
@@ -917,6 +947,8 @@ export function createJobManager(options: JobManagerOptions = {}): JobManager {
       }
       params = { ...params, ...(chatOwner === undefined ? {} : { owner: chatOwner }), ...(actor === undefined ? {} : { actor }) }
     }
+    const scrub = await engineTextRedactor()
+    params = { ...params, label: scrub(params.label) }
     if (params.chatId && !params.reviewOf && !params.workflowRunId && params.threadRoot === undefined && stepAttempts(params.chatId, params.label) >= CHAT_STEP_ATTEMPTS) {
       return { ok: false, status: 409, error: 'retry cap reached for this step' }
     }
@@ -926,9 +958,12 @@ export function createJobManager(options: JobManagerOptions = {}): JobManager {
     ensureDirsSync(dir, logsDir)
     const id = crypto.randomUUID()
     const live = await liveFor(params, id, cwdCheck.path, turn, role, speaking).catch((error: unknown) => { console.error(`live context failed: ${error instanceof Error ? error.message : String(error)}`); return '' })
-    const chatContext = { ...chatSpawnContext(params, id, cwdCheck.path, turn, await chatAsk(params, id, turn, role), role, person, speaking, live), ...await chatApps(params, id, turn) }
+    params = { ...params, prompt: scrub(params.prompt), ...(params.coreRules === undefined ? {} : { coreRules: scrub(params.coreRules) }) }
+    const spawnContext = chatSpawnContext(params, id, cwdCheck.path, turn, await chatAsk(params, id, turn, role), role, person, speaking, live)
+    const chatContext = { ...spawnContext, ...(spawnContext.coreRules === undefined ? {} : { coreRules: scrub(spawnContext.coreRules) }), ...await chatApps(params, id, turn) }
     let spawnSpec: EngineSpawn
     try {
+      const active = params.engine === 'claude' && chatContext.claudeAccount === undefined ? await createClaudeAccounts(dir).active() : null
       spawnSpec = await resolver({
         engine: params.engine,
         ...(toolOnlyPurpose(params.purpose) || params.toolless ? { readOnly: true } : {}),
@@ -943,8 +978,10 @@ export function createJobManager(options: JobManagerOptions = {}): JobManager {
         ...(params.images === undefined ? {} : { images: params.images }),
         ...chatContext,
         ...(launchPermissionMode === undefined ? {} : { permissionMode: launchPermissionMode }),
+        ...(active === null ? {} : { activeClaudeAccount: active }),
       })
     } catch (error) {
+      if (error instanceof ActiveAccountMissingError) return { ok: false, status: 409, error: error.message, code: 'active-account-missing' }
       return { ok: false, status: 400, error: `engine resolver failed: ${error instanceof Error ? error.message : String(error)}` }
     }
 
@@ -968,7 +1005,7 @@ export function createJobManager(options: JobManagerOptions = {}): JobManager {
       try {
         proc = Bun.spawn([spawnSpec.cmd, ...spawnSpec.args], {
           cwd,
-          env: { ...(askChatOf(params) !== undefined ? withoutServerCredentials({ ...process.env, ...spawnSpec.env }, envNames('CHAT_ID')) : turn?.guard || speaking ? withoutServerCredentials({ ...process.env, ...spawnSpec.env }) : { ...process.env, ...spawnSpec.env }), ...exportEnv({ JOB_ID: id }), ...chatEnv },
+          env: { ...withoutConflictingCredentials(askChatOf(params) !== undefined ? withoutServerCredentials({ ...process.env, ...spawnSpec.env }, envNames('CHAT_ID')) : turn?.guard || speaking ? withoutServerCredentials({ ...process.env, ...spawnSpec.env }) : { ...process.env, ...spawnSpec.env }, spawnSpec), ...exportEnv({ JOB_ID: id }), ...chatEnv },
           stdin: spawnSpec.control === true || spawnSpec.stdin !== undefined ? 'pipe' : 'ignore',
           stdout: logFd,
           stderr: logFd,
@@ -1129,7 +1166,7 @@ export function createJobManager(options: JobManagerOptions = {}): JobManager {
       }
       if (await git(worktree, 'status', '--porcelain') !== '') {
         await git(worktree, 'add', '-A')
-        await git(worktree, 'commit', '-m', `${record.label}: landed from cockpit`)
+        await git(worktree, 'commit', '-m', `${(await engineTextRedactor())(record.label)}: landed from cockpit`)
       }
       const revisions = await git(baseRepo, 'rev-list', '--reverse', `refs/heads/${baseBranch}..refs/heads/${branch}`)
       const landed = revisions === '' ? [] : revisions.split('\n')
@@ -1204,6 +1241,40 @@ export async function readLogTail(path: string, maxBytes = 4096): Promise<LogChu
   const start = Math.max(0, size - maxBytes)
   const content = await readLogRange(path, start, size)
   return { content, offset: size }
+}
+
+const LINE_SCAN_BYTES = 65_536
+
+export async function lineStartBefore(path: string, offset: number): Promise<number> {
+  const file = Bun.file(path)
+  for (let end = offset; end > 0; end -= LINE_SCAN_BYTES) {
+    const start = Math.max(0, end - LINE_SCAN_BYTES)
+    const at = new Uint8Array(await file.slice(start, end).arrayBuffer()).lastIndexOf(NEWLINE_BYTE)
+    if (at !== -1) return start + at + 1
+  }
+  return 0
+}
+
+export async function readLogTailLines(path: string, maxBytes: number): Promise<LogChunk> {
+  const tail = await readLogTail(path, maxBytes + 1)
+  if (tail.offset <= maxBytes) return tail
+  const newline = tail.content.indexOf('\n')
+  return { ...tail, content: newline === -1 ? '' : tail.content.slice(newline + 1) }
+}
+
+export async function readCompleteTailLines(path: string, maxBytes: number): Promise<LogChunk> {
+  let size
+  try {
+    size = (await stat(path)).size
+  } catch {
+    return { content: '', offset: 0 }
+  }
+  const end = await lineStartBefore(path, size)
+  const from = Math.max(0, size - maxBytes)
+  if (end <= from) return { content: '', offset: end }
+  const bytes = new Uint8Array(await Bun.file(path).slice(Math.max(0, from - 1), end).arrayBuffer())
+  const first = from === 0 ? 0 : bytes.indexOf(NEWLINE_BYTE) + 1
+  return { content: new TextDecoder().decode(bytes.subarray(first)), offset: end }
 }
 
 export async function readLogSince(path: string, offset: number): Promise<LogChunk> {

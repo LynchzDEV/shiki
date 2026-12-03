@@ -10,7 +10,8 @@ import { BUILTIN_AGENTS, createConnectionStore, modelFamily, SESSION_ENGINE, typ
 import { modelDiscovery } from './model-discovery'
 import { resolveBinary } from './engines'
 import { addPathWorktree, applyPath, changedFileCount, commitPath, git, gitTimed, removePathWorktree, snapshotCommit } from './job-worktrees'
-import { type CreateJobParams, type JobManager, type JobRecord, readLogFile, redactSecrets } from './jobs'
+import { type CreateJobParams, type JobManager, type JobRecord, redactSecrets } from './jobs'
+import { logSecrets, readRedactedLog, redactAll } from './log-redaction'
 import type { EngineResolver } from './jobs-engine-iface'
 import type { TerminalRegistry } from './terminals'
 import { threadRootOf } from './threads'
@@ -26,7 +27,8 @@ import type { AvailabilityCheck } from './engine-availability'
 
 const jobId = z.string().min(1).max(200)
 const GIT_TIMEOUT = 120_000
-const startSchema = z.object({ terminalId: identifier.optional(), workflowId: identifier.optional(), revision: identifier.optional(), cwd: z.string().min(1).max(2048), request: z.string().trim().min(1).max(32000), label: z.string().trim().min(1).max(120), chat: jobId.optional(), chatTurn: jobId.optional(), engine: identifier.optional(), model: z.string().min(1).max(200).optional(), graph: z.unknown().optional() })
+export const RUN_LABEL_MAX = 120
+const startSchema = z.object({ terminalId: identifier.optional(), workflowId: identifier.optional(), revision: identifier.optional(), cwd: z.string().min(1).max(2048), request: z.string().trim().min(1).max(32000), label: z.string().trim().min(1).max(RUN_LABEL_MAX), chat: jobId.optional(), chatTurn: jobId.optional(), engine: identifier.optional(), model: z.string().min(1).max(200).optional(), graph: z.unknown().optional() })
 const resultSchema = z.object({ outcome: z.enum(['pass', 'fail', 'blocked']), summary: z.string().trim().min(1).max(16000), evidence: z.array(z.string().min(1).max(4000)).max(100) })
 const stepReportSchema = resultSchema.extend({ output: z.string().max(64000).optional() })
 type NodeResult = z.infer<typeof resultSchema>
@@ -125,10 +127,10 @@ export function recheckNotes(kind: WorkflowNode['kind'], lastOwn: WorkflowAttemp
   return { recheck: lastOwn!.workspace ? `${note} ${sinceNote(lastOwn!.workspace.head)}` : note }
 }
 
-export const checkTail = (check: CheckResult): CheckResult => ({ ...check, output: check.output.slice(-CHECK_TAIL_CHARS) })
+export const checkTail = (check: CheckResult, secrets: ReadonlyArray<string | null> = []): CheckResult => ({ ...check, output: redactAll(check.output, secrets).slice(-CHECK_TAIL_CHARS) })
 
-function fixRoundPrompt(failure: string, sender: WorkflowAttempt): string {
-  const failedChecks = sender.checks.filter(check => check.exitCode !== 0 || check.timedOut).map(check => `Failed check \`${[check.command, ...check.args].join(' ')}\`:\n${checkTail(check).output}`)
+function fixRoundPrompt(failure: string, sender: WorkflowAttempt, secrets: ReadonlyArray<string | null>): string {
+  const failedChecks = sender.checks.filter(check => check.exitCode !== 0 || check.timedOut).map(check => `Failed check \`${[check.command, ...check.args].join(' ')}\`:\n${checkTail(check, secrets).output}`)
   return [failure, `Its full result:\n${sender.output || JSON.stringify(sender.result)}`, ...failedChecks, FIX_ROUND_NOTE].join('\n\n')
 }
 
@@ -243,7 +245,7 @@ const REPLACEMENT_ORDER = ['claude', 'codex', 'glm'] as const
 export const NUDGE_PROMPT = 'Your last turn ended without the SKD_RESULT line. Anything you left running in the background was stopped when your turn ended. Re-run what you need in the foreground. Give your complete final answer again (for a plan: the whole plan and any SKD_SHAPE line), ending with exactly one SKD_RESULT line.'
 const NUDGEABLE_ENGINES: ReadonlySet<string> = new Set(['claude', 'glm'])
 const LAST_WORDS_CHARS = 200
-const OUTPUT_CHARS = 64000
+export const OUTPUT_CHARS = 64000
 const oneLine = (text: string) => text.replace(/[\x00-\x1f\x7f]+/g, ' ')
 const sessionClosed = (title: string) => `The session that owned ${title} closed; Retry runs it as an agent`
 
@@ -532,10 +534,11 @@ export function createWorkflowRunner(deps: { manager: JobManager; resolver: Engi
     }
     const latest = new Map(related.filter(attempt => attempt.result).map(attempt => [attempt.nodeId, attempt]))
     const lastFinished = related.filter(attempt => attempt.nodeId === node.id && attempt.status === 'settled' && attempt.result !== null && !attempt.interrupted).at(-1)
+    const secrets = await logSecrets()
     const inputs = [...latest.values()].map(attempt => {
       const older = !!lastFinished && attempt.number < lastFinished.number
       if (older && kindOf(run, attempt) !== 'plan' && node.kind !== 'plan') return { node: attempt.nodeId, outcome: attempt.result, workspace: attempt.workspace, older: true }
-      return { node: attempt.nodeId, outcome: attempt.result, output: attempt.output, checks: attempt.checks.map(checkTail), workspace: attempt.workspace, ...(older ? { older: true } : {}) }
+      return { node: attempt.nodeId, outcome: attempt.result, output: attempt.output, checks: attempt.checks.map(check => checkTail(check, secrets)), workspace: attempt.workspace, ...(older ? { older: true } : {}) }
     })
     const agent = run.agents[node.id]!
     if (agent.inSession && !sessionOf(run)) return block(run, sessionClosed(node.title))
@@ -551,7 +554,7 @@ export function createWorkflowRunner(deps: { manager: JobManager; resolver: Engi
     const failure = failedSender ? `Step "${run.workflow.nodes.find(step => step.id === failedSender.nodeId)?.title ?? failedSender.nodeId}" (id ${failedSender.nodeId}, attempt ${failedSender.number}) sent you back with this failure: ${failedSender.result!.summary}.` : ''
     const sentBack: Record<string, string> = failure ? { sentBack: `${failure} Fix this first; its full result is in upstreamEvidence. Results marked older came before your last finished visit; re-check them only if this fix touches them.` } : {}
     const prompt = composeWorkflowPrompt(policy, run.workflow, node, run.request, inputs, run.skills[node.id], { ...shapeNotes(run.workflow, node, inputs.map(input => 'output' in input ? input.output : ''), repoRules), ...recheck, ...sentBack })
-    const resume = node.kind === 'implement' && failedSender && !agent.inSession ? resumableSession(related, node, agent, fixRoundPrompt(failure, failedSender)) : null
+    const resume = node.kind === 'implement' && failedSender && !agent.inSession ? resumableSession(related, node, agent, fixRoundPrompt(failure, failedSender, secrets)) : null
     const session = agent.inSession ? { inSession: true as const, sessionNotifiedAt: null, workspaceSnapshot: await workspaceSnapshot(token.workspace) } : {}
     const attempt: WorkflowAttempt = { nodeId: node.id, number: run.attempts.length, jobId: null, status: agent.inSession ? 'running' : 'starting', prompt, startedAt: Date.now(), endedAt: null, result: null, checks: [], output: '', workspace: null, tokenId: token.id, pathId: token.pathId, from: token.from, ...session, ...(resume ? { resume } : {}) }
     if (prompt.length > 500000) return block(run, 'Combined task inputs exceed 500 KB; use artifact paths for large outputs')
@@ -573,10 +576,16 @@ export function createWorkflowRunner(deps: { manager: JobManager; resolver: Engi
     const resumed = attempt.resume?.engine === agent.engine && attempt.resume.model === agent.model ? attempt.resume : undefined
     const params = resumed ? { ...stepJob(run, node, attempt, token, resumed.prompt), resumeSessionId: resumed.sessionId } : stepJob(run, node, attempt, token, attempt.prompt)
     const result = await deps.manager.createJob(params, deps.resolver)
-    if (!result.ok) return recoverStep(run, node, attempt, token, result.error)
+    if (!result.ok) return result.code === 'active-account-missing' ? blockStep(run, attempt, token, result.error) : recoverStep(run, node, attempt, token, result.error)
     Object.assign(attempt, { jobId: result.job.id, status: 'running' })
     await persist(run)
     settleIfFinished(run, result.job.id)
+    return null
+  }
+  async function blockStep(run: WorkflowRun, attempt: WorkflowAttempt, token: WorkflowToken, reason: string): Promise<null> {
+    Object.assign(attempt, { status: 'settled', endedAt: Date.now(), result: { outcome: 'blocked', summary: reason, evidence: [] } })
+    Object.assign(token, { state: 'ready', attempt: null })
+    await block(run, reason)
     return null
   }
   async function recoverStep(run: WorkflowRun, node: WorkflowNode, attempt: WorkflowAttempt, token: WorkflowToken, reason: string): Promise<null> {
@@ -673,7 +682,7 @@ export function createWorkflowRunner(deps: { manager: JobManager; resolver: Engi
       const where = terminal ? 'terminal' : input.chat ? 'chat' : 'studio'
       const waits = !context.startedByUser && (await requireApproval() || (input.graph !== undefined && commandsChanged({ nodes: [] }, workflow)))
       const version: RunVersion = { number: 1, revision: workflow.revision, reason: 'Initial flow', size: 'initial', state: waits ? 'pending' : 'approved', approvedVia: waits ? null : context.startedByUser ? 'user' : 'auto', relayedBy: null, at: Date.now() }
-      const run: WorkflowRun = { id: crypto.randomUUID(), ...(input.terminalId ? { terminalId: input.terminalId } : {}), ...(context.sourceChat === undefined ? {} : { sourceChat: context.sourceChat }), ...chat, label: input.label, cwd: cwd.path, request: input.request, workflow, policy, agents, skills, status: waits ? 'awaiting-approval' : 'running', error: null, origin: { source: input.graph !== undefined ? 'drafted' : 'saved', by, where }, versions: [version], currentNodeId: workflow.entry, attempts: [], createdAt: Date.now(), updatedAt: Date.now(), tokens: [{ id: crypto.randomUUID(), nodeId: workflow.entry, pathId: 'main', workspace: cwd.path, state: 'ready', attempt: null, from: [] }], sections: [], keptBranches: [] }
+      const run: WorkflowRun = { id: crypto.randomUUID(), ...(input.terminalId ? { terminalId: input.terminalId } : {}), ...(context.sourceChat === undefined ? {} : { sourceChat: context.sourceChat }), ...chat, label: redactAll(input.label, await logSecrets()), cwd: cwd.path, request: input.request, workflow, policy, agents, skills, status: waits ? 'awaiting-approval' : 'running', error: null, origin: { source: input.graph !== undefined ? 'drafted' : 'saved', by, where }, versions: [version], currentNodeId: workflow.entry, attempts: [], createdAt: Date.now(), updatedAt: Date.now(), tokens: [{ id: crypto.randomUUID(), nodeId: workflow.entry, pathId: 'main', workspace: cwd.path, state: 'ready', attempt: null, from: [] }], sections: [], keptBranches: [] }
       await preflight(run)
       if (!deps.manager.claimWorkspace(run.cwd, run.id)) throw new Error('Workspace already has running work')
       await persist(run)
@@ -683,19 +692,22 @@ export function createWorkflowRunner(deps: { manager: JobManager; resolver: Engi
     starts = action.catch(() => {})
     return action
   }
-  async function redactRunOutput(run: WorkflowRun, text: string): Promise<string> {
+  async function runSecrets(run: WorkflowRun): Promise<Array<string | null>> {
     const references = Object.values(run.agents).flatMap(agent => [...Object.values(agent.connection?.env ?? {}), agent.connection?.apiKeyEnv]).filter((value): value is string => !!value)
     references.push(...run.workflow.nodes.flatMap(node => node.mcpServers.flatMap(server => Object.values(server.env))))
-    const values = [(await readSecrets()).zaiAuthToken, ...references.map(reference => process.env[reference] ?? null)]
-    return values.reduce<string>((output, secret) => redactSecrets(output, secret), text)
+    return [...await logSecrets(), (await readSecrets()).zaiAuthToken, ...references.map(reference => process.env[reference] ?? null)]
+  }
+  const redactWith = (secrets: ReadonlyArray<string | null>, text: string): string => secrets.reduce<string>((output, secret) => redactSecrets(output, secret), text)
+  async function redactRunOutput(run: WorkflowRun, text: string): Promise<string> {
+    return redactWith(await runSecrets(run), text)
   }
   type Command = WorkflowNode['checks'][number]
   type Finished = { exitCode: number | null; output: string; timedOut: boolean }
-  function spawnKillable(run: WorkflowRun, key: number, cwd: string, command: Command): { pid?: number; done: Promise<Finished> } {
+  function spawnKillable(run: WorkflowRun, key: number, cwd: string, command: Command, secrets: ReadonlyArray<string | null>): { pid?: number; done: Promise<Finished> } {
     const proc = spawn(resolveBinary(command.command), command.args, { cwd, env: { ...process.env, ...exportEnv({ WORKFLOW_RUN_ID: run.id }) }, stdio: ['ignore', 'pipe', 'pipe'], detached: true })
     const completion = new Promise<number | null>((resolveExit, reject) => { proc.once('error', reject); proc.once('exit', resolveExit) })
     let output = '', timedOut = false
-    const collect = (chunk: Buffer) => { output = (output + chunk.toString()).slice(-16000) }
+    const collect = (chunk: Buffer) => { output = redactWith(secrets, output + chunk.toString()).slice(-16000) }
     proc.stdout.on('data', collect); proc.stderr.on('data', collect)
     const kill = () => { try { if (proc.pid) process.kill(-proc.pid, 'SIGTERM') } catch {}; setTimeout(() => { try { if (proc.pid) process.kill(-proc.pid, 'SIGKILL') } catch {} }, 1000).unref() }
     const kills = checks.get(run.id) ?? new Map<number, () => void>()
@@ -709,8 +721,8 @@ export function createWorkflowRunner(deps: { manager: JobManager; resolver: Engi
       })
     return { pid: proc.pid, done }
   }
-  async function runCheck(run: WorkflowRun, attempt: WorkflowAttempt, cwd: string, check: Command): Promise<CheckResult> {
-    const started = spawnKillable(run, attempt.number, cwd, check)
+  async function runCheck(run: WorkflowRun, attempt: WorkflowAttempt, cwd: string, check: Command, secrets: ReadonlyArray<string | null>): Promise<CheckResult> {
+    const started = spawnKillable(run, attempt.number, cwd, check, secrets)
     try {
       await exclusive(run.id, async () => { attempt.checkPid = started.pid; await persist(run) })
     } catch (error) {
@@ -724,11 +736,11 @@ export function createWorkflowRunner(deps: { manager: JobManager; resolver: Engi
     const attempt = run.attempts.find(attempt => attempt.jobId === record.id)
     if (!attempt || attempt.status === 'settled' || attempt.status === 'checking') return null
     const token = run.tokens.find(token => token.id === attempt.tokenId)!
-    const log = await redactRunOutput(run, await readLogFile(deps.manager.logPath(record.id)))
+    const log = await redactRunOutput(run, await readRedactedLog(deps.manager.logPath(record.id), { ended: true }))
     const messages = parseThread(log)
-    const own = messages.findLast(event => event.kind === 'result')?.detail ?? messages.filter(event => event.kind === 'text').map(event => event.detail).join('\n')
+    const own = await redactRunOutput(run, messages.findLast(event => event.kind === 'result')?.detail ?? messages.filter(event => event.kind === 'text').map(event => event.detail).join('\n'))
     const nudged = attempt.nudgedFrom !== undefined && attempt.nudgedFrom !== record.id
-    attempt.output = (nudged ? [attempt.output, own].filter(Boolean).join('\n') : own).slice(-OUTPUT_CHARS)
+    attempt.output = (nudged ? await redactRunOutput(run, [attempt.output, own].filter(Boolean).join('\n')) : own).slice(-OUTPUT_CHARS)
     let result = readNodeResult(log)
     const current = deps.manager.getJob(record.id) ?? record
     const sessionId = current.sessionId ?? parseSessionId(log)
@@ -763,9 +775,10 @@ export function createWorkflowRunner(deps: { manager: JobManager; resolver: Engi
   }
   async function acceptance(run: WorkflowRun, { attempt, token, node, result }: Checking): Promise<{ result: NodeResult; checks: CheckResult[] }> {
     const results: CheckResult[] = []
+    const secrets = await runSecrets(run)
     for (const check of node.checks) {
       if (attempt.status === 'settled' || stopping.has(run.id)) break
-      const checked = await runCheck(run, attempt, token.workspace, check)
+      const checked = await runCheck(run, attempt, token.workspace, check, secrets)
       results.push(checked)
       if (checked.exitCode !== 0 || checked.timedOut) return { result: { ...result, outcome: 'fail', summary: `Acceptance check failed: ${check.command}` }, checks: results }
     }
@@ -795,9 +808,10 @@ export function createWorkflowRunner(deps: { manager: JobManager; resolver: Engi
     return false
   }
   async function runSetup(run: WorkflowRun, node: WorkflowNode, cwd: string, key: number): Promise<string | null> {
+    const secrets = await runSecrets(run)
     for (const command of node.setup ?? []) {
       if (stopping.has(run.id)) return null
-      const { exitCode, output, timedOut } = await spawnKillable(run, key, cwd, command).done
+      const { exitCode, output, timedOut } = await spawnKillable(run, key, cwd, command, secrets).done
       if (stopping.has(run.id)) return null
       if (exitCode === 0 && !timedOut) continue
       const detail = timedOut ? `timed out after ${command.timeoutSeconds} s` : output.trimEnd()

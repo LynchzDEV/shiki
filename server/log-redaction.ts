@@ -1,6 +1,6 @@
 import { stat } from 'node:fs/promises'
 import { join, resolve } from 'node:path'
-import { readLogFile, readLogTail } from './jobs'
+import { readLogFile } from './jobs'
 import { MIN_REDACTED_SECRET_LENGTH, REDACTED, createSecretsRedactor, redactAll, type LogRedactor } from './redact-text'
 import { SECRETS_FILE, configDir, readSecrets } from './secrets'
 import { secretValues as connectorSecretValues } from './connectors/token-store'
@@ -10,18 +10,29 @@ import { listInstalled } from './plugins/store'
 import { createMcpStore } from './mcp-store'
 import { createClaudeAccounts } from './claude-accounts'
 import { noteSecretOrder, rememberSecrets, rememberedSecrets, secretsRevision } from './remembered-secrets'
+import { createTextDeltaView, headOfRedacted, tailOfRedacted, type TextDeltaView } from './text-delta-redaction'
 
 export { TOKEN_TOO_SHORT, createSecretsRedactor, redactAll, redactProviderText, tooShortToRedact } from './redact-text'
 
 export const LOG_TAIL_READ_BYTES = 65_536
 const ELLIPSIS = '…'
 
+type StoreRead = (what: string, values: Promise<string[]>) => Promise<string[]>
+
 export async function logSecrets(): Promise<Array<string | null>> {
+  return knownSecrets(unredactedOnError)
+}
+
+export async function outboundSecrets(): Promise<Array<string | null>> {
+  return knownSecrets((_what, values) => values)
+}
+
+async function knownSecrets(storeRead: StoreRead): Promise<Array<string | null>> {
   const dir = configDir()
   const secrets = await readSecrets()
   const [connectors, personal, plugins, mcp, claudeAccounts] = await Promise.all([
-    unredactedOnError('connector', connectorSecretValues(dir)), unredactedOnError('personal connector', personalSecretValues(dir)), unredactedOnError('plugin setting', pluginSecretSettings()),
-    unredactedOnError('MCP server', createMcpStore(dir).secretValues()), unredactedOnError('Claude account', createClaudeAccounts(dir).secretValues()),
+    storeRead('connector', connectorSecretValues(dir)), storeRead('personal connector', personalSecretValues(dir)), storeRead('plugin setting', pluginSecretSettings()),
+    storeRead('MCP server', createMcpStore(dir).secretValues()), storeRead('Claude account', createClaudeAccounts(dir).secretValues()),
   ])
   const own = [secrets.zaiAuthToken, secrets.apiToken, secrets.notifyWebhookKey, secrets.resendApiKey]
   rememberSecrets(dir, [...own, ...connectors, ...personal, ...plugins, ...mcp, ...claudeAccounts])
@@ -68,25 +79,105 @@ function unredactedOnError(what: string, values: Promise<string[]>): Promise<str
 export const shortSecretWarning = (value: string): string | null =>
   value.length < MIN_REDACTED_SECRET_LENGTH ? `Values shorter than ${MIN_REDACTED_SECRET_LENGTH} characters aren’t hidden from logs or bots.` : null
 
-// Job logs are written raw by the child process, so every serving path redacts on read.
-export async function readRedactedLog(path: string): Promise<string> {
-  return redactAll(await readLogFile(path), await logSecrets())
-}
-
 const NEVER_SEEN_REVISION = -1
 
-export async function redactedTailReader(bytes = LOG_TAIL_READ_BYTES): Promise<(path: string) => Promise<string>> {
+export type StreamRedactor = (chunk: string, end?: boolean) => Promise<string>
+
+const deltaCodes = (secrets: ReadonlyArray<string | null>): string[] => secrets.filter((secret): secret is string => secret !== null && secret.length >= MIN_REDACTED_SECRET_LENGTH)
+
+function renderView(view: TextDeltaView, raw: string, from: number): string {
+  const pieces = raw.split('\n')
+  const open = pieces.pop() ?? ''
+  const lines: string[] = []
+  let lineEnd = 0
+  for (const piece of open === '' ? pieces : [...pieces, open]) {
+    const out = view.line(piece)
+    lineEnd += Buffer.byteLength(piece) + 1
+    if (lineEnd > from) lines.push(...out)
+  }
+  return lines.length === 0 ? '' : `${lines.join('\n')}${open === '' ? '\n' : ''}`
+}
+
+const endsOpen = (text: string, before: boolean): boolean => text === '' ? before : !text.endsWith('\n')
+const appendLines = (text: string, lines: string[], open: boolean): string => lines.length === 0 ? text : `${text}${open ? '\n' : ''}${lines.join('\n')}\n`
+
+export function redactLogText(raw: string, secrets: ReadonlyArray<string | null>, { from = 0, ended }: { from?: number; ended: boolean }): string {
+  const codes = deltaCodes(secrets)
+  const view = createTextDeltaView(() => codes)
+  const text = renderView(view, raw, from)
+  const redactor = createSecretsRedactor(secrets)
+  const redacted = redactor.redact(appendLines(text, ended ? view.end() : [], endsOpen(text, false)))
+  return ended ? redacted + redactor.flush() : redacted
+}
+
+export function streamRedactor(initial: ReadonlyArray<string | null>): StreamRedactor {
+  const dir = configDir()
+  let revision = NEVER_SEEN_REVISION
+  let secrets = initial
+  let redactor = createSecretsRedactor(initial)
+  const view = createTextDeltaView(() => deltaCodes(secrets))
+  let openLine = false
+  let queue: Promise<unknown> = Promise.resolve()
+  const redact = async (chunk: string): Promise<string> => {
+    if (secretsRevision(dir) === revision) return redactor.redact(chunk)
+    secrets = await logSecrets()
+    revision = secretsRevision(dir)
+    const held = redactor.flush()
+    redactor = createSecretsRedactor(secrets)
+    return redactor.redact(held + chunk)
+  }
+  let ended = false
+  const step = async (chunk: string, asked: boolean): Promise<string> => {
+    const end = asked && !ended
+    ended ||= end
+    const redacted = await redact(chunk)
+    const lines = renderView(view, end ? redacted + redactor.flush() : redacted, 0)
+    const text = appendLines(lines, end ? view.end() : [], endsOpen(lines, openLine))
+    openLine = endsOpen(text, openLine)
+    return text
+  }
+  return (chunk, end = false) => {
+    const next = queue.then(() => step(chunk, end))
+    queue = next.catch(() => undefined)
+    return next
+  }
+}
+
+export async function replayLogBefore(redact: StreamRedactor, path: string, offset: number): Promise<void> {
+  if (offset > 0) await redact(await Bun.file(path).slice(0, offset).text().catch(() => ''))
+}
+
+export const holdsSecret = (text: string, secrets: ReadonlyArray<string | null>): boolean => redactAll(text, secrets) !== text
+
+export const redactedHead = (text: string, max: number, secrets: ReadonlyArray<string | null>): string => headOfRedacted(redactAll(text, secrets), max)
+export const redactedTail = (text: string, max: number, secrets: ReadonlyArray<string | null>): string => tailOfRedacted(redactAll(text, secrets), max)
+export const headCut = (text: string, max: number, secrets: ReadonlyArray<string | null>): string => text.length <= max ? text : redactedHead(text, max, secrets)
+export const tailCut = (text: string, max: number, secrets: ReadonlyArray<string | null>): string => text.length <= max ? text : redactedTail(text, max, secrets)
+
+// Job logs are written raw by the child process, so every serving path redacts on read.
+// Job logs are written raw by the child process, so every serving path redacts on read.
+export async function readRedactedLog(path: string, { ended }: { ended: boolean }): Promise<string> {
+  return redactLogText(await readLogFile(path), await logSecrets(), { ended })
+}
+
+function tailStart(log: Buffer, bytes: number): number {
+  if (log.length <= bytes) return 0
+  const newline = log.indexOf(0x0a, log.length - bytes - 1)
+  return newline === -1 ? log.length : newline + 1
+}
+
+export async function redactedTailReader(bytes = LOG_TAIL_READ_BYTES): Promise<(path: string, ended: boolean) => Promise<string>> {
   let secrets: ReadonlyArray<string | null> = []
   let revision = NEVER_SEEN_REVISION
-  return async (path) => {
-    const { content } = await readLogTail(path, bytes)
+  return async (path, ended) => {
+    const log = await readLogFile(path)
     await refreshSecretsIfChanged()
     const current = secretsRevision(configDir())
     if (current !== revision) {
       secrets = await logSecrets()
       revision = current
     }
-    return redactAll(content, secrets)
+    return redactLogText(log, secrets, { from: tailStart(Buffer.from(log), bytes), ended })
   }
 }
 
@@ -114,25 +205,16 @@ export async function activityRedactor(): Promise<(line: string | null) => strin
   return (line) => (line === null ? null : redactLine(line, secrets))
 }
 
-export function liveRedactor(secrets: ReadonlyArray<string | null>, dir = configDir()): LogRedactor {
-  let revision = NEVER_SEEN_REVISION
-  let inner = createSecretsRedactor(secrets)
-  const heldBeforeRefresh = (): string => {
-    if (secretsRevision(dir) === revision) return ''
-    revision = secretsRevision(dir)
-    const held = inner.flush()
-    const added = rememberedSecrets(dir).filter(value => !secrets.includes(value)).sort((a, b) => b.length - a.length)
-    inner = createSecretsRedactor([...secrets, ...added])
-    return held
+export async function parsedLogRedactor(): Promise<<T>(value: T) => T> {
+  return deepRedactor(await logSecrets())
+}
+
+export function deepRedactor(secrets: ReadonlyArray<string | null>): <T>(value: T) => T {
+  const redactDeep = <T>(value: T): T => {
+    if (typeof value === 'string') return redactLine(value, secrets) as T
+    if (Array.isArray(value)) return value.map(redactDeep) as T
+    if (value !== null && typeof value === 'object') return Object.fromEntries(Object.entries(value).filter(([key]) => redactAll(key, secrets) === key).map(([key, item]) => [key, redactDeep(item)])) as T
+    return value
   }
-  return {
-    redact(chunk) {
-      const held = heldBeforeRefresh()
-      return inner.redact(held + chunk)
-    },
-    flush() {
-      const held = heldBeforeRefresh()
-      return inner.redact(held) + inner.flush()
-    },
-  }
+  return redactDeep
 }

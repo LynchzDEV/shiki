@@ -22,7 +22,7 @@ import { createPersonalSignIns } from '../server/connectors/oauth'
 import { personalRecord, readPeople, writePersonal } from '../server/connectors/people-store'
 import { createRunAction } from '../server/connectors/run'
 import { getSetting } from '../server/plugins/settings'
-import { liveRedactor, logSecrets } from '../server/log-redaction'
+import { logSecrets, streamRedactor } from '../server/log-redaction'
 import { readApiToken } from '../server/secrets'
 import { turnToken } from '../server/turn-tokens'
 import { createPluginRepo, fileUrl, fixtureSha, isolatedFixtureServer, isolatedManifest, TRIVIAL_SCREEN } from './support/plugin-fixtures'
@@ -653,10 +653,10 @@ describe('turns never reach the installed ClickUp plugin through its generic rou
 describe('a person saving the ClickUp plugin’s token', () => {
   test('a job log line printed right after the save shows it redacted', async () => {
     await installFixture('clickup-save', offlineManifest({ id: 'clickup-board' }), isolatedFixtureServer())
-    const redactor = liveRedactor(await logSecrets(), configDir)
+    const redact = streamRedactor(await logSecrets())
     const saved = await request(plainApp, 'PUT', '/api/plugins/clickup-board/settings', { key: 'token', value: 'pk_saved_now_1234567' })
     expect(saved.status).toBe(200)
-    const printed = redactor.redact('job printed pk_saved_now_1234567 just now\n') + redactor.flush()
+    const printed = await redact('job printed pk_saved_now_1234567 just now\n', true)
     expect(printed).not.toContain('pk_saved_now_1234567')
     expect(printed).toContain('[REDACTED]')
   })

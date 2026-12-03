@@ -10,6 +10,8 @@ import { createJobManager } from '../server/jobs'
 import type { EngineResolver } from '../server/jobs-engine-iface'
 import { jobsRoutes } from '../server/routes/jobs'
 import { initScratchGitRepo } from './support/scratch-git-repo'
+import { createClaudeAccounts } from '../server/claude-accounts'
+import { leakedRun } from './support/account-code'
 
 const echoResolver: EngineResolver = ({ prompt }) => ({ cmd: 'echo', args: [prompt], env: {} })
 const failingResolver: EngineResolver = ({ prompt }) => ({ cmd: '/bin/sh', args: ['-c', `echo "${prompt}"; exit 3`], env: {} })
@@ -119,5 +121,38 @@ describe('job follow', () => {
     const h = harness(echoResolver)
     expect(await main(['job', 'follow', 'nope'], h.deps)).toBe(1)
     expect(h.err()).toContain('job not found')
+  })
+})
+
+describe('follow and a code split across two deltas', () => {
+  const code = 'sk-ant-oat01-TESTclifollow0123456789abcdef'
+  const delta = (text: string) => JSON.stringify({ type: 'stream_event', event: { type: 'content_block_delta', index: 0, delta: { type: 'text_delta', text } } })
+  const splitCode: EngineResolver = () => ({ cmd: '/bin/sh', args: ['-c', 'printf "%s\\n" "$1"; sleep 0.8; printf "%s\\n" "$2"', 'sh', delta(`Saved key ${code.slice(0, 20)}`), delta(`${code.slice(20)} for later`)], env: {} })
+  const showsCodeOnce = (out: string) => {
+    expect(out.split('[REDACTED]')).toHaveLength(2)
+    expect(leakedRun(out, code, 4)).toBeUndefined()
+    expect(out.split('for later')).toHaveLength(2)
+  }
+
+  test('job follow attached while the output ends in the start of a code shows [REDACTED] once when the next delta completes it', async () => {
+    await createClaudeAccounts(configDir).add('palm', code)
+    const h = harness(splitCode)
+    expect(await main(['job', 'new', 'held-code', '--json'], h.deps)).toBe(0)
+    const { id } = JSON.parse(h.out()) as { id: string }
+    const log = () => h.app.handle(new Request(`http://localhost/api/jobs/${id}/log`)).then(response => response.text())
+    for (let i = 0; i < 100 && !(await log()).includes('Saved key'); i++) await Bun.sleep(20)
+    expect(await log()).not.toContain('sk-ant')
+    const f = harness(splitCode)
+    f.deps.fetch = h.deps.fetch
+    expect(await main(['job', 'follow', id], f.deps)).toBe(0)
+    showsCodeOnce(f.out())
+  })
+
+  test('job new --follow streams the same job from the start with [REDACTED] once', async () => {
+    await createClaudeAccounts(configDir).add('palm', code)
+    const h = harness(splitCode)
+    expect(await main(['job', 'new', 'held-code', '--follow'], h.deps)).toBe(0)
+    showsCodeOnce(h.out())
+    expect(h.out()).toContain('Saved key')
   })
 })

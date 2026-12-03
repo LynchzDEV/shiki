@@ -1,5 +1,6 @@
-import { clip, fenceAttr, fenceText } from './fence'
+import { fenceAttr, fenceText } from './fence'
 import { joinNames, nextInCast } from './groups'
+import { redactedHead } from './log-redaction'
 
 export { joinNames }
 
@@ -44,10 +45,10 @@ function fenced(item: PacketItem): string {
   return `<${tag} from="${fenceAttr(item.from)}">${fenceText(item.text)}</${tag}>`
 }
 
-export function groupPrompt(input: { groupName: string; speaker: string; others: string[]; people: string[] | null; items: PacketItem[]; ask: { from: string; text: string } }): string {
+export function groupPrompt(input: { groupName: string; speaker: string; others: string[]; people: string[] | null; items: PacketItem[]; ask: { from: string; text: string }; secrets: ReadonlyArray<string | null> }): string {
   const people = input.people === null ? 'the owner' : joinNames(input.people.map(oneLine))
   const head = `You are ${oneLine(input.speaker)} in the group chat "${oneLine(input.groupName)}" with ${joinNames(input.others.map(oneLine))}. People here: ${people}.`
-  const items = input.items.map(item => item.text.length > ITEM_MAX ? { ...item, text: `${clip(item.text, ITEM_MAX)}…` } : item)
+  const items = input.items.map(item => item.text.length > ITEM_MAX ? { ...item, text: `${redactedHead(item.text, ITEM_MAX, input.secrets)}…` } : item)
   let total = items.reduce((sum, item) => sum + item.text.length, 0)
   let dropped = 0
   while (total > ITEMS_MAX) total -= items[dropped++]!.text.length

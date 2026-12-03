@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, test } from 'bun:test'
+import { afterEach, beforeEach, describe, expect, spyOn, test } from 'bun:test'
 import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -6,7 +6,9 @@ import { join } from 'node:path'
 import { Elysia } from 'elysia'
 
 import { createApp } from '../server/index'
-import { quotaRoutes } from '../server/routes/quota'
+import { quotaCache, quotaRoutes } from '../server/routes/quota'
+import { createClaudeAccounts } from '../server/claude-accounts'
+import type { QuotaComposite } from '../server/quota'
 
 let dir: string
 let app: Elysia
@@ -45,4 +47,18 @@ describe('quota routes are mounted and guarded', () => {
     const response = await routes.handle(new Request('http://127.0.0.1:7777/api/sessions/external', { headers: { host: '127.0.0.1:7777' } }))
     expect(await response.json()).toEqual({ sessions: [session] })
   })
+})
+
+test('GET /api/quota names the active Claude account on every read, past the cache', async () => {
+  const cached = spyOn(quotaCache, 'get').mockResolvedValue({ claude: { available: false, reason: 'x' } } as unknown as QuotaComposite)
+  try {
+    const routes = new Elysia().use(quotaRoutes({ externalSessions: async () => [] }))
+    const read = async () => (await (await routes.handle(new Request('http://127.0.0.1:7777/api/quota', { headers: { host: '127.0.0.1:7777' } }))).json()) as { claude: { account: string | null } }
+    expect((await read()).claude.account).toBeNull()
+    await createClaudeAccounts(dir).add('palm', 'sk-ant-oat01-abcdefghijklmnopqrstuvwxyz0123456789')
+    await createClaudeAccounts(dir).use('palm')
+    expect((await read()).claude).toEqual({ available: false, reason: 'x', account: 'palm' })
+  } finally {
+    cached.mockRestore()
+  }
 })

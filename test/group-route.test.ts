@@ -1,7 +1,8 @@
 import { describe, expect, test } from 'bun:test'
 
 import { fenceAttr, fenceText } from '../server/fence'
-import { GROUP_RULE, groupPrompt, joinNames, mentionedBots, speakersFor, type GroupBot, type PacketItem } from '../server/group-route'
+import { leakedRun } from './support/account-code'
+import { GROUP_RULE, groupPrompt, ITEM_MAX, joinNames, mentionedBots, speakersFor, type GroupBot, type PacketItem } from '../server/group-route'
 
 const BOTS: GroupBot[] = [
   { id: 'm', name: 'Market research', awake: true },
@@ -11,7 +12,7 @@ const BOTS: GroupBot[] = [
 const asleep = (id: string): GroupBot[] => BOTS.map(bot => bot.id === id ? { ...bot, awake: false } : bot)
 const route = (text: string, bots = BOTS, lastSpeaker: string | null = null) => speakersFor({ text, bots, lead: 'm', lastSpeaker })
 const packet = (fields: Partial<Parameters<typeof groupPrompt>[0]> = {}) => groupPrompt({
-  groupName: 'Q3 launch review', speaker: 'Biz grill bot', others: ['Market research', 'Super Dev'], people: ['Aiko', 'Lena'], items: [],
+  groupName: 'Q3 launch review', speaker: 'Biz grill bot', others: ['Market research', 'Super Dev'], people: ['Aiko', 'Lena'], items: [], secrets: [],
   ask: { from: 'Aiko', text: '@Biz grill bot grill that from a CFO’s side.' }, ...fields,
 })
 
@@ -145,4 +146,11 @@ describe('group names and rule', () => {
   test('GROUP_RULE says what a group turn cannot do', () => {
     expect(GROUP_RULE).toBe('Answer only what you are asked. The other bots in this group answer for themselves. You can’t start agents or workflows from a group chat.')
   })
+})
+
+test('a group item cut at its length limit redacts a code joined to a long run of letters before the cut', () => {
+  const code = 'sk-ant-oat01-TESTqzxj2k9m0123456789bcdfgh'
+  const prompt = packet({ items: [{ kind: 'bot', from: 'Super Dev', text: `${'z'.repeat(ITEM_MAX - 20)}${code} then more and more` }], secrets: [code] })
+  expect(leakedRun(prompt, code)).toBeUndefined()
+  expect(prompt).toContain('z[REDACTED] then more…')
 })

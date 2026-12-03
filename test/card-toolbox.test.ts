@@ -8,6 +8,7 @@ import { Elysia } from 'elysia'
 import { cardToolbox, type AuditLine, type ToolboxDeps } from '../server/card-toolbox'
 import { QueueRefusal } from '../server/queue-engine'
 import { queueRoutes } from '../server/routes/queue'
+import { createClaudeAccounts } from '../server/claude-accounts'
 import { add, blockedWith, parkedItem, queueHarness, refusal, type QueueHarness } from './support/queue-harness'
 
 const SECRET = 'sk-test-secret-0123456789'
@@ -340,4 +341,27 @@ test('the browser stop route names the holder of a lease instead of calling the 
   expect(stopped.status).toBe(423)
   expect((await stopped.json()).error).toStartWith('grok holds this card until')
   expect((await (await post(app, '/api/queue/nope/stop', {})).json()).error).toBe('No such queue item')
+})
+
+test('GET show, POST do/show and GET history serve the run error, step summaries and logged params without the codes they hold', async () => {
+  const code = 'sk-ant-oat01-TESTqueueshow0123456789abcdefg'
+  await createClaudeAccounts(join(dir, 'config')).add('palm', code)
+  const h = queueHarness(dir)
+  const item = await parkedItem(h)
+  const run = { id: 'run-9', status: 'blocked', error: `Engine refused ${code}`, currentNodeId: 'plan', attempts: [{ nodeId: 'plan', number: 1, status: 'settled', result: { outcome: 'blocked', summary: `Needs ${code}` } }] }
+  const app = new Elysia().use(queueRoutes(h.store, h.engine, undefined, undefined, undefined, toolboxOf(h, { runs: { get: () => run } })))
+  expect((await post(app, `/api/queue/${item.id}/say`, { text: `try ${code}` })).status).toBe(200)
+  const shown = await send(app, `/api/queue/${item.id}/show`)
+  const done = await post(app, `/api/queue/${item.id}/do/show`, { actor: 'grok', why: 'look' })
+  for (const response of [shown, done]) {
+    expect(response.status).toBe(200)
+    const body = await response.text()
+    expect(body).not.toContain(code)
+    expect(body).toContain('Engine refused [REDACTED]')
+    expect(body).toContain('Needs [REDACTED]')
+    expect(body).toContain('try [REDACTED]')
+  }
+  const history = await (await send(app, `/api/queue/${item.id}/history`)).text()
+  expect(history).not.toContain(code)
+  expect(history).toContain('try [REDACTED]')
 })

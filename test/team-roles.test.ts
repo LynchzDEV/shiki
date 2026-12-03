@@ -263,7 +263,7 @@ describe('the job manager resolves every turn through the owner', () => {
     const root = await chat({ owner: 'u-2' })
     if (!root.ok) throw new Error(root.error)
     await waitFor(() => manager.getJob(root.job.id)?.status !== 'running' ? true : undefined)
-    expect(await readRedactedLog(manager.logPath(root.job.id))).toContain('token=0')
+    expect(await readRedactedLog(manager.logPath(root.job.id), { ended: manager.getJob(root.job.id)?.status !== 'running' })).toContain('token=0')
   })
 
   test("a turn in a removed person's chat is refused", async () => {

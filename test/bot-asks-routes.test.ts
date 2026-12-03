@@ -21,6 +21,7 @@ import { jobsRoutes } from '../server/routes/jobs'
 import { readApiToken, writeConfig } from '../server/secrets'
 import { appsKey, turnToken } from '../server/turn-tokens'
 import { closeTeamApps, teamApp } from './support/team-app'
+import { createClaudeAccounts } from '../server/claude-accounts'
 
 const SESSION_LINE = '{"type":"system","subtype":"init","session_id":"sess-1"}'
 const ANSWER = [SESSION_LINE, '{"type":"assistant","message":{"content":[{"type":"text","text":"Mostly yes."}]}}', '{"type":"result","subtype":"success","result":"Mostly yes."}']
@@ -60,7 +61,7 @@ const answer: EngineResolver = () => lines(ANSWER)
 function setup(resolver: EngineResolver, ownerRole: OwnerRole = async () => 'admin') {
   const manager = createJobManager({ ownerRole })
   managers.push(manager)
-  const asks = createBotAsks({ dir: configDir, manager, resolver, knownDirectories: () => [], ownerRole, readLog: (id) => readRedactedLog(manager.logPath(id)) })
+  const asks = createBotAsks({ dir: configDir, manager, resolver, knownDirectories: () => [], ownerRole, readLog: (id) => readRedactedLog(manager.logPath(id), { ended: manager.getJob(id)?.status !== 'running' }) })
   const app = new Elysia().use(jobsRoutes(manager, resolver, { asks })).use(botsRoutes(manager, resolver, () => [], asks)).use(botAsksRoutes(manager, asks))
   return { manager, asks, app }
 }
@@ -263,6 +264,15 @@ describe('ask status and views', () => {
     expect(body.asks).toBeUndefined()
   })
 
+  test('the chat a bot was asked in is named with a code in its title as [REDACTED], even when the title was saved before the code was registered', async () => {
+    const { manager, app } = setup(answer)
+    const root = await chatRoot(manager, answer, { label: 'Q3 sk-ant-oat01-TESTaskedin0123456789' })
+    await createClaudeAccounts(configDir).add('palm', 'sk-ant-oat01-TESTaskedin0123456789')
+    const { thread } = await (await call(app, 'POST', '/api/bots/ask', { bot: 'super-dev', question: 'q', chat: root.id })).json() as { thread: string }
+    const body = await (await call(app, 'GET', `/api/jobs/${thread}/thread`)).json()
+    expect(body.askedIn).toEqual({ id: root.id, title: 'Q3 [REDACTED]' })
+  })
+
   test('exporting a bot-to-bot thread credits the asking bot', async () => {
     const { manager, app } = setup(answer)
     const root = await chatRoot(manager, answer)
@@ -289,7 +299,7 @@ describe('stopping', () => {
     const manager = createJobManager({ onJobSettled: (record) => { if (record.purpose === 'chat' && record.askChat === undefined) void holder.asks?.stopAsksOf(record.id) } })
     managers.push(manager)
     const resolver = byPurpose(slowChat, slowChat)
-    holder.asks = createBotAsks({ dir: configDir, manager, resolver, knownDirectories: () => [], ownerRole: async () => 'admin', readLog: (id) => readRedactedLog(manager.logPath(id)) })
+    holder.asks = createBotAsks({ dir: configDir, manager, resolver, knownDirectories: () => [], ownerRole: async () => 'admin', readLog: (id) => readRedactedLog(manager.logPath(id), { ended: manager.getJob(id)?.status !== 'running' }) })
     const app = new Elysia().use(jobsRoutes(manager, resolver, { asks: holder.asks })).use(botAsksRoutes(manager, holder.asks))
     const root = await chatRoot(manager, slowChat)
     const { turn } = await (await call(app, 'POST', '/api/bots/ask', { bot: 'super-dev', question: 'q' }, root.id)).json() as { turn: string }

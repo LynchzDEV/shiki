@@ -1,14 +1,16 @@
 import { join } from 'node:path'
 
+import { logSecrets, parsedLogRedactor, redactAll } from './log-redaction'
 import { landDirOf, readRegularFile } from './queue-land'
 import type { RunView } from './queue-prompts'
 import type { QueueItem } from './queue-store'
 
-const MAX_STAGE_REPORT = 256 * 1024
+export const MAX_STAGE_REPORT = 256 * 1024
 
 async function stageReport(item: QueueItem, stage: string): Promise<string> {
   if (item.worktree === null) return ''
-  return ((await readRegularFile(join(landDirOf(item.worktree), `${stage}.md`))) ?? '').slice(0, MAX_STAGE_REPORT)
+  const report = (await readRegularFile(join(landDirOf(item.worktree), `${stage}.md`))) ?? ''
+  return redactAll(report, await logSecrets()).slice(0, MAX_STAGE_REPORT)
 }
 
 function runSection(runId: string, run: RunView | undefined): string[] {
@@ -44,5 +46,5 @@ export async function buildReport(item: QueueItem, runOf: (id: string) => RunVie
     const report = await stageReport(item, stage.id)
     if (report !== '') lines.push(report.trimEnd(), '')
   }
-  return `${lines.join('\n').trimEnd()}\n`
+  return (await parsedLogRedactor())(`${lines.join('\n').trimEnd()}\n`)
 }

@@ -4,7 +4,7 @@ import { homedir, tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { Elysia } from 'elysia'
 
-import { cardDoctor, DOCTOR_DENIED_TOOLS, UNTRUSTED_RULE, type DoctorDeps } from '../server/card-doctor'
+import { cardDoctor, doctorRequest, DOCTOR_DENIED_TOOLS, MAX_REPLY_IN_PROMPT, UNTRUSTED_RULE, type DoctorDeps } from '../server/card-doctor'
 import { cardToolbox, type AuditLine } from '../server/card-toolbox'
 import { createJobManager } from '../server/jobs'
 import type { EngineResolver } from '../server/jobs-engine-iface'
@@ -13,9 +13,12 @@ import { ownerReplies } from '../server/queue-pick-ask'
 import type { RunView } from '../server/queue-prompts'
 import type { SourceReplies, SourceReply } from '../server/queue-source'
 import { queueRoutes } from '../server/routes/queue'
+import { createClaudeAccounts } from '../server/claude-accounts'
 import { createWorkflowRunner } from '../server/workflow-runner'
 import { createWorkflowStore } from '../server/workflows'
 import { add, blockedWith, noReplies, queueHarness, refusal } from './support/queue-harness'
+import type { QueueItem } from '../server/queue-store'
+import { codeAcrossCut, leakedRun } from './support/account-code'
 
 let dir: string
 const priorConfigDir = process.env.SKD_CONFIG_DIR
@@ -77,6 +80,20 @@ function setup(over: { replies?: () => SourceReply[]; doctor?: Partial<DoctorDep
 const line = (value: Record<string, unknown>) => `doctor: ${JSON.stringify(value)}`
 const pickB = line({ intent: 'pick', option: 'B', replyId: 'c9', quote: 'เอา B', confidence: 0.9 })
 const by = (actor: string) => ({ actor, why: 'testing' })
+
+test('a doctor run label cut at its limit comes out with [REDACTED] when the cut lands in a code in the card title', async () => {
+  const code = 'sk-ant-oat01-TESTqzxdoc0123456789abcdefgh'
+  await createClaudeAccounts(join(dir, 'config')).add('palm', code)
+  const s = setup()
+  const item = await s.park()
+  await s.h.store.update(item.id, { title: codeAcrossCut(120, code) })
+  s.ownerThread([said('c9', 'A หรือ C ดี')])
+  await s.h.engine.checkReplies()
+  for (let i = 0; i < 200 && s.started.length === 0; i++) await Bun.sleep(20)
+  const label = s.started[0]!.label
+  expect(label).toContain('[REDACTED]')
+  expect(leakedRun(label, code, 4)).toBeUndefined()
+})
 
 test('an unclear owner reply starts one quarantined doctor run: empty folder, no tools, untrusted replies, audit line', async () => {
   const s = setup()
@@ -466,4 +483,28 @@ test('the card state changing before auto-apply marks the suggestion stale and r
   await s.answer([pickB])
   expect(s.doctor.show(item.id).status).toBe('stale')
   expect(s.alerts.at(-1)!.detail).toContain('Auto-apply was refused')
+})
+
+test('routes: a saved suggestion is shown and dismissed without the code its reason holds', async () => {
+  const code = 'sk-ant-oat01-TESTdoctorreason0123456789abcd'
+  await createClaudeAccounts(join(dir, 'config')).add('palm', code)
+  const s = setup({ replies: () => [] })
+  const item = await s.park()
+  await s.h.store.update(item.id, { doctor: { id: 'd1', at: 1, state: item.state, askRef: item.pick?.ask?.ref ?? null, intent: 'unknown', replyId: 'c9', confidence: 0, actions: [], reason: `Reply mentions ${code}`, status: 'proposed' } }, { touch: false })
+  const app = new Elysia().use(queueRoutes(s.h.store, s.h.engine, undefined, undefined, undefined, s.toolbox, s.doctor))
+  const call = (path: string, body?: unknown) => app.handle(new Request(`http://127.0.0.1:7777/api/queue/${path}`, { method: body === undefined ? 'GET' : 'POST', headers: { host: '127.0.0.1:7777', 'content-type': 'application/json' }, ...(body === undefined ? {} : { body: JSON.stringify(body) }) }))
+  for (const response of [await call(`${item.id}/doctor`), await call(`${item.id}/doctor/dismiss`, { actor: 'grok', why: 'noise' })]) {
+    expect(response.status).toBe(200)
+    const body = await response.text()
+    expect(body).not.toContain(code)
+    expect(body).toContain('Reply mentions [REDACTED]')
+  }
+})
+
+test('an owner reply cut at its length limit in the doctor prompt redacts a code joined to a long run of letters before the cut', () => {
+  const code = 'sk-ant-oat01-TESTqzxk3k9m0123456789bcdfgh'
+  const item = { title: 'Card', state: 'waiting-pick', pick: { options: ['A', 'B'], recommended: null, summary: '' } } as unknown as QueueItem
+  const request = doctorRequest(item, [{ id: 'r1', author: 'Owner', authorId: 'u1', text: `${'z'.repeat(MAX_REPLY_IN_PROMPT - 20)}${code} then more and more`, images: [] }], [code])
+  expect(leakedRun(request, code)).toBeUndefined()
+  expect(request).toContain('z[REDACTED] then more</untrusted_reply>')
 })

@@ -45,7 +45,7 @@ let index: PageIndex
 let reads: string[]
 let readerCalls: number
 
-const readLog = (id: string) => readRedactedLog(manager.logPath(id))
+const readLog = (id: string) => readRedactedLog(manager.logPath(id), { ended: manager.getJob(id)?.status !== 'running' })
 const countingReader: PageReader = { read: (text, complete) => { readerCalls += 1; return pageReader.read(text, complete) } }
 const app = (pages = index, jobs = manager) => new Elysia().use(pagesRoutes({ manager: jobs, index: pages, groups: { listAny: async () => [] } }))
 

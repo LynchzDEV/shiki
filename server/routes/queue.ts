@@ -16,6 +16,7 @@ import { queueStep, type QueueStep, type QueueStepRun } from '../queue-step'
 import { listFolderRepos, resolveQueueFolder } from '../queue-folder'
 import { queueTree, type QueueTree } from '../queue-tree'
 import { eventStreamResponse, type RunEvents } from '../run-events'
+import { parsedLogRedactor } from '../log-redaction'
 import { QUEUE_STATES } from '../workflows'
 import { MAX_CARD_LIMIT, MAX_NONE_PHRASE_LENGTH, MAX_NONE_PHRASES, MIN_NONE_PHRASE_LENGTH, MAX_PUBLISH_KEEP_DAYS, MAX_QUEUE_PARALLEL, MAX_REPLY_POLL_MINUTES, MAX_USER_ID_LENGTH, readConfig, writeConfig, type AppConfig } from '../secrets'
 
@@ -97,7 +98,7 @@ async function addItem(engine: QueueEngineRoutes, body: unknown, set: Status) {
   if (!repo.ok) { set.status = 400; return { error: repo.error } }
   const input = { ...fields, repo: repo.path, ...(repo.repos === undefined ? {} : { repos: repo.repos }) }
   try {
-    return await refusing(set, async () => ({ item: cleaned(await engine.add(input, { background: true })) }))
+    return await refusing(set, async () => itemResponse(await engine.add(input, { background: true })))
   } catch (error) {
     if (!(error instanceof SourceFailure)) throw error
     set.status = 502
@@ -132,6 +133,8 @@ function itemsChecksAndRuns(store: QueueStore, engine: QueueEngineRoutes, runs: 
 const cleaned = (item: QueueItem): QueueItem => (item.pick === undefined ? item : { ...item, pick: { ...item.pick, summary: cleanPickSummary(item.pick.summary) } })
 const isShow = (value: unknown): value is CardShow => value !== null && typeof value === 'object' && 'item' in value && 'history' in value
 const shownCleaned = (value: unknown): unknown => (isShow(value) ? { ...value, item: cleaned(value.item) } : value)
+const served = async <T>(value: T): Promise<T> => (await parsedLogRedactor())(value)
+const itemResponse = (item: QueueItem): Promise<{ item: QueueItem }> => served({ item: cleaned(item) })
 
 function withStep(item: QueueItem, runs: QueueRunLookup, preparing: string | null): QueueItem & { step?: QueueStep; preparing?: true } {
   if (item.state === 'queued' && item.id === preparing) return { ...item, preparing: true }
@@ -160,12 +163,12 @@ export function queueRoutes(store: QueueStore, engine: QueueEngineRoutes, tree: 
     if (!parsed.success) { set.status = 400; return { error: `Send { actor, why? }: ${ACTOR_RULE}, why is 1 to 1000 characters` } }
     return fromSource(set, () => refusing(set, async () => {
       if (doctor === undefined) throw new QueueRefusal('The card doctor is not set up', 404)
-      return work(doctor, { actor: parsed.data.actor, why: parsed.data.why ?? 'cli' })
+      return served(await work(doctor, { actor: parsed.data.actor, why: parsed.data.why ?? 'cli' }))
     }))
   }
   const act = (id: string, action: ActionName, raw: unknown, set: Status, explain?: (error: unknown) => string) => fromSource(set, () => refusing(set, async () => {
     await toolbox.perform(id, action, raw ?? {}, FROM_BROWSER)
-    return { item: cleaned(store.get(id)!) }
+    return itemResponse(store.get(id)!)
   }, explain))
   let settings: QueueSettings = { parallel: 1, replyPollMinutes: 2, publishKeepDays: 14, pickAskTo: null, pickNonePhrases: [], pickKeepPhrases: [] }
   const settingsListeners = new Set<() => void>()
@@ -187,7 +190,7 @@ export function queueRoutes(store: QueueStore, engine: QueueEngineRoutes, tree: 
       if ('error' in resolved) { set.status = resolved.status; return { error: resolved.error } }
       ;(params as { id: string }).id = resolved.id
     })
-    .get('/api/queue', async () => { await readSettings(); return snapshot() })
+    .get('/api/queue', async () => { await readSettings(); return served(snapshot()) })
     .put('/api/queue/settings', async ({ body, set }) => {
       const parsed = settingsSchema.safeParse(body)
       if (!parsed.success) { set.status = 400; return { error: parsed.error.issues[0]!.message } }
@@ -209,16 +212,19 @@ export function queueRoutes(store: QueueStore, engine: QueueEngineRoutes, tree: 
     })
     .get('/api/queue/tree', () => tree())
     .get('/api/queue/folder', ({ query, set }) => folderRepos(query.path, set))
-    .get('/api/queue/stream', ({ request }) => eventStreamResponse(itemsChecksAndRuns(store, engine, runs, settingsListeners), snapshot, liveSignal(request)))
+    .get('/api/queue/stream', async ({ request }) => {
+      const events = itemsChecksAndRuns(store, engine, runs, settingsListeners)
+      return eventStreamResponse(events, async () => (await parsedLogRedactor())(snapshot()), liveSignal(request))
+    })
     .post('/api/queue', ({ body, set }) => addItem(engine, body, set))
     .post('/api/queue/check', () => engine.checkReplies())
     .post('/api/queue/:id/move', async ({ params, body, set }) => {
       const parsed = moveSchema.safeParse(body)
       if (!parsed.success) { set.status = 400; return { error: 'to must be a position from 0' } }
-      return refusing(set, async () => { await engine.move(params.id, parsed.data.to); return { items: store.list().map(cleaned) } }, conflictOrMissing)
+      return refusing(set, async () => { await engine.move(params.id, parsed.data.to); return served({ items: store.list().map(cleaned) }) }, conflictOrMissing)
     })
     .post('/api/queue/:id/pick', ({ params, body, set }) => act(params.id, 'pick', body, set))
-    .post('/api/queue/:id/unpublish', ({ params, set }) => refusing(set, async () => ({ item: cleaned(await engine.unpublish(params.id)) }), conflictOrMissing))
+    .post('/api/queue/:id/unpublish', ({ params, set }) => refusing(set, async () => itemResponse(await engine.unpublish(params.id)), conflictOrMissing))
     .post('/api/queue/:id/answer', ({ params, body, set }) => act(params.id, 'answer', body, set))
     .post('/api/queue/:id/say', ({ params, body, set }) => act(params.id, 'say', body, set))
     .post('/api/queue/:id/reread', ({ params, set }) => act(params.id, 'reread', {}, set))
@@ -230,7 +236,7 @@ export function queueRoutes(store: QueueStore, engine: QueueEngineRoutes, tree: 
       return fromSource(set, () => refusing(set, async () => {
         const result = await toolbox.perform(params.id, params.action, raw ?? {}, meta)
         const item = store.get(params.id)
-        return { result: shownCleaned(result), item: item === undefined ? null : cleaned(item) }
+        return served({ result: shownCleaned(result), item: item === undefined ? null : cleaned(item) })
       }))
     })
     .post('/api/queue/:id/claim', ({ params, body, set }) => {
@@ -251,24 +257,24 @@ export function queueRoutes(store: QueueStore, engine: QueueEngineRoutes, tree: 
     .post('/api/queue/:id/doctor', ({ params, body, set }) => doctorDoes(body, set, (cardDoctor, meta) => cardDoctor.diagnose(params.id, meta)))
     .get('/api/queue/:id/doctor', ({ params, set }) => refusing(set, async () => {
       if (doctor === undefined) throw new QueueRefusal('The card doctor is not set up', 404)
-      return { suggestion: doctor.show(params.id) }
+      return served({ suggestion: doctor.show(params.id) })
     }))
     .post('/api/queue/:id/doctor/apply', ({ params, body, set }) => doctorDoes(body, set, async (cardDoctor, meta) => ({ suggestion: await cardDoctor.apply(params.id, meta), item: cleaned(store.get(params.id)!) })))
     .post('/api/queue/:id/doctor/dismiss', ({ params, body, set }) => doctorDoes(body, set, async (cardDoctor, meta) => ({ suggestion: await cardDoctor.dismiss(params.id, meta) })))
-    .get('/api/queue/:id/show', ({ params, set }) => refusing(set, async () => shownCleaned(await toolbox.perform(params.id, 'show', {}, { actor: 'human', why: 'show' }))))
+    .get('/api/queue/:id/show', ({ params, set }) => refusing(set, async () => served(shownCleaned(await toolbox.perform(params.id, 'show', {}, { actor: 'human', why: 'show' })))))
     .get('/api/queue/:id/history', ({ params, query, set }) => refusing(set, async () => {
       const lines = await toolbox.history(params.id, query.limit === undefined ? undefined : Number.parseInt(query.limit, 10) || undefined)
       if (lines.length === 0 && store.get(params.id) === undefined) throw new QueueRefusal(`No queue item ${params.id}`, 404)
-      return { history: lines }
+      return served({ history: lines })
     }))
     .get('/queue/:id/files/*', ({ params }) => mockupResponse(store.get(params.id)?.worktree ?? null, params['*']))
-    .post('/api/queue/:id/land/retry', ({ params, set }) => refusing(set, async () => ({ item: cleaned(await engine.retryStage(params.id)) }), explainMissing))
-    .post('/api/queue/:id/land/done', ({ params, set }) => refusing(set, async () => ({ item: cleaned(await engine.markDone(params.id)) }), explainMissing))
+    .post('/api/queue/:id/land/retry', ({ params, set }) => refusing(set, async () => itemResponse(await engine.retryStage(params.id)), explainMissing))
+    .post('/api/queue/:id/land/done', ({ params, set }) => refusing(set, async () => itemResponse(await engine.markDone(params.id)), explainMissing))
     .post('/api/queue/:id/land/:stage/start', ({ params, body, set }) => {
       if (!confirmSchema.safeParse(body).success) { set.status = 400; return { error: 'Send { "confirm": true } to start this stage' } }
-      return refusing(set, async () => ({ item: cleaned(await engine.startStage(params.id, params.stage)) }), explainMissing)
+      return refusing(set, async () => itemResponse(await engine.startStage(params.id, params.stage)), explainMissing)
     })
-    .post('/api/queue/:id/land/:stage/preflight', ({ params, set }) => refusing(set, async () => ({ item: cleaned(await engine.refreshPreflight(params.id, params.stage)) }), explainMissing))
+    .post('/api/queue/:id/land/:stage/preflight', ({ params, set }) => refusing(set, async () => itemResponse(await engine.refreshPreflight(params.id, params.stage)), explainMissing))
     .get('/api/queue/:id/land/:stage/log', ({ params, set }) => refusing(set, async () => text(await engine.landLog(params.id, params.stage), 'text/plain'), explainMissing))
     .get('/api/queue/:id/report', ({ params, set }) => refusing(set, async () => text(await engine.report(params.id), 'text/markdown'), explainMissing))
     .post('/api/queue/:id/requeue', ({ params, body, set }) => act(params.id, 'requeue', body, set))

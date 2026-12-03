@@ -8,8 +8,11 @@ import { realEngineResolver } from '../server/jobs-engine-iface'
 import { createQueueEngine, type QueueEngineDeps, type QueueRunner } from '../server/queue-engine'
 import { landLogPath } from '../server/queue-land'
 import type { RunView } from '../server/queue-prompts'
-import { recoverGraph, recoveryVerdict, RECOVERY_RULES } from '../server/queue-recover'
+import type { QueueItem } from '../server/queue-store'
+import { buildRecoveryRequest, MAX_ANSWERS_CHARS, MAX_ERROR_CHARS, MAX_EXCERPT_CHARS, MAX_QUESTION_CHARS, ownerAnswerText, recoverGraph, recoveryVerdict, RECOVERY_RULES, stageRecoveryRequest } from '../server/queue-recover'
 import type { QueueSource } from '../server/queue-source'
+import { codeAcrossCut, leakedRun } from './support/account-code'
+import { createClaudeAccounts } from '../server/claude-accounts'
 import { createQueueStore } from '../server/queue-store'
 import { queueRoutes } from '../server/routes/queue'
 import { validateWorkflow, type LandStage } from '../server/workflows'
@@ -37,7 +40,7 @@ const stage = (id: string, command: string, over: Partial<LandStage> = {}): Land
 
 type StartInput = Parameters<QueueRunner['start']>[0]
 
-function harness() {
+function harness(titleOf = (id: string) => `Task ${id}`) {
   const store = createQueueStore(join(dir, 'queue.json'))
   const runs = new Map<string, RunView>()
   const started: Array<StartInput & { id: string }> = []
@@ -48,7 +51,7 @@ function harness() {
   const alerts: string[] = []
   let next = 0
   const source: QueueSource = {
-    item: async ({ id }) => ({ title: `Task ${id}`, url: `https://x/t/${id}`, contextMarkdown: `# ${id}` }),
+    item: async ({ id }) => ({ title: titleOf(id), url: `https://x/t/${id}`, contextMarkdown: `# ${id}` }),
     post: async (input) => { posted.push(input); return { commentId: `c${posted.length}` } },
     replies: async () => ({ replies: [{ id: 'r1', author: 'Ann', text: 'never read', images: [] }], lastId: 'r1' }),
   }
@@ -385,6 +388,29 @@ test('a build run with no questions starts a recovery run and stays building', a
   expect(graph).toEqual(recoverGraph())
   expect(cwd).toBe(h.item(id).worktree!)
   for (const part of ['Execute failed', 'last words', RECOVERY_RULES]) expect(request).toContain(part)
+})
+
+const recoveryLabelHidesCode = (started: { graph?: unknown; label: string }, code: string) => {
+  expect(started.graph).toEqual(recoverGraph())
+  expect(started.label).toContain('[REDACTED]')
+  expect(started.label.length).toBeLessThanOrEqual(120)
+  expect(leakedRun(started.label, code, 4)).toBeUndefined()
+}
+
+test('a build recovery label cut at its limit comes out with [REDACTED] when the cut lands in a code in the card title', async () => {
+  const code = 'sk-ant-oat01-TESTqzxbuild0123456789abcdef'
+  await createClaudeAccounts(join(dir, 'config')).add('palm', code)
+  const h = harness(() => codeAcrossCut(120, code))
+  await failedBuild(h)
+  recoveryLabelHidesCode(h.started.at(-1)!, code)
+})
+
+test('a stage recovery label cut at its limit comes out with [REDACTED] when the cut lands in a code in the card title', async () => {
+  const code = 'sk-ant-oat01-TESTqzxstage0123456789abcdef'
+  await createClaudeAccounts(join(dir, 'config')).add('palm', code)
+  const h = harness(() => codeAcrossCut(120, code))
+  await h.ship([stage('uat', await failing())])
+  recoveryLabelHidesCode(h.started.at(-1)!, code)
 })
 
 test('a passing build recovery resumes the run, and its later settle counts as the build run', async () => {
@@ -803,6 +829,22 @@ test('a long answer and a huge log still give a request the runner accepts', asy
   for (const part of ['the-answer', 'the-last-line', RECOVERY_RULES]) expect(request).toContain(part)
 })
 
+test('answers joined across rounds and cut to their limit redact a code an earlier question joined to a long run of letters', async () => {
+  const code = 'sk-ant-oat01-TESTqzxm5k9m0123456789bcdfgh'
+  await createClaudeAccounts(join(dir, 'config')).add('palm', code)
+  const h = harness()
+  const id = await h.ship([stage('uat', await failing())])
+  await h.settle('run-2', 'blocked', [`tech: Which key, ${code}${'z'.repeat(2000)}?`])
+  const first = ownerAnswerText(h.item(id).questions, 'first answer', [])
+  await h.engine.answer(id, 'first answer')
+  await h.settle('run-3', 'blocked', ['tech: Anything else?'])
+  const asked = ownerAnswerText(h.item(id).questions, '', [])
+  const pad = MAX_ANSWERS_CHARS + first.indexOf(code) + code.length - 20 - first.length - 2 - asked.length
+  await h.engine.answer(id, `${'z '.repeat(pad).slice(0, pad - 1)}z`)
+  expect(leakedRun(h.item(id).land!.recover!.answers!, code)).toBeUndefined()
+  expect(leakedRun(h.started.at(-1)!.request, code)).toBeUndefined()
+})
+
 test('an answered recovery that cannot start fails at the stage, so Retry stage still works', async () => {
   const h = harness()
   const id = await h.ship([stage('uat', await failing())])
@@ -956,4 +998,16 @@ test('repos granted alongside a technical question are named in the note when th
   } finally {
     await rm(parent, { recursive: true, force: true })
   }
+})
+
+test('recovery requests redact a code joined to a long run of letters before their length cuts', () => {
+  const code = 'sk-ant-oat01-TESTqzxn6k9m0123456789bcdfgh'
+  const item = { repo: '/repo', worktree: '/work', answerPaths: [] } as unknown as QueueItem
+  const endsCut = (limit: number) => `${'z'.repeat(limit - 20)}${code} then more`
+  const startsCut = (limit: number) => `${code}${'z'.repeat(limit - 20)}`
+  const built = buildRecoveryRequest(item, endsCut(MAX_ERROR_CHARS), startsCut(MAX_EXCERPT_CHARS), [code])
+  const staged = stageRecoveryRequest(item, { stage: 'uat', reason: 'failed', command: 'deploy', log: startsCut(MAX_EXCERPT_CHARS), answers: startsCut(MAX_ANSWERS_CHARS) }, [code])
+  const answered = ownerAnswerText([endsCut(MAX_QUESTION_CHARS)], 'yes', [code])
+  expect([built, staged, answered].map(text => leakedRun(text, code))).toEqual([undefined, undefined, undefined])
+  expect(built).toContain('[REDACTED]zzz')
 })

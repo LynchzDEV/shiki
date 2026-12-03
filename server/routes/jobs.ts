@@ -1,4 +1,4 @@
-import { watch } from 'node:fs'
+import { statSync, watch } from 'node:fs'
 import { readFile, realpath, stat, writeFile } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { join, resolve } from 'node:path'
@@ -17,9 +17,9 @@ import { personalBotRefusal } from './bots'
 import { liveSignal } from '../live-connections'
 import { oneLine, parseActivity, parseThread } from '../activity'
 import { GROUP_REMOVED, type ChatJobPatch, type CreateJobParams, type JobManager, type JobRecord } from '../jobs'
-import { hiddenThread, toolOnlyPurpose, completeLinesPrefix, readCompleteLinesSince, readLogSince, readLogTail } from '../jobs'
+import { hiddenThread, toolOnlyPurpose, completeLinesPrefix, readCompleteLinesSince, lineStartBefore, readLogSince, readCompleteTailLines } from '../jobs'
 import { configDir, readConfig } from '../secrets'
-import { activityRedactor, liveRedactor, logSecrets, readRedactedLog, redactAll, redactedTailReader, refreshSecretsIfChanged } from '../log-redaction'
+import { activityRedactor, holdsSecret, logSecrets, parsedLogRedactor, readRedactedLog, redactAll, redactedHead, redactedTailReader, redactLogText, refreshSecretsIfChanged, replayLogBefore, streamRedactor, type StreamRedactor } from '../log-redaction'
 import { projectMemory } from '../chat-reports'
 import type { ChatQueue } from '../chat-queue'
 import { chatQueuePath, createChatQueue } from '../chat-queue'
@@ -55,6 +55,7 @@ import { ASKED_NO_JOBS, BOTS_ASK_ONLY, OWN_CHAT_ONLY, PEOPLE_ONLY, turnPrincipal
 
 export const SSE_TAIL_BYTES = 4096
 export const HEARTBEAT_MS = 15_000
+const SETTLE_CHECK_MS = 1_000
 export const ACTIVITY_FEED_MAX = 50
 export const CHAT_TITLE_MAX = 60
 export const SPAWN_REASON_MAX = 200
@@ -203,7 +204,7 @@ async function resumeForPlacement(manager: JobManager, tree: TurnTree, placement
   const sessionId = nearestSessionId(tree, prevId)
   if (placement.versionOf === undefined && placement.branchFrom === undefined) return { sessionId }
   if (sessionId === null) return { sessionId: null }
-  const uuid = forkPointUuid(await readRedactedLog(manager.logPath(prevId)), await savedMessageUuids(tree.byId.get(prevId), sessionId))
+  const uuid = forkPointUuid(await readRedactedLog(manager.logPath(prevId), { ended: manager.getJob(prevId)?.status !== 'running' }), await savedMessageUuids(tree.byId.get(prevId), sessionId))
   if (uuid === null) return { status: 409, error: 'This reply is too old to branch from' }
   return { sessionId, forkSession: true, resumeSessionAt: uuid }
 }
@@ -229,7 +230,7 @@ async function liveSnapshot(running: JobRecord, manager: JobManager, readLogByte
   const bytes = await readLogBytes(manager.logPath(running.id)).catch(() => null)
   if (bytes === null) return null
   const { content, byteLength } = completeLinesPrefix(bytes)
-  const log = redactAll(content, await logSecrets())
+  const log = redactLogText(content, await logSecrets(), { ended: false })
   const lastText = [...parseThread(log)].reverse().find((event) => event.kind === 'text' || event.kind === 'thinking')
   return { live: { jobId: running.id, offset: byteLength, partial: lastText?.partial === true }, log }
 }
@@ -238,6 +239,14 @@ type Failure = { status: number; error: string }
 
 function isFailure(value: unknown): value is Failure {
   return typeof value === 'object' && value !== null && 'error' in value && 'status' in value
+}
+
+const WORKER_OUTPUT_FIELDS = new Set(['sessionId', 'lastTool', 'diffStat'])
+
+function publicJob(job: JobRecord, secrets: ReadonlyArray<string | null>): Partial<JobRecord> {
+  const kept: Partial<JobRecord> = Object.fromEntries(Object.entries(job).filter(([key, value]) => !(WORKER_OUTPUT_FIELDS.has(key) && typeof value === 'string' && redactAll(value, secrets) !== value)))
+  const labelled = { ...kept, label: redactAll(job.label, secrets) }
+  return job.allowRules === undefined ? labelled : { ...labelled, allowRules: job.allowRules.filter(rule => redactAll(rule, secrets) === rule) }
 }
 
 function isChatRoot(job: JobRecord | undefined): job is JobRecord {
@@ -249,11 +258,12 @@ async function chatMemory(manager: JobManager, project: string | null | undefine
   const read = await redactedTailReader()
   const firstAdmin = firstAdminNow()
   const reader = await ownerReader(ownerOf({ owner }, firstAdmin))
-  return { memory: await projectMemory(manager.listJobs(), project, rootId, (id) => read(manager.logPath(id)), bot, ownerOf({ owner }, firstAdmin), firstAdmin, reader?.job ?? (() => false)) }
+  return { memory: await projectMemory(manager.listJobs(), project, rootId, (id) => read(manager.logPath(id), manager.getJob(id)?.status !== 'running'), bot, ownerOf({ owner }, firstAdmin), firstAdmin, reader?.job ?? (() => false)) }
 }
 
-function chatTitle(prompt: string): string {
-  return (prompt.split('\n')[0] ?? '').trim().slice(0, CHAT_TITLE_MAX)
+function chatTitle(prompt: string, secrets: ReadonlyArray<string | null>, skipBlankLines: boolean): string {
+  const lines = prompt.split('\n').map(line => line.trim())
+  return redactedHead((skipBlankLines ? lines.find(Boolean) : lines[0]) ?? '', CHAT_TITLE_MAX, secrets)
 }
 
 async function projectInChatHome(path: string, root: JobRecord): Promise<string | Failure> {
@@ -313,7 +323,7 @@ async function chatRootFields(payload: Record<string, unknown>): Promise<Pick<Cr
   return { purpose: 'chat', edit: payload.edit === true, project: check.path }
 }
 
-function chatPatch(body: Record<string, unknown>, root: JobRecord): ChatJobPatch | Failure {
+function chatPatch(body: Record<string, unknown>, root: JobRecord, secrets: ReadonlyArray<string | null>): ChatJobPatch | Failure {
   const patch: ChatJobPatch = {}
   if (body.titleLocked !== undefined) {
     if (body.titleLocked !== true) return { status: 400, error: 'titleLocked can only be set to true' }
@@ -322,7 +332,7 @@ function chatPatch(body: Record<string, unknown>, root: JobRecord): ChatJobPatch
   if (body.label !== undefined) {
     const label = typeof body.label === 'string' ? body.label.trim() : ''
     if (label === '' || label.length > CHAT_TITLE_MAX) return { status: 400, error: `label must be 1-${CHAT_TITLE_MAX} characters` }
-    if (body.titleLocked !== undefined || root.titleLocked !== true) patch.label = label
+    if (body.titleLocked !== undefined || root.titleLocked !== true) patch.label = redactAll(label, secrets)
   }
   if (body.pinned !== undefined) {
     if (typeof body.pinned !== 'boolean') return { status: 400, error: 'pinned must be true or false' }
@@ -381,14 +391,14 @@ function sseHeaders(): HeadersInit {
 
 export type StreamAccess = () => Promise<boolean>
 const ALWAYS: StreamAccess = async () => true
-export type LogReads = { tail: typeof readLogTail; since: typeof readLogSince; lines: typeof readCompleteLinesSince }
-const DISK_READS: LogReads = { tail: (...args) => readLogTail(...args), since: (...args) => readLogSince(...args), lines: (...args) => readCompleteLinesSince(...args) }
+export type LogReads = { tail: typeof readCompleteTailLines; since: typeof readLogSince; lines: typeof readCompleteLinesSince }
+const DISK_READS: LogReads = { tail: (...args) => readCompleteTailLines(...args), since: (...args) => readLogSince(...args), lines: (...args) => readCompleteLinesSince(...args) }
 
-export function createLogStreamResponse(path: string, signal: AbortSignal, secrets: ReadonlyArray<string | null> = [], startOffset?: number, allowed: StreamAccess = ALWAYS, reads: LogReads = DISK_READS): Response {
+export function createLogStreamResponse(path: string, signal: AbortSignal, redact: StreamRedactor = streamRedactor([]), startOffset?: number, isRunning: () => boolean = () => true, allowed: StreamAccess = ALWAYS, reads: LogReads = DISK_READS): Response {
   const encoder = new TextEncoder()
-  const redactor = liveRedactor(secrets)
   let watcher: ReturnType<typeof watch> | null = null
   let heartbeat: ReturnType<typeof setInterval> | null = null
+  let settleCheck: (() => void) | null = null
   let offset = 0
   let closed = false
 
@@ -397,6 +407,7 @@ export function createLogStreamResponse(path: string, signal: AbortSignal, secre
     closed = true
     watcher?.close()
     if (heartbeat !== null) clearInterval(heartbeat)
+    settleCheck?.()
   }
 
   const stream = new ReadableStream<Uint8Array>({
@@ -420,57 +431,54 @@ export function createLogStreamResponse(path: string, signal: AbortSignal, secre
         stop()
         return false
       }
-      const emit = (content: string): void => {
-        const text = redactor.redact(content)
+      const emit = async (content: string, end = false): Promise<void> => {
+        const text = await redact(content, end)
         if (text === '') return
         safeEnqueue(controller, () => closed, encoder.encode(formatSSEData(text)))
       }
 
-      const pushTail = async (): Promise<void> => {
-        if (!(await stillAllowed())) return
-        const chunk = await reads.since(path, offset)
-        if (chunk.content === '' || !(await stillAllowed())) return
-        await refreshSecretsIfChanged()
-        if (closed) return
-        offset = chunk.offset
-        emit(chunk.content)
-      }
-
+      const tailMode = startOffset === undefined
       let pushing = Promise.resolve()
-      const pushLines = (): Promise<void> => {
+      const push = (rest = false, end = false): Promise<void> => {
         pushing = pushing.then(async () => {
           if (!(await stillAllowed())) return
-          const chunk = await reads.lines(path, offset)
-          if (chunk.content === '' || !(await stillAllowed())) return
+          const whole = rest || (tailMode && !isRunning())
+          const chunk = await (whole ? reads.since : reads.lines)(path, offset)
+          if ((chunk.content === '' && !end) || !(await stillAllowed())) return
           await refreshSecretsIfChanged()
           if (closed) return
           offset = chunk.offset
-          emit(chunk.content)
+          await emit(chunk.content, end)
         }).catch(() => {})
         return pushing
       }
 
       if (!(await stillAllowed())) return
-      if (startOffset === undefined) {
+      if (tailMode) {
         const initial = await reads.tail(path, SSE_TAIL_BYTES)
         if (!(await stillAllowed())) return
+        await replayLogBefore(redact, path, initial.offset - Buffer.byteLength(initial.content))
+        const rest = isRunning() ? { content: '', offset: initial.offset } : await reads.since(path, initial.offset)
+        if (!(await stillAllowed())) return
         await refreshSecretsIfChanged()
-        offset = initial.offset
-        emit(initial.content)
+        offset = rest.offset
+        await emit(initial.content + rest.content)
       } else {
+        await replayLogBefore(redact, path, startOffset)
         offset = startOffset
       }
-      const pushUpdates = startOffset === undefined ? pushTail : pushLines
 
       try {
-        watcher = watch(path, { persistent: false }, () => void pushUpdates())
+        watcher = watch(path, { persistent: false }, () => void push())
       } catch {
         watcher = null
       }
       heartbeat = setInterval(() => {
         void stillAllowed().then(ok => { if (ok) safeEnqueue(controller, () => closed, encoder.encode(': heartbeat\n\n')) })
       }, HEARTBEAT_MS)
-      await pushUpdates()
+      await push()
+      if (!closed && !isRunning()) await push(true)
+      if (!closed) settleCheck = whenStopped(path, () => closed || isRunning(), quiet => void push(true, quiet))
     },
     cancel() {
       cleanup()
@@ -480,33 +488,53 @@ export function createLogStreamResponse(path: string, signal: AbortSignal, secre
   return new Response(stream, { headers: sseHeaders() })
 }
 
-function followLines(path: string, from: number, emit: (content: string) => void, isClosed: () => boolean, allowed: () => Promise<boolean>, read: LogReads['lines']): () => void {
+function followLines(path: string, from: number, emit: (content: string, end: boolean) => Promise<void>, isClosed: () => boolean, isRunning: () => boolean, replay: () => Promise<void>, allowed: () => Promise<boolean>, reads: LogReads): () => void {
   let offset = from
-  let pushing = Promise.resolve()
-  const push = (): void => {
+  let pushing = replay().catch(() => {})
+  const push = (end = false): void => {
     pushing = pushing.then(async () => {
       if (isClosed() || !(await allowed())) return
-      const chunk = await read(path, offset)
-      if (chunk.content === '' || isClosed() || !(await allowed())) return
+      const chunk = await (end ? reads.since : reads.lines)(path, offset)
+      if ((chunk.content === '' && !end) || isClosed() || !(await allowed())) return
       await refreshSecretsIfChanged()
       if (isClosed()) return
       offset = chunk.offset
-      emit(chunk.content)
+      await emit(chunk.content, end)
     }).catch(() => {})
   }
   let watcher: ReturnType<typeof watch> | null = null
   try {
-    watcher = watch(path, { persistent: false }, push)
+    watcher = watch(path, { persistent: false }, () => push())
   } catch {
     watcher = null
   }
   push()
-  return () => watcher?.close()
+  const settleCheck = whenStopped(path, () => isClosed() || isRunning(), push)
+  return () => {
+    watcher?.close()
+    settleCheck()
+  }
 }
 
-export type LiveTurnSource = { id: string; path: string; offset: number }
+const logSize = (path: string): number => statSync(path, { throwIfNoEntry: false })?.size ?? 0
 
-export function createLiveStreamResponse(turns: readonly LiveTurnSource[], signal: AbortSignal, secrets: ReadonlyArray<string | null>, allowed: StreamAccess = ALWAYS, reads: LogReads = DISK_READS): Response {
+// A stopped job's log can still grow, so held text is released only once its log stays the same size for a whole check.
+function whenStopped(path: string, isRunning: () => boolean, push: (quiet: boolean) => void): () => void {
+  let seen = logSize(path)
+  const timer = setInterval(() => {
+    const size = logSize(path)
+    const quiet = size === seen
+    seen = size
+    if (isRunning()) return
+    if (quiet) clearInterval(timer)
+    push(quiet)
+  }, SETTLE_CHECK_MS)
+  return () => clearInterval(timer)
+}
+
+export type LiveTurnSource = { id: string; path: string; offset: number; isRunning: () => boolean }
+
+export function createLiveStreamResponse(turns: readonly LiveTurnSource[], signal: AbortSignal, redactorFor: () => StreamRedactor, allowed: StreamAccess = ALWAYS, reads: LogReads = DISK_READS): Response {
   const encoder = new TextEncoder()
   const closers: Array<() => void> = []
   let heartbeat: ReturnType<typeof setInterval> | null = null
@@ -539,11 +567,11 @@ export function createLiveStreamResponse(turns: readonly LiveTurnSource[], signa
         return false
       }
       for (const turn of turns) {
-        const redactor = liveRedactor(secrets)
-        closers.push(followLines(turn.path, turn.offset, (content) => {
-          const text = redactor.redact(content)
+        const redact = redactorFor()
+        closers.push(followLines(turn.path, turn.offset, async (content, end) => {
+          const text = await redact(content, end)
           if (text !== '') safeEnqueue(controller, () => closed, encoder.encode(`event: ${turn.id}\n${formatSSEData(text)}`))
-        }, () => closed, stillAllowed, reads.lines))
+        }, () => closed, turn.isRunning, () => replayLogBefore(redact, turn.path, turn.offset), stillAllowed, reads))
       }
       heartbeat = setInterval(() => {
         void stillAllowed().then(ok => { if (ok) safeEnqueue(controller, () => closed, encoder.encode(': heartbeat\n\n')) })
@@ -571,7 +599,7 @@ async function liveTurns(manager: JobManager, rootId: string, spec: string): Pro
     if (job === undefined || threadRootOf(job) !== rootId || turns.some((turn) => turn.id === id) || !Number.isInteger(offset) || offset < 0) return null
     const size = (await stat(manager.logPath(id)).catch(() => null))?.size
     if (size === undefined || offset > size) return null
-    turns.push({ id, path: manager.logPath(id), offset })
+    turns.push({ id, path: manager.logPath(id), offset: await lineStartBefore(manager.logPath(id), offset), isRunning: () => manager.getJob(id)?.status === 'running' })
   }
   return turns
 }
@@ -591,7 +619,7 @@ async function askThreadFields(manager: JobManager, root: JobRecord | undefined)
   if (root?.askChat === undefined || root.askedBy === undefined) return {}
   return {
     askedBy: { id: root.askedBy, name: await botName(root.askedBy) },
-    askedIn: { id: root.askChat, title: manager.getJob(root.askChat)?.label ?? 'a chat' },
+    askedIn: { id: root.askChat, title: redactAll(manager.getJob(root.askChat)?.label ?? 'a chat', await logSecrets()) },
   }
 }
 
@@ -806,7 +834,8 @@ export function jobsRoutes(manager: JobManager, resolver: EngineResolver, option
         return { error: 'engine, cwd, prompt, and label are required' }
       }
       if (isChat) payload.engine = baseEngine(payload.engine)
-      const label = typeof payload.label === 'string' && (payload.label !== '' || !isChat) ? payload.label : chatTitle(payload.prompt)
+      const secrets = await logSecrets()
+      const label = typeof payload.label === 'string' && (payload.label !== '' || !isChat) && !holdsSecret(payload.prompt, secrets) ? payload.label : chatTitle(payload.prompt, secrets, typeof payload.label === 'string' && payload.label !== '')
 
       const chatRoot = await chatRootFields(payload)
       if (isFailure(chatRoot)) {
@@ -889,7 +918,7 @@ export function jobsRoutes(manager: JobManager, resolver: EngineResolver, option
         set.status = result.status
         return { error: result.error }
       }
-      return staleOpen(request) ? hidden(set) : result.job
+      return staleOpen(request) ? hidden(set) : publicJob(result.job, await logSecrets())
     })
     .get('/api/jobs', async ({ query, request }) => {
       const chat = typeof query.chat === 'string' && query.chat !== '' ? query.chat : null
@@ -901,13 +930,14 @@ export function jobsRoutes(manager: JobManager, resolver: EngineResolver, option
       const readable = owned.filter(({ job }) => readsJobNow(principal, job, manager.getJob, groupOf))
       const visible = readable.filter(({ job }) => !hiddenThread(job) || job.threadRoot === chat || job.chatId === chat)
       const listed = chat === null ? visible : visible.filter(({ job }) => job.chatId === chat || job.threadRoot === chat)
+      const secrets = await logSecrets()
       const sessions = terminalSessionIds(options.terminals)
       const sessionOf = (terminalId: string | null): string | undefined => {
         if (terminalId === null) return undefined
         const terminal = reader === null ? undefined : terminalLinkOf(terminalId)
         return reader === null || (terminal !== undefined && reader.terminal(terminal)) ? sessions.get(terminalId) : undefined
       }
-      return { jobs: listed.map(({ job, owner }) => { const terminalSessionId = sessionOf(job.terminalId); return { ...job, ...(owner === null ? {} : { owner }), prompt: job.prompt.split('\n', 1)[0], currentActivity: redact(manager.currentActivity(job.id)), ...(terminalSessionId ? { terminalSessionId } : {}) } }) }
+      return { jobs: listed.map(({ job, owner }) => { const terminalSessionId = sessionOf(job.terminalId); return { ...publicJob(job, secrets), ...(owner === null ? {} : { owner }), prompt: job.prompt.split('\n', 1)[0], currentActivity: redact(manager.currentActivity(job.id)), ...(terminalSessionId ? { terminalSessionId } : {}) } }) }
     })
     .patch('/api/jobs/:id', async ({ params, body, set, request }) => {
       const root = manager.getJob(params.id)
@@ -924,7 +954,7 @@ export function jobsRoutes(manager: JobManager, resolver: EngineResolver, option
         set.status = 403
         return { error: ADMINS_ONLY }
       }
-      const patch = chatPatch(payload, root)
+      const patch = chatPatch(payload, root, await logSecrets())
       if (isFailure(patch)) {
         set.status = patch.status
         return { error: patch.error }
@@ -942,7 +972,8 @@ export function jobsRoutes(manager: JobManager, resolver: EngineResolver, option
         }
         patch.project = project
       }
-      return await manager.updateJob(root.id, patch)
+      const updated = await manager.updateJob(root.id, patch)
+      return updated === undefined ? updated : publicJob(updated, await logSecrets())
     })
     .get('/api/jobs/:id/activity', async ({ params, set }) => {
       const job = manager.getJob(params.id)
@@ -950,7 +981,7 @@ export function jobsRoutes(manager: JobManager, resolver: EngineResolver, option
         set.status = 404
         return { error: 'job not found' }
       }
-      const events = parseActivity(await readRedactedLog(manager.logPath(params.id)), ACTIVITY_FEED_MAX)
+      const events = (await parsedLogRedactor())(parseActivity(await readRedactedLog(manager.logPath(params.id), { ended: job.status !== 'running' }), ACTIVITY_FEED_MAX))
       return { status: job.status, currentActivity: (await activityRedactor())(manager.currentActivity(params.id)), events }
     })
     .get('/api/jobs/:id/log', async ({ params, set }) => {
@@ -959,7 +990,7 @@ export function jobsRoutes(manager: JobManager, resolver: EngineResolver, option
         set.status = 404
         return { error: 'job not found' }
       }
-      const content = await readRedactedLog(manager.logPath(params.id))
+      const content = await readRedactedLog(manager.logPath(params.id), { ended: job.status !== 'running' })
       return new Response(content, { headers: { 'content-type': 'text/plain; charset=utf-8' } })
     })
     .get('/api/jobs/:id/stream', async ({ params, query, set, request }) => {
@@ -971,6 +1002,7 @@ export function jobsRoutes(manager: JobManager, resolver: EngineResolver, option
       const path = manager.logPath(params.id)
       const signal = liveSignal(request, groupRootOf(job, manager.getJob)?.group)
       const allowed = streamAccess(principalOf(request), job.id)
+      const isRunning = () => manager.getJob(params.id)?.status === 'running'
       if (query.offset !== undefined) {
         const offset = Number(query.offset)
         const info = await stat(path).catch(() => null)
@@ -978,9 +1010,9 @@ export function jobsRoutes(manager: JobManager, resolver: EngineResolver, option
           set.status = 400
           return { error: 'offset must be an integer within the log' }
         }
-        return createLogStreamResponse(path, signal, await logSecrets(), offset, allowed)
+        return createLogStreamResponse(path, signal, streamRedactor(await logSecrets()), await lineStartBefore(path, offset), isRunning, allowed)
       }
-      return createLogStreamResponse(path, signal, await logSecrets(), undefined, allowed)
+      return createLogStreamResponse(path, signal, streamRedactor(await logSecrets()), undefined, isRunning, allowed)
     })
     .get('/api/jobs/:id/live', async ({ params, query, set, request }) => {
       const head = manager.getJob(params.id)
@@ -993,7 +1025,8 @@ export function jobsRoutes(manager: JobManager, resolver: EngineResolver, option
         set.status = 400
         return { error: LIVE_TURNS_INVALID }
       }
-      return createLiveStreamResponse(turns, liveSignal(request, groupRootOf(head, manager.getJob)?.group), await logSecrets(), streamAccess(principalOf(request), head.id))
+      const secrets = await logSecrets()
+      return createLiveStreamResponse(turns, liveSignal(request, groupRootOf(head, manager.getJob)?.group), () => streamRedactor(secrets), streamAccess(principalOf(request), head.id))
     })
     .get('/api/jobs/:id/thread', async ({ params, query, set, request }) => {
       const job = manager.getJob(params.id)
@@ -1015,16 +1048,18 @@ export function jobsRoutes(manager: JobManager, resolver: EngineResolver, option
       const approvers = [...new Set(assembled.flatMap(message => message.kind === 'approval' && message.approver !== null ? [message.approver] : []))]
       const approverNames = new Map(await Promise.all(approvers.map(async id => [id, await firstNameOf(id) ?? 'the person who asked'] as const)))
       const named = assembled.map(message => message.kind === 'approval' && message.approver !== null ? { ...message, approverName: approverNames.get(message.approver)! } : message)
-      const messages = isChat ? named.map(message => message.role === 'assistant' ? { ...message, strictPreview: strictPreview(message.jobId) } : message) : named
+      const redactParsed = await parsedLogRedactor()
+      const messages = redactParsed(isChat ? named.map(message => message.role === 'assistant' ? { ...message, strictPreview: strictPreview(message.jobId) } : message) : named)
       const turns = threadTurns(chain, messages)
       const from = heldTurnCount(typeof query.have === 'string' ? query.have : undefined, turns)
       const group = isChat ? await threadGroup(threadHead, chain, { groups, bots, jobs: manager.listJobs(), people: groupPeople, name: async id => await firstNameOf(id) ?? id }) : null
       const pathSession = tree !== null && leaf !== null ? nearestSessionId(tree, leaf) : replySessionId(chain)
+      const secrets = await logSecrets()
       return {
         rootId,
         engine: job.engine,
         running: threadIsRunning(chain),
-        sessionId: pathSession,
+        sessionId: pathSession !== null && redactAll(pathSession, secrets) !== pathSession ? null : pathSession,
         canReply: threadHead?.group !== undefined ? await groups.get(threadHead.group) !== null : !job.workflowRunId && !toolOnlyPurpose(job.purpose) && threadHead?.askChat === undefined && (job.resumeSupported ?? engineSupportsResume(job.engine)) && pathSession !== null,
         messages: messagesFrom(messages, turns, from),
         turns,
@@ -1239,7 +1274,7 @@ export function jobsRoutes(manager: JobManager, resolver: EngineResolver, option
         set.status = result.status
         return { error: result.error }
       }
-      return result.job
+      return publicJob(result.job, await logSecrets())
     })
     .get('/api/jobs/:id/images/:n', async ({ params, set }) => {
       const job = manager.getJob(params.id)
@@ -1264,7 +1299,7 @@ export function jobsRoutes(manager: JobManager, resolver: EngineResolver, option
       }
       let commands: Array<{ name: string; description: string; argumentHint: string }> = []
       for (const turn of threadChain(manager.listJobs(), threadRootOf(job))) {
-        const log = await readRedactedLog(manager.logPath(turn.id))
+        const log = await readRedactedLog(manager.logPath(turn.id), { ended: turn.status !== 'running' })
         for (const line of log.split('\n')) {
           if (!mentionsLogEvent(line, 'commands')) continue
           try {
@@ -1295,13 +1330,15 @@ export function jobsRoutes(manager: JobManager, resolver: EngineResolver, option
         set.status = 404
         return { error: 'turn not found' }
       }
-      const parts: string[] = [`# ${root.label}`, '']
+      const title = redactAll(root.label, await logSecrets())
+      const parts: string[] = [`# ${title}`, '']
+      const redactParsed = await parsedLogRedactor()
       const asker = root.askedBy === undefined ? 'You' : await botName(root.askedBy)
       for (const turn of leaf === null ? [] : tree.pathToLeaf(leaf)) {
         if (turn.speaker === undefined) parts.push(`## ${asker}`, '', turn.prompt, '')
         else if (turn.said !== undefined) parts.push(`## ${turn.said.by === null ? 'Owner' : await firstNameOf(turn.said.by) ?? 'Someone'}`, '', turn.said.text, '')
-        const log = await readRedactedLog(manager.logPath(turn.id))
-        const events = parseThread(log)
+        const log = await readRedactedLog(manager.logPath(turn.id), { ended: turn.status !== 'running' })
+        const events = redactParsed(parseThread(log))
         const assistant: string[] = []
         for (const event of events) {
           if (event.kind === 'text' && event.detail.trim() !== '') assistant.push(event.detail.trim())
@@ -1309,7 +1346,7 @@ export function jobsRoutes(manager: JobManager, resolver: EngineResolver, option
         }
         if (assistant.length > 0) parts.push(`## ${turn.speaker === undefined ? 'Assistant' : await botName(turn.speaker)}`, '', assistant.join('\n\n'), '')
       }
-      const slug = root.label.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 60)
+      const slug = title.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 60)
       return new Response(`${parts.join('\n').trimEnd()}\n`, {
         headers: {
           'content-type': 'text/markdown; charset=utf-8',
@@ -1347,7 +1384,7 @@ export function jobsRoutes(manager: JobManager, resolver: EngineResolver, option
           set.status = 409
           return { error: UNDO_ALREADY }
         }
-        const call = findEditCall(await readRedactedLog(manager.logPath(turn.id)), toolUseId)
+        const call = findEditCall(await readRedactedLog(manager.logPath(turn.id), { ended: manager.getJob(turn.id)?.status !== 'running' }), toolUseId)
         if (call === null || (call.name !== 'Edit' && call.name !== 'MultiEdit') || call.resultIsError) {
           set.status = 409
           return { error: 'Only a successful Edit or MultiEdit call can be undone' }
@@ -1433,7 +1470,7 @@ export function jobsRoutes(manager: JobManager, resolver: EngineResolver, option
         set.status = result.status
         return { error: result.error }
       }
-      return result.job
+      return publicJob(result.job, await logSecrets())
     })
     .post('/api/jobs/:id/permission', async ({ params, body, set, request }) => {
       if ((await turnOfRequest(request)) !== null) {
@@ -1452,7 +1489,7 @@ export function jobsRoutes(manager: JobManager, resolver: EngineResolver, option
         set.status = 404
         return { error: 'job not found' }
       }
-      const pending = job.status === 'running' ? pendingPermission(await readRedactedLog(manager.logPath(params.id)), requestId) : null
+      const pending = job.status === 'running' ? pendingPermission(await readRedactedLog(manager.logPath(params.id), { ended: false }), requestId) : null
       if (pending === null) {
         set.status = 409
         return { error: 'This reply is no longer waiting' }

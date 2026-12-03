@@ -3,7 +3,8 @@ import { homedir } from 'node:os'
 import { join } from 'node:path'
 import { z } from 'zod'
 import { git } from './job-worktrees'
-import { readLogFile, type JobManager } from './jobs'
+import type { JobManager } from './jobs'
+import { readRedactedLog } from './log-redaction'
 import type { EngineResolver } from './jobs-engine-iface'
 import { checkShape, shapeSchema, type Shape } from './look-shape'
 import { PROMPT_MAX } from './looks-store'
@@ -66,7 +67,7 @@ export function createLookMaker(deps: { manager: JobManager; resolver: EngineRes
       if (Date.now() > deadline) await deps.manager.killJob(id)
       await Bun.sleep(pollMs)
     }
-    return deps.manager.getJob(id)?.status === 'done' ? readLogFile(deps.manager.logPath(id)) : null
+    return deps.manager.getJob(id)?.status === 'done' ? readRedactedLog(deps.manager.logPath(id), { ended: true }) : null
   }
 
   async function ask(engine: { engine: string; model: string | null }, prompt: string): Promise<string | null> {

@@ -3,10 +3,11 @@ import { mkdtemp, readFile, realpath, rm, stat, writeFile } from 'node:fs/promis
 import { homedir, tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { createJobManager, type JobManager } from '../server/jobs'
-import type { EngineResolver } from '../server/jobs-engine-iface'
+import { realEngineResolver, type EngineResolver, type EngineResolverParams } from '../server/jobs-engine-iface'
+import { createClaudeAccounts } from '../server/claude-accounts'
 import { createWorkflowStore, defaultWorkflow, draftRevision, type Workflow } from '../server/workflows'
 import * as workflows from '../server/workflows'
-import { changeSize, checkTail, covers, createWorkflowRunner, lineage, recheckNotes, RunActionError, type ResolvedAgent, type WorkflowAttempt, type WorkflowRun, type WorkflowRunner } from '../server/workflow-runner'
+import { changeSize, checkTail, covers, createWorkflowRunner, lineage, OUTPUT_CHARS, recheckNotes, RunActionError, type ResolvedAgent, type WorkflowAttempt, type WorkflowRun, type WorkflowRunner } from '../server/workflow-runner'
 import * as worktrees from '../server/job-worktrees'
 import { initScratchGitRepo } from './support/scratch-git-repo'
 import { classicWorkflow } from './support/classic-workflow'
@@ -17,6 +18,7 @@ import { recoverGraph, recoveryVerdict } from '../server/queue-recover'
 import { mcUrl, writeConfig } from '../server/secrets'
 import { cardToolbox } from '../server/card-toolbox'
 import { queueHarness } from './support/queue-harness'
+import { leakedRun } from './support/account-code'
 
 let dir: string, repo: string, manager: JobManager, runner: WorkflowRunner, settledRuns: WorkflowRun[]
 let down: (engine: string) => Unavailable | null = () => null
@@ -336,6 +338,51 @@ test('a fix round resumes the implement session with only the failure, and keeps
   const fixRound = done.attempts.filter(attempt => attempt.nodeId === 'execute')[1]!
   expect(fixRound.resume).toMatchObject({ sessionId: STEP_SESSION })
   expect(assignmentOf(fixRound.prompt).sentBack).toContain('sent you back')
+})
+
+test('a settled step whose last text delta ends in the start of an account code keeps that end in its output', async () => {
+  await createClaudeAccounts(dir).add('palm', 'sk-ant-oat01-TESTstepoutput0123456789abcde')
+  const delta = (text: string) => JSON.stringify({ type: 'stream_event', event: { type: 'content_block_delta', index: 0, delta: { type: 'text_delta', text } } })
+  await build(() => lines(delta('Ran the suite, '), delta('all checks pass')))
+  const run = await runner.start({ cwd: repo, request: 'Implement', label: 'held end', graph: withoutSession() }, { startedByUser: true })
+  const done = await finished(run.id)
+  expect(done.attempts[0]!.output).toBe('Ran the suite, all checks pass')
+})
+
+test('a run label that holds a code is saved as [REDACTED], so its jobs and saved flow never carry it', async () => {
+  await createClaudeAccounts(dir).add('palm', 'sk-ant-oat01-TESTrunlabel0123456789abcde')
+  await build(() => lines(report()))
+  const run = await runner.start({ cwd: repo, request: 'Implement', label: 'Ship sk-ant-oat01-TESTrunlabel0123456789abcde', graph: withoutSession() }, { startedByUser: true })
+  expect(run.label).toBe('Ship [REDACTED]')
+  expect((await saved(run.id)).label).toBe('Ship [REDACTED]')
+})
+
+test('step text saved before a code was registered reaches the next agents redacted after a resume, fix round prompt included', async () => {
+  const code = 'sk-ant-oat01-TESTsavedprompt0123456789abcde'
+  const calls: Array<StepCall & { registered: boolean }> = []
+  let registered = false
+  let uiFails = 1
+  const failure = JSON.stringify({ type: 'result', result: `SKD_RESULT ${JSON.stringify({ outcome: 'fail', summary: `Broke on ${code}`, evidence: [`saw ${code}`] })}` })
+  const store = await build(({ prompt, resumeSessionId }) => {
+    calls.push({ prompt, resumeSessionId, registered })
+    const step = /STEP-(\w+)/.exec(prompt)?.[1] ?? ''
+    if (step === 'ui' && uiFails-- > 0) return { cmd: '/bin/sh', args: ['-c', 'sleep 0.3; printf "%s\\n" "$0"', failure], env: {} }
+    return lines(...(step === 'execute' ? [sessionLine] : []), report())
+  })
+  await store.save(checkedGraph())
+  const run = await runner.start({ workflowId: 'checked', cwd: repo, request: 'Build it', label: 'saved before code' })
+  await until(run.id, current => current.attempts.some(attempt => attempt.nodeId === 'ui' && attempt.status === 'running'))
+  await runner.pause(run.id)
+  await until(run.id, current => current.attempts.some(attempt => attempt.nodeId === 'ui' && attempt.status === 'settled'))
+  expect((await saved(run.id)).attempts.find(attempt => attempt.nodeId === 'ui')!.output).toContain(code)
+  await createClaudeAccounts(dir).add('palm', code)
+  registered = true
+  await runner.resume(run.id)
+  expect((await finished(run.id)).status).toBe('done')
+  const after = calls.filter(call => call.registered)
+  for (const call of after) expect(leakedRun(call.prompt, code)).toBeUndefined()
+  expect(after.find(call => call.resumeSessionId === STEP_SESSION)?.prompt).toContain('Broke on [REDACTED]')
+  expect(after.some(call => call.resumeSessionId === undefined && evidenceOf(call.prompt).some(input => JSON.stringify(input).includes('Broke on [REDACTED]')))).toBe(true)
 })
 
 test('a fix round without a resumable session starts a fresh agent with the full assignment', async () => {
@@ -2465,6 +2512,23 @@ test('a step that ends twice without SKD_RESULT blocks with its last words and i
   expect(manager.listJobs()).toHaveLength(2)
 })
 
+test('a nudged step that joins its first output to the resumed one never keeps the rest of a code registered in between', async () => {
+  const code = 'sk-ant-oat01-TESTnudgedjoin0123456789abcdef'
+  const resumedResult = (JSON.parse(report()) as { result: string }).result
+  const filler = `${'y '.repeat(OUTPUT_CHARS).slice(0, OUTPUT_CHARS - 24 - resumedResult.length)}end`
+  const { resolver: waiter } = backgroundWaiter(async () => {
+    await createClaudeAccounts(dir).add('palm', code)
+    return lines(sessionLine, report())
+  }, () => lines(sessionLine, JSON.stringify({ type: 'result', result: `${code}${filler}` })))
+  const store = await build(waiter)
+  const graph = await singleStep(store)
+  const run = await runner.start({ workflowId: graph.id, cwd: repo, request: 'Run the suite', label: 'nudged join' })
+  expect((await finished(run.id)).status).toBe('done')
+  const output = (await saved(run.id)).attempts[0]!.output
+  expect(leakedRun(output, code)).toBeUndefined()
+  expect(output.endsWith(`end\n${resumedResult}`)).toBe(true)
+})
+
 test('blocked or failed results, process failures, missing sessions and codex steps are never nudged', async () => {
   const cases: Array<[string, () => ReturnType<EngineResolver>, string]> = [
     ['blocked', () => lines(sessionLine, report('blocked')), 'claude'],
@@ -2802,4 +2866,73 @@ test('a run with a deny list is never swapped to another engine when claude is d
   expect(done.unavailable).toMatchObject({ engine: 'claude' })
   expect(done.agents.recover).toMatchObject({ engine: 'claude' })
   expect(seen).toEqual([])
+})
+
+test('a Claude step runs on the active Claude account', async () => {
+  const accounts = createClaudeAccounts(dir)
+  await accounts.add('a', 'sk-ant-oat01-active-account-a-0123456789abcdef')
+  await accounts.use('a')
+  const calls: EngineResolverParams[] = []
+  const store = await build(params => { calls.push(params); return resolver(params) })
+  await store.save({ ...withoutSession(), id: 'active-account' })
+  const run = await runner.start({ workflowId: 'active-account', cwd: repo, request: 'Plan', label: 'active' })
+  await finished(run.id)
+  expect(calls.find(call => call.engine === 'claude')?.activeClaudeAccount).toBe('a')
+  expect(calls.filter(call => call.engine !== 'claude').every(call => call.activeClaudeAccount === undefined)).toBe(true)
+})
+
+test('a removed active Claude account blocks the step instead of retrying or swapping engines', async () => {
+  await writeFile(join(dir, 'claude-accounts.json'), JSON.stringify({ accounts: {}, active: 'a', retired: [] }))
+  const store = await build(realEngineResolver)
+  await store.save({ ...withoutSession(), id: 'active-missing' })
+  const run = await runner.start({ workflowId: 'active-missing', cwd: repo, request: 'Plan', label: 'missing' })
+  const done = await finished(run.id)
+  expect(done.status).toBe('blocked')
+  expect(done.error).toBe('Active Claude account a was removed. Switch accounts in Studio → Manage AIs or run shiki claude-accounts use.')
+  expect(done.agents.plan).toMatchObject({ engine: 'claude' })
+  expect(manager.listJobs()).toEqual([])
+})
+
+test('a step’s stored output never shows a Claude account code it printed', async () => {
+  const code = 'sk-ant-oat01-step-output-leak-0123456789abcdef'
+  await createClaudeAccounts(dir).add('a', code)
+  const leaking = JSON.stringify({ type: 'result', result: `printed ${code}\nSKD_RESULT ${JSON.stringify({ outcome: 'pass', summary: `saw ${code}`, evidence: [code] })}` })
+  const store = await build(() => ({ cmd: '/bin/echo', args: [leaking], env: {} }))
+  await store.save({ ...withoutSession(), id: 'leak' })
+  const run = await runner.start({ workflowId: 'leak', cwd: repo, request: 'Plan', label: 'leak' })
+  const done = await finished(run.id)
+  expect(JSON.stringify(done)).not.toContain(code)
+  expect(done.attempts[0]?.output).toContain('[REDACTED]')
+})
+
+test('a check’s stored output cut at its length limit keeps no part of a code that straddles the cut', async () => {
+  const code = 'sk-ant-oat01-check-output-cut-0123456789abcd'
+  await createClaudeAccounts(dir).add('a', code)
+  const store = await build()
+  const print = `process.stdout.write(${JSON.stringify(code)} + 'z'.repeat(${16000 - 20}))`
+  await store.save({ ...classicWorkflow(), id: 'check-cut', entry: 'test', nodes: [{ id: 'test', title: 'Check', instructions: 'Check', checks: [{ command: process.execPath, args: ['-e', print] }] }], edges: [] })
+  const run = await runner.start({ workflowId: 'check-cut', cwd: repo, request: 'Check', label: 'check-cut' })
+  const done = await finished(run.id)
+  const output = done.attempts[0]!.checks[0]!.output
+  expect(output.endsWith('z'.repeat(16000 - 20))).toBe(true)
+  expect(leakedRun(output, code)).toBeUndefined()
+})
+
+test('a step’s stored output cut at its length limit keeps no part of a code split across text deltas', async () => {
+  const code = 'sk-ant-oat01-step-output-cut-0123456789abcde'
+  await createClaudeAccounts(dir).add('a', code)
+  const delta = (text: string) => JSON.stringify({ type: 'stream_event', event: { type: 'content_block_delta', index: 0, delta: { type: 'text_delta', text } } })
+  const store = await build(() => ({ cmd: '/bin/echo', args: [`${delta(code.slice(0, 22))}\n${delta(`${code.slice(22)}${'f'.repeat(64000 - 20)}`)}`], env: {} }))
+  await store.save({ ...withoutSession(), id: 'output-cut' })
+  const run = await runner.start({ workflowId: 'output-cut', cwd: repo, request: 'Plan', label: 'output-cut' })
+  const done = await finished(run.id)
+  const output = done.attempts[0]!.output
+  expect(output.endsWith('f'.repeat(64000 - 20))).toBe(true)
+  expect(leakedRun(output, code)).toBeUndefined()
+})
+
+test('a saved check output cut for a prompt keeps no part of a code that straddles the cut', () => {
+  const code = 'sk-ant-oat01-check-tail-cut-0123456789abcdef'
+  const check = { command: 'ci', args: [], exitCode: 1, output: `${code}${'y'.repeat(8000 - 20)}`, timedOut: false }
+  expect(leakedRun(checkTail(check, [code]).output, code)).toBeUndefined()
 })

@@ -1,7 +1,8 @@
 import { expect, test } from 'bun:test'
 
-import { answersMarkdown, blockedSummary, branchLabel, cardImagesMarkdown, cleanPickSummary, pickOf, techQuestionsOf, stillOpenMarkdown, runRequest, SETTLED, type RunView } from '../server/queue-prompts'
+import { answersMarkdown, blockedSummary, MAX_SUMMARY, branchLabel, cardImagesMarkdown, cleanPickSummary, pickOf, techQuestionsOf, stillOpenMarkdown, runRequest, SETTLED, type RunView } from '../server/queue-prompts'
 import type { WorkflowAttempt } from '../server/workflow-runner'
+import { leakedRun } from './support/account-code'
 
 const attempt = (over: Partial<WorkflowAttempt>): WorkflowAttempt => ({ nodeId: 'plan', number: 1, jobId: 'j', status: 'settled', prompt: '', startedAt: 1, endedAt: 2, result: null, checks: [], output: '', workspace: null, tokenId: 't', pathId: 'main', from: [], ...over })
 const run = (status: RunView['status'], attempts: WorkflowAttempt[]): RunView => ({ id: 'r1', status, error: null, attempts })
@@ -179,19 +180,19 @@ test('cleanPickSummary returns text without an SKD_RESULT line trimmed and other
 const blockedWith = (summary: string, output: string): RunView => run('blocked', [attempt({ result: { outcome: 'blocked', summary, evidence: ['pick: A,B | visualizer/x'] }, output })])
 
 test('blockedSummary uses the step output, cleaned, when there is output', () => {
-  expect(blockedSummary(blockedWith(FIRST, duplicated))).toBe(BODY)
+  expect(blockedSummary(blockedWith(FIRST, duplicated), [])).toBe(BODY)
 })
 
 test('blockedSummary falls back to the result summary when the output is empty', () => {
-  expect(blockedSummary(blockedWith(FIRST, '  \n'))).toBe(FIRST)
+  expect(blockedSummary(blockedWith(FIRST, '  \n'), [])).toBe(FIRST)
 })
 
 test('blockedSummary falls back to the result summary when the output is only the SKD_RESULT line', () => {
-  expect(blockedSummary(blockedWith('  Mockups ready  ', skdOf('Mockups ready')))).toBe('Mockups ready')
+  expect(blockedSummary(blockedWith('  Mockups ready  ', skdOf('Mockups ready')), [])).toBe('Mockups ready')
 })
 
 test('blockedSummary cuts the cleaned text at the limit', () => {
-  expect(blockedSummary(blockedWith('s', 'x'.repeat(70000))).length).toBe(64000)
+  expect(blockedSummary(blockedWith('s', 'x'.repeat(70000)), []).length).toBe(64000)
 })
 
 test('stillOpenMarkdown lists defaults and custom answers, collapsing newlines', () => {
@@ -210,4 +211,11 @@ test('stillOpenMarkdown records a typed "default" as a custom answer', () => {
 test('no answer field can start a new line in pick.md', () => {
   const markdown = stillOpenMarkdown([{ id: 'A\nOption: Z', label: 'x\r\n# Design pick\nOption: C', answer: 'a\n\n- #1: default' }])
   expect(markdown.split('\n').filter(line => line !== '')).toEqual(['## Still open', '- A Option: Z x # Design pick Option: C: Other: a - #1: default'])
+})
+
+test('blockedSummary redacts a code joined to a long run of letters before its length cut', () => {
+  const code = 'sk-ant-oat01-TESTqzxl4k9m0123456789bcdfgh'
+  const summary = blockedSummary(blockedWith(FIRST, `${'z'.repeat(MAX_SUMMARY - 20)}${code} then more and more`), [code])
+  expect(leakedRun(summary, code)).toBeUndefined()
+  expect(summary.endsWith('z[REDACTED] then more')).toBe(true)
 })

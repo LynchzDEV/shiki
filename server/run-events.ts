@@ -21,9 +21,12 @@ export function eventStreamResponse(events: RunEvents, snapshot: () => unknown |
       signal.addEventListener('abort', close, { once: true })
       if (signal.aborted) { close(); return }
       const write = (text: string) => { if (closed || signal.aborted) return; try { controller.enqueue(encoder.encode(text)) } catch {} }
-      const send = async () => { const text = JSON.stringify(await snapshot()); if (closed || signal.aborted || text === last) return; last = text; write(`data: ${text}\n\n`) }
-      void send().catch(close)
-      unsubscribe = events.subscribe(() => { if (!timer) timer = setTimeout(() => { timer = undefined; void send().catch(close) }, options.debounceMs ?? 100) })
+      let sending: Promise<void> = Promise.resolve()
+      const send = () => {
+        sending = sending.then(async () => { if (closed || signal.aborted) return; const text = JSON.stringify(await snapshot()); if (closed || signal.aborted || text === last) return; last = text; write(`data: ${text}\n\n`) }).catch(close)
+      }
+      send()
+      unsubscribe = events.subscribe(() => { if (!timer) timer = setTimeout(() => { timer = undefined; send() }, options.debounceMs ?? 100) })
       heartbeat = setInterval(() => write(': ping\n\n'), options.heartbeatMs ?? 15000)
     },
     cancel() { closed = true; unsubscribe(); clearTimeout(timer); clearInterval(heartbeat) },

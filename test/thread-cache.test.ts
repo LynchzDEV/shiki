@@ -72,7 +72,7 @@ describe('assembleCachedThread', () => {
       job({ id: 'turn-c', status: 'running', images: [{ path: '/drops/chat/shot.png', mediaType: 'image/png' }] }),
       job({ id: 'turn-d', speaker: 'bot-1', said: { text: 'hello group', by: 'person-1' } }),
     ]
-    const expected = await assembleThread(chain, (id) => readRedactedLog(logPath(id)))
+    const expected = await assembleThread(chain, (id) => readRedactedLog(logPath(id), { ended: chain.find(turn => turn.id === id)?.status !== 'running' }))
 
     expect(await assembleCachedThread(chain, { logPath, liveLog: new Map() })).toEqual(expected)
     expect(await assembleCachedThread(chain, { logPath, liveLog: new Map() })).toEqual(expected)

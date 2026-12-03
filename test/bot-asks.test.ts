@@ -88,7 +88,7 @@ type Setup = { manager: JobManager; asks: ReturnType<typeof createBotAsks>; deps
 function setup(resolver: EngineResolver, extra: Partial<AskDeps> = {}, ownerRole: OwnerRole = async () => 'admin'): Setup {
   const manager = createJobManager({ ownerRole })
   cleanup.push(async () => { for (const job of manager.listJobs()) if (job.status === 'running') await manager.killJob(job.id).catch(() => {}) })
-  const deps: AskDeps = { dir: configDir, manager, resolver, knownDirectories: () => [], ownerRole, readLog: (id) => readRedactedLog(manager.logPath(id)), ...extra }
+  const deps: AskDeps = { dir: configDir, manager, resolver, knownDirectories: () => [], ownerRole, readLog: (id) => readRedactedLog(manager.logPath(id), { ended: manager.getJob(id)?.status !== 'running' }), ...extra }
   return { manager, asks: createBotAsks(deps), deps }
 }
 

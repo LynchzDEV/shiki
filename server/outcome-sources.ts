@@ -1,4 +1,5 @@
 import { oneLine } from './activity'
+import { redactAll } from './log-redaction'
 
 export type OutcomeKind = 'command' | 'edit' | 'agent' | 'job' | 'check'
 export type Actor = { by: 'main' | 'spawned'; label: string; engine: string }
@@ -231,19 +232,19 @@ export function parseCodexExecOutcomes(text: string, previous: ParseState, conte
 
 export type SettledJob = { id: string; label: string; engine: string; status: string; exitCode: number | null; endedAt: number | null; diffStat: string | null }
 
-export function jobOutcome(job: SettledJob, reported: 'done' | 'failed' | null, actor: Actor): OutcomeDraft | null {
+export function jobOutcome(job: SettledJob, reported: 'done' | 'failed' | null, actor: Actor, secrets: ReadonlyArray<string | null> = []): OutcomeDraft | null {
   if (job.status === 'running') return null
   const ok = job.status === 'done' && reported !== 'failed'
   const exitCode = ok || job.exitCode === 0 ? null : job.exitCode
-  return { at: job.endedAt ?? Date.now(), ok, kind: 'job', tool: 'Job', target: oneLine(job.label, TARGET_CHARS), result: resultText('job', ok, exitCode), detail: ok ? oneLine(job.diffStat ?? '', DETAIL_CHARS) : '', actor, key: `job:${job.id}` }
+  return { at: job.endedAt ?? Date.now(), ok, kind: 'job', tool: 'Job', target: oneLine(redactAll(job.label, secrets), TARGET_CHARS), result: resultText('job', ok, exitCode), detail: ok ? oneLine(redactAll(job.diffStat ?? '', secrets), DETAIL_CHARS) : '', actor, key: `job:${job.id}` }
 }
 
 export type CheckedAttempt = { number: number; endedAt: number | null; checks: Array<{ command: string; args: string[]; exitCode: number | null; output: string; timedOut: boolean }> }
 
-export function checkOutcomes(runId: string, attempts: readonly CheckedAttempt[], actor: Actor): OutcomeDraft[] {
+export function checkOutcomes(runId: string, attempts: readonly CheckedAttempt[], actor: Actor, secrets: ReadonlyArray<string | null> = []): OutcomeDraft[] {
   return attempts.flatMap((attempt) => attempt.checks.map((check, index): OutcomeDraft => {
     const ok = check.exitCode === 0 && !check.timedOut
-    const detail = check.timedOut ? 'Timed out' : outcomeDetail(check.output, ok)
-    return { at: attempt.endedAt ?? Date.now(), ok, kind: 'check', tool: 'Check', target: oneLine([check.command, ...check.args].join(' '), TARGET_CHARS), result: resultText('check', ok, check.exitCode), detail, actor, key: `run:${runId}#${attempt.number}#${index}` }
+    const detail = check.timedOut ? 'Timed out' : outcomeDetail(redactAll(check.output, secrets), ok)
+    return { at: attempt.endedAt ?? Date.now(), ok, kind: 'check', tool: 'Check', target: oneLine(redactAll([check.command, ...check.args].join(' '), secrets), TARGET_CHARS), result: resultText('check', ok, check.exitCode), detail, actor, key: `run:${runId}#${attempt.number}#${index}` }
   }))
 }

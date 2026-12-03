@@ -2,7 +2,8 @@ import { basename, join } from 'node:path'
 
 import type { TaskContext } from './plugins/context-files'
 import { backUpAnswers, dropAnswerBackups, restoreAnswers } from './queue-answers'
-import { agentCouldFix, bizQuestionsOf, blockedSummary, cardImagesMarkdown, KEEP_PICK, keepPickMarkdown, normalPickOption, NO_PICK, noPickMarkdown, pickOf, repoRequestsOf, runRequest, SETTLED, oneLine, stillOpenMarkdown, techQuestionsOf, type PickAnswer, type RunView } from './queue-prompts'
+import { logSecrets } from './log-redaction'
+import { agentCouldFix, bizQuestionsOf, blockedSummary, cardImagesMarkdown, KEEP_PICK, keepPickMarkdown, normalPickOption, NO_PICK, noPickMarkdown, pickOf, repoRequestsOf, runLabel, runRequest, SETTLED, oneLine, stillOpenMarkdown, techQuestionsOf, type PickAnswer, type RunView } from './queue-prompts'
 import { adoptionProblem, grantRepos, movedRealRepos, movedText, realRepoStates, reposToOffer, SINGLE_REPO_ASK } from './queue-repo-asks'
 import { cardImagesFolder, importCardImages, refuseLinkedQueueFolders } from './queue-files'
 import { createLand, PICK_FILE, type Land } from './queue-land'
@@ -95,7 +96,6 @@ export type QueueEngine = {
 
 export type QueuePause = { reason: string; until: number }
 
-const MAX_RUN_LABEL = 120
 const POLLER = 'poller'
 const NOTE_FILE = /^operator-note-\d+\.md$/
 const RESUMABLE_AT: ReadonlySet<QueueItem['state']> = new Set(['failed', 'ready', 'waiting-pick', 'waiting-info'])
@@ -236,7 +236,7 @@ function queueSteps(deps: QueueEngineDeps, land: Land, onPreparing: (id: string 
     if (picked !== null && 'invalid' in picked) return fail(item, `Bad pick line: ${picked.invalid}`)
     if (picked !== null) {
       if (picked.recommended !== null && await autoPicked(item, picked.recommended, run.workflow?.plugin)) return
-      const parked = await store.update(item.id, { state: 'waiting-pick', pick: { ...picked, summary: blockedSummary(run) }, questions, currentRunId: null })
+      const parked = await store.update(item.id, { state: 'waiting-pick', pick: { ...picked, summary: blockedSummary(run, await logSecrets()) }, questions, currentRunId: null })
       if (await asker().asksInSource(parked, run.workflow?.plugin)) return asker().ask(parked)
       deps.needsYou(parked, 'Pick a design variant')
       return
@@ -272,8 +272,8 @@ function queueSteps(deps: QueueEngineDeps, land: Land, onPreparing: (id: string 
     let recoveryRunId: string
     try {
       if (item.worktree === null) throw new Error('The item has no workspace')
-      const request = buildRecoveryRequest(item, reason, run.attempts.at(-1)?.output ?? '')
-      recoveryRunId = (await deps.runner.start({ cwd: item.worktree, request, label: `Recover: ${item.title}`.slice(0, MAX_RUN_LABEL), graph: recoverGraph() }, { startedByUser: true })).id
+      const request = buildRecoveryRequest(item, reason, run.attempts.at(-1)?.output ?? '', await logSecrets())
+      recoveryRunId = (await deps.runner.start({ cwd: item.worktree, request, label: await runLabel(`Recover: ${item.title}`), graph: recoverGraph() }, { startedByUser: true })).id
     } catch (error) {
       return fail(item, `${reason}\nRecovery could not start: ${message(error)}`)
     }
@@ -302,7 +302,7 @@ function queueSteps(deps: QueueEngineDeps, land: Land, onPreparing: (id: string 
 
   async function answeredBuildRecovery(item: QueueItem, text: string): Promise<void> {
     const { runId, attempts, addedRepos } = item.recoverBuild!
-    const note = ownerAnswerText(item.questions, text, addedRepos)
+    const note = ownerAnswerText(item.questions, text, await logSecrets(), addedRepos)
     try {
       await store.update(item.id, { recoverBuild: { ...item.recoverBuild!, note } })
       const resumedRun = await deps.runner.retry!(runId, note)
@@ -449,7 +449,7 @@ function queueSteps(deps: QueueEngineDeps, land: Land, onPreparing: (id: string 
     const ready = { ...item, worktree, contextPath, answerPaths }
     const realBaseline = item.repos === undefined ? undefined : await realRepoStates(item.repo, available)
     if (item.repos !== undefined) await store.update(item.id, { worktree })
-    const run = await deps.runner.start({ cwd: worktree, request: runRequest(ready, available), label: item.title.slice(0, MAX_RUN_LABEL), ...(item.flowId ? { workflowId: item.flowId } : {}) }, { startedByUser: true })
+    const run = await deps.runner.start({ cwd: worktree, request: runRequest(ready, available), label: await runLabel(item.title), ...(item.flowId ? { workflowId: item.flowId } : {}) }, { startedByUser: true })
     await store.update(item.id, { state: 'building', worktree, contextPath, currentRunId: run.id, runIds: [...item.runIds, run.id], error: null, realBaseline })
     await settleIfDone(run.id)
   }

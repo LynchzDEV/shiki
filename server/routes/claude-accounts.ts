@@ -1,7 +1,7 @@
 import { Elysia } from 'elysia'
 
 import { createBotStore, type Bot } from '../bots'
-import { ClaudeAccountError, accountEngine, createClaudeAccounts, engineAccount } from '../claude-accounts'
+import { ClaudeAccountError, ClaudeAccountInUseError, accountEngine, createClaudeAccounts, engineAccount } from '../claude-accounts'
 import { gate } from '../gate'
 import type { JobRecord } from '../jobs'
 import { SECRETS_PEOPLE_ONLY, turnPrincipal } from '../turn-tokens'
@@ -21,8 +21,23 @@ export function claudeAccountsRoutes(getJob: (id: string) => JobRecord | undefin
       return { error: SECRETS_PEOPLE_ONLY }
     })
     .get('/api/claude-accounts', async () => {
-      const [listed, bots] = await Promise.all([accounts().list(), createBotStore().list()])
-      return { accounts: listed.map(account => ({ ...account, engine: accountEngine(account.name), bots: botsOn(bots, account.name) })) }
+      const [{ accounts: listed, active }, bots] = await Promise.all([accounts().snapshot(), createBotStore().list()])
+      return { accounts: listed.map(account => ({ ...account, engine: accountEngine(account.name), bots: botsOn(bots, account.name) })), active }
+    })
+    .put('/api/claude-accounts/active', async ({ body, set }) => {
+      const name = typeof body === 'object' && body !== null ? (body as Record<string, unknown>).name : undefined
+      if (name !== null && typeof name !== 'string') {
+        set.status = 400
+        return { error: 'Send {"name": "<account>"} or {"name": null} for the main login.' }
+      }
+      try {
+        await accounts().use(name)
+        return { active: await accounts().active() }
+      } catch (error) {
+        if (!(error instanceof ClaudeAccountError)) throw error
+        set.status = 400
+        return { error: error.message }
+      }
     })
     .post('/api/claude-accounts', async ({ body, set }) => {
       const fields = typeof body === 'object' && body !== null ? body as Record<string, unknown> : {}
@@ -36,7 +51,15 @@ export function claudeAccountsRoutes(getJob: (id: string) => JobRecord | undefin
       }
     })
     .delete('/api/claude-accounts/:name', async ({ params, set }) => {
-      if (!(await accounts().remove(params.name))) {
+      const removed = await accounts().remove(params.name).catch((error: unknown) => {
+        if (error instanceof ClaudeAccountInUseError) return error
+        throw error
+      })
+      if (removed instanceof ClaudeAccountInUseError) {
+        set.status = 409
+        return { error: removed.message }
+      }
+      if (!removed) {
         set.status = 404
         return { error: `There’s no Claude account called ${params.name}.` }
       }

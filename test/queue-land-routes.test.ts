@@ -8,6 +8,9 @@ import { createQueueEngine } from '../server/queue-engine'
 import type { RunView } from '../server/queue-prompts'
 import { createQueueStore, type QueueItem } from '../server/queue-store'
 import { queueRoutes } from '../server/routes/queue'
+import { createClaudeAccounts } from '../server/claude-accounts'
+import { MAX_STAGE_REPORT } from '../server/queue-report'
+import { leakedRun } from './support/account-code'
 import type { LandStage } from '../server/workflows'
 
 let dir: string
@@ -33,10 +36,10 @@ const run: RunView = {
   attempts: [{ nodeId: 'plan', number: 1, status: 'settled', result: { outcome: 'pass', summary: 'Planned it', evidence: ['bun test: 12 pass'] } } as never],
 }
 
-async function setup() {
+async function setup(served: RunView = run) {
   const store = createQueueStore(join(dir, 'queue.json'))
   const engine = createQueueEngine({
-    store, runner: { start: async (input) => { if (input.graph !== undefined) throw new Error('no recovery in this harness'); return { id: 'run-1' } }, get: id => (id === 'run-1' ? run : undefined) },
+    store, runner: { start: async (input) => { if (input.graph !== undefined) throw new Error('no recovery in this harness'); return { id: 'run-1' } }, get: id => (id === 'run-1' ? served : undefined) },
     source: () => ({ item: async () => ({ title: 't', url: 'u', contextMarkdown: '' }), post: async () => ({ commentId: 'c' }), replies: async () => ({ replies: [], lastId: null }) }),
     prepareWorktree: async () => ({ worktree: dir }), writeContext: async () => '', pluginFiles: () => dir, backupDir: () => dir, needsYou: () => {},
   })
@@ -150,4 +153,31 @@ test('the report of an item with no land stages is just its runs', async () => {
   const report = await (await h.call(`/api/queue/${added.id}/report`)).text()
   expect(report).toContain('## Run run-1 (done)')
   expect(report).toContain('## Run run-gone\n\nThis run is no longer available.')
+})
+
+test('the report leaves out the codes its runs hold', async () => {
+  const code = 'sk-ant-oat01-TESTqueuereport0123456789abcdef'
+  await createClaudeAccounts(join(dir, 'config')).add('palm', code)
+  const h = await setup({ ...run, status: 'blocked', error: `Engine refused ${code}`, attempts: [{ nodeId: 'plan', number: 1, status: 'settled', result: { outcome: 'blocked', summary: `Needs ${code}`, evidence: [`tried ${code}`] } } as never] })
+  const added = await h.store.add({ source: 'clickup-board', externalId: '2', title: 'Plain', url: 'u', repo: '/repo', flowId: null }, 'end')
+  await h.store.update(added.id, { runIds: ['run-1'] })
+  const report = await (await h.call(`/api/queue/${added.id}/report`)).text()
+  expect(report).not.toContain(code)
+  expect(report).toContain('Error: Engine refused [REDACTED]')
+  expect(report).toContain('### Plan the change (attempt 1): blocked\n\nNeeds [REDACTED]\n\n- tried [REDACTED]')
+})
+
+test('a stage report cut at its length limit carries no part of a code that straddles the cut', async () => {
+  const code = 'sk-ant-oat01-TESTstagereportcut0123456789abc'
+  await createClaudeAccounts(join(dir, 'config')).add('palm', code)
+  const h = await setup()
+  const ship = await script('ship.sh', 'exit 0')
+  await writeFile(join(h.worktree, '.mission-control', 'land', 'uat.md'), `${'r'.repeat(MAX_STAGE_REPORT - 20)}${code}\nok\n`)
+  const item = await h.park([stage('uat', ship, { run: 'auto', label: undefined }), stage('prod', ship)], {
+    state: 'awaiting-stage',
+    land: { stage: 'prod', plan: [stage('uat', ship, { run: 'auto', label: undefined }), stage('prod', ship)], stages: { uat: { status: 'ok' }, prod: { status: 'waiting' } } },
+  })
+  const report = await (await h.call(`/api/queue/${item.id}/report`)).text()
+  expect(leakedRun(report, code)).toBeUndefined()
+  expect(report).toContain(`${'r'.repeat(MAX_STAGE_REPORT - 20)}[REDACTED]\nok\n\n## Deploy prod: waiting`)
 })

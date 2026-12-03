@@ -11,11 +11,20 @@ export function ageLabel(observedAt: string | null, now: number = Date.now()): s
 }
 const percent = (value: unknown): number | null => typeof value === 'number' && Number.isFinite(value) && value >= 0 && value <= 100 ? value : null
 const reset = (value: unknown): string | null => typeof value === 'string' && value ? value : null
+function usageReason(provider: string, data: Record<string, unknown>, estimated: boolean): string {
+  const claude = provider === 'claude'
+  const account = claude && typeof data.account === 'string' ? ` · active account: ${data.account}` : ''
+  const observed = `Last observed ${typeof data.observedAt === 'string' ? new Date(data.observedAt).toLocaleString() : 'time unavailable'}`
+  if (data.source === 'ccstatusline cache') return claude ? `Claude limit (ccstatusline cache, account not verified) · ${observed}${account}` : observed
+  if (typeof data.reason === 'string') return data.reason
+  if (!estimated) return ''
+  return claude ? `Claude usage (ccusage, all accounts, estimated)${account}` : 'ccusage estimate'
+}
 export function normalizeUsage(provider: string, raw: unknown): ProviderUsage {
   const data = readRecord(raw), available = data.available === true
   const reported = available ? percent(data.fiveHourPct) : null
   const fallback = available && provider === 'claude' ? percent(data.blockPercent) : null
-  return { provider, fiveHour: { percent: reported ?? fallback, estimate: reported === null && fallback !== null, reset: reset(data.fiveHourResetsAt) ?? (reported === null && fallback !== null ? reset(data.resetsAt) : null) }, weekly: { percent: available ? percent(data.weeklyPct) : null, reset: reset(data.weeklyResetsAt), estimate: false }, reason: data.source === 'ccstatusline cache' ? `Last observed ${typeof data.observedAt === 'string' ? new Date(data.observedAt).toLocaleString() : 'time unavailable'}` : typeof data.reason === 'string' ? data.reason : reported === null && fallback !== null ? 'ccusage estimate' : '', observedAt: typeof data.observedAt === 'string' ? data.observedAt : null }
+  return { provider, fiveHour: { percent: reported ?? fallback, estimate: reported === null && fallback !== null, reset: reset(data.fiveHourResetsAt) ?? (reported === null && fallback !== null ? reset(data.resetsAt) : null) }, weekly: { percent: available ? percent(data.weeklyPct) : null, reset: reset(data.weeklyResetsAt), estimate: false }, reason: usageReason(provider, data, reported === null && fallback !== null), observedAt: typeof data.observedAt === 'string' ? data.observedAt : null }
 }
 export const weeklyOnly = (provider: string): boolean => provider === 'codex' || provider === 'grok'
 const BUILTIN_PROVIDERS = ['claude', 'glm', 'codex']

@@ -12,6 +12,7 @@ import { createNotifyEvents } from '../server/notify-events'
 import { queueNeedsYou } from '../server/queue-attention'
 import type { NotifyInput } from '../server/notify'
 import { add, blockedWith, noReplies, queueHarness, refusal, reply } from './support/queue-harness'
+import { fakeClickUp, withAccountCode } from './support/account-code'
 
 let dir: string
 beforeEach(async () => { dir = await mkdtemp(join(tmpdir(), 'skd-pick-ask-')) })
@@ -914,4 +915,18 @@ test('a decided pick sends no clarifying reply, even with an older unclear reply
   await h.engine.checkReplies()
   expect(clarifications(h)).toHaveLength(0)
   expect(await pickFile(h.store.get(h.id)!)).toContain('Option: B\n')
+})
+
+test('a pick summary holding a saved account code reaches ClickUp with the code redacted', async () => {
+  const code = 'sk-ant-oat01-TESTpickask0123456789abcdefghij'
+  const clickup = fakeClickUp()
+  const h = harness({ source: { post: clickup.source.post } })
+  const item = await withAccountCode(code, async () => {
+    const added = await h.engine.add(add)
+    await h.engine.onRunSettled(h.settle('run-1', { status: 'blocked', attempts: [blockedWith([PICK_LINE], { output: SUMMARY.replace('48px button, full width on phones', `48px button, see ${code}`) })] }))
+    return added
+  })
+  expect(clickup.sent).toEqual([{ method: 'source.post', params: { id: '1', kind: 'ask', lines: [ASK_LINES[0], ASK_LINES[1], 'B Medium button — 48px button, see [REDACTED] (แนะนำ)', ASK_LINES[3]], mention: '11', assignee: '11' } }])
+  expect(JSON.stringify(clickup.sent)).not.toContain(code)
+  expect(h.store.get(item.id)!.pick!.summary).toContain(code)
 })

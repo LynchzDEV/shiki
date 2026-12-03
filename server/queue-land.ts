@@ -4,13 +4,14 @@ import { basename, join } from 'node:path'
 import { z } from 'zod'
 
 import { readLogTail } from './jobs'
-import { logSecrets, redactAll } from './log-redaction'
+import { tailOfRedacted } from './text-delta-redaction'
+import { logSecrets, redactAll, tailCut } from './log-redaction'
 import { getSetting } from './plugins/settings'
 import { getInstalled } from './plugins/store'
 import { QueueRefusal } from './queue-refusal'
 import { afterRecoveries, applyRecovery, MAX_ANSWERS_CHARS, MAX_STAGE_RECOVERIES, ownerAnswerText, recoverGraph, stageRecoveryRequest } from './queue-recover'
 import { message } from './queue-replies'
-import { SETTLED, type RunView } from './queue-prompts'
+import { runLabel, SETTLED, type RunView } from './queue-prompts'
 import type { QueueEngineDeps } from './queue-engine'
 import type { LandProgress, LandStageState, QueueItem } from './queue-store'
 import { configDir } from './secrets'
@@ -20,7 +21,6 @@ const MAX_MARKDOWN = 64 * 1024
 const TAIL_LINES = 40
 const MAX_TAIL_CHARS = 4000
 const KILL_GRACE_MS = 10_000
-const MAX_RUN_LABEL = 120
 const PREFLIGHT_FAILED = 1
 const SPAWN_FAILED = 127
 const TIMED_OUT = 124
@@ -191,11 +191,23 @@ export function createLand(deps: LandDeps) {
     }
   }
 
-  async function redactForStage(item: QueueItem, name: string, text: string): Promise<string> {
+  async function stageSecrets(item: QueueItem, name: string): Promise<Array<string | null>> {
     const plugin = item.land?.plugin
     const refs = Object.values(stageOf(item, name).env)
     const settings = plugin === undefined ? [] : await Promise.all(refs.map(ref => getSetting(plugin, ref.slice('setting:'.length)).catch(() => null)))
-    return redactAll(text, [...(await logSecrets()), ...settings])
+    return [...(await logSecrets()), ...settings]
+  }
+
+  async function redactForStage(item: QueueItem, name: string, text: string): Promise<string> {
+    return redactAll(text, await stageSecrets(item, name))
+  }
+
+  async function stageLog(item: QueueItem, name: string, path: string): Promise<string> {
+    const secrets = await stageSecrets(item, name)
+    const tail = await readLogTail(path, LOG_BYTES)
+    const redacted = redactAll(tail.content, secrets)
+    const longest = Math.max(0, ...secrets.map(secret => secret?.length ?? 0))
+    return tail.offset > LOG_BYTES ? tailOfRedacted(redacted, Math.max(0, redacted.length - longest)) : redacted
   }
 
   async function fail(id: string, reason: string, stage: string, change?: Partial<LandStageState>): Promise<void> {
@@ -284,10 +296,10 @@ export function createLand(deps: LandDeps) {
     await store.update(id, { land: progress(item, name, change, { stage: name, message: text, recover: { stage: name, attempts, reason, ...answers } }) })
     let runId: string
     try {
-      const log = await redactForStage(item, name, (await readLogTail(landLogPath(id, name), LOG_BYTES)).content)
+      const log = await stageLog(item, name, landLogPath(id, name))
       const { command, args } = stageOf(item, name).command
       const commandLine = await redactForStage(item, name, [command, ...args].join(' '))
-      runId = (await deps.runner.start({ cwd: item.worktree, request: stageRecoveryRequest(item, { stage: name, reason, command: commandLine, log, answers: earlier?.answers }), label: `Recover ${name}: ${item.title}`.slice(0, MAX_RUN_LABEL), graph: recoverGraph() }, { startedByUser: true })).id
+      runId = (await deps.runner.start({ cwd: item.worktree, request: stageRecoveryRequest(item, { stage: name, reason, command: commandLine, log, answers: earlier?.answers }, await stageSecrets(item, name)), label: await runLabel(`Recover ${name}: ${item.title}`), graph: recoverGraph() }, { startedByUser: true })).id
     } catch (error) {
       return fail(id, `${reason}\nRecovery could not start: ${message(error)}`, name)
     }
@@ -309,7 +321,7 @@ export function createLand(deps: LandDeps) {
       const setMessage = (text: string | null) => async () => { await store.update(id, { land: text === null ? progress(found(id), name) : progress(found(id), name, undefined, { message: text }) }) }
       const result = await locks.hold(keys, setMessage(`waiting for another item to finish ${name}`), setMessage(null), () => (signal.aborted ? Promise.resolve(STOPPED) : spawnCommand(stage.command, { cwd: item.worktree!, env, logFile, signal })))
       if (signal.aborted) return
-      const log = await redactForStage(found(id), name, (await readLogTail(logFile, LOG_BYTES)).content)
+      const log = await stageLog(found(id), name, logFile)
       const ended = { endedAt: clock(), exitCode: result.exitCode }
       const failedWith = (reason: string): Promise<void> => recoverStage(id, name, reason, { change: { ...ended, status: 'failed' }, signal })
       if (result.startError !== undefined) return await failedWith(`${name} failed to start: ${result.startError}`)
@@ -427,7 +439,8 @@ export function createLand(deps: LandDeps) {
     async answered(id: string, text: string): Promise<void> {
       const item = found(id)
       const { asked: _asked, ...recover } = item.land!.recover!
-      const answers = [recover.answers, ownerAnswerText(item.questions, text)].filter(entry => entry !== undefined).join('\n\n').slice(-MAX_ANSWERS_CHARS)
+      const secrets = await stageSecrets(item, recover.stage)
+      const answers = tailCut([recover.answers, ownerAnswerText(item.questions, text, secrets)].filter(entry => entry !== undefined).join('\n\n'), MAX_ANSWERS_CHARS, secrets)
       await store.update(id, { state: 'landing', questions: [], error: null, land: progress(item, recover.stage, undefined, { recover: { ...recover, answers } }) })
       await recoverStage(id, recover.stage, recover.reason, { answered: true })
     },
@@ -439,7 +452,7 @@ export function createLand(deps: LandDeps) {
         if ((error as NodeJS.ErrnoException).code === 'ENOENT') throw new QueueRefusal('No log yet', 404)
         throw error
       }
-      return redactForStage(found(id), name, (await readLogTail(path, LOG_BYTES)).content)
+      return stageLog(found(id), name, path)
     },
 
     async idle(): Promise<void> {

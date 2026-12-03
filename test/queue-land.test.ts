@@ -10,6 +10,8 @@ import { landLogPath } from '../server/queue-land'
 import type { RunView } from '../server/queue-prompts'
 import type { QueueSource } from '../server/queue-source'
 import { createQueueStore } from '../server/queue-store'
+import { leakedRun } from './support/account-code'
+import { createClaudeAccounts } from '../server/claude-accounts'
 import type { LandStage } from '../server/workflows'
 
 let dir: string
@@ -500,6 +502,18 @@ test('the log route serves only the last 256 KB of a big log', async () => {
   const served = await h.engine.landLog(id, 'uat')
   expect(Buffer.byteLength(served)).toBe(256 * 1024)
   expect(served.endsWith('the-end\n')).toBe(true)
+})
+
+test('the log route never starts with the rest of a code its 256 KB tail cuts, even one joined to a long run of letters', async () => {
+  const code = 'sk-ant-oat01-TESTqzxp7k9m0123456789bcdfgh'
+  await createClaudeAccounts(join(dir, 'config')).add('palm', code)
+  const h = harness()
+  const noisy = await script('cut.sh', `printf '%s' '${code}'\nhead -c 2000 /dev/zero | tr '\\0' z\nhead -c ${256 * 1024 + 20 - code.length - 2000 - 8} /dev/zero | tr '\\0' ' '\necho the-end`)
+  const id = await h.ship([stage('uat', noisy)])
+  await h.engine.landIdle()
+  const served = await h.engine.landLog(id, 'uat')
+  expect(leakedRun(served, code)).toBeUndefined()
+  expect(served.endsWith('   the-end\n')).toBe(true)
 })
 
 test('a stage json planted before the stage runs is not posted', async () => {

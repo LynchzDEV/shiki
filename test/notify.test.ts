@@ -3,7 +3,8 @@ import { mkdir, mkdtemp, readFile, rm, truncate, writeFile } from 'node:fs/promi
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
-import { MAX_MOCKUP_BYTES, MAX_PENDING, RETRY_LADDER_MS, createNotifier, readContainedImage, type NotifyInput } from '../server/notify'
+import { DETAIL_SLACK, MAX_DETAIL, MAX_MOCKUP_BYTES, MAX_PENDING, RETRY_LADDER_MS, createNotifier, readContainedImage, type NotifyInput } from '../server/notify'
+import { ACCOUNTS_FILE, leakedRun, withAccountCode, withUnreadableAccounts } from './support/account-code'
 
 let dir: string
 let path: string
@@ -287,4 +288,83 @@ describe('readContainedImage', () => {
     expect((await readContainedImage(root, 'renders/a.png'))?.toString()).toBe('png-bytes')
     expect(await readContainedImage(root, 'renders/big.png')).toBeNull()
   })
+})
+
+test('an event whose run error holds a saved account code is sent without the code', async () => {
+  const code = 'sk-ant-oat01-TESTnotifybody0123456789abcdefg'
+  const h = harness()
+  await withAccountCode(code, async () => {
+    const notifier = h.make()
+    await notifier.emit(input({ event: 'failed', fingerprintKey: 'item-1:failed', itemState: 'failed', detail: `Run failed: ${code}`, questions: [`Use ${code}?`] }))
+    await notifier.drain()
+  })
+  expect(h.calls).toHaveLength(1)
+  const sent = h.calls[0]!.init.body as string
+  expect(sent).not.toContain(code)
+  expect(JSON.parse(sent)).toMatchObject({ detail: 'Run failed: [REDACTED]', questions: ['Use [REDACTED]?'] })
+})
+
+test('a run error cut at the detail limit sends no part of a code that straddles the cut', async () => {
+  const code = 'sk-ant-oat01-TESTnotifycut0123456789abcdefgh'
+  const h = harness()
+  await withAccountCode(code, async () => {
+    const notifier = h.make()
+    await notifier.emit(input({ event: 'failed', fingerprintKey: 'item-1:failed', itemState: 'failed', detail: `${'x'.repeat(MAX_DETAIL - 20)}${code} then more` }))
+    await notifier.drain()
+  })
+  const sent = JSON.parse(h.calls[0]!.init.body as string) as { detail: string }
+  expect(leakedRun(sent.detail, code)).toBeUndefined()
+  expect(sent.detail).toBe(`${'x'.repeat(MAX_DETAIL - 20)}[REDACTED] then more`)
+})
+
+test('an event holding a code waits and retries while the account store cannot be read, then goes out redacted', async () => {
+  const code = 'sk-ant-oat01-TESTunreadablenotify012345678'
+  const h = harness()
+  await withUnreadableAccounts(async configDir => {
+    const notifier = h.make()
+    await notifier.emit(input({ event: 'failed', fingerprintKey: 'item-1:failed', itemState: 'failed', detail: `Run failed: ${code}` }))
+    await notifier.drain()
+    expect(h.calls).toHaveLength(0)
+    expect(notifier.pending()).toBe(1)
+    expect(h.timers).toHaveLength(1)
+    await writeFile(join(configDir, ACCOUNTS_FILE), JSON.stringify({ accounts: { palm: { token: code, addedAt: '2026-12-01T00:00:00.000Z' } }, active: null }))
+    h.timers.shift()!.run()
+    await notifier.drain()
+  })
+  expect(h.calls).toHaveLength(1)
+  expect(h.calls[0]!.init.body as string).not.toContain(code)
+  expect(JSON.parse(h.calls[0]!.init.body as string)).toMatchObject({ detail: 'Run failed: [REDACTED]' })
+})
+
+const accountsFile = (code: string) => JSON.stringify({ accounts: { palm: { token: code, addedAt: '2026-12-01T00:00:00.000Z' } }, active: null })
+
+async function sentAfterStoreRecovers(code: string, detail: string): Promise<string> {
+  const h = harness()
+  await withUnreadableAccounts(async configDir => {
+    const notifier = h.make()
+    await notifier.emit(input({ event: 'failed', fingerprintKey: 'item-1:failed', itemState: 'failed', detail }))
+    await notifier.drain()
+    expect(h.calls).toHaveLength(0)
+    await writeFile(join(configDir, ACCOUNTS_FILE), accountsFile(code))
+    h.timers.shift()!.run()
+    await notifier.drain()
+  })
+  expect(h.calls).toHaveLength(1)
+  return (JSON.parse(h.calls[0]!.init.body as string) as { detail: string }).detail
+}
+
+test('a code straddling the detail limit while the account store cannot be read goes out with no part of it once the store recovers', async () => {
+  const code = 'sk-ant-oat01-TESTstraddlecut0123456789abcde'
+  const detail = await sentAfterStoreRecovers(code, `${'x'.repeat(MAX_DETAIL - 20)}${code} then more`)
+  expect(detail).not.toContain(code.slice(0, 8))
+  expect(detail).toHaveLength(MAX_DETAIL)
+})
+
+test('a code cut at the stored detail limit stays out of the send even when redacting earlier codes pulls it under the limit', async () => {
+  const code = 'sk-ant-oat01-TESTshrinkcut0123456789abcdefg'
+  const earlier = `${code} `.repeat(40)
+  const filler = 'x'.repeat(MAX_DETAIL + DETAIL_SLACK - earlier.length - 20)
+  const detail = await sentAfterStoreRecovers(code, `${earlier}${filler}${code} then more`)
+  expect(detail).not.toContain(code.slice(0, 8))
+  expect(detail.startsWith('[REDACTED] [REDACTED] ')).toBe(true)
 })

@@ -5,6 +5,10 @@ import type { QueueItem, QueuePick } from './queue-store'
 import type { CardImageOutcome } from './queue-files'
 import type { SourceReply } from './queue-source'
 import type { WorkflowRun } from './workflow-runner'
+import { headCut, logSecrets, redactedHead } from './log-redaction'
+
+const MAX_RUN_LABEL = 120
+export const runLabel = async (text: string): Promise<string> => redactedHead(text, MAX_RUN_LABEL, await logSecrets())
 
 export type RunView = Pick<WorkflowRun, 'id' | 'status' | 'error' | 'attempts' | 'unavailable'> & { workflow?: Partial<Pick<WorkflowRun['workflow'], 'id' | 'land' | 'nodes'>> & { plugin?: string } }
 
@@ -78,7 +82,7 @@ export const agentCouldFix = (run: RunView): boolean => {
   return last !== undefined && last.interrupted !== true && !blockedAfterPass && lastSettled(run) !== undefined
 }
 
-const MAX_SUMMARY = 64000
+export const MAX_SUMMARY = 64000
 
 const SKD_LINE = /^\s*SKD_RESULT\b/
 const PARAGRAPH_BREAK = /^[ \t]*\r?\n[ \t]*\r?\n/
@@ -104,10 +108,10 @@ export function cleanPickSummary(text: string): string {
   return PARAGRAPH_BREAK.test(rest) ? rest.trim() : body
 }
 
-export function blockedSummary(run: RunView): string {
+export function blockedSummary(run: RunView, secrets: ReadonlyArray<string | null>): string {
   const last = lastBlocked(run)
   const cleaned = cleanPickSummary(last?.output ?? '')
-  return (cleaned !== '' ? cleaned : (last?.result?.summary ?? '').trim()).slice(0, MAX_SUMMARY)
+  return headCut(cleaned !== '' ? cleaned : (last?.result?.summary ?? '').trim(), MAX_SUMMARY, secrets)
 }
 
 export type PickAnswer = { id: string; label: string; answer: string; useDefault?: boolean }

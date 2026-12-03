@@ -3,6 +3,7 @@ import { basename, join } from 'node:path'
 
 import type { QueueEngineDeps } from './queue-engine'
 import { branchLabel } from './queue-prompts'
+import { logSecrets, redactAll } from './log-redaction'
 import type { QueueItem } from './queue-store'
 
 export class WorktreeGone extends Error {
@@ -26,7 +27,7 @@ function prepareIn(deps: Preparers, item: Pick<QueueItem, 'repo' | 'repos'>, lab
 }
 
 export function freshWorktree(deps: Preparers): (item: QueueItem) => Promise<{ worktree: string }> {
-  return item => prepareIn(deps, item, branchLabel(item))
+  return async item => prepareIn(deps, item, branchLabel({ ...item, title: redactAll(item.title, await logSecrets()) }))
 }
 
 export function worktreeRestorer(deps: Preparers & Pick<QueueEngineDeps, 'isWorktree'>): (item: StoredWorktree) => Promise<string> {

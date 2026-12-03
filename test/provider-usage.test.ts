@@ -69,3 +69,12 @@ test('summary has rows only for signed-in AIs, or the built-ins when the list is
   expect(names()).toEqual(['Claude', 'GLM', 'Codex'])
   delete (globalThis as any).document
 })
+
+test('Claude usage says which login its numbers come from', () => {
+  const cached = { available: true, fiveHourPct: 24, source: 'ccstatusline cache', observedAt: '2026-09-09T01:46:00.000Z' }
+  expect(normalizeUsage('claude', cached).reason).toStartWith('Claude limit (ccstatusline cache, account not verified)')
+  expect(normalizeUsage('claude', { ...cached, account: null }).reason).not.toContain('active account')
+  expect(normalizeUsage('claude', { ...cached, account: 'palm' }).reason).toEndWith('active account: palm')
+  expect(normalizeUsage('claude', { available: true, blockPercent: 24, account: 'palm' }).reason).toBe('Claude usage (ccusage, all accounts, estimated) · active account: palm')
+  expect(normalizeUsage('claude', { available: false, reason: 'not signed in', account: 'palm' }).reason).toBe('not signed in')
+})

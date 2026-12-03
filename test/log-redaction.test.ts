@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
 import { clearConnector, updateConnector, writeConnector } from '../server/connectors/token-store'
-import { createSecretsRedactor, liveRedactor, logSecrets, redactAll, redactedTailReader, redactLine, redactProviderText, refreshSecretsIfChanged, shortSecretWarning } from '../server/log-redaction'
+import { createSecretsRedactor, logSecrets, redactAll, redactedHead, redactedTailReader, redactLine, redactProviderText, refreshSecretsIfChanged, shortSecretWarning, streamRedactor } from '../server/log-redaction'
 import { chatCredential } from '../server/connectors/actor'
 import { clearPersonal, writePersonal } from '../server/connectors/people-store'
 import { setServerSetting } from '../server/plugins/settings'
@@ -199,19 +199,20 @@ describe('streams follow secrets registered after they open', () => {
     return text
   }
 
-  test('a token split across two chunks, registered after the stream opened, never shows', () => {
+  test('a token split across two chunks, registered after the stream opened, never shows', async () => {
     const dir = join(tmpdir(), `mc-live-${crypto.randomUUID()}`)
-    const redactor = liveRedactor(['old-secret-value-1'], dir)
-    const before = redactor.redact('start ')
+    process.env.SKD_CONFIG_DIR = dir
+    const redact = streamRedactor(['old-secret-value-1'])
+    const before = await redact('start ')
     rememberSecrets(dir, ['xoxp-brand-new-token-1'])
-    const out = before + redactor.redact('posted xoxp-brand-') + redactor.redact('new-token-1 done') + redactor.flush()
+    const out = before + await redact('posted xoxp-brand-') + await redact('new-token-1 done') + await redact('', true)
     expect(out).not.toContain('xoxp-brand-new-token-1')
     expect(out).toContain('posted [REDACTED] done')
   })
 
   for (const [name, open] of [
-    ['the job stream', (path: string, signal: AbortSignal, secrets: string[] = []) => createLogStreamResponse(path, signal, secrets, 0)],
-    ['the live chat stream', (path: string, signal: AbortSignal, secrets: string[] = []) => createLiveStreamResponse([{ id: 't1', path, offset: 0 }], signal, secrets)],
+    ['the job stream', (path: string, signal: AbortSignal, secrets: string[] = []) => createLogStreamResponse(path, signal, streamRedactor(secrets), 0)],
+    ['the live chat stream', (path: string, signal: AbortSignal, secrets: string[] = []) => createLiveStreamResponse([{ id: 't1', path, offset: 0, isRunning: () => true }], signal, () => streamRedactor(secrets))],
   ] as const) {
     test(`${name} redacts a personal token connected after it opened`, async () => {
       const dir = await mkdtemp(join(tmpdir(), 'mc-live-sse-'))
@@ -266,8 +267,8 @@ describe('the tail reader starts stale', () => {
     })
     try {
       const read = await redactedTailReader()
-      await read(path)
-      expect(await read(path)).toBe('used [REDACTED] end\n')
+      await read(path, true)
+      expect(await read(path, true)).toBe('used [REDACTED] end\n')
     } finally {
       spy.mockRestore()
       await rm(dir, { recursive: true, force: true })
@@ -303,8 +304,8 @@ describe('a credential written straight to disk is redacted', () => {
   })
 
   for (const [name, open] of [
-    ['the job stream', (path: string, signal: AbortSignal) => createLogStreamResponse(path, signal, [], 0)],
-    ['the live chat stream', (path: string, signal: AbortSignal) => createLiveStreamResponse([{ id: 't1', path, offset: 0 }], signal, [])],
+    ['the job stream', (path: string, signal: AbortSignal) => createLogStreamResponse(path, signal, undefined, 0)],
+    ['the live chat stream', (path: string, signal: AbortSignal) => createLiveStreamResponse([{ id: 't1', path, offset: 0, isRunning: () => true }], signal, () => streamRedactor([]))],
   ] as const) {
     test(`${name} redacts a token written to the people file after it opened`, async () => {
       const dir = await mkdtemp(join(tmpdir(), 'mc-disk-sse-'))
@@ -352,13 +353,13 @@ describe('a credential written straight to disk is redacted', () => {
     const read = await redactedTailReader()
     await writeFile(join(dir, 'connector-people.json'), peopleFile(token))
     await writeFile(path, `used ${token} end\n`)
-    expect(await read(path)).toBe('used [REDACTED] end\n')
+    expect(await read(path, true)).toBe('used [REDACTED] end\n')
     await rm(dir, { recursive: true, force: true })
   })
 })
 
 describe('a credential saved and logged while a reader is between polls', () => {
-  type LogRead = 'readLogTail' | 'readLogSince' | 'readCompleteLinesSince'
+  type LogRead = 'readCompleteTailLines' | 'readCompleteLinesSince' | 'readLogFile'
   const spies: Array<{ mockRestore(): void }> = []
   afterEach(() => {
     for (const spy of spies.splice(0)) spy.mockRestore()
@@ -401,10 +402,10 @@ describe('a credential saved and logged while a reader is between polls', () => 
   }
 
   for (const [name, read, open] of [
-    ['the job stream from its tail, on the first read', 'readLogTail', (path: string, signal: AbortSignal) => createLogStreamResponse(path, signal, [])],
-    ['the job stream from its tail, on a later read', 'readLogSince', (path: string, signal: AbortSignal) => createLogStreamResponse(path, signal, [])],
-    ['the job stream from an offset', 'readCompleteLinesSince', (path: string, signal: AbortSignal) => createLogStreamResponse(path, signal, [], 0)],
-    ['the live chat stream', 'readCompleteLinesSince', (path: string, signal: AbortSignal) => createLiveStreamResponse([{ id: 't1', path, offset: 0 }], signal, [])],
+    ['the job stream from its tail, on the first read', 'readCompleteTailLines', (path: string, signal: AbortSignal) => createLogStreamResponse(path, signal)],
+    ['the job stream from its tail, on a later read', 'readCompleteLinesSince', (path: string, signal: AbortSignal) => createLogStreamResponse(path, signal)],
+    ['the job stream from an offset', 'readCompleteLinesSince', (path: string, signal: AbortSignal) => createLogStreamResponse(path, signal, undefined, 0)],
+    ['the live chat stream', 'readCompleteLinesSince', (path: string, signal: AbortSignal) => createLiveStreamResponse([{ id: 't1', path, offset: 0, isRunning: () => true }], signal, () => streamRedactor([]))],
   ] as const) {
     test(`${name} redacts it`, async () => {
       const { dir, path, token } = await savedAndLoggedOnFirstRead(read)
@@ -418,8 +419,20 @@ describe('a credential saved and logged while a reader is between polls', () => 
 
   test('the tail reader redacts it', async () => {
     const reader = await redactedTailReader()
-    const { dir, path, token } = await savedAndLoggedOnFirstRead('readLogTail')
-    expect(await reader(path)).toBe('used [REDACTED] end\n')
+    const { dir, path, token } = await savedAndLoggedOnFirstRead('readLogFile')
+    expect(await reader(path, true)).toBe('used [REDACTED] end\n')
     await rm(dir, { recursive: true, force: true })
+  })
+})
+
+describe('redactedHead', () => {
+  const code = 'sk-ant-oat01-TESTredactedhead0123456789ab'
+
+  test('a code whose [REDACTED] would straddle the cut ends the text with the whole marker, within the limit', () => {
+    expect(redactedHead(`${'a'.repeat(55)} ${code} z`, 60, [code])).toBe(`${'a'.repeat(50)}[REDACTED]`)
+  })
+
+  test('text without a code is cut exactly at the limit', () => {
+    expect(redactedHead('Fix the login bug today', 7, [code])).toBe('Fix the')
   })
 })

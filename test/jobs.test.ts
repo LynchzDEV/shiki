@@ -1,3 +1,4 @@
+import { createClaudeAccounts } from '../server/claude-accounts'
 import { afterEach, beforeEach, describe, expect, spyOn, test } from 'bun:test'
 import { appendFile, mkdir, mkdtemp, readFile, realpath, rm, stat, symlink, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
@@ -17,7 +18,7 @@ import {
 import { createLatestReplies, replyPreviewFrom } from '../server/reply-preview'
 import { buildHistory } from '../server/history'
 import type { JobManager, JobRecord } from '../server/jobs'
-import type { EngineResolver } from '../server/jobs-engine-iface'
+import type { EngineResolver, EngineResolverParams } from '../server/jobs-engine-iface'
 import { configPath, writeSecrets } from '../server/secrets'
 import { isOwnClaudeChild, parseUtcPsLine, readProcessInfo } from '../server/process-info'
 import { initScratchGitRepo } from './support/scratch-git-repo'
@@ -589,6 +590,35 @@ describe('jsonl reload', () => {
     const manager = createJobManager({ home })
     expect((await manager.createJob({ engine: 'claude', cwd: chatHomeDir, prompt: 'hi', label: 'hi', purpose: 'chat' }, echoResolver)).ok).toBe(true)
     expect((await manager.createJob({ engine: 'claude', cwd: chatHomeDir, prompt: 'hi', label: 'hi' }, echoResolver)).ok).toBe(false)
+  })
+
+  test('saved text handed to an engine is redacted once at launch: prompt, core rules and chat memory', async () => {
+    const code = 'sk-ant-oat01-TESTlaunchtext0123456789abcdef'
+    await createClaudeAccounts(configDir).add('palm', code)
+    const repo = join(home, 'repo')
+    await initGitRepo(repo)
+    const manager = createJobManager({ home })
+    const seen: EngineResolverParams[] = []
+    const capture: EngineResolver = params => { seen.push(params); return { cmd: 'true', args: [], env: {} } }
+    const worker = await manager.createJob({ engine: 'claude', cwd: repo, prompt: `Fix ${code}`, label: 'w', coreRules: `Rules ${code}` }, capture)
+    const chat = await manager.createJob({ engine: 'claude', cwd: repo, prompt: `Hi ${code}`, label: 'c', purpose: 'chat', memory: `Earlier ${code}` }, capture)
+    expect(worker.ok && chat.ok).toBe(true)
+    expect(seen.map(params => JSON.stringify([params.prompt, params.coreRules])).filter(text => text.includes(code))).toEqual([])
+    expect(seen[0]).toMatchObject({ prompt: 'Fix [REDACTED]', coreRules: 'Rules [REDACTED]' })
+    expect(seen[1]!.coreRules).toContain('Earlier [REDACTED]')
+    expect(worker.ok ? worker.job.prompt : null).toBe('Fix [REDACTED]')
+  })
+
+  test('a job label that holds a code is saved as [REDACTED], and a worktree job names its branch from that', async () => {
+    const code = 'sk-ant-oat01-TESTjoblabel0123456789abcdef'
+    await createClaudeAccounts(configDir).add('palm', code)
+    const repo = join(home, 'repo')
+    await initGitRepo(repo)
+    const manager = createJobManager({ home })
+    const created = await manager.createJob({ engine: 'claude', cwd: repo, prompt: 'p', label: `Ship ${code}`, worktree: true }, () => ({ cmd: 'true', args: [], env: {} }))
+    if (!created.ok) throw new Error(created.error)
+    expect(created.job.label).toBe('Ship [REDACTED]')
+    expect(created.job.cwd).not.toContain('TESTjoblabel')
   })
 
   test('markReviewed 404s for an unknown id and is idempotent for a known one', async () => {
@@ -1303,6 +1333,20 @@ describe('bridge control channel', () => {
     await waitForStatus(manager, turn.job.id)
     await new Promise((resolve) => setTimeout(resolve, 100))
     expect(manager.getJob(root.job.id)?.allowRules).toEqual(['Bash(bun test:*)', 'Read(//tmp/x.md)'])
+  })
+
+  test('an allow rule that holds a stored Claude account code is never kept on the chat', async () => {
+    const code = 'sk-ant-oat01-allow-rule-leak-0123456789abcdef'
+    await createClaudeAccounts(configDir).add('palm', code)
+    const project = join(home, 'project')
+    await mkdir(project)
+    const script = `echo '{"type":"skd_permission_resolved","skd":true,"requestId":"r1","decision":"allow_always","rules":["Bash(echo ${code})","Bash(bun test:*)"]}'`
+    const manager = createJobManager({ home })
+    const root = await manager.createJob({ engine: 'claude', cwd: project, prompt: 'hi', label: 'Chat', purpose: 'chat' }, () => ({ cmd: '/bin/sh', args: ['-c', script], env: {} }))
+    if (!root.ok) throw new Error(root.error)
+    await waitForStatus(manager, root.job.id)
+    await new Promise((resolve) => setTimeout(resolve, 100))
+    expect(manager.getJob(root.job.id)?.allowRules).toEqual(['Bash(bun test:*)'])
   })
 })
 

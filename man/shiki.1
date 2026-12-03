@@ -228,8 +228,15 @@ Remove the key and the From address. Shikidan stops sending invites and reset li
 .TP
 .B shiki claude\-accounts
 List the named Claude accounts, the AI name a bot picks for each
-.RB ( claude:\fIname\fR )
-and the bots on it. Admin only; bots can't read or change them.
+.RB ( claude:\fIname\fR ),
+the bots on it, and which account is active (marked
+.BR * ).
+Admin only; bots can't read or change them.
+.TP
+.BI "shiki claude\-accounts use " name\fR|\fBmain
+Make an account active. Shiki chats, bots without an account, roles and workflow steps whose AI is Claude, auto\-review, groups, bot asks and new Claude terminals then run on it. Bots pinned to their own account keep it, GLM and Codex are never touched, and running terminals keep the account they started with.
+.B main
+goes back to this machine's stored Claude login. Manual only: nothing switches on its own when a limit hits. If the active account goes missing, those runs stop with an error instead of falling back to the main login.
 .TP
 .BI "shiki claude\-accounts add " "name code"
 Add a Claude account, or replace its code. The code is what
@@ -243,7 +250,9 @@ to read it from stdin. A bot runs on it once its AI is
 Codes stay on this machine, are never shown again and are hidden from logs.
 .TP
 .BI "shiki claude\-accounts remove " name " \-\-yes"
-Remove an account. Bots on it stop with an error until they get another AI; they never fall back to the main login.
+Remove an account. Bots on it stop with an error until they get another AI; they never fall back to the main login. The active account can't be removed; switch to another one or
+.B main
+first.
 .TP
 .B shiki update
 Check for a new Shikidan version and list what is new. Admin only. Off unless the server starts with

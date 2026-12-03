@@ -22,7 +22,7 @@ export function logUsage(log: string): ChatUsage {
   return { contextPercent, costUsd }
 }
 
-export function createUsageCache(read: (path: string) => Promise<string> = readRedactedLog): { usage(paths: readonly string[], engine: string): Promise<ChatUsage> } {
+export function createUsageCache(read: (path: string) => Promise<string> = path => readRedactedLog(path, { ended: true })): { usage(paths: readonly string[], engine: string): Promise<ChatUsage> } {
   const kept = new Map<string, Kept>()
 
   async function usageOf(path: string): Promise<ChatUsage | null> {

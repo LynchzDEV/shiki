@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test'
-import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { appendFile, mkdir, mkdtemp, rm, stat, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { Elysia } from 'elysia'
@@ -8,11 +8,14 @@ import { writeConnector } from '../server/connectors/token-store'
 import { createJobManager, JOBS_FILE, LOGS_DIR, type JobManager, type JobRecord } from '../server/jobs'
 import type { EngineResolver } from '../server/jobs-engine-iface'
 import { createMcpStore } from '../server/mcp-store'
+import { createClaudeAccounts } from '../server/claude-accounts'
 import { rememberSecrets } from '../server/remembered-secrets'
-import { createLatestReplies } from '../server/reply-preview'
+import { createLatestReplies, replyPreviewFrom } from '../server/reply-preview'
 import { historyRoutes } from '../server/routes/history'
-import { jobsRoutes } from '../server/routes/jobs'
+import { jobsRoutes, SSE_TAIL_BYTES } from '../server/routes/jobs'
+import { redactedTailReader } from '../server/log-redaction'
 import { writeSecrets } from '../server/secrets'
+import { leakedRun } from './support/account-code'
 
 let configDir: string
 let home: string
@@ -48,6 +51,19 @@ async function finishedChat(manager: JobManager, reply: string): Promise<string>
     await Bun.sleep(20)
   }
   return result.job.id
+}
+
+async function readUntil(reader: ReadableStreamDefaultReader<Uint8Array>, marker: string): Promise<string> {
+  const decoder = new TextDecoder()
+  let text = ''
+  const deadline = Date.now() + 3000
+  while (!text.includes(marker)) {
+    if (Date.now() > deadline) throw new Error(`stream never served ${marker}: ${text}`)
+    const next = await Promise.race([reader.read(), Bun.sleep(3000).then(() => ({ done: true, value: undefined }))])
+    if (next.done) break
+    text += decoder.decode(next.value)
+  }
+  return text
 }
 
 async function read(app: Elysia) {
@@ -116,6 +132,104 @@ describe('sidebar reply previews follow the current secret list', () => {
 
     expect((await read(app)).everything).not.toContain('mcp-leak-W4nX8c')
     expect(await replyOf(app, id)).toBe('Use [REDACTED] or [REDACTED] or [REDACTED]')
+  })
+
+  test('a Claude account code, even one rotated away, is gone from the log, the stream and the reply preview', async () => {
+    const code = 'sk-ant-oat01-route-leak-0123456789abcdef'
+    const accounts = createClaudeAccounts(configDir)
+    await accounts.add('palm', code)
+    const manager = createJobManager({ home })
+    const app = serve(manager)
+    const id = await finishedChat(manager, `The code is ${code} ok`)
+    await accounts.add('palm', 'sk-ant-oat01-route-next-0123456789abcdef')
+    const log = await (await app.handle(new Request(`http://localhost/api/jobs/${id}/log`))).text()
+    expect(log).not.toContain(code)
+    expect(log).toContain('[REDACTED]')
+    const stream = await app.handle(new Request(`http://localhost/api/jobs/${id}/stream`))
+    const reader = stream.body!.getReader()
+    const first = new TextDecoder().decode((await reader.read()).value)
+    await reader.cancel()
+    expect(first).not.toContain(code)
+    expect(first).toContain('[REDACTED]')
+    expect((await read(app)).everything).not.toContain(code)
+    expect(await replyOf(app, id)).toBe('The code is [REDACTED] ok')
+  })
+
+  test('a Claude account code printed as the session id or a tool name never reaches the job list', async () => {
+    const code = 'sk-ant-oat01-metadata-leak-0123456789abcdef'
+    await createClaudeAccounts(configDir).add('palm', code)
+    const manager = createJobManager({ home })
+    const app = serve(manager)
+    const lines = [JSON.stringify({ type: 'system', session_id: code }), JSON.stringify({ type: 'assistant', message: { content: [{ type: 'tool_use', id: 't1', name: code, input: {} }] } })]
+    const result = await manager.createJob({ engine: 'claude', cwd: home, prompt: 'User message', label: 'Chat', purpose: 'chat' }, () => ({ cmd: process.execPath, args: ['-e', 'console.log(process.argv.slice(1).join("\\n"))', ...lines], env: {} }))
+    if (!result.ok) throw new Error(result.error)
+    const deadline = Date.now() + 3000
+    while (manager.getJob(result.job.id)?.status === 'running') {
+      if (Date.now() > deadline) throw new Error('chat turn did not settle')
+      await Bun.sleep(20)
+    }
+    const { jobs } = await read(app)
+    expect(jobs).toContain(result.job.id)
+    expect(jobs).not.toContain(code)
+  })
+
+  test('a stream left open hides a Claude account code added or rotated in after it opened', async () => {
+    const accounts = createClaudeAccounts(configDir)
+    await accounts.add('palm', 'sk-ant-oat01-stream-first-0123456789abcdef')
+    const manager = createJobManager({ home })
+    const app = serve(manager)
+    const id = await finishedChat(manager, 'hello')
+    const size = (await stat(manager.logPath(id))).size
+    const streams = await Promise.all([`stream?offset=${size}`, `live?turns=${id}:${size}`].map(async route => (await app.handle(new Request(`http://localhost/api/jobs/${id}/${route}`))).body!.getReader()))
+    await Bun.sleep(50)
+    const added = 'sk-ant-oat01-stream-added-0123456789abcdef'
+    const rotated = 'sk-ant-oat01-stream-rotated-0123456789abcd'
+    await accounts.add('mac', added)
+    await accounts.add('palm', rotated)
+    await appendFile(manager.logPath(id), `${assistantLine(`new ${added} and ${rotated} end`)}\n`)
+    for (const reader of streams) {
+      const served = await readUntil(reader, 'end')
+      await reader.cancel()
+      expect(served).not.toContain(added)
+      expect(served).not.toContain(rotated)
+      expect(served).toContain('[REDACTED]')
+    }
+  })
+
+  test('a stream started inside a Claude account code never serves the rest of it', async () => {
+    const code = 'sk-ant-oat01-offset-leak-0123456789abcdef'
+    await createClaudeAccounts(configDir).add('palm', code)
+    const manager = createJobManager({ home })
+    const app = serve(manager)
+    const id = await finishedChat(manager, `secret ${code} end`)
+    const log = await Bun.file(manager.logPath(id)).text()
+    const inside = Buffer.byteLength(log.slice(0, log.indexOf(code))) + 'sk-ant-oat'.length
+    for (const route of [`stream?offset=${inside}`, `live?turns=${id}:${inside}`]) {
+      const reader = (await app.handle(new Request(`http://localhost/api/jobs/${id}/${route}`))).body!.getReader()
+      const served = await readUntil(reader, 'end')
+      await reader.cancel()
+      expect(served).not.toContain(code.slice('sk-ant-oat'.length))
+      expect(served).toContain('[REDACTED]')
+    }
+  })
+
+  test('a log tail that starts inside a Claude account code never serves the rest of it', async () => {
+    const code = 'sk-ant-oat01-tail-leak-0123456789abcdefgh'
+    await createClaudeAccounts(configDir).add('palm', code)
+    const manager = createJobManager({ home })
+    const app = serve(manager)
+    const id = await finishedChat(manager, 'hello')
+    const head = `${assistantLine(`secret ${code} end`).slice(0, -2)}`
+    const cut = head.indexOf(code) + 'sk-ant-oat'.length
+    const rest = `${head.slice(cut)}"}\n`
+    const filler = `${'x'.repeat(SSE_TAIL_BYTES - Buffer.byteLength(rest) - 1)}\n`
+    await writeFile(manager.logPath(id), `${head.slice(0, cut)}${rest}${filler}`)
+    const reader = (await app.handle(new Request(`http://localhost/api/jobs/${id}/stream`))).body!.getReader()
+    const served = await readUntil(reader, 'xxx')
+    await reader.cancel()
+    expect(served).not.toContain(code.slice('sk-ant-oat'.length))
+    const tail = await (await redactedTailReader(Buffer.byteLength(rest) + Buffer.byteLength(filler)))(manager.logPath(id))
+    expect(tail).not.toContain(code.slice('sk-ant-oat'.length))
   })
 
   test('a preview stored before version markers existed is rebuilt from the log', async () => {
@@ -207,5 +321,15 @@ describe('createLatestReplies', () => {
     const latest = createLatestReplies(() => { throw new Error('no log path') })
 
     expect(await latest([chatRecord('chat-a')])).toEqual(new Map())
+  })
+})
+
+describe('replyPreviewFrom', () => {
+  test('a preview cut at 159 characters carries no part of a Claude account code that straddles the cut', async () => {
+    const code = 'sk-ant-oat01-TESTpreviewcut0123456789abcdefg'
+    await createClaudeAccounts(configDir).add('palm', code)
+    const preview = await replyPreviewFrom(assistantLine(`${'p'.repeat(139)}${code} then more words`), 'claude')
+    expect(leakedRun(preview ?? '', code)).toBeUndefined()
+    expect(preview).toBe(`${'p'.repeat(139)}[REDACTED] then more…`)
   })
 })

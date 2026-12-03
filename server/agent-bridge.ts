@@ -11,6 +11,7 @@ import { mcpSchema } from './workflows'
 import { parseThread, parseSessionId, reportedJobOutcome } from './activity'
 import { modelsFromSession } from './model-discovery'
 import { logEvent } from './log-events'
+import { createTailWithoutSplitRun } from './text-delta-redaction'
 
 const launchSchema = z.object({ connection: connectionSchema, prompt: z.string().max(500000), model: z.string().optional(), resumeSessionId: z.string().optional(), mcpServers: z.array(mcpSchema).default([]), probe: z.boolean().default(false), discoverModels: z.boolean().default(false), readOnly: z.boolean().default(false) })
 const OUTPUT_LIMIT = 2_000_000
@@ -50,12 +51,12 @@ export async function runAgentBridge(raw: unknown): Promise<number> {
   function launch(command: string, args: string[], cwd = process.cwd(), extraEnv = {}) {
     const child = spawn(resolveBinary(command), args, { cwd, env: { ...env, ...extraEnv }, stdio: ['pipe', 'pipe', 'pipe'], detached: true })
     children.add(child)
-    let output = '', errors = ''
-    child.stdout!.on('data', (data: Buffer) => { output = (output + data.toString()).slice(-OUTPUT_LIMIT) })
-    child.stderr!.on('data', (data: Buffer) => { errors = (errors + data.toString()).slice(-32000) })
+    const output = createTailWithoutSplitRun(OUTPUT_LIMIT), errors = createTailWithoutSplitRun(32000)
+    child.stdout!.on('data', (data: Buffer) => output.add(data.toString()))
+    child.stderr!.on('data', (data: Buffer) => errors.add(data.toString()))
     const exited = new Promise<number>((resolveExit, reject) => { child.once('error', reject); child.once('exit', code => resolveExit(code ?? 1)) })
     void exited.catch(() => {})
-    return { child, exited, output: () => output, errors: () => errors }
+    return { child, exited, output: output.text, errors: errors.text, truncated: output.truncated }
   }
   let denied = false
   function requireTools() {
@@ -78,7 +79,8 @@ export async function runAgentBridge(raw: unknown): Promise<number> {
       return exit === 0 ? 0 : 1
     }
     const terminals = new Map<string, ReturnType<typeof launch>>()
-    let text = '', sessionId: string | undefined, replaying = false, announced = false
+    const reply = createTailWithoutSplitRun(OUTPUT_LIMIT)
+    let sessionId: string | undefined, replaying = false, announced = false
     const app = acp.client({ name: 'shikidan' })
       .onRequest('session/request_permission', ({ params }) => {
         const option = !input.readOnly && connection.autoApprove ? params.options.find(option => option.kind === 'allow_once') : undefined
@@ -89,7 +91,7 @@ export async function runAgentBridge(raw: unknown): Promise<number> {
         if (replaying) return
         const update = params.update
         if (update.sessionUpdate === 'agent_message_chunk' && update.content.type === 'text') {
-          text = (text + update.content.text).slice(-OUTPUT_LIMIT)
+          reply.add(update.content.text)
           if (!announced) { emit({ type: 'assistant', message: { content: [{ type: 'text', text: 'Agent is responding…' }] } }); announced = true }
         } else if (update.sessionUpdate === 'tool_call') {
           emit({ type: 'assistant', message: { content: [{ type: 'tool_use', id: update.toolCallId, name: update.title, input: update.rawInput ?? {} }] } })
@@ -121,7 +123,7 @@ export async function runAgentBridge(raw: unknown): Promise<number> {
       .onRequest('terminal/output', ({ params }) => {
         const terminal = terminals.get(params.terminalId)
         if (!terminal) throw new Error('Terminal not found')
-        return { output: sanitize(terminal.output() + terminal.errors()), truncated: terminal.output().length >= OUTPUT_LIMIT, ...(terminal.child.exitCode === null ? {} : { exitStatus: { exitCode: terminal.child.exitCode } }) }
+        return { output: sanitize(terminal.output() + terminal.errors()), truncated: terminal.truncated(), ...(terminal.child.exitCode === null ? {} : { exitStatus: { exitCode: terminal.child.exitCode } }) }
       })
       .onRequest('terminal/wait_for_exit', async ({ params }) => {
         const terminal = terminals.get(params.terminalId)
@@ -171,7 +173,7 @@ export async function runAgentBridge(raw: unknown): Promise<number> {
       clearTimeout(setupTimer)
       const result = await agent.request('session/prompt', { sessionId, prompt: [{ type: 'text', text: input.prompt }] })
       const success = result.stopReason === 'end_turn' && !denied
-      emit({ type: 'result', session_id: sessionId, is_error: !success, replyResult: !denied, result: denied ? 'SKD_RESULT {"outcome":"blocked","summary":"Tool approval required","evidence":[]}' : text, subtype: success ? 'success' : 'error', stopReason: result.stopReason })
+      emit({ type: 'result', session_id: sessionId, is_error: !success, replyResult: !denied, result: denied ? 'SKD_RESULT {"outcome":"blocked","summary":"Tool approval required","evidence":[]}' : reply.text(), subtype: success ? 'success' : 'error', stopReason: result.stopReason })
       return success ? 0 : 2
     })
   } catch (error) {

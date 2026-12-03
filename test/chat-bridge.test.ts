@@ -16,6 +16,7 @@ import {
   type BridgeQuery,
 } from '../server/chat-bridge-core'
 import type { ToolGuard } from '../server/tool-guard'
+import { leakedRun } from './support/account-code'
 
 const FIXTURES = join(import.meta.dir, 'fixtures', 'chat-bridge')
 
@@ -35,6 +36,8 @@ async function runHook(options: Options | undefined, toolName: string, input: Re
   const matchers = options?.hooks?.PreToolUse as HookCallbackMatcher[]
   return (await matchers[0].hooks[0](preToolUse(toolName, input), 't1', { signal: new AbortController().signal })) as Record<string, unknown>
 }
+
+const GLUED_ASK_CODE = 'sk-ant-oat01-TESTqzxg7k9m0123456789bcdfgh'
 
 function baseLaunch(overrides: Partial<BridgeLaunch> = {}): BridgeLaunch {
   return {
@@ -472,6 +475,29 @@ describe('stop and failure', () => {
   })
 })
 
+describe('the stderr kept for a failure report', () => {
+  test('drops a code joined to a long run of letters that its cut lands in', async () => {
+    const code = 'sk-ant-oat01-TESTqzxq8k9m0123456789bcdfgh'
+    const h = harness()
+    const failing: BridgeQuery = ({ prompt, options }) => ({
+      async *[Symbol.asyncIterator](): AsyncGenerator<SDKMessage> {
+        await firstPrompt(prompt)
+        yield INIT
+        options.spawnClaudeCodeProcess?.({ command: '/bin/sh', args: ['-c', `printf "%s" "$0" >&2; head -c 2000 /dev/zero | tr '\\0' z >&2; printf ' ' >&2; head -c ${4096 + 21 - code.length - 2001} /dev/zero | tr '\\0' y >&2`, code], cwd: process.cwd(), env: { ...process.env } } as never)
+        await new Promise((resolve) => setTimeout(resolve, 300))
+        throw new Error('boom')
+      },
+      interrupt: async () => undefined,
+      supportedCommands: async () => [],
+      getContextUsage: async () => ({ percentage: 0, totalTokens: 0, maxTokens: 0 }) as never,
+    })
+    expect(await bridgeRun(baseLaunch(), h, failing)).toBe(1)
+    const result = String(h.lines.at(-1)!.result)
+    expect(result.startsWith('boom\n yyy')).toBe(true)
+    expect(leakedRun(result, code)).toBeUndefined()
+  })
+})
+
 describe('query options', () => {
   test('carry the preset system prompt, the blocked ask tool and the parent env', async () => {
     const captured: { options?: Options } = {}
@@ -633,6 +659,18 @@ describe('app tools', () => {
       expect(byType(h, 'skd_permission_request')).toEqual([expect.objectContaining({ toolName: 'mcp__shiki_apps__drive_search', suppressAlways: true, input: { query: 'renewals' }, description: '{"query":"renewals"}' })])
       expect(hits).toEqual(['bridge-key drive_search'])
       expect(results(h)).toEqual([expect.objectContaining({ content: 'found it', is_error: false })])
+    })
+  })
+
+  test('an ask card description drops a code joined to a long run of letters that its cut lands in', async () => {
+    await withStub(async (url) => {
+      const h = harness()
+      const running = bridgeRun(baseLaunch({ prompt: 'fixture:app-ask-glued', toolGuard: { ...guardOf({}), apps: { 'mcp__shiki_apps__drive_search': 'allow' } }, apps: { url, token: 'skt_t', key: 'bridge-key', test: false, tools: [search] } }), h, fakeQuery(FIXTURES))
+      await answerFakeAsk(h, 'allow_once')
+      expect(await running).toBe(0)
+      const description = String(byType(h, 'skd_permission_request')[0]!.description)
+      expect(leakedRun(description, GLUED_ASK_CODE)).toBeUndefined()
+      expect(description).toBe('{"query":"')
     })
   })
 

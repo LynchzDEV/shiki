@@ -4,6 +4,7 @@ export type EngineSpawn = {
   env: Record<string, string>
   stdin?: string
   control?: boolean
+  accountSelected?: boolean
 }
 
 export type EngineResolverParams = {
@@ -31,6 +32,7 @@ export type EngineResolverParams = {
   neverAlways?: boolean
   settingSources?: import('./chat-bridge-core').SettingSource[]
   claudeAccount?: string
+  activeClaudeAccount?: string
 }
 
 export type EngineResolver = (params: EngineResolverParams) => EngineSpawn | Promise<EngineSpawn>
@@ -51,7 +53,7 @@ import type { BridgeLaunch } from './chat-bridge-core'
 import { join } from 'node:path'
 import { readEnv } from './env'
 import { workerPluginSettings } from './worker-plugin-guard'
-import { accountTokenEnv, baseEngine, createClaudeAccounts } from './claude-accounts'
+import { ActiveAccountMissingError, accountTokenEnv, baseEngine, createClaudeAccounts } from './claude-accounts'
 
 export function engineArgs(engine: EngineName, prompt: string, resumeSessionId?: string, model?: string): string[] {
   if (engine === 'codex') {
@@ -119,9 +121,17 @@ async function chatBridgeSpawn(
 }
 
 export const realEngineResolver: EngineResolver = async (params) => {
-  const token = params.engine === 'claude' && params.claudeAccount !== undefined ? await accountToken(params.claudeAccount) : null
+  const token = params.engine === 'claude' ? await selectedAccountToken(params) : null
   const spawn = await resolveSpawn(params)
-  return token === null ? spawn : { ...spawn, env: accountTokenEnv(spawn.env, token) }
+  return token === null ? spawn : { ...spawn, env: accountTokenEnv(spawn.env, token), accountSelected: true }
+}
+
+async function selectedAccountToken({ claudeAccount, activeClaudeAccount }: EngineResolverParams): Promise<string | null> {
+  if (claudeAccount !== undefined) return accountToken(claudeAccount)
+  if (activeClaudeAccount === undefined) return null
+  const token = await createClaudeAccounts().token(activeClaudeAccount)
+  if (token === null) throw new ActiveAccountMissingError(activeClaudeAccount)
+  return token
 }
 
 async function accountToken(name: string): Promise<string> {

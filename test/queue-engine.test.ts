@@ -9,6 +9,7 @@ import type { RunView } from '../server/queue-prompts'
 import type { QueueSource } from '../server/queue-source'
 import { createQueueStore, type QueueItem } from '../server/queue-store'
 import type { WorkflowAttempt } from '../server/workflow-runner'
+import { codeAcrossCut, fakeClickUp, leakedRun, withAccountCode } from './support/account-code'
 
 let dir: string
 beforeEach(async () => { dir = await mkdtemp(join(tmpdir(), 'mc-queue-engine-')) })
@@ -58,6 +59,28 @@ test('adding an item fetches its title and starts building it in its own worktre
   expect(built).toMatchObject({ state: 'building', currentRunId: 'run-1', runIds: ['run-1'], worktree: '/repo/.worktree/queue-task-1-1-a8c0' })
   expect(built.contextPath).toBe('/repo/.worktree/queue-task-1-1-a8c0/.shikidan/queue/clickup-board/item-1.md')
   expect(h.started).toEqual([{ cwd: '/repo/.worktree/queue-task-1-1-a8c0', request: expect.stringContaining('Work on "Task 1"'), label: 'Task 1', workflowId: 'wf-1' }])
+})
+
+test('a card title cut at the run label limit comes out with [REDACTED] when the cut lands in a code', async () => {
+  const code = 'sk-ant-oat01-TESTcardtitle0123456789abcdef'
+  await withAccountCode(code, async () => {
+    const h = harness({}, { item: async ({ id }) => ({ title: codeAcrossCut(120, code), url: `https://x/t/${id}`, contextMarkdown: `# ${id}` }) })
+    await h.engine.add(add)
+    const label = h.started.at(-1)!.label
+    expect(label).toContain('[REDACTED]')
+    expect(leakedRun(label, code, 4)).toBeUndefined()
+  })
+})
+
+test('a card title that holds a code names its worktree branch from the redacted title', async () => {
+  const code = 'sk-ant-oat01-TESTqzxbranch0123456789abcdef'
+  await withAccountCode(code, async () => {
+    const h = harness({}, { item: async ({ id }) => ({ title: `Fix ${code}`, url: `https://x/t/${id}`, contextMarkdown: `# ${id}` }) })
+    const item = await h.engine.add(add)
+    const worktree = h.store.get(item.id)!.worktree!
+    expect(worktree).toBe('/repo/.worktree/queue-fix-redacted-1-a8c0')
+    expect(leakedRun(worktree, code.toLowerCase(), 4)).toBeUndefined()
+  })
 })
 
 test('adding in the background returns the queued item before its slow build finishes', async () => {
@@ -714,4 +737,17 @@ test('a landing card does not count against the limit', async () => {
   await h.engine.add({ ...add, externalId: '2' })
   await h.engine.add({ ...add, externalId: '3' })
   expect(states(h.store.list())).toEqual(['1:landing', '2:building', '3:building'])
+})
+
+test('a run question holding a saved account code reaches ClickUp with the code redacted', async () => {
+  const code = 'sk-ant-oat01-TESTrunquestion0123456789abcdef'
+  const clickup = fakeClickUp({ commentId: 'c1' })
+  const h = harness({}, { post: clickup.source.post })
+  await withAccountCode(code, async () => {
+    await h.engine.add(add)
+    await h.engine.onRunSettled(h.settle('run-1', { status: 'blocked', attempts: [blockedWith([`biz: Should I use ${code}?`])] }))
+  })
+  expect(clickup.sent).toEqual([{ method: 'source.post', params: { id: '1', kind: 'ask', lines: ['Should I use [REDACTED]?'] } }])
+  expect(JSON.stringify(clickup.sent)).not.toContain(code)
+  expect(h.store.list()[0]).toMatchObject({ state: 'waiting-info', questions: [`Should I use ${code}?`] })
 })

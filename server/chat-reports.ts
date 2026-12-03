@@ -8,6 +8,7 @@ import { OWNER_SLOT } from './connectors/people-store'
 import { flushGroup, type GroupFlushDeps } from './group-flush'
 import { createGroupStore } from './groups'
 import { hiddenThread, type JobManager, type JobRecord } from './jobs'
+import { deepRedactor, logSecrets, redactAll, redactedHead } from './log-redaction'
 import type { EngineResolver } from './jobs-engine-iface'
 import { firstAdminNow, ownerOf, ownerReader, type Reader } from './ownership'
 import { replySessionId, threadChain, threadIsRunning, threadRootOf } from './threads'
@@ -15,10 +16,10 @@ import { updateHeld } from './self-update'
 import { buildTurnTree, nearestSessionId } from './thread-tree'
 import { LIVE_STATUSES, type WorkflowAttempt, type WorkflowRun } from './workflow-runner'
 
-const REPORT_TEXT_MAX = 1200
-const MEMORY_TEXT_MAX = 160
+export const REPORT_TEXT_MAX = 1200
+export const MEMORY_TEXT_MAX = 160
 const LABEL_MAX = 160
-const RUN_LINE_MAX = 300
+export const RUN_LINE_MAX = 300
 const MEMORY_ITEMS = 8
 const DAY_MS = 86_400_000
 export const REPORT_RETRY_MS = 3_000
@@ -65,28 +66,30 @@ function outcome(job: JobRecord, failed: boolean): string {
   return job.exitCode !== null && job.exitCode !== 0 ? `failed (exit ${job.exitCode})` : 'failed'
 }
 
-export function agentReport(job: JobRecord, log: string): AgentReport {
-  const text = lastText(log)
+export function agentReport(job: JobRecord, log: string, secrets: ReadonlyArray<string | null> = []): AgentReport {
+  const text = redactAll(lastText(log), secrets)
   const failed = job.status === 'failed' || reportedJobOutcome(log) === 'failed'
-  const head = `[agent ${oneLine(job.label, LABEL_MAX)} · ${job.engine}] ${outcome(job, failed)}`
+  const head = `[agent ${oneLine(redactAll(job.label, secrets), LABEL_MAX)} · ${job.engine}] ${outcome(job, failed)}`
   const body = text.length > REPORT_TEXT_MAX ? `${text.slice(0, REPORT_TEXT_MAX - 1)}…` : text
-  const diff = job.diffStat ? `\nDiff:${job.diffStat}` : ''
+  const diff = job.diffStat ? `\nDiff:${redactAll(job.diffStat, secrets)}` : ''
   return { message: `${head}\n${body}${diff}`.trim(), needsYou: job.stoppedAt === undefined && (failed || text.endsWith('?')) }
 }
 
-export function workflowReport(run: WorkflowRun): AgentReport {
-  const title = (nodeId: string) => run.workflow.nodes.find((node) => node.id === nodeId)?.title ?? nodeId
+const reportTitle = (text: string, secrets: ReadonlyArray<string | null>): string => redactedHead(text.replace(/\s+/gu, ' ').trim(), LABEL_MAX, secrets)
+
+export function workflowReport(run: WorkflowRun, secrets: ReadonlyArray<string | null> = []): AgentReport {
+  const title = (nodeId: string) => reportTitle(run.workflow.nodes.find((node) => node.id === nodeId)?.title ?? nodeId, secrets)
   const path = (pathId: string | undefined) => pathId && pathId !== 'main' ? pathId : ''
   const lines = run.attempts.map((attempt) => [path(attempt.pathId), title(attempt.nodeId), attempt.result?.outcome ?? 'unfinished', attempt.result ? oneLine(attempt.result.summary, RUN_LINE_MAX) : ''].filter((part) => part !== '').join(' · '))
   const reason = run.error ? [`Reason: ${oneLine(run.error, RUN_LINE_MAX)}`] : []
-  const message = [`[workflow ${oneLine(run.workflow.name, LABEL_MAX)} · ${run.status}]`, ...lines, ...reason].join('\n')
+  const message = [`[workflow ${reportTitle(run.workflow.name, secrets)} · ${run.status}]`, ...lines, ...reason].join('\n')
   return { message, needsYou: run.status === 'failed' || run.status === 'blocked' }
 }
 
-export function sessionStepNudge(run: WorkflowRun, attempt: WorkflowAttempt): AgentReport {
-  const title = run.workflow.nodes.find((node) => node.id === attempt.nodeId)?.title ?? attempt.nodeId
+export function sessionStepNudge(run: WorkflowRun, attempt: WorkflowAttempt, secrets: ReadonlyArray<string | null> = []): AgentReport {
+  const title = reportTitle(run.workflow.nodes.find((node) => node.id === attempt.nodeId)?.title ?? attempt.nodeId, secrets)
   const step = `/api/studio/runs/${run.id}/steps/${attempt.nodeId}`
-  const message = `[workflow ${oneLine(run.workflow.name, LABEL_MAX)} · your turn] ${oneLine(title, LABEL_MAX)} is In Session. Read it with GET ${step}, do it here with the user, then report it: POST ${step}.`
+  const message = `[workflow ${reportTitle(run.workflow.name, secrets)} · your turn] ${title} is In Session. Read it with GET ${step}, do it here with the user, then report it: POST ${step}.`
   return { message, needsYou: false }
 }
 
@@ -117,6 +120,7 @@ const newestFirst = (left: JobRecord, right: JobRecord): number => right.started
 
 export async function projectMemory(jobs: readonly JobRecord[], project: string, exceptRoot: string, readLog: (id: string) => Promise<string>, bot: string, owner: string | null = null, firstAdmin: string | null = null, reads: (job: JobRecord) => boolean = () => true): Promise<string> {
   const now = Date.now()
+  const secrets = await logSecrets()
   const mine = (job: JobRecord): boolean => ownerOf(job, firstAdmin) === owner
   const roots = jobs
     .filter((job) => job.purpose === 'chat' && threadRootOf(job) === job.id && job.group === undefined && job.project === project && job.id !== exceptRoot && !hiddenThread(job) && (job.bot ?? SHIKIDAN_BOT_ID) === bot && mine(job) && reads(job))
@@ -125,7 +129,7 @@ export async function projectMemory(jobs: readonly JobRecord[], project: string,
   const lines: string[] = []
   for (const root of roots) {
     const latest = threadChain(jobs, root.id).sort(newestFirst)[0] ?? root
-    lines.push(`- ${root.label} (${relativeDay(root.startedAt, now)}): ${oneLine(lastText(await readLog(latest.id)), MEMORY_TEXT_MAX)}`)
+    lines.push(`- ${root.label} (${relativeDay(root.startedAt, now)}): ${oneLine(redactAll(lastText(await readLog(latest.id)), secrets), MEMORY_TEXT_MAX)}`)
   }
   const agents = jobs
     .filter((job) => job.purpose !== 'chat' && (job.baseRepo ?? job.cwd) === project && job.chatId !== exceptRoot && reads(job))
@@ -166,7 +170,7 @@ export function createChatFlusher(manager: JobManager, resolver: EngineResolver,
     label: job.label,
     startedAt: job.startedAt,
     readBy: (reader) => reader.job(job),
-    report: async (readLog) => agentReport(job, await readLog(job.id)),
+    report: async (readLog) => agentReport(job, await readLog(job.id), await logSecrets()),
     mark: async (at) => { await manager.updateJob(job.id, { reportedAt: at }) },
   })
   const runPending = (run: WorkflowRun): Pending => ({
@@ -174,7 +178,7 @@ export function createChatFlusher(manager: JobManager, resolver: EngineResolver,
     label: `workflow ${run.workflow.name}`,
     startedAt: run.createdAt,
     readBy: (reader) => reader.run(run),
-    report: async () => workflowReport(run),
+    report: async () => { const secrets = await logSecrets(); return workflowReport(deepRedactor(secrets)(run), secrets) },
     mark: async (at) => { await opts.runs?.markReported(run.id, at) },
   })
   const sessionPending = (run: WorkflowRun, attempt: WorkflowAttempt): Pending => ({
@@ -185,7 +189,7 @@ export function createChatFlusher(manager: JobManager, resolver: EngineResolver,
     report: async () => {
       const current = opts.runs?.get(run.id)
       const waiting = current?.attempts[attempt.number]
-      return current && waitsForSession(current, waiting) ? sessionStepNudge(current, waiting) : null
+      return current && waitsForSession(current, waiting) ? sessionStepNudge(current, waiting, await logSecrets()) : null
     },
     mark: async (at) => { await opts.runs?.markSessionNotified(run.id, attempt.number, at) },
     nudge: true,

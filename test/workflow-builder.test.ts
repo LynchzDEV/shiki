@@ -9,6 +9,7 @@ import { classicWorkflow } from './support/classic-workflow'
 import { createWorkflowBuilder, readWorkflowDraft } from '../server/workflow-builder'
 import { realEngineResolver, type EngineResolver } from '../server/jobs-engine-iface'
 import { writeConfig } from '../server/secrets'
+import { createClaudeAccounts } from '../server/claude-accounts'
 
 let config: string, home: string, manager: JobManager
 beforeEach(async () => {
@@ -98,4 +99,19 @@ test('the current workflow sent to the AI carries no land stages', async () => {
   expect(prompt).toContain('"land":[]')
   expect(prompt).not.toContain('ship-secret-command.sh')
   await manager.killJob(started.id)
+})
+
+test('a draft never shows a Claude account code the designer printed', async () => {
+  const code = 'sk-ant-oat01-designer-leak-0123456789abcdef'
+  await createClaudeAccounts(config).add('a', code)
+  const value = answer(); value.workflow.nodes[0]!.instructions = `Use ${code} here`
+  const builder = createWorkflowBuilder({ manager, resolver: () => ({ cmd: 'echo', args: [log(value)], env: {} }), store: createWorkflowStore(config), home })
+  const started = await builder.start({ description: 'Plan, implement and review the change' })
+  const end = Date.now() + 4000
+  while (manager.getJob(started.id)?.status === 'running' && Date.now() < end) await Bun.sleep(20)
+  const result = await builder.get(started.id)
+  expect(result.status).toBe('done')
+  expect(JSON.stringify(result)).not.toContain(code)
+  expect(result.draft?.workflow.nodes[0]?.instructions).toContain('[REDACTED]')
+  await builder.cleanup(manager.getJob(started.id)!)
 })

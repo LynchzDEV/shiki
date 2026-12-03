@@ -119,6 +119,7 @@ type AccountRow = { name: string; engine: string; bots: Array<{ id: string; name
 
 function ClaudeAccountsSettings({ report, onError }: { report: (text: string) => void; onError: (text: string) => void }) {
   const [accounts, setAccounts] = useState<AccountRow[] | null>(null)
+  const [active, setActive] = useState<string | null>(null)
   const [name, setName] = useState('')
   const [code, setCode] = useState('')
   const [busy, setBusy] = useState(false)
@@ -135,6 +136,7 @@ function ClaudeAccountsSettings({ report, onError }: { report: (text: string) =>
     const data = await response.json() as Record<string, unknown>
     if (!response.ok) throw new Error(typeof data.error === 'string' ? data.error : 'Could not load Claude accounts')
     setAccounts(data.accounts as AccountRow[])
+    setActive(typeof data.active === 'string' ? data.active : null)
   }
   useEffect(() => { void load().catch(error => onError((error as Error).message)) }, [])
   const run = async (work: () => Promise<string>) => {
@@ -155,12 +157,28 @@ function ClaudeAccountsSettings({ report, onError }: { report: (text: string) =>
     const stopped = ((await call('DELETE', `/api/claude-accounts/${encodeURIComponent(account.name)}`)).stopped as AccountRow['bots']).map(bot => bot.name)
     return `Removed ${account.name}.${stopped.length === 0 ? '' : ` These bots stop until you pick another AI: ${stopped.join(', ')}.`}`
   })
+  const use = (name: string) => void run(async () => {
+    await call('PUT', '/api/claude-accounts/active', { name: name === '' ? null : name })
+    return name === '' ? 'Shiki, roles and flows are back on this machine’s Claude login.' : `Shiki, roles and flows now run on ${name}.`
+  })
+  const activeMissing = active !== null && accounts !== null && !accounts.some(account => account.name === active)
   if (missing) return null
   return <section className="connection-settings claude-accounts-settings" aria-labelledby="claude-accounts-title">
-    <header><h2 id="claude-accounts-title">Claude accounts</h2><p className="muted connection-small">Run bots on different Claude subscriptions. Bots without one use this machine’s own Claude login.</p></header>
+    <header><h2 id="claude-accounts-title">Claude accounts</h2><p className="muted connection-small">Run bots on different Claude subscriptions. Shiki, bots without an account, roles and flows use the active account below.</p></header>
+    {accounts !== null && <label>Use for Shiki, roles and flows
+      <select value={active ?? ''} disabled={busy} onChange={event => use(event.target.value)}>
+        <option value="">Main login (this machine’s Claude login)</option>
+        {accounts.filter(account => account.name !== 'main').map(account => <option key={account.name} value={account.name}>{providerName(account.engine)}</option>)}
+        {activeMissing && <option value={active}>{active} (removed)</option>}
+      </select>
+    </label>}
+    {activeMissing && <p className="muted connection-small" role="alert">The active account {active} is gone, so Shiki, roles and flows on Claude stop with an error. Pick another account or the main login.</p>}
+    {active !== null && !activeMissing && <p className="muted connection-small">The Claude limit shown under usage comes from the ccstatusline cache, which doesn’t say which account it read, so it may not be {active}’s.</p>}
     {accounts !== null && accounts.length > 0 && <ul className="claude-accounts">
       {accounts.map(account => <li key={account.name}>
         <span><strong>{providerName(account.engine)}</strong><small className="muted">{account.bots.length === 0 ? 'No bots yet' : account.bots.map(bot => bot.name).join(', ')}</small></span>
+        {account.name === active && <small className="muted">Active</small>}
+        {account.name === 'main' && <small className="muted">Added before main was reserved: only bots pinned to it use it, and main in the picker means this machine’s login.</small>}
         <ConfirmRemove label={`Remove ${account.name}`} busy={busy} warning={account.bots.length === 0 ? 'No bots use it.' : `${account.bots.map(bot => bot.name).join(', ')} stop until you pick another AI.`} onConfirm={() => remove(account)} />
       </li>)}
     </ul>}

@@ -209,7 +209,7 @@ describe('group turns', () => {
     const root = await started(jobs, groupRoot({ speaker: 'b', bot: 'b', said: { by: 'u-5', text: 'hi' }, groupAsk: { by: 'u-5', text: 'hi', at: 1 } }), resolver)
     expect(resolver.calls[0]!.toolGuard?.drops).toBeUndefined()
     const asked = recording()
-    const asks = createBotAsks({ dir: configDir, manager: jobs, resolver: asked, knownDirectories: () => [], ownerRole: roles(), readLog: id => readRedactedLog(jobs.logPath(id)), groups })
+    const asks = createBotAsks({ dir: configDir, manager: jobs, resolver: asked, knownDirectories: () => [], ownerRole: roles(), readLog: id => readRedactedLog(jobs.logPath(id), { ended: jobs.getJob(id)?.status !== 'running' }), groups })
     const result = await asks.startAsk({ chatId: root.id, askTurn: root.id, targetId: 's', question: 'q' })
     if (!result.ok) throw new Error(result.error)
     expect(asked.calls[0]!.toolGuard?.drops).toBeUndefined()
@@ -241,7 +241,7 @@ describe('group turns', () => {
     const jobs = manager()
     const root = await started(jobs, groupRoot({ owner: 'u-1', speaker: 'b', bot: 'b', said: { by: 'u-1', text: 'hi' } }), recording())
     const resolver = recording()
-    const asks = createBotAsks({ dir: configDir, manager: jobs, resolver, knownDirectories: () => [], ownerRole: roles(), readLog: id => readRedactedLog(jobs.logPath(id)), groups })
+    const asks = createBotAsks({ dir: configDir, manager: jobs, resolver, knownDirectories: () => [], ownerRole: roles(), readLog: id => readRedactedLog(jobs.logPath(id), { ended: jobs.getJob(id)?.status !== 'running' }), groups })
     const result = await asks.startAsk({ chatId: root.id, askTurn: root.id, targetId: 's', question: 'q' })
     if (!result.ok) throw new Error(result.error)
     expect(jobs.getJob(result.turn)?.chatRole).toBe('biz')
@@ -255,7 +255,7 @@ describe('group turns', () => {
     let deleted = false
     const resolver = ((params: EngineResolverParams) => { deleted = true; return recording()(params) }) as EngineResolver
     const racing: GroupStore = { ...groups, get: async id => deleted ? null : await groups.get(id) }
-    const asks = createBotAsks({ dir: configDir, manager: jobs, resolver, knownDirectories: () => [], ownerRole: roles(), readLog: id => readRedactedLog(jobs.logPath(id)), groups: racing })
+    const asks = createBotAsks({ dir: configDir, manager: jobs, resolver, knownDirectories: () => [], ownerRole: roles(), readLog: id => readRedactedLog(jobs.logPath(id), { ended: jobs.getJob(id)?.status !== 'running' }), groups: racing })
     expect(await asks.startAsk({ chatId: root.id, askTurn: root.id, targetId: 's', question: 'q' })).toEqual({ ok: false, status: 409, error: GROUP_REMOVED })
     const asked = jobs.listJobs().find(job => job.askChat === root.id)!
     expect(asked.status === 'running' && asked.stoppedAt === undefined).toBe(false)
@@ -267,14 +267,14 @@ describe('group turns', () => {
     await store.save(botFixture({ id: 'b', name: 'Biz grill bot', look: { kind: 'kitsune', palette: 'peach' }, canAsk: ['s', 'c'] }))
     const jobs = manager()
     const root = await started(jobs, groupRoot({ owner: 'u-1', speaker: 'b', bot: 'b', said: { by: 'u-1', text: 'hi' } }), recording())
-    const asks = createBotAsks({ dir: configDir, manager: jobs, resolver: recording(), knownDirectories: () => [], ownerRole: roles(), readLog: id => readRedactedLog(jobs.logPath(id)), groups })
+    const asks = createBotAsks({ dir: configDir, manager: jobs, resolver: recording(), knownDirectories: () => [], ownerRole: roles(), readLog: id => readRedactedLog(jobs.logPath(id), { ended: jobs.getJob(id)?.status !== 'running' }), groups })
     expect(await asks.startAsk({ chatId: root.id, askTurn: root.id, targetId: 'c', question: 'q' })).toMatchObject({ ok: false, error: "Codex helper runs on Codex, which can't limit its tools, so other bots can't ask it." })
   })
 
   test('a group ask needs a turn', async () => {
     const jobs = manager()
     const root = await started(jobs, groupRoot(), recording())
-    const asks = createBotAsks({ dir: configDir, manager: jobs, resolver: recording(), knownDirectories: () => [], ownerRole: roles(), readLog: id => readRedactedLog(jobs.logPath(id)), groups })
+    const asks = createBotAsks({ dir: configDir, manager: jobs, resolver: recording(), knownDirectories: () => [], ownerRole: roles(), readLog: id => readRedactedLog(jobs.logPath(id), { ended: jobs.getJob(id)?.status !== 'running' }), groups })
     expect(await asks.startAsk({ chatId: root.id, askTurn: null, targetId: 's', question: 'q' })).toEqual({ ok: false, status: 409, error: "Ask from a bot's turn in a group chat." })
   })
 

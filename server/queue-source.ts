@@ -1,5 +1,6 @@
 import { z } from 'zod'
 
+import { outboundSecrets, redactAll } from './log-redaction'
 import type { Runtimes } from './plugins/runtimes'
 import type { CardPeople } from './queue-pick-reply'
 import type { InstalledPlugin } from './plugins/store'
@@ -37,6 +38,11 @@ const repliesSchema = z.object({
   lastId: z.string().min(1).max(200).nullable(),
 }).refine(result => result.replies.length === 0 || result.lastId !== null, { message: 'lastId is required when there are replies' })
 
+const redacted = async (lines: string[]): Promise<string[]> => {
+  const secrets = await outboundSecrets()
+  return lines.map(line => redactAll(line, secrets))
+}
+
 const ruleBroken = (error: z.ZodError): string => {
   const custom = error.issues.find(issue => issue.code === 'custom')
   return custom === undefined ? '' : `: ${custom.message}`
@@ -57,11 +63,11 @@ export function pluginSource(pluginId: string, deps: SourceDeps): QueueSource {
   }
   return {
     item: input => call('source.item', input, itemSchema),
-    post: input => call('source.post', input, postSchema),
+    post: async input => call('source.post', { ...input, lines: await redacted(input.lines) }, postSchema),
     replies: input => call('source.replies', input, repliesSchema),
     status: input => call('source.status', input, statusSchema),
     people: input => call('source.people', input, peopleSchema),
-    reply: input => call('source.reply', input, replySchema),
+    reply: async input => call('source.reply', { ...input, lines: await redacted(input.lines) }, replySchema),
     resolve: async input => { await call('source.resolve', input, z.unknown()) },
   }
 }

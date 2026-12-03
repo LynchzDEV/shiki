@@ -5,6 +5,7 @@ import { gate, principalOf, staleOpen } from '../gate'
 import type { Group, GroupStore } from '../groups'
 import type { JobRecord } from '../jobs'
 import { liveSignal } from '../live-connections'
+import { parsedLogRedactor } from '../log-redaction'
 import { attentionFor, firstAdminNow } from '../ownership'
 import { eventStreamResponse } from '../run-events'
 
@@ -15,9 +16,10 @@ export function attentionRoutes(store: AttentionStore, getJob: (id: string) => J
   const visible = (request: Request, known: GroupMap) => staleOpen(request) ? [] : attentionFor(principalOf(request), store.list(), getJob, firstAdminNow(), id => known.get(id) ?? null)
   return new Elysia()
     .onBeforeHandle(gate)
-    .get('/api/attention', async ({ request }) => ({ items: visible(request, await groupMap()) }))
+    .get('/api/attention', async ({ request }) => ({ items: (await parsedLogRedactor())(visible(request, await groupMap())) }))
     .get('/api/attention/stream', async ({ request }) => {
-      return eventStreamResponse(store, async () => ({ items: visible(request, await groupMap()) }), liveSignal(request))
+      const snapshot = async () => ({ items: (await parsedLogRedactor())(visible(request, await groupMap())) })
+      return eventStreamResponse(store, snapshot, liveSignal(request))
     })
     .post('/api/attention/:key/dismiss', async ({ params, set, request }) => {
       const key = decodeURIComponent(params.key)
