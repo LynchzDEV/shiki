@@ -88,7 +88,7 @@ import { listedPluginFlows, refreshAllContributions } from './plugins/contributi
 import { ShellPage } from './views/shell'
 import { mayOpenTerminal, readPolicy } from './tool-policy'
 import { jobLine, log, requestLine, shouldLogRequest } from './server-log'
-import { readEnv } from './env'
+import { ensureUtf8Locale, readEnv } from './env'
 import { takeInstanceLock } from './instance-lock'
 import type { AuthPluginDeps } from './auth-plugin'
 import { currentTeam, pageViewer, useTeam, type Principal } from './gate'
@@ -590,6 +590,7 @@ export async function createApp(options: AppOptions = {}): Promise<Elysia> {
 }
 
 if (import.meta.main) {
+  ensureUtf8Locale()
   const target = listenTarget()
   const occupied = await fetch(`http://${target.hostname}:${target.port}/api/health`, { signal: AbortSignal.timeout(800) })
     .then(() => true, () => false)
