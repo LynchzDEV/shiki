@@ -44,7 +44,8 @@ import { BOT_UNAVAILABLE } from '../bot-turn'
 import { NOT_SHARED_ROLE, isFailure as botInputFailed, testRoleOf, validateBotInput } from '../bot-validation'
 import { NO_CHAT_HOME, botStartFolder } from '../tool-policy'
 import { chatHome, realHome } from '../chat-home'
-import { assembleThread, groupAsker, groupRootOf, previewStrict, replySessionId, threadChain, threadIsRunning, threadRootOf } from '../threads'
+import { groupAsker, groupRootOf, previewStrict, replySessionId, threadChain, threadIsRunning, threadRootOf } from '../threads'
+import { assembleCachedThread } from '../thread-cache'
 import { buildTurnTree, forkPointUuid, nearestSessionId, newestLeaf, type TurnTree } from '../thread-tree'
 import { isLogEvent, mentionsLogEvent } from '../log-events'
 import type { BotAsks } from '../bot-asks'
@@ -931,7 +932,7 @@ export function jobsRoutes(manager: JobManager, resolver: EngineResolver, option
       const logSize = (await stat(manager.logPath(job.id)).catch(() => null))?.size ?? 0
       const snapshots = isChat && chatUsesBridge(job.engine, 'chat') ? await liveSnapshots(chain, manager, readLogBytes) : []
       const snapshotLog = new Map(snapshots.map((snapshot) => [snapshot.live.jobId, snapshot.log]))
-      const assembled = await assembleThread(chain, (jobId) => { const log = snapshotLog.get(jobId); return log !== undefined ? Promise.resolve(log) : readRedactedLog(manager.logPath(jobId)) })
+      const assembled = await assembleCachedThread(chain, { logPath: (jobId) => manager.logPath(jobId), liveLog: snapshotLog })
       const strictPreview = (jobId: string) => previewStrict(threadHead, manager.getJob(jobId))
       const approvers = [...new Set(assembled.flatMap(message => message.kind === 'approval' && message.approver !== null ? [message.approver] : []))]
       const approverNames = new Map(await Promise.all(approvers.map(async id => [id, await firstNameOf(id) ?? 'the person who asked'] as const)))

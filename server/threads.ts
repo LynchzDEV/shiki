@@ -136,12 +136,16 @@ function opening(job: JobRecord): ThreadMessage[] {
   return [{ role: 'user', kind: 'prompt', jobId: job.id, ts: job.startedAt, text: job.prompt, ...(job.images && job.images.length > 0 ? { images: job.images.map((image) => shownDropName(image.path)) } : {}), web: job.web === true }]
 }
 
+export function logMessages(jobId: string, log: string): ThreadMessage[] {
+  return parseThread(log).flatMap((event) => eventToMessage(event, jobId) ?? [])
+}
+
 export function jobMessages(job: JobRecord, log: string): ThreadMessage[] {
-  const turn = opening(job)
-  for (const event of parseThread(log)) {
-    const message = eventToMessage(event, job.id)
-    if (message !== null) turn.push(message)
-  }
+  return turnMessages(job, logMessages(job.id, log))
+}
+
+export function turnMessages(job: JobRecord, fromLog: readonly ThreadMessage[]): ThreadMessage[] {
+  const turn = [...opening(job), ...fromLog]
   if (job.status === 'running') return turn
   return turn.map((message) => {
     if (message.kind === 'permission' && message.state === 'pending') return { ...message, state: 'cancelled' as const }
