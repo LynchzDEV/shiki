@@ -104,6 +104,7 @@ let readerDragged = false
 let gliding = false
 let pinned = true
 let loaderTimer = 0
+let loadingChat = false
 const head = $('chat-head')
 const notice = $('chat-notice')
 const noticeText = notice.querySelector('.chat-notice-text > span')
@@ -1248,9 +1249,46 @@ function toBottom(behavior: ScrollBehavior = 'smooth'): void {
   pinned = !gliding
 }
 
+const jumpButton = $('chat-jump') as HTMLButtonElement
+const JUMP_FROM_BOTTOM_PX = 80
+const onMac = /mac/i.test((navigator as Navigator & { userAgentData?: { platform?: string } }).userAgentData?.platform ?? navigator.platform)
+if (onMac) {
+  $('chat-jump-key').textContent = '(⌘↓)'
+  jumpButton.setAttribute('aria-keyshortcuts', 'Meta+ArrowDown')
+}
+const JUMP_TIMEOUT_MS = 1000
+let jumping = false
+let jumpTimer = 0
+
+function endJump(): void {
+  jumping = false
+  clearTimeout(jumpTimer)
+  updateJump()
+}
+
+function updateJump(): void {
+  if (jumping && fromBottom() < 1) { endJump(); return }
+  const turnsShown = !loadingChat && messages.querySelector(':scope > [data-turn]') !== null
+  jumpButton.hidden = jumping || following() && (pinned || gliding) || !turnsShown || $('conversation').hidden || fromBottom() <= JUMP_FROM_BOTTOM_PX
+}
+
+function jumpToBottom(): void {
+  stick = true
+  pinned = true
+  readerUntil = 0
+  readerHolds = false
+  endJump()
+  if (fromBottom() >= 1) {
+    jumping = true
+    jumpTimer = window.setTimeout(endJump, JUMP_TIMEOUT_MS)
+  }
+  toBottom('smooth')
+  jumpButton.hidden = true
+}
+
 const readerActive = (): boolean => readerHolds || performance.now() < readerUntil
 const following = (): boolean => stick && !readerActive() && !$('conversation').hidden
-const readerInput = (ms = READER_INPUT_MS): void => { readerUntil = performance.now() + ms }
+const readerInput = (ms = READER_INPUT_MS): void => { readerUntil = performance.now() + ms; endJump() }
 
 function assistantRow(turn: Turn, rows: TeamRow[], project: string | null): HTMLElement {
   const row = ($('assistant-row') as HTMLTemplateElement).content.firstElementChild!.cloneNode(true) as HTMLElement
@@ -1374,12 +1412,15 @@ function placeRows(ordered: HTMLElement[]): void {
 
 function showLoader(): void {
   clearTimeout(loaderTimer)
+  loadingChat = true
   loaderTimer = window.setTimeout(() => messages.append(Object.assign(document.createElement('p'), { className: 'chat-loading', textContent: 'Loading chat…' })), LOADER_DELAY_MS)
 }
 
 function stopLoader(): void {
   clearTimeout(loaderTimer)
+  loadingChat = false
   messages.querySelector('.chat-loading')?.remove()
+  updateJump()
 }
 
 function revealOpenedTurn(): void {
@@ -2367,19 +2408,26 @@ stage.addEventListener('scroll', () => {
   }
   if (top !== lastTop) pinned = fromBottom() < 1
   lastTop = top
+  updateJump()
 }, { passive: true })
 stage.addEventListener('wheel', (event) => { if (event.deltaY < 0) readerInput() }, { passive: true })
-stage.addEventListener('scrollend', () => { if (!gliding) return; gliding = false; if (following()) toBottom('auto') })
+stage.addEventListener('scrollend', () => {
+  if (gliding) { gliding = false; if (following()) toBottom('auto') }
+  endJump()
+})
 messages.addEventListener('click', () => { pinned = false })
 if (typeof ResizeObserver === 'function') {
-  const keepBottom = new ResizeObserver(() => { if (following() && pinned) toBottom('auto') })
+  const keepBottom = new ResizeObserver(() => { if (following() && pinned) toBottom('auto'); updateJump() })
   keepBottom.observe(stage)
   keepBottom.observe(messages)
 }
 messages.addEventListener('focusin', (event) => { if ((event.target as Element).matches(':focus-visible')) readerInput() })
-stage.addEventListener('touchstart', () => { readerHolds = true; readerDragged = false }, { passive: true })
+stage.addEventListener('touchstart', () => { readerHolds = true; readerDragged = false; endJump() }, { passive: true })
 stage.addEventListener('touchmove', () => { readerDragged = true }, { passive: true })
-stage.addEventListener('pointerdown', (event) => { if (event.pointerType !== 'touch') readerHolds = true })
+stage.addEventListener('pointerdown', (event) => {
+  if (event.pointerType !== 'touch') readerHolds = true
+  endJump()
+})
 const release = (fling: boolean): void => { if (readerHolds && fling) readerInput(READER_FLING_MS); readerHolds = false }
 for (const name of ['touchend', 'touchcancel'] as const) addEventListener(name, () => release(readerDragged), { passive: true })
 for (const name of ['pointerup', 'pointercancel'] as const) window.addEventListener(name, (event) => { if (event.pointerType !== 'touch') release(false) })
@@ -2388,7 +2436,21 @@ document.addEventListener('keydown', (event) => { if (UP_KEYS.has(event.key) || 
 void getJson('/api/providers').then(result => {
   if (result.ok) providers = (readArray(result.data.providers) as unknown as LaunchProvider[]).filter(item => typeof item.id === 'string')
 })
-addEventListener('quiet:screen', (event) => { if ((event as CustomEvent<string>).detail === 'history') void pollJobs() })
+addEventListener('quiet:screen', (event) => { updateJump(); if ((event as CustomEvent<string>).detail === 'history') void pollJobs() })
+jumpButton.addEventListener('mousedown', event => event.preventDefault())
+jumpButton.addEventListener('click', jumpToBottom)
+document.addEventListener('keydown', (event) => {
+  const key = event.ctrlKey && event.key === 'End' || onMac && event.metaKey && event.key === 'ArrowDown'
+  if (!key || $('conversation').hidden) return
+  const target = event.target as Element
+  const inComposer = composer.contains(target)
+  const inChat = inComposer || target === document.body || target === document.documentElement || $('conversation').contains(target)
+  if (!inChat || !inComposer && target.closest('[role="menu"], [role="dialog"]')) return
+  if (inComposer) event.stopPropagation()
+  const field = event.target instanceof HTMLElement && event.target.matches('input, textarea, select, [contenteditable]')
+  if (!field) event.preventDefault()
+  jumpToBottom()
+}, true)
 void pollJobs()
 const initial = new URLSearchParams(location.search)
 if (initial.get('chat')) openChat(initial.get('chat')!)

@@ -239,6 +239,7 @@ ${SYMBOLS}
     </div>
 
     <div class="composer-area content-width">
+      <button type="button" id="chat-jump" class="chat-jump" hidden aria-keyshortcuts="Control+End">Jump to bottom <kbd id="chat-jump-key">(Ctrl+End)</kbd> ↓</button>
       <div class="popover bot-menu" id="bot-menu" hidden>
         <div class="bot-search" id="bot-search-field" hidden><svg aria-hidden="true"><use href="#search-icon"/></svg><input id="bot-search" type="text" placeholder="Find a bot" aria-label="Find a bot" autocomplete="off" spellcheck="false"><small id="bot-count"></small><button type="button" class="bot-clear" id="bot-clear" aria-label="Clear the search" hidden><svg aria-hidden="true"><use href="#close-icon"/></svg></button></div>
         <div class="bot-list" id="bot-list" aria-label="Bots"></div>

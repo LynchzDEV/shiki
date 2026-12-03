@@ -40,8 +40,9 @@ describe('the chat follows a fast stream only while the reader stays at the bott
     if (dir !== '') await rm(dir, { recursive: true, force: true })
   })
 
-  async function streamingChat(deltaMs: number, preview = false, opening = 60): Promise<Page> {
-    const page = await browser!.newPage({ viewport: { width: 1000, height: 600 } })
+  async function streamingChat(deltaMs: number, preview = false, opening = 60, device: Parameters<Browser['newPage']>[0] = { viewport: { width: 1000, height: 600 } }, before: (page: Page) => Promise<void> = async () => {}): Promise<Page> {
+    const page = await browser!.newPage(device)
+    await before(page)
     await page.addInitScript(() => {
       const sources: Array<{ onmessage: ((event: { data: string }) => void) | null }> = []
       Object.assign(window, {
@@ -396,6 +397,422 @@ describe('the chat follows a fast stream only while the reader stays at the bott
       await sleep(200)
       await page.evaluate(() => { document.querySelector('.stage')!.scrollTop = 0 })
       expect(await samples(page, top, 8)).toEqual([0, 0, 0, 0, 0, 0, 0, 0])
+    } finally {
+      await page.close()
+    }
+  }, 20_000)
+
+  const jump = (page: Page) => page.locator('#chat-jump')
+  const jumpShown = (page: Page): Promise<boolean> => page.evaluate(() => !document.querySelector<HTMLElement>('#chat-jump')!.hidden)
+  const pushReply = (page: Page): Promise<void> => page.evaluate(text => (window as unknown as { push(text: string): void }).push(`${text.repeat(40)}\n\n`), sentence)
+  const noScrollend = (page: Page): Promise<void> => page.addInitScript(() => {
+    delete (HTMLElement.prototype as { onscrollend?: unknown }).onscrollend
+    addEventListener('scrollend', event => event.stopImmediatePropagation(), true)
+  })
+  const scrolledUp = async (before?: (page: Page) => Promise<void>): Promise<Page> => {
+    const page = await streamingChat(0, false, 60, undefined, before)
+    await page.mouse.wheel(0, -600)
+    await sleep(400)
+    return page
+  }
+
+  test.skipIf(chromiumPath === undefined)('a long chat scrolled up shows Jump to bottom, and it is hidden at the bottom', async () => {
+    const page = await streamingChat(0)
+    try {
+      expect(await jumpShown(page)).toBe(false)
+      await page.mouse.wheel(0, -600)
+      await sleep(400)
+      expect(await jumpShown(page)).toBe(true)
+      expect(await jump(page).innerText()).toContain('Jump to bottom')
+      await page.mouse.wheel(0, 100_000)
+      await sleep(400)
+      expect(await jumpShown(page)).toBe(false)
+    } finally {
+      await page.close()
+    }
+  }, 20_000)
+
+  test.skipIf(chromiumPath === undefined)('clicking Jump to bottom reaches the bottom, hides it, and follows the next streamed reply', async () => {
+    const page = await scrolledUp()
+    try {
+      await jump(page).click()
+      await sleep(900)
+      expect(await gap(page)).toBeLessThan(5)
+      expect(await jumpShown(page)).toBe(false)
+      await pushReply(page)
+      await sleep(600)
+      expect(await gap(page)).toBeLessThan(5)
+      expect(await jumpShown(page)).toBe(false)
+    } finally {
+      await page.close()
+    }
+  }, 20_000)
+
+  test.skipIf(chromiumPath === undefined)('Ctrl+End from the page jumps to the bottom and keeps following', async () => {
+    const page = await scrolledUp()
+    try {
+      await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur())
+      await page.keyboard.press('Control+End')
+      await sleep(900)
+      expect(await gap(page)).toBeLessThan(5)
+      expect(await jumpShown(page)).toBe(false)
+      await pushReply(page)
+      await sleep(600)
+      expect(await gap(page)).toBeLessThan(5)
+    } finally {
+      await page.close()
+    }
+  }, 20_000)
+
+  test.skipIf(chromiumPath === undefined)('Ctrl+End with the caret mid-text in the composer keeps the text and still reaches the bottom', async () => {
+    const page = await scrolledUp()
+    try {
+      await page.focus('#message')
+      await page.keyboard.type('hello world')
+      for (let step = 0; step < 5; step++) await page.keyboard.press('ArrowLeft')
+      await page.keyboard.press('Control+End')
+      await sleep(900)
+      expect(await page.inputValue('#message')).toBe('hello world')
+      expect(await page.evaluate(() => (document.querySelector('#message') as HTMLTextAreaElement).selectionStart)).toBe('hello world'.length)
+      expect(await gap(page)).toBeLessThan(5)
+    } finally {
+      await page.close()
+    }
+  }, 20_000)
+
+  test.skipIf(chromiumPath === undefined)('at phone size the shortcut hint is not visible', async () => {
+    const page = await streamingChat(0, false, 60, { viewport: { width: 390, height: 700 }, hasTouch: true, isMobile: true })
+    try {
+      await page.evaluate(() => { document.querySelector('.stage')!.scrollTop = 0 })
+      await sleep(400)
+      expect(await jumpShown(page)).toBe(true)
+      expect(await page.locator('#chat-jump kbd').isVisible()).toBe(false)
+      expect(await jump(page).innerText()).toBe('Jump to bottom ↓')
+    } finally {
+      await page.close()
+    }
+  }, 20_000)
+
+  test.skipIf(chromiumPath === undefined)('Jump to bottom clicked inside the reader timeout follows a reply that streams in during its short glide', async () => {
+    const page = await streamingChat(0)
+    try {
+      await page.route(`**/api/jobs/${CHAT}/thread*`, () => {})
+      await sleep(800)
+      await page.mouse.wheel(0, -200)
+      await page.evaluate((text) => {
+        const button = document.querySelector<HTMLElement>('#chat-jump')!
+        const stage = document.querySelector('.stage')!
+        button.addEventListener('pointerdown', () => stage.dispatchEvent(new WheelEvent('wheel', { deltaY: -30 })), { once: true })
+        button.addEventListener('click', () => stage.addEventListener('scroll', () => (window as unknown as { push(text: string): void }).push(text), { once: true }), { once: true })
+      }, `${sentence.repeat(20)}\n\n`)
+      await jump(page).click()
+      await sleep(900)
+      expect(await gap(page)).toBeLessThan(5)
+    } finally {
+      await page.close()
+    }
+  }, 20_000)
+
+  test.skipIf(chromiumPath === undefined)('Jump to bottom stays hidden on every frame of its own glide, even without scrollend', async () => {
+    const page = await scrolledUp(noScrollend)
+    try {
+      await page.evaluate(() => {
+        const button = document.querySelector<HTMLElement>('#chat-jump')!
+        const stage = document.querySelector('.stage')!
+        const seen: boolean[] = []
+        Object.assign(window, { seen })
+        button.addEventListener('click', () => {
+          const until = performance.now() + 1500
+          let ended = false
+          stage.addEventListener('scrollend', () => { ended = true }, { once: true })
+          const sample = (): void => { seen.push(!button.hidden); if (!ended && performance.now() < until) requestAnimationFrame(sample) }
+          requestAnimationFrame(sample)
+        }, { once: true })
+      })
+      await jump(page).click()
+      await sleep(1600)
+      const seen = await page.evaluate(() => (window as unknown as { seen: boolean[] }).seen)
+      expect(seen.length).toBeGreaterThan(5)
+      expect(seen.filter(Boolean)).toEqual([])
+      expect(await gap(page)).toBeLessThan(5)
+    } finally {
+      await page.close()
+    }
+  }, 20_000)
+
+  test.skipIf(chromiumPath === undefined)('a chat still opening never shows Jump to bottom, even behind a long Not sent card the reader wheels up through', async () => {
+    const page = await streamingChat(0)
+    try {
+      let failReply = (): void => {}
+      await page.route(`**/api/jobs/${CHAT}/reply`, async route => { await new Promise<void>(resolve => { failReply = resolve }); await route.fulfill({ status: 500, json: { error: 'The server is busy' } }) })
+      await page.fill('#message', sentence.repeat(30))
+      await page.keyboard.press('Enter')
+      await page.keyboard.type('newer')
+      failReply()
+      await page.waitForSelector('#messages .not-sent')
+      await page.evaluate(id => dispatchEvent(new CustomEvent('quiet:open-chat', { detail: id })), OTHER)
+      await page.waitForFunction(() => (window as unknown as { sources: unknown[] }).sources.length > 1)
+      await page.route(`**/api/jobs/${CHAT}/thread*`, async route => { await sleep(400); await route.fulfill({ json: threadOf(CHAT, false) }) })
+      const opening = await page.evaluate(async (id) => {
+        const button = document.querySelector<HTMLElement>('#chat-jump')!
+        const stage = document.querySelector('.stage')!
+        const seen: boolean[] = []
+        let farthest = 0
+        dispatchEvent(new CustomEvent('quiet:open-chat', { detail: id }))
+        while (document.querySelector(`#messages > [data-turn="${id}"]`) === null) {
+          stage.dispatchEvent(new WheelEvent('wheel', { deltaY: -30 }))
+          stage.scrollBy(0, -30)
+          seen.push(!button.hidden)
+          farthest = Math.max(farthest, stage.scrollHeight - stage.scrollTop - stage.clientHeight)
+          await new Promise(resolve => requestAnimationFrame(resolve))
+        }
+        return { seen, farthest, card: document.querySelector('#messages .not-sent') !== null }
+      }, CHAT)
+      expect(opening.card).toBe(true)
+      expect(opening.farthest).toBeGreaterThan(80)
+      expect(opening.seen.length).toBeGreaterThan(10)
+      expect(opening.seen.filter(Boolean)).toEqual([])
+    } finally {
+      await page.close()
+    }
+  }, 20_000)
+
+  test.skipIf(chromiumPath === undefined)('on a Mac, Cmd+Down with the mention menu open jumps the chat and leaves the menu selection alone', async () => {
+    const mac = async (page: Page): Promise<void> => {
+      await page.addInitScript(() => {
+        Object.defineProperty(Navigator.prototype, 'platform', { get: () => 'MacIntel' })
+        Object.defineProperty(Navigator.prototype, 'userAgentData', { get: () => ({ platform: 'macOS' }) })
+      })
+      await page.route('**/api/chat/files*', route => route.fulfill({ json: { files: [{ path: 'a.ts' }, { path: 'b.ts' }, { path: 'c.ts' }], project: 'demo' } }))
+    }
+    const page = await streamingChat(0, false, 60, undefined, mac)
+    try {
+      await page.mouse.wheel(0, -600)
+      await sleep(400)
+      await page.focus('#message')
+      await page.keyboard.type('@')
+      await page.waitForFunction(() => document.querySelectorAll('.mention-menu button.row').length === 3)
+      const current = (): Promise<number> => page.evaluate(() => [...document.querySelectorAll('.mention-menu button.row')].findIndex(row => row.classList.contains('current')))
+      expect(await current()).toBe(0)
+      await page.keyboard.press('Meta+ArrowDown')
+      await sleep(900)
+      expect(await current()).toBe(0)
+      expect(await gap(page)).toBeLessThan(5)
+      expect(await jump(page).getAttribute('aria-keyshortcuts')).toBe('Meta+ArrowDown')
+      expect(await page.locator('#chat-jump kbd').innerText()).toBe('(⌘↓)')
+    } finally {
+      await page.close()
+    }
+  }, 20_000)
+
+  test.skipIf(chromiumPath === undefined)('Jump to bottom sits 12px above the message box on desktop and phone, and 12px above the session strip when it shows', async () => {
+    const strip = (page: Page): Promise<void> => page.route('**/api/outcomes*', route => route.fulfill({ json: { totals: { passed: 1, failed: 0 }, items: [], last: 0 } }))
+    const cases = [
+      { name: 'desktop', device: { viewport: { width: 1100, height: 600 } }, before: async () => {}, below: '#composer' },
+      { name: 'phone', device: { viewport: { width: 390, height: 700 }, hasTouch: true, isMobile: true }, before: async () => {}, below: '#composer' },
+      { name: 'desktop with the session strip', device: { viewport: { width: 1100, height: 600 } }, before: strip, below: '.oc-line' },
+    ]
+    for (const { name, device, before, below } of cases) {
+      const page = await streamingChat(0, false, 60, device, before)
+      try {
+        await page.evaluate(() => { document.querySelector('.stage')!.scrollTop = 0 })
+        await sleep(600)
+        expect(await jumpShown(page), name).toBe(true)
+        const space = await page.evaluate(selector => document.querySelector(selector)!.getBoundingClientRect().top - document.querySelector('#chat-jump')!.getBoundingClientRect().bottom, below)
+        expect(Math.abs(space - 12), `${name}: ${space}px`).toBeLessThanOrEqual(1)
+      } finally {
+        await page.close()
+      }
+    }
+  }, 30_000)
+
+  test.skipIf(chromiumPath === undefined)('the empty start screen never shows Jump to bottom', async () => {
+    const page = await browser!.newPage({ viewport: { width: 1000, height: 600 } })
+    try {
+      await page.goto(`${base}/`)
+      await page.waitForSelector('#welcome')
+      await sleep(300)
+      expect(await jumpShown(page)).toBe(false)
+    } finally {
+      await page.close()
+    }
+  }, 20_000)
+
+  test.skipIf(chromiumPath === undefined)('Ctrl+End in the open account menu moves its focus as it does with no chat open and leaves the chat where it is', async () => {
+    const endInAccountMenu = async (page: Page): Promise<{ first: string; after: string }> => {
+      await page.locator('#open-account, [data-account]').locator('visible=true').first().click()
+      const focused = (): Promise<string> => page.evaluate(() => document.activeElement?.closest('.acct-menu') ? document.activeElement.textContent!.trim() : '')
+      const first = await focused()
+      await page.keyboard.press('Control+End')
+      return { first, after: await focused() }
+    }
+    const plain = await browser!.newPage({ viewport: { width: 1000, height: 600 } })
+    let noChat = { first: '', after: '' }
+    try {
+      await plain.goto(`${base}/`)
+      await plain.waitForSelector('#welcome')
+      noChat = await endInAccountMenu(plain)
+    } finally {
+      await plain.close()
+    }
+    expect(noChat.first).not.toBe('')
+    expect(noChat.after).not.toBe(noChat.first)
+    const page = await scrolledUp()
+    try {
+      const before = await gap(page)
+      expect(await endInAccountMenu(page)).toEqual(noChat)
+      await sleep(900)
+      expect(Math.abs(await gap(page) - before)).toBeLessThan(5)
+    } finally {
+      await page.close()
+    }
+  }, 20_000)
+
+  test.skipIf(chromiumPath === undefined)('Ctrl+End with focus on the sidebar Bots link leaves the chat where it is', async () => {
+    const page = await scrolledUp()
+    try {
+      const before = await gap(page)
+      await page.focus('#open-bots')
+      expect(await page.evaluate(() => document.activeElement?.id)).toBe('open-bots')
+      await page.keyboard.press('Control+End')
+      await sleep(900)
+      expect(Math.abs(await gap(page) - before)).toBeLessThan(5)
+    } finally {
+      await page.close()
+    }
+  }, 20_000)
+
+  test.skipIf(chromiumPath === undefined)('a long turn coming in at the bottom glides after it without ever showing Jump to bottom', async () => {
+    const page = await streamingChat(0)
+    try {
+      expect(await gap(page)).toBeLessThan(5)
+      const next = 'c-next'
+      const finished = (id: string, at: number) => ({ id, threadRoot: CHAT, purpose: 'chat', engine: 'claude', cwd: '/tmp', label: id, status: 'done', startedAt: at, endedAt: at + 50 })
+      await page.route(`**/api/jobs/${CHAT}/thread*`, route => route.fulfill({ json: {
+        messages: [
+          { role: 'user', kind: 'prompt', jobId: CHAT, ts: 1000, text: 'Write a long story' },
+          { role: 'assistant', kind: 'text', jobId: CHAT, text: `${sentence.repeat(60)}\n\n` },
+          { role: 'user', kind: 'prompt', jobId: next, ts: 2000, text: 'Keep going' },
+          { role: 'assistant', kind: 'text', jobId: next, text: `${sentence.repeat(200)}\n\n` },
+        ],
+        versions: {}, branchPoints: [], running: false,
+      } }))
+      await page.route(`**/api/jobs?chat=${CHAT}`, route => route.fulfill({ json: { jobs: [finished(CHAT, 1000), finished(next, 2000)] } }))
+      const glide = await page.evaluate(async () => {
+        const button = document.querySelector<HTMLElement>('#chat-jump')!
+        const stage = document.querySelector('.stage')!
+        const seen: boolean[] = []
+        let farthest = 0
+        ;(window as unknown as { sources: Array<{ onmessage(event: { data: string }): void }> }).sources.at(-1)!.onmessage({ data: JSON.stringify({ type: 'result' }) })
+        const until = performance.now() + 2000
+        while (performance.now() < until) {
+          seen.push(!button.hidden)
+          farthest = Math.max(farthest, stage.scrollHeight - stage.scrollTop - stage.clientHeight)
+          await new Promise(resolve => requestAnimationFrame(resolve))
+        }
+        return { seen, farthest }
+      })
+      expect(glide.farthest).toBeGreaterThan(80)
+      expect(glide.seen.length).toBeGreaterThan(10)
+      expect(glide.seen.filter(Boolean)).toEqual([])
+      expect(await gap(page)).toBeLessThan(5)
+    } finally {
+      await page.close()
+    }
+  }, 20_000)
+
+  test.skipIf(chromiumPath === undefined)('a click inside the last reply at the bottom, then the reply growing 600px without a new turn, shows Jump to bottom', async () => {
+    const page = await streamingChat(0)
+    try {
+      await page.route(`**/api/jobs/${CHAT}/thread*`, () => {})
+      expect(await gap(page)).toBeLessThan(5)
+      const point = await page.evaluate(() => {
+        const reply = [...document.querySelectorAll<HTMLElement>('#messages > [data-part="reply"]')].at(-1)!
+        const box = reply.getBoundingClientRect()
+        const y = Math.min(box.bottom, document.querySelector('.stage')!.getBoundingClientRect().bottom) - 20
+        return { x: box.left + box.width / 2, y, inside: reply.contains(document.elementFromPoint(box.left + box.width / 2, y)) }
+      })
+      expect(point.inside).toBe(true)
+      await page.mouse.click(point.x, point.y)
+      await page.evaluate(() => {
+        const body = [...document.querySelectorAll('#messages > [data-part="reply"] .msg-body')].at(-1)!
+        body.append(Object.assign(document.createElement('div'), { style: 'height: 600px' }))
+      })
+      await sleep(400)
+      expect(await gap(page)).toBeGreaterThan(200)
+      expect(await jumpShown(page)).toBe(true)
+    } finally {
+      await page.close()
+    }
+  }, 20_000)
+
+  test.skipIf(chromiumPath === undefined)('without scrollend, a touch tap that stops Jump to bottom mid-glide shows it again', async () => {
+    const page = await streamingChat(0, false, 60, { viewport: { width: 1000, height: 600 }, hasTouch: true }, noScrollend)
+    try {
+      await page.mouse.wheel(0, -600)
+      await sleep(400)
+      expect(await jumpShown(page)).toBe(true)
+      await page.evaluate(() => {
+        const stage = document.querySelector<HTMLElement>('.stage')!
+        stage.addEventListener('touchstart', () => stage.scrollTo({ top: stage.scrollTop, behavior: 'instant' }), { once: true })
+      })
+      await jump(page).click()
+      await page.touchscreen.tap(500, 200)
+      await sleep(300)
+      expect(await gap(page)).toBeGreaterThan(80)
+      expect(await jumpShown(page)).toBe(true)
+    } finally {
+      await page.close()
+    }
+  }, 20_000)
+
+  test.skipIf(chromiumPath === undefined)('without scrollend, Jump to bottom shows again within 1100ms when its glide stops more than 80px from the bottom', async () => {
+    const page = await scrolledUp(noScrollend)
+    try {
+      expect(await jumpShown(page)).toBe(true)
+      const after = await page.evaluate(async () => {
+        const button = document.querySelector<HTMLElement>('#chat-jump')!
+        const stage = document.querySelector('.stage')!
+        stage.addEventListener('scroll', () => [...document.querySelectorAll('#messages > [data-part="reply"] .msg-body')].at(-1)!.append(Object.assign(document.createElement('div'), { style: 'height: 600px' })), { once: true })
+        button.click()
+        const clicked = performance.now()
+        while (button.hidden && performance.now() - clicked < 1500) await new Promise(resolve => requestAnimationFrame(resolve))
+        return { ms: Math.round(performance.now() - clicked), gap: Math.round(stage.scrollHeight - stage.scrollTop - stage.clientHeight) }
+      })
+      expect(after.gap).toBeGreaterThan(80)
+      expect(after.ms).toBeLessThan(1100)
+    } finally {
+      await page.close()
+    }
+  }, 20_000)
+
+  test.skipIf(chromiumPath === undefined)('without scrollend, a wheel that interrupts Jump to bottom without moving the chat shows it again within 400ms', async () => {
+    const page = await scrolledUp(noScrollend)
+    try {
+      await page.route(`**/api/jobs/${CHAT}/thread*`, () => {})
+      expect(await jumpShown(page)).toBe(true)
+      const after = await page.evaluate(async () => {
+        const button = document.querySelector<HTMLElement>('#chat-jump')!
+        const stage = document.querySelector<HTMLElement>('.stage')!
+        const frame = (): Promise<unknown> => new Promise(resolve => requestAnimationFrame(resolve))
+        let lastScroll = performance.now()
+        stage.addEventListener('scroll', () => { lastScroll = performance.now() })
+        button.click()
+        await frame()
+        await frame()
+        stage.scrollTo({ top: stage.scrollTop, behavior: 'instant' })
+        while (performance.now() - lastScroll < 100) await frame()
+        const hiddenBeforeWheel = button.hidden
+        const top = stage.scrollTop
+        stage.dispatchEvent(new WheelEvent('wheel', { deltaY: -30 }))
+        const wheeled = performance.now()
+        while (button.hidden && performance.now() - wheeled < 400) await frame()
+        return { hiddenBeforeWheel, moved: stage.scrollTop !== top, shown: !button.hidden, gap: Math.round(stage.scrollHeight - stage.scrollTop - stage.clientHeight) }
+      })
+      expect(after.hiddenBeforeWheel).toBe(true)
+      expect(after.moved).toBe(false)
+      expect(after.gap).toBeGreaterThan(80)
+      expect(after.shown).toBe(true)
     } finally {
       await page.close()
     }

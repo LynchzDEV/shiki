@@ -42,6 +42,7 @@ const markup = `<div class="sb-shell" id="sb-shell">
       <section id="marketplace" class="studio" aria-label="Marketplace" hidden></section>
     </div>
     <div class="composer-area content-width">
+      <button type="button" id="chat-jump" class="chat-jump" hidden><kbd id="chat-jump-key"></kbd></button>
       <form id="composer" class="composer"><div class="composer-banner" id="composer-banner" hidden><span id="composer-banner-text"></span><button type="button" class="text-button" id="composer-banner-cancel">Cancel</button></div><textarea id="message" rows="1" placeholder="Write a message here…" aria-label="Message"></textarea><span class="ctx-meter" id="ctx-meter" hidden><span id="ctx-text"></span></span><button type="submit" class="round send" aria-label="Send message"><svg><use href="#arrow-icon"/></svg></button></form>
       <div class="chat-notice" id="chat-notice" hidden><span id="chat-notice-spirit"></span><button type="button" id="chat-notice-new">New chat</button></div>
     </div>

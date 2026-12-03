@@ -839,6 +839,10 @@ a.pill:hover { color: var(--accent); }
 .group-label { padding: 10px 12px 4px; font-size: 11px; color: var(--muted); letter-spacing: .02em; }
 .divider { height: 1px; background: var(--line); margin: 6px 8px; }
 .composer-area { position: relative; }
+/* No top/bottom on purpose: the pill keeps its static spot on the first block (composer or strip) and translate lifts it 12px above */
+.chat-jump:not([hidden]) { display: inline-flex; align-items: center; gap: 6px; position: absolute; left: 50%; translate: -50% calc(-100% - 12px); z-index: 4; min-height: 34px; padding: 0 14px; border: 1px solid var(--line); border-radius: 999px; background: var(--card); color: var(--text); font-size: 12px; font-weight: 600; white-space: nowrap; box-shadow: var(--raised); }
+.chat-jump kbd { color: var(--muted); font: inherit; font-weight: 400; }
+@media (hover: none) { .chat-jump:not([hidden]) { min-height: 44px; } .chat-jump kbd { display: none; } }
 .chip { display: inline-flex; align-items: center; gap: 6px; padding: 5px 10px; border-radius: var(--r-md); corner-shape: var(--corner); box-shadow: var(--raised); font-size: 12px; color: var(--accent); white-space: nowrap; border: 0; }
 .chip svg, .chip img { width: 14px; height: 14px; }
 .chip .caret-sm { width: 11px; height: 11px; }
