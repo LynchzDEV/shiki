@@ -54,7 +54,7 @@ function usersText(value: unknown): string {
     { header: 'NAME', value: (row) => String(row.name) },
     { header: 'EMAIL', value: (row) => String(row.email) },
     { header: 'ROLE', value: (row) => String(row.role) },
-    { header: 'CHATS', value: (row) => String(row.chats) },
+    { header: 'RUNNING', value: (row) => String(row.running ?? 0) },
     { header: 'LAST ACTIVE', value: lastActive },
   ])
 }
@@ -97,9 +97,8 @@ function impactText(email: string, role: string, value: unknown): string {
     const bot = record(stop)
     return typeof bot.preset === 'string' ? `${String(bot.name)} (${bot.preset})` : String(bot.name)
   })
-  const chats = typeof impact.chats === 'number' ? impact.chats : 0
   const stopped = stops.length === 0 ? 'no bots stop working' : `${stops.join(', ')} ${stops.length === 1 ? 'stops' : 'stop'} working`
-  return `Moving ${email} to ${role}: ${stopped}. ${chats === 1 ? 'Their 1 chat stays' : `Their ${chats} chats stay`}.\n`
+  return `Moving ${email} to ${role}: ${stopped}.\n`
 }
 
 async function roleImpact(ctx: Context): Promise<void> {
@@ -125,7 +124,12 @@ async function removeUser(ctx: Context): Promise<void> {
   const person = findPerson(users, arg(ctx, 'user'))
   const removed = record(await ctx.client.del(`/api/users/${segment(String(person.id))}`))
   const bots = Array.isArray(removed.removedBots) ? removed.removedBots.map(String) : []
-  emit(ctx, removed, () => `Removed ${String(person.email)}.${bots.length === 0 ? '' : ` Their bots were removed: ${bots.join(', ')}.`} Their chats stay.\n`)
+  emit(ctx, removed, () => `Removed ${String(person.email)}.${bots.length === 0 ? '' : ` Their bots were removed: ${bots.join(', ')}.`} Their chats stay on this computer; nobody can open them in Shikidan.\n`)
+}
+
+async function stopWork(ctx: Context): Promise<void> {
+  const stopped = record(await ctx.client.post(await personPath(ctx, '/stop-turns'), {}))
+  emit(ctx, stopped, () => `Stopped ${Number(stopped.stopped ?? 0)}.\n`)
 }
 
 const statusCommand = async (ctx: Context) => emit(ctx, await ctx.client.get('/api/auth/status'), statusText)
@@ -145,7 +149,7 @@ export const teamCommands: Command[] = [
   },
   { path: ['auth', 'off'], summary: 'Turn team mode off; everyone is signed out', options: YES('turn team mode off'), run: turnOff },
   { path: ['users'], summary: 'List people', run: listUsers },
-  { path: ['users', 'list'], summary: 'List people: name, email, role, chats and last active', run: listUsers },
+  { path: ['users', 'list'], summary: 'List people: name, email, role, running work and last active', run: listUsers },
   {
     path: ['users', 'add'], args: ['email'], summary: 'Add a person and print their temporary password once',
     options: { name: { type: 'string', description: 'their name', placeholder: 'NAME' }, role: { type: 'string', description: 'admin, biz, po or dev', placeholder: 'ROLE' }, ...PASSWORD_STDIN },
@@ -154,5 +158,6 @@ export const teamCommands: Command[] = [
   { path: ['users', 'role'], args: ['user', 'role'], summary: "Change a person's role (user: id or email)", run: setRole },
   { path: ['users', 'impact'], args: ['user', 'role'], summary: "Show which of a person's bots stop working if their role changes", run: roleImpact },
   { path: ['users', 'reset'], args: ['user'], summary: 'Give a person a new password and sign them out everywhere', options: PASSWORD_STDIN, run: resetPassword },
-  { path: ['users', 'remove'], args: ['user'], summary: 'Remove a person; their own bots go, their chats stay', options: YES('remove the person'), run: removeUser },
+  { path: ['users', 'remove'], args: ['user'], summary: 'Remove a person; their own bots go, their chats stay on disk', options: YES('remove the person'), run: removeUser },
+  { path: ['users', 'stop'], args: ['user'], summary: "Stop every running chat turn, chat-started agent and flow run of that person; shows a count, never the chats", run: stopWork },
 ]

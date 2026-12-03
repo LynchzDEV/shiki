@@ -1,17 +1,24 @@
 import { afterEach, describe, expect, test } from 'bun:test'
-import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { appendFile, mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
 import { Elysia } from 'elysia'
 
-import { allowMember, allowMemberTurn } from '../server/gate'
-import { closeUser } from '../server/live-connections'
+import { createAttentionStore } from '../server/attention'
+import { createBotStore } from '../server/bots'
+import { allowMember, allowMemberTurn, gate } from '../server/gate'
+import { LOGS_DIR, type JobRecord } from '../server/jobs'
+import { closeUser, liveSignal } from '../server/live-connections'
 import { createQueueStore } from '../server/queue-store'
+import { readApiToken, writeConfig } from '../server/secrets'
 import { queueRoutes } from '../server/routes/queue'
 import { CLOSE_SIGNED_OUT } from '../server/routes/terminals'
+import { NO_CHAT_HOME } from '../server/tool-policy'
 import { turnToken } from '../server/turn-tokens'
-import { closeTeamApps, teamApp, type TeamApp } from './support/team-app'
+import { holdReads } from './support/fifo-hold'
+import { initScratchGitRepo } from './support/scratch-git-repo'
+import { closeTeamApps, cookieOf, teamApp, type TeamApp } from './support/team-app'
 
 afterEach(closeTeamApps)
 
@@ -106,6 +113,7 @@ describe('team mode on: every entry point is gated', () => {
     'GET /api/providers biz,dev,po',
     'GET /api/roster biz,dev,po',
     'GET /api/terminals dev',
+    'GET /api/terminals/sessions dev',
     'GET /api/terminals/:id/thread dev',
     'PATCH /api/jobs/:id biz,dev,po',
     'PATCH /api/terminals/:id dev',
@@ -195,6 +203,187 @@ describe('team mode on: every entry point is gated', () => {
     const ended = await Promise.race([(async () => { while (!(await reader.read()).done) {} return true })(), Bun.sleep(2000).then(() => false)])
     expect(ended).toBe(true)
   })
+
+  test('a request let in just before team mode turned on gets a stream that is already closed', async () => {
+    const team = await teamApp({ on: false })
+    const request = new Request('http://127.0.0.1/api/attention/stream')
+    expect(await gate({ request, set: { headers: {} }, route: '/api/attention/stream' })).toBeUndefined()
+    expect((await team.call('POST', '/api/auth/on', { body: { email: 'aiko@kumo.co', password: 'long-password-1' } })).status).toBe(200)
+    expect(liveSignal(request).aborted).toBe(true)
+  })
+
+  test('a job log read let in before team mode turned on answers hidden once it is on', async () => {
+    const team = await teamApp({ on: false })
+    const chat = await (await team.call('POST', '/api/jobs', { body: { purpose: 'chat', engine: 'claude', cwd: team.home, prompt: 'hi' } })).json() as JobRecord
+    for (let tries = 0; tries < 200 && team.team.getJob(chat.id)?.status === 'running'; tries++) await Bun.sleep(25)
+    const log = await holdReads(join(team.dir, LOGS_DIR, `${chat.id}.log`))
+    const reading = team.call('GET', `/api/jobs/${chat.id}/log`)
+    await log.parked()
+    expect((await team.call('POST', '/api/auth/on', { body: { email: 'aiko@kumo.co', password: 'long-password-1' } })).status).toBe(200)
+    await log.release(`${JSON.stringify({ type: 'assistant', message: { content: [{ type: 'text', text: 'ZEBRA-HELD-LOG' }] } })}\n`)
+    const response = await reading
+    expect({ status: response.status, body: await response.text() }).toEqual({ status: 404, body: JSON.stringify({ error: 'job not found' }) })
+  })
+
+  const turnOn = async (team: TeamApp) => expect((await team.call('POST', '/api/auth/on', { body: { email: 'aiko@kumo.co', password: 'long-password-1' } })).status).toBe(200)
+  const finishedChat = async (team: TeamApp): Promise<JobRecord> => {
+    const chat = await (await team.call('POST', '/api/jobs', { body: { purpose: 'chat', engine: 'claude', cwd: team.home, prompt: 'hi' } })).json() as JobRecord
+    for (let tries = 0; tries < 200 && team.team.getJob(chat.id)?.status === 'running'; tries++) await Bun.sleep(25)
+    return chat
+  }
+
+  test('a history read let in before team mode turned on lists nothing once it is on', async () => {
+    const team = await teamApp({ on: false })
+    const chat = await finishedChat(team)
+    const log = await holdReads(join(team.dir, LOGS_DIR, `${chat.id}.log`))
+    const reading = team.call('GET', '/api/history')
+    await log.parked()
+    await turnOn(team)
+    await log.release(`${JSON.stringify({ type: 'assistant', message: { content: [{ type: 'text', text: 'ZEBRA-HELD-HISTORY' }] } })}\n`)
+    const response = await reading
+    expect({ status: response.status, body: await response.json() }).toEqual({ status: 200, body: { items: [] } })
+  })
+
+  test('a group list let in before team mode turned on counts no chats once it is on', async () => {
+    const team = await teamApp({ on: false })
+    for (const id of ['one', 'two']) {
+      await createBotStore().save({
+        id, name: id, description: '', kind: 'general', ownerId: 'u-1', presetId: null, look: { kind: 'kumo', palette: 'sky' }, engine: 'claude', model: null,
+        allowedModels: [], instructions: '', starters: [], tools: { read: false, edit: false, web: false }, projects: [], roles: ['admin'], canAsk: [],
+        limits: { maxRunMinutes: 5, answersPerDay: 0, generalAsks: 3 },
+      })
+    }
+    const group = (await (await team.call('POST', '/api/groups', { body: { bots: ['one', 'two'], name: 'Pair' } })).json() as { id: string }).id
+    expect((await team.call('POST', `/api/groups/${group}/chats`, { body: { message: 'hello' } })).status).toBe(201)
+    for (let tries = 0; tries < 200 && team.team.listJobs().some(job => job.status === 'running'); tries++) await Bun.sleep(25)
+    expect(((await (await team.call('GET', '/api/groups')).json()) as { groups: Array<{ chats: number }> }).groups.map(shown => shown.chats)).toEqual([1])
+    const removed = await holdReads(join(team.dir, 'bots-removed.json'))
+    const reading = team.call('GET', '/api/groups')
+    await removed.parked()
+    await turnOn(team)
+    await removed.release('{}')
+    const response = await reading
+    expect(((await response.json()) as { groups: Array<{ chats: number }> }).groups.map(shown => shown.chats)).toEqual([0])
+  })
+
+  test('a chat file list let in before team mode turned on answers hidden once it is on', async () => {
+    const team = await teamApp({ on: false })
+    await writeFile(join(team.home, 'OKAPI-PLAN.md'), 'plan')
+    const chat = await finishedChat(team)
+    const configFile = join(team.dir, 'config.json')
+    const saved = await Bun.file(configFile).text()
+    const config = await holdReads(configFile)
+    const reading = team.call('GET', `/api/chat/files?root=${chat.id}&q=`)
+    await config.parked()
+    await turnOn(team)
+    await config.release(saved)
+    await writeFile(configFile, saved)
+    const response = await reading
+    expect({ status: response.status, body: await response.json() }).toEqual({ status: 404, body: { error: 'job not found' } })
+  })
+
+  test('a chat made while team mode turned on is kept, and the answer hides it', async () => {
+    const team = await teamApp({ on: false })
+    await createBotStore().save({
+      id: 'okapi', name: 'Okapi', description: '', kind: 'general', ownerId: 'u-1', presetId: null, look: { kind: 'kumo', palette: 'sky' }, engine: 'claude', model: null,
+      allowedModels: [], instructions: '', starters: [], tools: { read: false, edit: false, web: false }, projects: [], roles: ['admin'], canAsk: [],
+      limits: { maxRunMinutes: 5, answersPerDay: 0, generalAsks: 3 },
+    })
+    const botFile = join(team.dir, 'bots', 'okapi.json')
+    const saved = await Bun.file(botFile).text()
+    const bot = await holdReads(botFile)
+    const making = team.call('POST', '/api/jobs', { body: { purpose: 'chat', engine: 'claude', bot: 'okapi', prompt: 'OKAPI-HELD-CHAT' } })
+    await bot.parked()
+    await turnOn(team)
+    await bot.release(saved)
+    await writeFile(botFile, saved)
+    const response = await making
+    expect({ status: response.status, body: await response.json() }).toEqual({ status: 404, body: { error: 'job not found' } })
+    expect(team.team.listJobs().some(job => job.prompt.includes('OKAPI-HELD-CHAT'))).toBe(true)
+  })
+
+  test('a reply sent while team mode turned on is sent, and the answer hides it', async () => {
+    const team = await teamApp({ on: false })
+    await createBotStore().save({
+      id: 'okapi', name: 'Okapi', description: '', kind: 'general', ownerId: 'u-1', presetId: null, look: { kind: 'kumo', palette: 'sky' }, engine: 'claude', model: null,
+      allowedModels: [], instructions: '', starters: [], tools: { read: false, edit: false, web: false }, projects: [], roles: ['admin'], canAsk: [],
+      limits: { maxRunMinutes: 5, answersPerDay: 0, generalAsks: 3 },
+    })
+    const chat = await (await team.call('POST', '/api/jobs', { body: { purpose: 'chat', engine: 'claude', bot: 'okapi', prompt: 'hi' } })).json() as JobRecord
+    for (let tries = 0; tries < 200 && team.team.listJobs().some(job => job.threadRoot === chat.id && job.status === 'running'); tries++) await Bun.sleep(25)
+    const botFile = join(team.dir, 'bots', 'okapi.json')
+    const saved = await Bun.file(botFile).text()
+    const bot = await holdReads(botFile)
+    const replying = team.call('POST', `/api/jobs/${chat.id}/reply`, { body: { message: 'OKAPI-HELD-REPLY' } })
+    await bot.parked()
+    await turnOn(team)
+    await bot.release(saved)
+    await writeFile(botFile, saved)
+    const response = await replying
+    expect({ status: response.status, body: await response.json() }).toEqual({ status: 404, body: { error: 'job not found' } })
+    expect(team.team.listJobs().some(job => job.threadRoot === chat.id && job.prompt.includes('OKAPI-HELD-REPLY'))).toBe(true)
+  })
+
+  test('a run retried while team mode turned on is retried, and the answer hides it', async () => {
+    const team = await teamApp({ on: false })
+    await writeConfig({ flowApproval: false })
+    const repo = join(team.home, 'repo')
+    await initScratchGitRepo(repo)
+    const run = await (await team.call('POST', '/api/studio/runs', { body: { cwd: repo, request: 'look', label: 'Okapi held run' } })).json() as { id: string }
+    const runOf = async (cookie?: string) => (await team.call('GET', `/api/studio/runs/${run.id}`, cookie === undefined ? {} : { cookie })).json() as Promise<{ status: string; attempts: unknown[] }>
+    for (let tries = 0; tries < 200 && (await runOf()).status !== 'blocked'; tries++) await Bun.sleep(25)
+    const before = (await runOf()).attempts.length
+    const configFile = join(team.dir, 'config.json')
+    const saved = await Bun.file(configFile).text()
+    const config = await holdReads(configFile)
+    const retrying = team.call('POST', `/api/studio/runs/${run.id}/retry`)
+    await config.parked()
+    await turnOn(team)
+    await config.release(saved)
+    await writeFile(configFile, saved)
+    const response = await retrying
+    expect({ status: response.status, body: await response.json() }).toEqual({ status: 404, body: { error: 'Run not found' } })
+    const aiko = await team.signIn('aiko@kumo.co', 'long-password-1')
+    for (let tries = 0; tries < 200 && (await runOf(aiko)).attempts.length === before; tries++) await Bun.sleep(25)
+    expect((await runOf(aiko)).attempts.length).toBeGreaterThan(before)
+  })
+
+  test('turning team mode on closes every stream opened while it was off, and none of them carries what comes after', async () => {
+    const scratch = await mkdtemp(join(tmpdir(), 'skd-open-streams-'))
+    const attention = createAttentionStore(join(scratch, 'attention.json'))
+    const team = await teamApp({ on: false, attention })
+    const repo = join(team.home, 'repo')
+    await mkdir(repo)
+    await initScratchGitRepo(repo)
+    const chat = await (await team.call('POST', '/api/jobs', { body: { purpose: 'chat', engine: 'claude', cwd: team.home, prompt: 'fixture:hold' } })).json() as JobRecord
+    try {
+      const streams = await Promise.all(['/api/attention/stream', `/api/studio/events?chat=${chat.id}`, `/api/jobs/${chat.id}/stream`].map(path => team.call('GET', path)))
+      expect(streams.map(stream => stream.status)).toEqual([200, 200, 200])
+      const decoder = new TextDecoder()
+      const untilClosed = async (stream: Response): Promise<string> => {
+        const reader = stream.body!.getReader()
+        let text = ''
+        const deadline = Date.now() + 2000
+        for (;;) {
+          const next = await Promise.race([reader.read(), Bun.sleep(Math.max(0, deadline - Date.now())).then(() => null)])
+          if (next === null) return `${text}[still open]`
+          if (next.done) return text
+          text += decoder.decode(next.value)
+        }
+      }
+      const turnedOn = await team.call('POST', '/api/auth/on', { body: { email: 'aiko@kumo.co', password: 'long-password-1' } })
+      expect(turnedOn.status).toBe(200)
+      const aiko = cookieOf(turnedOn)
+      await attention.raise({ key: 'needs:zebra', kind: 'needs', title: 'ZEBRA-ATTENTION', detail: 'ZEBRA-ATTENTION', command: null, chatId: chat.id, jobId: null, requestId: null })
+      expect((await team.call('POST', '/api/jobs', { cookie: aiko, body: { engine: 'claude', cwd: repo, prompt: 'p', label: 'ZEBRA-RUN', chat: chat.id } })).status).toBe(200)
+      await appendFile(join(team.dir, LOGS_DIR, `${chat.id}.log`), `${JSON.stringify({ type: 'assistant', message: { content: [{ type: 'text', text: 'ZEBRA-LOG' }] } })}\n`)
+      const seen = await Promise.all(streams.map(untilClosed))
+      expect(seen.map(text => text.includes('ZEBRA') || text.endsWith('[still open]'))).toEqual([false, false, false])
+    } finally {
+      for (const job of team.team.listJobs()) if (job.status === 'running') await team.call('POST', `/api/jobs/${job.id}/kill`, { bearer: team.bearer })
+      await rm(scratch, { recursive: true, force: true })
+    }
+  })
 })
 
 describe('the terminal socket in team mode', () => {
@@ -278,6 +467,16 @@ describe('the terminal socket in team mode', () => {
     })
   })
 
+  test('turning team mode on closes a terminal socket opened while it was off', async () => {
+    const team = await teamApp({ on: false })
+    await withTerminal(team, { cookie: '' }, async (port, id) => {
+      const socket = openSocket(port, id, '')
+      await socket.opened
+      expect((await team.call('POST', '/api/auth/on', { body: { email: 'aiko@kumo.co', password: 'long-password-1' } })).status).toBe(200)
+      expect(await Promise.race([socket.closed, Bun.sleep(2000).then(() => 'still open')])).toBe(CLOSE_SIGNED_OUT)
+    })
+  })
+
   test("a dev's socket closes with 4401 when they are closed", async () => {
     const team = await teamApp()
     await team.call('PUT', '/api/policy', { bearer: team.bearer, body: { role: 'dev', tool: 'terminal', access: 'allowed' } })
@@ -312,24 +511,143 @@ describe('sandboxed mockup files in team mode', () => {
 })
 
 
-test('only admins receive usage from a chat thread', async () => {
+test('only admins receive usage from a chat thread, and only from their own', async () => {
   const lines = [
     { type: 'skd_context', skd: true, percentage: 51 },
     { type: 'result', subtype: 'success', result: 'Done', total_cost_usd: 21.62 },
   ].map(line => JSON.stringify(line)).join('\n')
   const team = await teamApp({ spawnAs: () => ({ cmd: 'echo', args: [lines], env: {} }) })
   const cookie = await team.signIn('mai@kumo.co', 'long-password-2')
-  const created = await team.call('POST', '/api/jobs', { cookie, body: { purpose: 'chat', engine: 'claude', cwd: team.home, prompt: 'hi' } })
-  expect(created.status).toBe(200)
-  const { id } = await created.json() as { id: string }
-  const thread = `/api/jobs/${id}/thread`
-  let admin = await (await team.call('GET', thread, { bearer: team.bearer })).json()
+  const start = async (init: { cookie?: string; bearer?: string }) => {
+    const created = await team.call('POST', '/api/jobs', { ...init, body: { purpose: 'chat', engine: 'claude', cwd: team.home, prompt: 'hi' } })
+    expect(created.status).toBe(200)
+    return `/api/jobs/${(await created.json() as { id: string }).id}/thread`
+  }
+  const own = await start({ bearer: team.bearer })
+  const thread = await start({ cookie })
+  let admin = await (await team.call('GET', own, { bearer: team.bearer })).json()
   for (let tries = 0; tries < 50 && admin.running; tries++) {
     await Bun.sleep(20)
-    admin = await (await team.call('GET', thread, { bearer: team.bearer })).json()
+    admin = await (await team.call('GET', own, { bearer: team.bearer })).json()
   }
   expect(admin.usage).toEqual({ contextPercent: 51, costUsd: 21.62 })
+  expect((await team.call('GET', thread, { bearer: team.bearer })).status).toBe(404)
   const member = await team.call('GET', thread, { cookie })
   expect(member.status).toBe(200)
   expect(await member.json()).not.toHaveProperty('usage')
+})
+
+describe('Chat home in team mode comes only from the configured folder', () => {
+  type Setup = { team: TeamApp; folder: string; aiko: { cookie: string }; mai: { cookie: string }; askingChat: string; group: string; terminal: string }
+
+  async function setup(options: { on?: boolean } = {}): Promise<Setup> {
+    const team = await teamApp(options)
+    const aiko = { cookie: options.on === false ? '' : await team.signIn('aiko@kumo.co', 'long-password-1') }
+    const mai = { cookie: options.on === false ? '' : await team.signIn('mai@kumo.co', 'long-password-2') }
+    for (const [id, name] of [['m', 'Market research'], ['b', 'Biz grill bot']] as const) {
+      await createBotStore().save({
+        id, name, description: '', kind: 'general', ownerId: 'u-1', presetId: null, look: { kind: 'kumo', palette: 'sky' }, engine: 'claude', model: null,
+        allowedModels: [], instructions: '', starters: [], tools: { read: false, edit: false, web: false }, projects: [], roles: ['biz', 'po', 'dev'], canAsk: [],
+        limits: { maxRunMinutes: 5, answersPerDay: 0, generalAsks: 3 },
+      })
+    }
+    const folder = join(team.home, 'OKAPI-PRIVATE-TERMINAL')
+    await mkdir(folder)
+    const opened = await team.call('POST', '/api/terminals', { ...aiko, body: { engine: 'claude', cwd: folder } })
+    expect(opened.status).toBe(200)
+    const created = await opened.json() as { terminal?: { id: string }; id?: string }
+    const asking = await team.call('POST', '/api/jobs', { ...aiko, body: { purpose: 'chat', engine: 'claude', cwd: team.home, prompt: 'fixture:hold' } })
+    expect(asking.status).toBe(200)
+    const made = await team.call('POST', '/api/groups', { ...mai, body: { bots: ['m', 'b'], people: [], name: 'Launch review' } })
+    expect(made.status).toBe(201)
+    await writeConfig({ chatHome: null })
+    return { team, folder, aiko, mai, askingChat: (await asking.json() as JobRecord).id, group: (await made.json() as { id: string }).id, terminal: created.terminal?.id ?? created.id! }
+  }
+
+  async function cleanup(t: Setup): Promise<void> {
+    for (const job of t.team.team.listJobs()) if (job.status === 'running') await t.team.call('POST', `/api/jobs/${job.id}/kill`, { bearer: t.team.bearer })
+    await t.team.call('DELETE', `/api/terminals/${t.terminal}`, { bearer: t.team.bearer })
+  }
+
+  const memberChat = (t: Setup) => t.team.call('POST', '/api/jobs', { ...t.mai, body: { purpose: 'chat', engine: 'claude', prompt: 'hello' } })
+  const botAsk = async (t: Setup) => t.team.call('POST', '/api/bots/ask', { bearer: turnToken(t.askingChat, await readApiToken()), body: { bot: 'm', question: 'what changed?' } })
+  const groupTurn = (t: Setup) => t.team.call('POST', `/api/groups/${t.group}/chats`, { ...t.mai, body: { message: '@Market research hello' } })
+  const jobCount = (t: Setup) => t.team.team.listJobs().length
+
+  test("no configured Chat home: nobody is shown one, not even the person whose private terminal sits under it", async () => {
+    const t = await setup()
+    try {
+      for (const [who, answer] of [[t.aiko, [200, { ok: false, reason: 'none' }]], [t.mai, [403, { error: 'Admins only.' }]]] as const) {
+        const response = await t.team.call('GET', '/api/chat/home', who)
+        const text = await response.text()
+        expect([response.status, JSON.parse(text)]).toEqual(answer)
+        expect(text).not.toContain('OKAPI')
+      }
+      const repos = await (await t.team.call('GET', '/api/projects/repos', t.aiko)).text()
+      expect(JSON.parse(repos)).toEqual({ home: null, repos: [], truncated: false })
+      expect(await (await t.team.call('GET', '/api/chat/files?root=', t.aiko)).text()).not.toContain('OKAPI')
+    } finally {
+      await cleanup(t)
+    }
+  })
+
+  test('no configured Chat home: a Shiki chat, a bot ask and a group turn are refused and start nothing', async () => {
+    const t = await setup()
+    try {
+      const before = jobCount(t)
+      const chat = await memberChat(t)
+      expect([chat.status, await chat.json()]).toEqual([400, { error: NO_CHAT_HOME }])
+      const ask = await botAsk(t)
+      expect([ask.status, await ask.json()]).toEqual([409, { error: NO_CHAT_HOME }])
+      const turn = await groupTurn(t)
+      expect([turn.status, await turn.json()]).toEqual([409, { error: NO_CHAT_HOME }])
+      expect(jobCount(t)).toBe(before)
+    } finally {
+      await cleanup(t)
+    }
+  })
+
+  test('no configured Chat home: changing a chat’s project asks for Chat home first', async () => {
+    const t = await setup()
+    try {
+      const changed = await t.team.call('PATCH', `/api/jobs/${t.askingChat}`, { ...t.aiko, body: { project: t.folder } })
+      expect([changed.status, await changed.json()]).toEqual([400, { error: NO_CHAT_HOME }])
+      expect(t.team.team.getJob(t.askingChat)?.project ?? null).toBeNull()
+    } finally {
+      await cleanup(t)
+    }
+  })
+
+  test('with Chat home configured, the same starts run in it', async () => {
+    const t = await setup()
+    try {
+      await writeConfig({ chatHome: t.team.home })
+      expect(await (await t.team.call('GET', '/api/chat/home', t.aiko)).json()).toEqual({ ok: true, path: t.team.home, source: 'config' })
+      const chat = await memberChat(t)
+      expect(chat.status).toBe(200)
+      expect((await chat.json() as JobRecord).cwd).toBe(t.team.home)
+      const ask = await botAsk(t)
+      expect(ask.status).toBe(200)
+      expect(t.team.team.getJob((await ask.json() as { thread: string }).thread)?.cwd).toBe(t.team.home)
+      const turn = await groupTurn(t)
+      expect(turn.status).toBe(201)
+      expect(t.team.team.getJob((await turn.json() as { chat: string }).chat)?.cwd).toBe(t.team.home)
+    } finally {
+      await cleanup(t)
+    }
+  })
+
+  test('team mode off with no configured Chat home still works it out from every known folder', async () => {
+    const t = await setup({ on: false })
+    try {
+      await t.team.call('POST', `/api/jobs/${t.askingChat}/kill`, { bearer: t.team.bearer })
+      for (const job of t.team.team.listJobs()) Object.assign(job, { cwd: t.folder })
+      expect(await (await t.team.call('GET', '/api/chat/home')).json()).toEqual({ ok: true, path: t.folder, source: 'derived' })
+      const chat = await t.team.call('POST', '/api/jobs', { body: { purpose: 'chat', bot: 'shikidan', engine: 'claude', prompt: 'hello' } })
+      expect(chat.status).toBe(200)
+      expect((await chat.json() as JobRecord).cwd).toBe(t.folder)
+    } finally {
+      await cleanup(t)
+    }
+  })
 })

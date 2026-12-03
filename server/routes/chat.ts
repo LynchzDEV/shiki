@@ -2,7 +2,7 @@ import { realpath } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { basename, join } from 'node:path'
 import { Elysia } from 'elysia'
-import { ADMINS_ONLY, gate, principalOf, type Principal } from '../gate'
+import { ADMINS_ONLY, gate, principalOf, staleOpen, type Principal } from '../gate'
 import { SHIKIDAN_BOT_ID, createBotStore, resolveBot } from '../bots'
 import { settingsPermissionMode } from '../chat-bridge-core'
 import { sentTurnToken } from '../turn-tokens'
@@ -11,14 +11,14 @@ import { rankFiles, listProjectFiles } from '../chat-files'
 import { MEMBER_DROP_BYTES, checkDropSize, findOriginalFile, returnedOriginals, saveDroppedCopy, saveMemberDrop } from '../drops'
 import type { JobManager, JobRecord } from '../jobs'
 import type { GroupStore } from '../groups'
-import { canReadChat, firstAdminNow, isMember, recentsKey } from '../ownership'
+import { firstAdminNow, groupLookup, isMember, readsJob, recentsKey } from '../ownership'
 import { configDir, readConfig, writeConfig } from '../secrets'
 import { groupRootOf } from '../threads'
 import { autoStart, effectiveRepos, readPolicy } from '../tool-policy'
 import { validateWorkspaceCwd } from '../workspace'
 import { IMAGE_MAX_BYTES, imageMediaType } from './jobs'
 
-export type ChatDeps = { knownDirectories: () => string[]; home?: string; manager?: Pick<JobManager, 'getJob'>; groups?: Pick<GroupStore, 'getAny'> }
+export type ChatDeps = { knownDirectories: () => string[]; home?: string; manager?: Pick<JobManager, 'getJob'>; groups?: Pick<GroupStore, 'listAny'> }
 
 async function realHome(home: string): Promise<string> {
   try {
@@ -67,9 +67,12 @@ export function chatRoutes(deps: ChatDeps): Elysia {
       const named = rootId === '' ? undefined : getJob(rootId)
       const rootJob = named === undefined ? undefined : groupRootOf(named, getJob) ?? named
       const principal = principalOf(request)
+      if (principal.via !== 'open' && rootId !== '') {
+        const groupOf = deps.groups === undefined ? () => null : await groupLookup(deps.groups)
+        if (rootJob?.purpose !== 'chat' || !readsJob(principal, rootJob, getJob, groupOf)) { set.status = 404; return { error: 'job not found' } }
+      }
       if (isMember(principal)) {
-        const group = rootJob?.group === undefined ? null : await deps.groups?.getAny(rootJob.group) ?? null
-        if (rootJob?.purpose !== 'chat' || !canReadChat(principal, rootJob, group)) { set.status = 403; return { error: ADMINS_ONLY } }
+        if (rootJob === undefined) { set.status = 403; return { error: ADMINS_ONLY } }
         if (!await memberSeesProject(rootJob, principal, await home())) return { files: [] }
       }
       let project: string | null = rootJob?.project ?? null
@@ -80,6 +83,7 @@ export function chatRoutes(deps: ChatDeps): Elysia {
       if (project === null) return { files: [] }
       const name = basename(project)
       const files = await listProjectFiles(project)
+      if (staleOpen(request)) { set.status = 404; return { error: 'job not found' } }
       const ranked = rankFiles(files, text)
       return { files: ranked, project: name }
     })

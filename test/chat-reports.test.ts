@@ -14,6 +14,9 @@ import type { ChatQueue } from '../server/chat-queue'
 import { initScratchGitRepo } from './support/scratch-git-repo'
 import type { WorkflowAttempt, WorkflowRun } from '../server/workflow-runner'
 import { classicWorkflow } from './support/classic-workflow'
+import { useTeam } from '../server/gate'
+import type { Team } from '../server/team'
+import { readerFor, useSourceLinks, type TerminalLink } from '../server/ownership'
 
 const base: JobRecord = { id: 'j1', engine: 'codex', cwd: '/p', worktree: null, baseRepo: null, baseBranch: null, label: 'Build it', prompt: 'x', pid: 1, status: 'done', startedAt: 1, turns: 3, slowAt: null, lastTool: null, endedAt: 2, exitCode: 0, diffStat: ' 2 files changed', reviewedAt: null, sessionId: null, parentJobId: null, threadRoot: 'j1', terminalId: null, reviewOf: null, model: null, chatId: 'root' }
 const textEvent = (text: string) => JSON.stringify({ type: 'assistant', message: { content: [{ type: 'text', text }] } })
@@ -141,6 +144,20 @@ describe('projectMemory', () => {
     expect(mai).toContain('Chat mai')
     expect(mai).not.toContain('Chat aiko')
     expect(mai).not.toContain('Chat legacy')
+  })
+
+  test("a chat of the same owner that the owner can't read stays out of memory", async () => {
+    const chat = (id: string, extra: Partial<JobRecord>): JobRecord => ({ ...base, id, purpose: 'chat', project: '/p', label: `Chat ${id}`, threadRoot: id, chatId: undefined, startedAt: 10, owner: 'u-1', ...extra })
+    const jobs = [chat('kenji', { owner: 'u-4', project: '/other' }), chat('readable', {}), chat('private', { terminalId: 't-kenji' })]
+    const terminals: TerminalLink[] = [{ id: 't-kenji', owner: 'u-4', sessionId: null, sourceChat: 'kenji' }]
+    useSourceLinks({ getJob: id => jobs.find(job => job.id === id), terminalOf: id => terminals.find(terminal => terminal.id === id), terminalOfSession: () => undefined, liveTerminals: () => terminals, jobOfSession: () => undefined, runOf: () => undefined })
+    try {
+      const reader = await readerFor({ via: 'session', role: 'admin', userId: 'u-1', user: null, sessionId: 's', turn: null, chatId: null })
+      const memory = await projectMemory(jobs, '/p', 'third', async (id) => `${textEvent(`reply of ${id}`)}\n`, 'shikidan', 'u-1', 'u-1', reader.job)
+      expect({ readable: memory.includes('reply of readable'), private: memory.includes('reply of private') }).toEqual({ readable: true, private: false })
+    } finally {
+      useSourceLinks({ getJob: () => undefined, terminalOf: () => undefined, terminalOfSession: () => undefined, liveTerminals: () => [], jobOfSession: () => undefined, runOf: () => undefined })
+    }
   })
 
   test('an empty project has no memory', async () => {
@@ -474,6 +491,143 @@ describe('createChatFlusher', () => {
     await flusher.onAgentSettled(done)
     await flusher.recoverAll()
     expect(agentTurns(manager)).toHaveLength(0)
+  })
+
+  describe('in team mode, a report goes into a chat only when its owner can read every source it recorded', () => {
+    afterEach(() => {
+      useTeam(null)
+      useSourceLinks({ getJob: () => undefined, terminalOf: () => undefined })
+    })
+
+    function teamOn(manager: JobManager, terminals: TerminalLink[] = [], ownerRole: () => Promise<unknown> = async () => 'admin'): void {
+      useTeam({ mode: () => ({ on: true, firstAdmin: 'u-1' }), ownerRole } as unknown as Team)
+      useSourceLinks({ getJob: (id) => manager.getJob(id), terminalOf: (id) => terminals.find((terminal) => terminal.id === id) })
+    }
+
+    async function ownedChat(manager: JobManager, owner: string): Promise<JobRecord> {
+      const result = await manager.createJob({ engine: 'claude', cwd: repo, prompt: 'p', label: `Chat of ${owner}`, purpose: 'chat', project: repo, owner }, sessionResolver)
+      if (!result.ok) throw new Error(result.error)
+      return settled(manager, result.job.id)
+    }
+
+    async function worker(manager: JobManager, fields: { chatId: string; reviewOf?: string }, text: string): Promise<JobRecord> {
+      const result = await manager.createJob({ engine: 'codex', cwd: repo, prompt: 'p', label: 'Build it', ...fields }, agentResolver(text))
+      if (!result.ok) throw new Error(result.error)
+      return settled(manager, result.job.id)
+    }
+
+    const promptsOf = (manager: JobManager, rootId: string) => chatTurnsAfterRoot(manager, rootId).map((turn) => turn.prompt)
+
+    test('a legacy review of another person’s private work never reaches the chat, at catch-up or at settlement', async () => {
+      const manager = createJobManager({ home: homedir() })
+      teamOn(manager)
+      const kenji = await ownedChat(manager, 'u-4')
+      const aiko = await ownedChat(manager, 'u-1')
+      const aikoWork = await worker(manager, { chatId: aiko.id }, 'Aiko private work.')
+      await manager.updateJob(aikoWork.id, { reportedAt: 1 })
+      const hidden = await worker(manager, { chatId: kenji.id, reviewOf: aikoWork.id }, 'OKAPI-CATCH-UP excerpt')
+      await worker(manager, { chatId: kenji.id }, 'KENJI-CATCH-UP excerpt')
+      await flusherFor(manager, { bootAt: Date.now() + 1 }).recoverAll()
+      const [caughtUp] = chatTurnsAfterRoot(manager, kenji.id)
+      expect(caughtUp?.prompt.startsWith(RESTART_CATCH_UP)).toBe(true)
+      expect(caughtUp?.prompt).toContain('KENJI-CATCH-UP')
+      expect(caughtUp?.prompt).not.toContain('OKAPI')
+      expect(typeof manager.getJob(hidden.id)?.reportedAt).toBe('number')
+      await settled(manager, caughtUp!.id)
+      const flusher = flusherFor(manager)
+      const later = await worker(manager, { chatId: kenji.id, reviewOf: aikoWork.id }, 'OKAPI-SETTLED excerpt')
+      await flusher.onAgentSettled(later)
+      expect(chatTurnsAfterRoot(manager, kenji.id)).toHaveLength(1)
+      expect(typeof manager.getJob(later.id)?.reportedAt).toBe('number')
+      await flusher.onAgentSettled(await worker(manager, { chatId: kenji.id }, 'KENJI-SETTLED excerpt'))
+      const prompts = promptsOf(manager, kenji.id)
+      expect(prompts).toHaveLength(2)
+      expect(prompts.filter((prompt) => prompt.includes('KENJI-SETTLED'))).toHaveLength(1)
+      expect(prompts.join('\n')).not.toContain('OKAPI')
+      for (const turn of chatTurnsAfterRoot(manager, kenji.id)) await settled(manager, turn.id)
+    })
+
+    test('when sign-in can’t answer for the owner, the report waits and goes out once it can', async () => {
+      const manager = createJobManager({ home: homedir() })
+      let role: unknown = { refused: 'Sign-in is unavailable.' }
+      teamOn(manager, [], async () => role)
+      const kenji = await ownedChat(manager, 'u-4')
+      const own = await worker(manager, { chatId: kenji.id }, 'KENJI-WAITED excerpt')
+      const retries: Array<() => Promise<void>> = []
+      const flusher = flusherFor(manager, { schedule: (retry) => { retries.push(retry) } })
+      await flusher.onAgentSettled(own)
+      expect({ turns: chatTurnsAfterRoot(manager, kenji.id).length, reported: manager.getJob(own.id)?.reportedAt, retries: retries.length }).toEqual({ turns: 0, reported: null, retries: 1 })
+      role = 'admin'
+      await retries[0]!()
+      const prompts = promptsOf(manager, kenji.id)
+      expect(prompts).toHaveLength(1)
+      expect(prompts[0]).toContain('KENJI-WAITED')
+      for (const turn of chatTurnsAfterRoot(manager, kenji.id)) await settled(manager, turn.id)
+    })
+
+    test('during a sign-in outage a queued message goes out at once while the report waits, and the report follows after recovery', async () => {
+      const manager = createJobManager({ home: homedir() })
+      let role: unknown = { refused: 'Sign-in is unavailable.' }
+      teamOn(manager, [], async () => role)
+      const kenji = await ownedChat(manager, 'u-4')
+      const own = await worker(manager, { chatId: kenji.id }, 'KENJI-DEFERRED excerpt')
+      const queue = createChatQueue(queueFile())
+      await queue.add(kenji.id, 'MESSAGE-DURING-OUTAGE')
+      const retries: Array<() => Promise<void>> = []
+      const flusher = flusherFor(manager, { schedule: (retry) => { retries.push(retry) } }, queue)
+      await flusher.onAgentSettled(own)
+      const [sent] = chatTurnsAfterRoot(manager, kenji.id)
+      expect({ prompt: sent?.prompt, reported: manager.getJob(own.id)?.reportedAt, retries: retries.length }).toEqual({ prompt: 'MESSAGE-DURING-OUTAGE', reported: null, retries: 1 })
+      await settled(manager, sent!.id)
+      role = 'admin'
+      await retries[0]!()
+      const prompts = promptsOf(manager, kenji.id)
+      expect(prompts).toHaveLength(2)
+      expect(prompts.filter((prompt) => prompt.includes('KENJI-DEFERRED') && !prompt.includes('MESSAGE-DURING-OUTAGE'))).toHaveLength(1)
+      for (const turn of chatTurnsAfterRoot(manager, kenji.id)) await settled(manager, turn.id)
+    })
+
+    test('a Studio run started by an admin who is now Dev never reports or nudges into their chat', async () => {
+      const manager = createJobManager({ home: homedir() })
+      let role: unknown = 'admin'
+      teamOn(manager, [], async () => role)
+      const kenji = await ownedChat(manager, 'u-4')
+      const runs = [runFixture({ id: 'run-done', chatId: kenji.id, attempts: [attempt('plan', 'pass', 'OKAPI-DEMOTED summary')] }), sessionRun({ id: 'run-waiting', chatId: kenji.id })]
+      role = 'dev'
+      const flusher = flusherFor(manager, { runs: runSource(runs) })
+      await flusher.onRunSettled(runs[0]!)
+      await flusher.onSessionStep(runs[1]!)
+      await flusher.recoverAll()
+      expect(chatTurnsAfterRoot(manager, kenji.id)).toHaveLength(0)
+    })
+
+    test('a legacy Studio run that also names another person’s private terminal never reaches the chat, at catch-up or at settlement', async () => {
+      const manager = createJobManager({ home: homedir() })
+      const kenji = await ownedChat(manager, 'u-4')
+      const aiko = await ownedChat(manager, 'u-1')
+      teamOn(manager, [{ id: 't-aiko', owner: 'u-1', sessionId: null, sourceChat: aiko.id }])
+      const run = (id: string, summary: string, fields: Partial<WorkflowRun> = {}) => runFixture({ id, chatId: kenji.id, attempts: [attempt('plan', 'pass', summary)], ...fields })
+      const runs = [run('run-hidden', 'OKAPI-CATCH-UP summary', { terminalId: 't-aiko' }), run('run-own', 'KENJI-CATCH-UP summary')]
+      await flusherFor(manager, { runs: runSource(runs), bootAt: Date.now() + 1 }).recoverAll()
+      const [caughtUp] = chatTurnsAfterRoot(manager, kenji.id)
+      expect(caughtUp?.prompt.startsWith(RESTART_CATCH_UP)).toBe(true)
+      expect(caughtUp?.prompt).toContain('KENJI-CATCH-UP')
+      expect(caughtUp?.prompt).not.toContain('OKAPI')
+      expect(typeof runs[0]!.reportedAt).toBe('number')
+      await settled(manager, caughtUp!.id)
+      const flusher = flusherFor(manager, { runs: runSource(runs) })
+      runs.push(run('run-hidden-2', 'OKAPI-SETTLED summary', { terminalId: 't-aiko' }))
+      await flusher.onRunSettled(runs[2]!)
+      expect(chatTurnsAfterRoot(manager, kenji.id)).toHaveLength(1)
+      expect(typeof runs[2]!.reportedAt).toBe('number')
+      runs.push(run('run-own-2', 'KENJI-SETTLED summary'))
+      await flusher.onRunSettled(runs[3]!)
+      const prompts = promptsOf(manager, kenji.id)
+      expect(prompts).toHaveLength(2)
+      expect(prompts.filter((prompt) => prompt.includes('KENJI-SETTLED'))).toHaveLength(1)
+      expect(prompts.join('\n')).not.toContain('OKAPI')
+      for (const turn of chatTurnsAfterRoot(manager, kenji.id)) await settled(manager, turn.id)
+    })
   })
 
   function runSource(runs: WorkflowRun[]) {

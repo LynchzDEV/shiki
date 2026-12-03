@@ -7,14 +7,14 @@ import type { ChatQueue } from '../chat-queue'
 import type { GroupStore } from '../groups'
 import { ROLE_NAMES, ROLES, botUsableBy, createBotStore, type Bot, type Role } from '../bots'
 import { gate, principalOf } from '../gate'
-import { hiddenThread, type JobManager, type JobRecord } from '../jobs'
+import type { JobManager, JobRecord } from '../jobs'
 import { appLink, type Mailer } from '../mail'
 import type { ResetLinks } from '../reset-links'
 import { closeUser, revokeTerminal } from '../live-connections'
-import { botOwnerOf, jobOwnership, ownerOf } from '../ownership'
+import { botOwnerOf, chatOwnersOf, chatTerminals, jobOwnership, jobSource, ownerOf, runSource, type RunLink } from '../ownership'
 import type { Team } from '../team'
 import type { TerminalRegistry } from '../terminals'
-import { groupAsker, groupRootOf, threadRootOf } from '../threads'
+import { groupAsker, groupRootOf } from '../threads'
 import { dropQueuedOf, endAskedBy, groupRootsOf } from '../group-flush'
 import { mayOpenTerminal, readPolicy } from '../tool-policy'
 import { clearResetUnconfirmed, confirmRemovedUser, forgetRemovedUser, markResetUnconfirmed, readRemovedUsers, readUnconfirmedResets, recordRemovedUser } from '../removed-users'
@@ -38,7 +38,12 @@ export type UsersDeps = {
   queue?: Pick<ChatQueue, 'list' | 'remove'>
   groups?: Pick<GroupStore, 'get'>
   mail?: { mailer: Mailer; links: ResetLinks }
+  runs?: { list(): StoppableRun[]; stop(id: string): Promise<unknown> }
 }
+
+type StoppableRun = RunLink & { id: string; status: string }
+const STOPPABLE_RUNS = new Set(['running', 'paused', 'awaiting-approval'])
+
 
 type Invite = { invite: 'sent' | 'off' } | { invite: 'failed'; inviteError: string }
 
@@ -56,9 +61,6 @@ export function usersRoutes(team: Team, deps: UsersDeps) {
   const firstAdmin = () => team.mode().firstAdmin
   const store = () => createBotStore()
 
-  const chatRootsOf = (userId: string) => deps.manager.listJobs().filter(job =>
-    job.purpose === 'chat' && threadRootOf(job) === job.id && !hiddenThread(job) && job.deletedAt === undefined && ownerOf(job, firstAdmin()) === userId)
-
   const personalBotsOf = async (userId: string): Promise<Bot[]> =>
     (await store().list()).filter(bot => bot.kind === 'personal' && botOwnerOf(bot, firstAdmin()) === userId)
 
@@ -70,14 +72,21 @@ export function usersRoutes(team: Team, deps: UsersDeps) {
     }
   }
 
-  function answersTo(job: JobRecord): string | null {
+  function answersTo(job: JobRecord, userId: string): boolean {
     const head = groupRootOf(job, deps.manager.getJob)
-    return head === undefined ? jobOwnership(deps.manager.getJob, job, null).owner : groupAsker(job, head, deps.manager.getJob)
+    if (head !== undefined) return groupAsker(job, head, deps.manager.getJob) === userId
+    return chatOwnersOf(jobSource(job, deps.manager.getJob), firstAdmin()).includes(userId)
+  }
+
+  function runningWorkOf(userId: string): { jobs: JobRecord[]; runs: StoppableRun[] } {
+    const jobs = deps.manager.listJobs().filter(job => job.status === 'running' && answersTo(job, userId))
+    const runs = (deps.runs?.list() ?? []).filter(run => STOPPABLE_RUNS.has(run.status) && chatOwnersOf(runSource(run, deps.manager.getJob), firstAdmin()).includes(userId))
+    return { jobs, runs }
   }
 
   async function endTurnsOf(userId: string): Promise<void> {
     await dropQueuedOf(userId, groupRootsOf(deps.manager.listJobs()), deps)
-    await Promise.all(deps.manager.listJobs().filter(job => job.status === 'running' && answersTo(job) === userId).map(job => deps.manager.killJob(job.id)))
+    await Promise.all(deps.manager.listJobs().filter(job => job.status === 'running' && answersTo(job, userId)).map(job => deps.manager.killJob(job.id)))
   }
 
   async function dropLostGroupsOf(userId: string, role: Role): Promise<void> {
@@ -101,6 +110,7 @@ export function usersRoutes(team: Team, deps: UsersDeps) {
   async function afterRoleChange(userId: string, role: Role): Promise<void> {
     team.users.drop(userId)
     closeUser(userId)
+    for (const terminal of chatTerminals()) revokeTerminal(terminal)
     if (!mayOpenTerminal(role, await readPolicy())) endTerminalsOf(userId)
     await stopTurnsOf(userId).catch((error: unknown) => console.error(`Stopping ${userId}'s turns failed`, error))
     await dropLostGroupsOf(userId, role).catch((error: unknown) => console.error(`Ending ${userId}'s lost groups failed`, error))
@@ -213,7 +223,7 @@ export function usersRoutes(team: Team, deps: UsersDeps) {
       const listed = new Set(users.map(user => user.id))
       const row = (user: PublicUser) => ({
         ...user,
-        chats: chatRootsOf(user.id).length,
+        running: (({ jobs, runs }) => jobs.length + runs.length)(runningWorkOf(user.id)),
         lastActive: active[user.id] ?? null,
         ...(removed[user.id]?.unconfirmed === true ? { removalUnconfirmed: true } : {}),
         ...(resets.has(user.id) ? { resetUnconfirmed: true } : {}),
@@ -246,7 +256,13 @@ export function usersRoutes(team: Team, deps: UsersDeps) {
         const preset = presets.get(bot.presetId ?? '') ?? null
         return preset !== null && botUsableBy({ ...preset, preset: null, projectDetails: [] }, role) ? [] : [{ id: bot.id, name: bot.name, preset: preset?.name ?? null }]
       })
-      return { stops, chats: chatRootsOf(params.id).length }
+      return { stops }
+    })
+    .post('/api/users/:id/stop-turns', async ({ params }) => {
+      const { jobs, runs } = runningWorkOf(params.id)
+      const killed = await Promise.all(jobs.map(job => deps.manager.killJob(job.id)))
+      const stopped = await Promise.all(runs.map(run => deps.runs!.stop(run.id).then(() => true, () => false)))
+      return { stopped: killed.filter(result => result.ok).length + stopped.filter(Boolean).length }
     })
     .put('/api/users/:id/role', ({ params, body, set, request }) => guarded(set, async () => {
       const role = typeof body === 'object' && body !== null ? (body as Record<string, unknown>).role : undefined

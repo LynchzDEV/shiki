@@ -1,4 +1,5 @@
 import { describe, expect, test } from 'bun:test'
+import { join } from 'node:path'
 
 import { capacity, mergeOutcomes, relativeTime, relativeTimeLong, whoText, type Outcome } from '../client/outcome-strip'
 
@@ -50,3 +51,11 @@ describe('mergeOutcomes', () => {
     expect(merged[0]?.seq).toBe(101)
   })
 })
+
+test('outcome strip window and tooltip (own process)', () => {
+  const run = Bun.spawnSync([process.execPath, 'test', './test/outcome-strip-window.dom.ts'], { cwd: join(import.meta.dir, '..'), stdout: 'pipe', stderr: 'pipe' })
+  const output = `${run.stdout.toString()}${run.stderr.toString()}`
+  if (run.exitCode !== 0) console.error(output)
+  expect(output).toMatch(/\b0 fail\b/)
+  expect(run.exitCode).toBe(0)
+}, 120000)

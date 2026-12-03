@@ -196,15 +196,13 @@ describe(`the sidebar as ${VIEWER}`, () => {
     expect(heads().some(head => head.startsWith('Groups'))).toBe(true)
   })
 
-  test.if(VIEWER === 'admin')('Everyone puts each group chat under its person as Group and a time', async () => {
+  test.if(VIEWER === 'admin')('Everyone never lists group chats, only terminals', async () => {
     doc.querySelector<HTMLElement>('#sb-scope [data-scope="everyone"]')!.click()
     await flush()
-    const ravi = list().querySelector<HTMLElement>('[data-person="u-3"]')!
-    if (ravi.querySelector('.sb-person-head')!.getAttribute('aria-expanded') !== 'true') { ravi.querySelector<HTMLElement>('.sb-person-head')!.click(); await flush() }
-    const entry = list().querySelector<HTMLElement>('[data-person="u-3"] .sb-person-row[data-key="u-3/group:g-ops"]')!
-    expect(entry.querySelector('.sb-person-row-name')?.textContent).toBe('Ops review')
-    expect(entry.querySelector('.sb-person-row-preview')?.textContent).toBe('Group · 1h')
-    expect(list().querySelector('.sb-person-row[data-key$="/bot:s"]')).toBeNull()
+    for (const head of list().querySelectorAll<HTMLElement>('.sb-person-head[aria-expanded="false"]')) head.click()
+    await flush()
+    expect(list().querySelector('.sb-person-row[data-key*="/group:"]')).toBeNull()
+    expect(list().querySelector('a[href^="?chat="]')).toBeNull()
     doc.querySelector<HTMLElement>('#sb-scope [data-scope="mine"]')!.click()
     await flush()
   })

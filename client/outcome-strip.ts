@@ -103,7 +103,9 @@ function showTip(cell: HTMLElement, outcome: Outcome): void {
 }
 
 function hideTip(): void {
-  if (tip) tip.hidden = true
+  if (!tip) return
+  tip.hidden = true
+  tip.replaceChildren()
 }
 
 export function createOutcomeStrip(): OutcomeStrip {
@@ -131,6 +133,7 @@ export function createOutcomeStrip(): OutcomeStrip {
   let polling = false
   let destroyed = false
   let paintedUpTo = 0
+  let windowed = false
 
   function paint(): void {
     const shown = fits > 0 ? items.slice(-fits) : []
@@ -148,12 +151,19 @@ export function createOutcomeStrip(): OutcomeStrip {
   async function fetchOnce(mine: number): Promise<void> {
     const onScreen = Boolean(element.parentElement?.offsetParent)
     if (source === null || !isAdmin() || document.visibilityState !== 'visible' || !onScreen) return
-    const response = await getJson(`/api/outcomes?${source}&after=${last}`)
+    const response = await getJson(windowed ? `/api/outcomes?${source}&limit=${KEEP}` : `/api/outcomes?${source}&after=${last}`)
     if (mine !== generation) return
-    if (response.status === 404) { element.hidden = true; return }
+    if (response.status === 404) {
+      if (windowed) { items = []; hideTip(); paint() }
+      element.hidden = true
+      return
+    }
     if (!response.ok) return
     const totals = readRecord(response.data.totals)
-    items = mergeOutcomes(items, readArray(response.data.items) as unknown as Outcome[])
+    const incoming = readArray(response.data.items) as unknown as Outcome[]
+    windowed = response.data.window === true
+    if (windowed) hideTip()
+    items = windowed ? incoming.slice(-KEEP) : mergeOutcomes(items, incoming)
     last = typeof response.data.last === 'number' ? response.data.last : last
     rollText(passed, String(totals.passed ?? 0))
     rollText(failed, String(totals.failed ?? 0))
@@ -192,6 +202,7 @@ export function createOutcomeStrip(): OutcomeStrip {
       items = []
       paintedUpTo = 0
       last = 0
+      windowed = false
       element.hidden = true
       hideTip()
       void poll()

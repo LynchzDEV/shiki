@@ -16,13 +16,13 @@ type Sent = { method: string; url: string; body: Json }
 
 const NOW = Date.now()
 const MIN = 60_000
-const person = (id: string, name: string, email: string, role: string, chats: number, lastActive: number | null, extra: Json = {}): Json => ({ id, name, email, role, tempPassword: false, createdAt: '2026-11-28T00:00:00.000Z', epoch: 1, chats, lastActive, ...extra })
+const person = (id: string, name: string, email: string, role: string, running: number, lastActive: number | null, extra: Json = {}): Json => ({ id, name, email, role, tempPassword: false, createdAt: '2026-11-28T00:00:00.000Z', epoch: 1, running, lastActive, ...extra })
 const TEAM = [
-  person('u-1', 'Aiko Sato', 'aiko@kumo.co', 'admin', 8, NOW - 5_000),
-  person('u-2', 'Mai Tanaka', 'mai@kumo.co', 'biz', 7, NOW - 2 * MIN),
-  person('u-3', 'Ravi Patel', 'ravi@kumo.co', 'dev', 7, NOW - 8 * MIN),
-  person('u-4', 'Tom Reyes', 'tom.reyes@kumo.co', 'po', 6, NOW - 20 * MIN),
-  person('u-5', 'Lena Weber', 'lena@kumo.co', 'biz', 6, NOW - 60 * MIN),
+  person('u-1', 'Aiko Sato', 'aiko@kumo.co', 'admin', 0, NOW - 5_000),
+  person('u-2', 'Mai Tanaka', 'mai@kumo.co', 'biz', 2, NOW - 2 * MIN),
+  person('u-3', 'Ravi Patel', 'ravi@kumo.co', 'dev', 0, NOW - 8 * MIN),
+  person('u-4', 'Tom Reyes', 'tom.reyes@kumo.co', 'po', 0, NOW - 20 * MIN),
+  person('u-5', 'Lena Weber', 'lena@kumo.co', 'biz', 0, NOW - 60 * MIN),
   person('u-6', 'Jun Mori', 'jun.mori@kumo.co', 'dev', 0, null, { tempPassword: true }),
 ]
 const bot = (id: string, name: string, owner: string): Json => ({ id, name, description: '', kind: 'personal', presetId: 'p', look: { kind: 'kumo', palette: 'sky' }, engine: 'claude', model: 'sonnet', tools: {}, roles: [], power: 'talk', usable: true, unavailable: null, owner, mine: owner === 'u-1' })
@@ -101,10 +101,11 @@ beforeAll(async () => {
     if (url === '/api/users' && method === 'GET') usersAsked++
     if (url === '/api/users' && method === 'GET') return usersReply ? usersReply() : Response.json({ users, removed: [] })
     if (url === '/api/users/password') return Response.json({ password: generated++ % 2 === 0 ? 'plum-river-48' : 'cedar-lamp-17' })
-    if (url === '/api/users/u-4/impact?role=dev') return Response.json({ stops: [{ id: 'scribe', name: 'Sprint scribe', preset: 'PO preset' }], chats: 6 })
-    if (url === '/api/users/u-4/impact?role=biz') return Response.json({ stops: [{ id: 'notes', name: 'Notes bot', preset: 'Sprint scribe' }], chats: 6 })
-    if (url.includes('/impact?role=')) return Response.json({ stops: [], chats: 6 })
+    if (url === '/api/users/u-4/impact?role=dev') return Response.json({ stops: [{ id: 'scribe', name: 'Sprint scribe', preset: 'PO preset' }] })
+    if (url === '/api/users/u-4/impact?role=biz') return Response.json({ stops: [{ id: 'notes', name: 'Notes bot', preset: 'Sprint scribe' }] })
+    if (url.includes('/impact?role=')) return Response.json({ stops: [] })
     if (url.endsWith('/role') && method === 'PUT') return roleReply ? roleReply() : Response.json({ user: { ...users.find(entry => url.includes(`/${String(entry.id)}/`)), role: payload.role } })
+    if (url === '/api/users/u-2/stop-turns') return Response.json({ stopped: 2 })
     if (url === '/api/users/u-2/reset') return Response.json({ user: users[1], password: 'cedar-lamp-17' })
     if (url === '/api/mail') return Response.json({ configured: mailOn })
     if (url === '/api/users' && method === 'POST') return addReply ? addReply(payload) : Response.json({ user: { id: 'u-7', ...payload } })
@@ -148,8 +149,16 @@ describe('Users list', () => {
     expect(rows().map(entry => entry.querySelector('.users-seen')!.textContent)).toEqual(['Now', '2 min ago', '8 min ago', '20 min ago', '1 hour ago', 'Never signed in'])
     expect(row('Jun Mori').querySelector('.users-note')!.textContent).toBe('Temporary password')
     expect(row('Mai Tanaka').querySelector('.users-ini')!.textContent).toBe('MT')
-    expect(row('Mai Tanaka').querySelector('.users-chats')!.textContent).toBe('7')
+    expect(row('Mai Tanaka').querySelector('.users-chats')!.textContent).toBe('2 running · Stop')
+    expect(row('Ravi Patel').querySelector('.users-chats')!.textContent).toBe('—')
     expect(row('Mai Tanaka').querySelector('.users-sub')!.textContent).toBe('Biz · mai@kumo.co · 2 min ago')
+  })
+
+  test('Stop ends someone’s running work and says how many, never which chats', async () => {
+    row('Mai Tanaka').querySelector<HTMLButtonElement>('.users-stop')!.click()
+    await flush()
+    expect(sent).toEqual([{ method: 'POST', url: '/api/users/u-2/stop-turns', body: {} }])
+    expect(toasts).toEqual(['Stopped 2.'])
   })
 
   test('search filters by name and email', async () => {
@@ -281,14 +290,14 @@ describe('role menu', () => {
     option('Dev').dispatchEvent(new window.Event('focus'))
     await flush()
     const note = menu()!.querySelector('.users-impact')!
-    expect(note.textContent).toBe('Moving Tom to Dev: Sprint scribe uses the PO preset and will stop working. Their 6 chats stay.')
+    expect(note.textContent).toBe('Moving Tom to Dev: Sprint scribe uses the PO preset and will stop working.')
     expect(note.querySelector('b')!.textContent).toBe('Sprint scribe')
     option('Biz').dispatchEvent(new window.Event('pointerenter'))
     await flush()
-    expect(menu()!.querySelector('.users-impact')!.textContent).toBe('Moving Tom to Biz: Notes bot uses the Sprint scribe preset and will stop working. Their 6 chats stay.')
+    expect(menu()!.querySelector('.users-impact')!.textContent).toBe('Moving Tom to Biz: Notes bot uses the Sprint scribe preset and will stop working.')
     option('Admin').dispatchEvent(new window.Event('pointerenter'))
     await flush()
-    expect(menu()!.querySelector('.users-impact')!.textContent).toBe('Moving Tom to Admin: no bots stop working. Their 6 chats stay.')
+    expect(menu()!.querySelector('.users-impact')!.textContent).toBe('Moving Tom to Admin: no bots stop working.')
     expect(sent).toEqual([])
   })
 
@@ -423,7 +432,7 @@ describe('dialogs', () => {
     row('Lena Weber').querySelector<HTMLButtonElement>('.users-remove')!.click()
     await flush()
     expect(head()).toBe('Remove Lena Weber?')
-    expect(dialogBody()).toBe('Lena can’t sign in any more and their 2 bots are removed. Their 6 chats stay readable for admins under Everyone, marked “Removed”.')
+    expect(dialogBody()).toBe('Lena can’t sign in any more and their 2 bots are removed. Their chats stay on this computer, and nobody can open them in Shikidan.')
     expect(buttons().map(entry => entry.textContent)).toEqual(['Cancel', 'Remove Lena'])
     expect(sent).toEqual([])
     button('Remove Lena').click()

@@ -1,9 +1,9 @@
 import { Elysia } from 'elysia'
 import { z } from 'zod'
 
-import { gate, principalOf, type Principal } from '../gate'
+import { gate, openNow, principalOf, staleOpen, type Principal } from '../gate'
 import type { JobRecord } from '../jobs'
-import { firstAdminNow, firstNameOf, ownerOf } from '../ownership'
+import { firstAdminNow, firstNameOf, ownerOf, requestReader } from '../ownership'
 import { NO_SUCH_APPROVAL, type SettingsApproval, type SettingsApprovals } from '../settings-approvals'
 import { sentTurnToken, turnPrincipal } from '../turn-tokens'
 
@@ -27,7 +27,7 @@ export async function approvalView(approval: SettingsApproval) {
   return { ...view, deciderName: decidedBy }
 }
 
-const isOwner = (principal: Principal, root: JobRecord): boolean => principal.via === 'open' || ownerOf(root, firstAdminNow()) === principal.userId
+const isOwner = (principal: Principal, root: JobRecord): boolean => principal.via === 'open' ? openNow(principal) : ownerOf(root, firstAdminNow()) === principal.userId
 
 export function settingsApprovalsRoutes(deps: SettingsApprovalDeps) {
   const { approvals } = deps
@@ -35,11 +35,20 @@ export function settingsApprovalsRoutes(deps: SettingsApprovalDeps) {
   async function personFor(request: Request, set: Status, approval: SettingsApproval | null): Promise<{ error: string } | null> {
     if (sentTurnToken(request)) return failed(set, 403, OWN_REQUEST)
     const root = approval === null ? undefined : deps.getJob(approval.chatId)
-    if (approval === null || root === undefined) return failed(set, 404, NO_SUCH_APPROVAL)
     const principal = principalOf(request)
+    const reader = await requestReader(request)
+    if (approval === null || root === undefined || (reader !== null && !reader.job(root))) return failed(set, 404, NO_SUCH_APPROVAL)
     if (principal.role !== 'admin') return failed(set, 403, ADMIN_ONLY)
     if (!isOwner(principal, root)) return failed(set, 403, OWNER_ONLY)
     return null
+  }
+
+  async function readableChat(request: Request): Promise<(chatId: string) => boolean> {
+    const reader = await requestReader(request)
+    return chatId => {
+      const root = deps.getJob(chatId)
+      return root !== undefined && (reader === null || reader.job(root))
+    }
   }
 
   async function ownChat(request: Request): Promise<string | null | 'refused'> {
@@ -54,14 +63,17 @@ export function settingsApprovalsRoutes(deps: SettingsApprovalDeps) {
       const chat = await ownChat(request)
       if (chat === 'refused') return failed(set, 401, 'This turn token is no longer valid.')
       const wanted = chat ?? (typeof query.chat === 'string' ? query.chat : null)
-      const listed = (await approvals.list()).filter(approval => (wanted === null || approval.chatId === wanted) && (query.state === undefined || approval.state === query.state))
-      return { approvals: await Promise.all(listed.map(approvalView)) }
+      const reads = await readableChat(request)
+      const listed = (await approvals.list()).filter(approval => reads(approval.chatId) && (wanted === null || approval.chatId === wanted) && (query.state === undefined || approval.state === query.state))
+      const views = await Promise.all(listed.map(approvalView))
+      return { approvals: staleOpen(request) ? [] : views }
     })
     .get('/api/settings-approvals/:id', async ({ params, request, set }) => {
       const chat = await ownChat(request)
       const approval = await approvals.get(params.id)
-      if (approval === null || chat === 'refused' || (chat !== null && approval.chatId !== chat)) return failed(set, 404, NO_SUCH_APPROVAL)
-      return approvalView(approval)
+      if (approval === null || chat === 'refused' || (chat !== null && approval.chatId !== chat) || !(await readableChat(request))(approval.chatId)) return failed(set, 404, NO_SUCH_APPROVAL)
+      const view = await approvalView(approval)
+      return staleOpen(request) ? failed(set, 404, NO_SUCH_APPROVAL) : view
     })
     .post('/api/settings-approvals/:id', async ({ params, body, request, set }) => {
       const parsed = decideBody.safeParse(body)
@@ -70,13 +82,15 @@ export function settingsApprovalsRoutes(deps: SettingsApprovalDeps) {
       if (refusal !== null) return refusal
       const decided = await approvals.decide(params.id, parsed.data.decision, principalOf(request).userId)
       if ('refused' in decided) return failed(set, decided.refused, decided.error)
-      return approvalView(decided)
+      const view = await approvalView(decided)
+      return staleOpen(request) ? failed(set, 404, NO_SUCH_APPROVAL) : view
     })
     .post('/api/settings-approvals/:id/retry', async ({ params, request, set }) => {
       const refusal = await personFor(request, set, await approvals.get(params.id))
       if (refusal !== null) return refusal
       const retried = await approvals.retry(params.id)
       if ('refused' in retried) return failed(set, retried.refused, retried.error)
-      return approvalView(retried)
+      const view = await approvalView(retried)
+      return staleOpen(request) ? failed(set, 404, NO_SUCH_APPROVAL) : view
     })
 }

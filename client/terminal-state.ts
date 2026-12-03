@@ -1,6 +1,6 @@
 import type { IClipboardProvider } from '@xterm/addon-clipboard'
 
-export type Session = { id: string; engine: string; cwd: string; title: string; model?: string | null; sessionId?: string | null }
+export type Session = { id: string; engine: string; cwd: string; title: string; model?: string | null; sessionId?: string | null; private?: true }
 export type SessionState = 'working' | 'idle' | 'ended'
 
 export function writeOnlyClipboard(clipboard: { writeText(text: string): Promise<void> } | undefined): IClipboardProvider {

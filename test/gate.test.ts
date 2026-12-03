@@ -91,7 +91,8 @@ describe('allowMember', () => {
     expect(allowMember('/api/terminals', 'POST', 'dev')).toBe(true)
     expect(allowMember('/ws/terminal/:id', 'WS', 'dev')).toBe(true)
     expect(allowMember('/api/terminals', 'POST', 'biz')).toBe(false)
-    expect(allowMember('/api/terminals/sessions', 'GET', 'dev')).toBe(false)
+    expect(allowMember('/api/terminals/sessions', 'GET', 'dev')).toBe(true)
+    expect(allowMember('/api/terminals/sessions', 'GET', 'biz')).toBe(false)
   })
 
   test('allowMember lets members read pages, and nothing else on them', () => {

@@ -26,11 +26,12 @@ export type Team = {
   ownerRole: OwnerRole
   userName(id: string): Promise<string | null>
   getJob(id: string): JobRecord | undefined
+  listJobs(): JobRecord[]
   groupRoleOf(chatId: string): Promise<GroupRole>
 }
 
 export type GroupRole = Role | null | 'gone'
-export type TeamOptions = { dir?: string; plugin?: AuthPluginDeps; clock?: () => number; getJob?: (id: string) => JobRecord | undefined; groupRoleOf?: (chatId: string) => Promise<GroupRole> }
+export type TeamOptions = { dir?: string; plugin?: AuthPluginDeps; clock?: () => number; getJob?: (id: string) => JobRecord | undefined; listJobs?: () => JobRecord[]; groupRoleOf?: (chatId: string) => Promise<GroupRole> }
 
 export function nameFromEmail(email: string): string {
   return (email.split('@')[0] ?? '')
@@ -78,6 +79,7 @@ export async function createTeam(options: TeamOptions = {}): Promise<Team> {
     ownerRole,
     userName: async (id) => (await users.get(id).catch(() => null))?.name ?? null,
     getJob: options.getJob ?? (() => undefined),
+    listJobs: options.listJobs ?? (() => []),
     groupRoleOf: options.groupRoleOf ?? (async () => null),
   }
 }

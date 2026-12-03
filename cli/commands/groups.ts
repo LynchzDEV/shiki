@@ -105,11 +105,11 @@ const GROUP_OPTIONS: Record<string, OptionSpec> = {
   people: { type: 'string', description: "people's emails or ids, comma separated (team mode); you are always in", placeholder: 'EMAILS' },
 }
 
-const LIST_OPTIONS: Record<string, OptionSpec> = { deleted: { type: 'boolean', description: 'list deleted groups instead; their chats stay readable' } }
+const LIST_OPTIONS: Record<string, OptionSpec> = { deleted: { type: 'boolean', description: 'list deleted groups instead; in team mode nobody can open their chats' } }
 
 export const groupCommands: Command[] = [
-  { path: ['groups'], summary: 'List the group chats you are in (admins see every group)', options: LIST_OPTIONS, run: listGroups },
-  { path: ['groups', 'list'], summary: 'List the group chats you are in (admins see every group)', options: LIST_OPTIONS, run: listGroups },
+  { path: ['groups'], summary: 'List the group chats you are in (admins see every group, but only the chats of groups they are in)', options: LIST_OPTIONS, run: listGroups },
+  { path: ['groups', 'list'], summary: 'List the group chats you are in (admins see every group, but only the chats of groups they are in)', options: LIST_OPTIONS, run: listGroups },
   { path: ['groups', 'show'], args: ['id'], summary: 'Show one group', run: async ctx => emit(ctx, await ctx.client.get(groupPath(arg(ctx, 'id'))), value => keyValue(readable(isRecord(value) ? value : {}))) },
   { path: ['groups', 'add'], summary: 'Make a group of bots for your role', options: GROUP_OPTIONS, run: addGroup },
   {
@@ -117,7 +117,7 @@ export const groupCommands: Command[] = [
     options: { ...GROUP_OPTIONS, lead: { type: 'string', description: 'bot that answers a message with no @mention', placeholder: 'ID' } },
     run: editGroup,
   },
-  { path: ['groups', 'remove'], args: ['id'], summary: 'Remove a group; its chats stay readable (needs --yes)', options: { yes: { type: 'boolean', description: 'confirm' } }, run: removeGroup },
+  { path: ['groups', 'remove'], args: ['id'], summary: 'Remove a group; its chats stay on disk, but in team mode nobody can open them (needs --yes)', options: { yes: { type: 'boolean', description: 'confirm' } }, run: removeGroup },
   { path: ['groups', 'chat'], args: ['id', 'message'], summary: 'Start a chat in a group; @name picks who answers (- reads stdin)', run: startChat },
   { path: ['groups', 'say'], args: ['chat', 'message'], summary: 'Queue a message in a group chat (- reads stdin)', run: say },
 ]

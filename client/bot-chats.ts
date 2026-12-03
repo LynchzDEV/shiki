@@ -183,7 +183,7 @@ export function initBotChats(): void {
     const exported = Object.assign(menuRow('a', 'Export as Markdown', 'export-icon'), { href: chatExportUrl(chat.id) })
     const remove = Object.assign(menuRow('button', 'Delete chat', 'trash-icon'), { type: 'button' })
     remove.classList.add('danger')
-    const refused = (flag: string): boolean => document.body.hasAttribute('data-chat-others') || document.body.hasAttribute(flag)
+    const refused = (flag: string): boolean => document.body.hasAttribute(flag)
     list.append(...(refused('data-chat-no-rename') ? [] : [rename]), exported, ...(refused('data-chat-no-delete') ? [] : [tag('div', 'divider'), remove]))
     confirmButton(remove, 'Delete chat', () => { close(false); void deleteChat(chat.id) })
     list.addEventListener('keydown', (event) => {
@@ -243,7 +243,7 @@ export function initBotChats(): void {
     const openId = currentChatId()
     const owner = document.body.dataset.chatOwner
     const mine = chats.filter(chat => group !== undefined ? chat.group === group : chat.group === undefined && chat.bot === bot && (owner === undefined || chat.owner === undefined || chat.owner === owner)).sort((a, b) => b.updatedAt - a.updatedAt)
-    const next = JSON.stringify([openId, mine, document.body.hasAttribute('data-chat-others')])
+    const next = JSON.stringify([openId, mine])
     if (next === signature) return
     signature = next
     const active = document.activeElement

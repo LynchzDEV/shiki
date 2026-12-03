@@ -1,6 +1,7 @@
 import { realpath } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { isAbsolute, resolve, sep } from 'node:path'
+import { currentTeam } from './gate'
 
 export async function realHome(): Promise<string> {
   return realpath(homedir()).catch(() => homedir())
@@ -37,8 +38,9 @@ function biggestGroup(paths: readonly string[], home: string): string[] {
   return biggest
 }
 
-export function chatHome(config: { chatHome: string | null }, known: readonly string[], home: string): ChatHomeStatus {
+export function chatHome(config: { chatHome: string | null }, known: readonly string[], home: string, team = currentTeam()?.mode().on === true): ChatHomeStatus {
   if (config.chatHome !== null && underHome(config.chatHome, home)) return { ok: true, path: resolve(config.chatHome), source: 'config' }
+  if (team) return { ok: false, reason: 'none' }
   const candidates = [...new Set(known.filter(path => isAbsolute(path) && underHome(path, home)))]
   if (candidates.length === 0) return { ok: false, reason: 'none' }
   const derived = sharedRoot(candidates)

@@ -59,6 +59,7 @@ export const LIVE_STATUSES: ReadonlySet<RunStatus> = new Set<RunStatus>(['awaiti
 type SettledStatus = Exclude<RunStatus, 'awaiting-approval' | 'running' | 'paused'>
 export type WorkflowRun = {
   terminalId?: string
+  sourceChat?: string
   chatId?: string; chatTurn?: string; reportedAt?: number | null
   id: string; label: string; cwd: string; request: string; workflow: WorkflowRevision; policy: PolicyRevision;
   agents: Record<string, ResolvedAgent>; skills: Record<string, Array<{ path: string; content: string }>>;
@@ -611,7 +612,7 @@ export function createWorkflowRunner(deps: { manager: JobManager; resolver: Engi
   function stepJob(run: WorkflowRun, node: WorkflowNode, attempt: WorkflowAttempt, token: WorkflowToken, prompt: string): CreateJobParams {
     const agent = run.agents[node.id]!
     const chat = run.chatId ? { chatId: run.chatId, ...(run.chatTurn ? { chatTurn: run.chatTurn } : {}), reason: `Studio · ${run.workflow.name} · ${node.title}` } : {}
-    return { engine: agent.engine, model: agent.model ?? undefined, connection: agent.connection, cwd: token.workspace, ...(token.workspace === run.cwd ? {} : { baseRepo: run.cwd }), label: run.chatId ? node.title : run.label, prompt, ...chat, coreRules: node.kind === 'implement' ? `${run.policy.coreRules}\n\n${run.policy.implementationRules}` : run.policy.coreRules, mcpServers: node.mcpServers, ...(node.denyTools?.length ? { disallowedTools: node.denyTools } : {}), ...(node.toolless ? { toolless: true as const } : {}), workflowRunId: run.id, workflowNodeId: node.id, workflowAttempt: attempt.number, terminalId: run.terminalId }
+    return { engine: agent.engine, model: agent.model ?? undefined, connection: agent.connection, cwd: token.workspace, ...(token.workspace === run.cwd ? {} : { baseRepo: run.cwd }), label: run.chatId ? node.title : run.label, prompt, ...chat, coreRules: node.kind === 'implement' ? `${run.policy.coreRules}\n\n${run.policy.implementationRules}` : run.policy.coreRules, mcpServers: node.mcpServers, ...(node.denyTools?.length ? { disallowedTools: node.denyTools } : {}), ...(node.toolless ? { toolless: true as const } : {}), workflowRunId: run.id, workflowNodeId: node.id, workflowAttempt: attempt.number, terminalId: run.terminalId, ...(run.sourceChat === undefined ? {} : { sourceChat: run.sourceChat }) }
   }
   function lastWords(output: string): string {
     const words = output.slice(-LAST_WORDS_CHARS).trim()
@@ -649,7 +650,7 @@ export function createWorkflowRunner(deps: { manager: JobManager; resolver: Engi
     if (!turn || threadRootOf(turn) !== root.id) throw new Error('Chat turn not found in this chat')
     return input.engine ? { engine: input.engine, model: input.model ?? null } : { engine: root.engine, model: root.model }
   }
-  async function start(value: unknown, context: { startedByUser: boolean } = { startedByUser: false }): Promise<WorkflowRun> {
+  async function start(value: unknown, context: { startedByUser: boolean; sourceChat?: string } = { startedByUser: false }): Promise<WorkflowRun> {
     const action = starts.then(async () => {
       const input = startSchema.parse(value)
       if (input.graph !== undefined && input.workflowId) throw new Error('Use either a saved workflow or a drafted graph')
@@ -672,7 +673,7 @@ export function createWorkflowRunner(deps: { manager: JobManager; resolver: Engi
       const where = terminal ? 'terminal' : input.chat ? 'chat' : 'studio'
       const waits = !context.startedByUser && (await requireApproval() || (input.graph !== undefined && commandsChanged({ nodes: [] }, workflow)))
       const version: RunVersion = { number: 1, revision: workflow.revision, reason: 'Initial flow', size: 'initial', state: waits ? 'pending' : 'approved', approvedVia: waits ? null : context.startedByUser ? 'user' : 'auto', relayedBy: null, at: Date.now() }
-      const run: WorkflowRun = { id: crypto.randomUUID(), ...(input.terminalId ? { terminalId: input.terminalId } : {}), ...chat, label: input.label, cwd: cwd.path, request: input.request, workflow, policy, agents, skills, status: waits ? 'awaiting-approval' : 'running', error: null, origin: { source: input.graph !== undefined ? 'drafted' : 'saved', by, where }, versions: [version], currentNodeId: workflow.entry, attempts: [], createdAt: Date.now(), updatedAt: Date.now(), tokens: [{ id: crypto.randomUUID(), nodeId: workflow.entry, pathId: 'main', workspace: cwd.path, state: 'ready', attempt: null, from: [] }], sections: [], keptBranches: [] }
+      const run: WorkflowRun = { id: crypto.randomUUID(), ...(input.terminalId ? { terminalId: input.terminalId } : {}), ...(context.sourceChat === undefined ? {} : { sourceChat: context.sourceChat }), ...chat, label: input.label, cwd: cwd.path, request: input.request, workflow, policy, agents, skills, status: waits ? 'awaiting-approval' : 'running', error: null, origin: { source: input.graph !== undefined ? 'drafted' : 'saved', by, where }, versions: [version], currentNodeId: workflow.entry, attempts: [], createdAt: Date.now(), updatedAt: Date.now(), tokens: [{ id: crypto.randomUUID(), nodeId: workflow.entry, pathId: 'main', workspace: cwd.path, state: 'ready', attempt: null, from: [] }], sections: [], keptBranches: [] }
       await preflight(run)
       if (!deps.manager.claimWorkspace(run.cwd, run.id)) throw new Error('Workspace already has running work')
       await persist(run)

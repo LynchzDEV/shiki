@@ -8,24 +8,25 @@ export function createRunEvents(): RunEvents {
   }
 }
 
-export function eventStreamResponse(events: RunEvents, snapshot: () => unknown, signal: AbortSignal, options: { debounceMs?: number; heartbeatMs?: number } = {}): Response {
+export function eventStreamResponse(events: RunEvents, snapshot: () => unknown | Promise<unknown>, signal: AbortSignal, options: { debounceMs?: number; heartbeatMs?: number } = {}): Response {
   const encoder = new TextEncoder()
   let last = ''
   let timer: ReturnType<typeof setTimeout> | undefined
   let heartbeat: ReturnType<typeof setInterval> | undefined
   let unsubscribe = () => {}
+  let closed = false
   const stream = new ReadableStream<Uint8Array>({
     start(controller) {
-      const write = (text: string) => { if (!signal.aborted) controller.enqueue(encoder.encode(text)) }
-      const send = () => { const text = JSON.stringify(snapshot()); if (text === last) return; last = text; write(`data: ${text}\n\n`) }
-      const close = () => { unsubscribe(); clearTimeout(timer); clearInterval(heartbeat); try { controller.close() } catch {} }
-      if (signal.aborted) { close(); return }
-      send()
-      unsubscribe = events.subscribe(() => { if (!timer) timer = setTimeout(() => { timer = undefined; send() }, options.debounceMs ?? 100) })
-      heartbeat = setInterval(() => write(': ping\n\n'), options.heartbeatMs ?? 15000)
+      const close = () => { if (closed) return; closed = true; unsubscribe(); clearTimeout(timer); clearInterval(heartbeat); try { controller.close() } catch {} }
       signal.addEventListener('abort', close, { once: true })
+      if (signal.aborted) { close(); return }
+      const write = (text: string) => { if (closed || signal.aborted) return; try { controller.enqueue(encoder.encode(text)) } catch {} }
+      const send = async () => { const text = JSON.stringify(await snapshot()); if (closed || signal.aborted || text === last) return; last = text; write(`data: ${text}\n\n`) }
+      void send().catch(close)
+      unsubscribe = events.subscribe(() => { if (!timer) timer = setTimeout(() => { timer = undefined; void send().catch(close) }, options.debounceMs ?? 100) })
+      heartbeat = setInterval(() => write(': ping\n\n'), options.heartbeatMs ?? 15000)
     },
-    cancel() { unsubscribe(); clearTimeout(timer); clearInterval(heartbeat) },
+    cancel() { closed = true; unsubscribe(); clearTimeout(timer); clearInterval(heartbeat) },
   })
   return new Response(stream, { headers: { 'content-type': 'text/event-stream', 'cache-control': 'no-cache', connection: 'keep-alive' } })
 }

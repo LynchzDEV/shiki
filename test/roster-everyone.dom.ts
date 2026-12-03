@@ -1,5 +1,6 @@
 import { beforeAll, describe, expect, test } from 'bun:test'
 import { JSDOM, VirtualConsole } from 'jsdom'
+import Sortable from 'sortablejs'
 
 import { ShellPage } from '../server/views/shell'
 
@@ -32,30 +33,23 @@ const BOTS = [
   ...RAVI_BOTS,
 ]
 const chat = (id: string, title: string, at: number, owner: string, extra: Json = {}): Json => ({ kind: 'chat', id, title, updatedAt: at, project: null, running: false, agents: [], owner, ...extra })
-const terminal = (id: string, title: string, owner: string): Json => ({ kind: 'terminal', id, title, updatedAt: NOW - 2 * MIN, cwd: '/work', engine: 'claude', sessionId: null, live: true, owner })
+const terminal = (id: string, title: string, owner: string, at = NOW - 2 * MIN, live = true): Json => ({ kind: 'terminal', id, title, updatedAt: at, cwd: '/work', engine: 'claude', sessionId: null, live, owner })
+const privateTerminal = (id: string, owner: string, at: number): Json => ({ kind: 'terminal', id, updatedAt: at, engine: 'claude', live: true, private: true, owner })
 const HISTORY = [
   chat('c-a1', 'Drafting release notes', NOW - 20_000, 'u-1', { bot: 'release' }),
   chat('c-a2', 'Plan the offsite', NOW - 3 * HOUR, 'u-1'),
-  chat('c-m1', 'Grill the Q3 pitch', NOW - MIN, 'u-2', { bot: 'grill', running: true }),
-  chat('c-m2', 'Renewal email for Hoshi', NOW - 3 * HOUR, 'u-2', { bot: 'pricing', reply: 'The renewal draft is ready' }),
-  chat('c-m3', 'Older pitch', NOW - 5 * HOUR, 'u-2', { bot: 'grill' }),
-  chat('c-m4', 'Ask Shiki about invoices', NOW - 7 * HOUR, 'u-2'),
-  chat('c-x', 'Escaped title', NOW - HOUR, 'u-3', { bot: 'xss' }),
-  ...RAVI_BOTS.map((entry, index) => chat(`c-r${index + 1}`, `Ravi chat ${index + 1}`, NOW - 2 * HOUR - index * MIN, 'u-3', { bot: entry.id })),
-  chat('c-l1', 'RFP answers draft', NOW - 6 * HOUR, 'u-5', { bot: 'gone-bot' }),
-  chat('c-t1', 'Acceptance criteria', NOW - 8 * HOUR, 'u-4'),
   terminal('t-mine', 'kchat', 'u-1'),
-  terminal('t-ravi', 'army', 'u-3'),
+  privateTerminal('t-mai', 'u-2', NOW - MIN),
+  terminal('t-ravi', 'army', 'u-3', NOW - 3 * MIN),
+  terminal('t-xss', XSS, 'u-3', NOW - 4 * MIN),
+  ...[1, 2, 3].map(index => terminal(`t-r${index}`, `Ravi shell ${index}`, 'u-3', NOW - (4 + index) * MIN)),
+  terminal('t-lena', 'old shell', 'u-5', NOW - HOUR, false),
 ]
-const ROOTS: Record<string, Json> = { 'c-m1': { id: 'c-m1', threadRoot: 'c-m1', purpose: 'chat', engine: 'claude', cwd: '/work', label: 'Grill the Q3 pitch', status: 'done', startedAt: NOW - 2 * MIN, endedAt: NOW - MIN, bot: 'grill', owner: 'u-2' } }
-const THREADS: Record<string, unknown[]> = { 'c-m1': [{ role: 'user', kind: 'prompt', jobId: 'c-m1', ts: NOW - 2 * MIN, text: 'Would a CFO believe we cut onboarding from 3 days to 1?' }, { role: 'assistant', kind: 'text', jobId: 'c-m1', text: 'Maybe. Show the import time.' },
-  { role: 'assistant', kind: 'tool', jobId: 'c-m1', title: 'Edit', detail: '/work/pitch.md', input: JSON.stringify({ file_path: '/work/pitch.md', old_string: '3 days', new_string: '1 day' }), result: 'The file was updated', resultIsError: false, toolUseId: 'tu-1' },
-  { role: 'assistant', kind: 'permission', jobId: 'c-m1', requestId: 'req-1', toolName: 'Bash', title: 'Grill wants to run a command', description: 'To count the rows', command: 'wc -l rows.csv', target: null, plan: null, suppressAlways: false, state: 'pending' }] }
-
 let history: Json[] = HISTORY
 let users = USERS
 let usersAsked = 0
-let phone = false
+let terminalSessions: Json[] | null = null
+const sockets: string[] = []
 const opened: unknown[] = []
 const flush = async (times = 14): Promise<void> => { for (let index = 0; index < times; index++) await new Promise(resolve => setTimeout(resolve, 0)) }
 const byId = (id: string): HTMLElement => doc.getElementById(id) as HTMLElement
@@ -78,10 +72,11 @@ const showMine = async (): Promise<void> => { scopeButton('mine').click(); await
 beforeAll(async () => {
   window.HTMLElement.prototype.scrollIntoView = () => {}
   window.HTMLElement.prototype.scrollTo = () => {}
+  window.matchMedia = ((query: string) => ({ matches: query === '(prefers-reduced-motion: reduce)', media: query, onchange: null, addEventListener() {}, removeEventListener() {}, addListener() {}, removeListener() {}, dispatchEvent: () => false })) as typeof window.matchMedia
   Object.assign(globalThis, {
     window, document: doc, customElements: window.customElements, Element: window.Element, HTMLElement: window.HTMLElement, HTMLDialogElement: window.HTMLDialogElement, Node: window.Node, Event: window.Event, CustomEvent: window.CustomEvent, KeyboardEvent: window.KeyboardEvent,
     localStorage: window.localStorage, location: window.location, history: window.history, getComputedStyle: window.getComputedStyle,
-    matchMedia: (query: string) => ({ matches: query === '(prefers-reduced-motion: reduce)' || (phone && query === '(max-width: 899px)'), media: query, addEventListener() {}, removeEventListener() {} }),
+    matchMedia: (query: string) => ({ matches: query === '(prefers-reduced-motion: reduce)', media: query, addEventListener() {}, removeEventListener() {} }),
     requestAnimationFrame: (run: () => void) => setTimeout(run, 0),
     cancelAnimationFrame: (id: number) => clearTimeout(id),
     addEventListener: window.addEventListener.bind(window),
@@ -90,6 +85,7 @@ beforeAll(async () => {
     EventSource: class { onmessage = null; onerror = null; close(): void {} },
     CSS: { escape: (value: string) => value },
     ResizeObserver: class { observe(): void {} unobserve(): void {} disconnect(): void {} },
+    WebSocket: class { static OPEN = 1; readyState = 0; constructor(url: string) { sockets.push(String(url)) } close(): void {} send(): void {} },
   })
   Object.defineProperty(globalThis, 'navigator', { configurable: true, value: { userAgent: '', clipboard: { writeText: async () => {} }, serviceWorker: { register: async () => ({}), ready: new Promise(() => {}), addEventListener() {} } } })
   globalThis.fetch = (async (input: string) => {
@@ -97,14 +93,10 @@ beforeAll(async () => {
     if (url === '/api/auth/me') return Response.json({ ...ME, via: 'session', user: null, terminal: true })
     if (url === '/api/users') { usersAsked++; return ME.teamMode && ME.role === 'admin' ? Response.json(users) : Response.json({ error: 'Admins only.' }, { status: 403 }) }
     if (url === '/api/history') return Response.json({ items: history })
+    if (url === '/api/terminals' && terminalSessions !== null) return Response.json({ sessions: terminalSessions })
     if (url === '/api/bots') return Response.json({ bots: BOTS, recent: [], lastBotId: null, removed: [] })
     if (url === '/api/roster') return Response.json({ pinned: [], terminals: [] })
     if (url === '/api/providers') return Response.json({ providers: [{ id: 'claude', name: 'Claude', models: [], signedIn: true }] })
-    const chatId = new URL(url, 'http://x').searchParams.get('chat')
-    if (url.startsWith('/api/jobs?chat=') && chatId) return Response.json({ jobs: ROOTS[chatId] ? [ROOTS[chatId]] : [] })
-    const thread = /^\/api\/jobs\/([^/]+)\/thread/.exec(url)?.[1]
-    if (thread) return Response.json({ messages: THREADS[thread] ?? [], versions: {}, branchPoints: [], running: false })
-    if (url === '/api/jobs/c-m1/queue') return Response.json({ items: [{ id: 'q-1', text: 'and the churn numbers', queuedAt: NOW }] })
     if (url.includes('/queue')) return Response.json({ items: [] })
     return Response.json({})
   }) as typeof fetch
@@ -125,6 +117,9 @@ if (VIEWER !== 'admin') {
   })
 } else {
   describe('Mine and Everyone', () => {
+    const ended: unknown[] = []
+    window.addEventListener('quiet:terminal-end', (event) => ended.push((event as CustomEvent).detail))
+
     test('Mine shows only the admin’s chats', () => {
       expect(scope().hidden).toBe(false)
       expect(scopeButton('mine').getAttribute('aria-pressed')).toBe('true')
@@ -133,191 +128,92 @@ if (VIEWER !== 'admin') {
       expect(groups()).toEqual([])
     })
 
-    test('Everyone groups people by recent activity with You first when you were last active', async () => {
+    test('Everyone lists people by their open terminals and never shows a chat', async () => {
       await showEveryone()
       expect(scopeButton('everyone').getAttribute('aria-pressed')).toBe('true')
-      expect(scopeButton('everyone').querySelector('span')!.textContent).toBe('5')
-      expect(groupNames()).toEqual(['You', 'Mai Tanaka', 'Ravi Patel', 'Lena Weber', 'Tom Reyes'])
-      expect(groups().map(entry => entry.querySelector('.sb-person-role')!.textContent)).toEqual(['Admin', 'Biz', 'Dev', 'Removed', 'PO'])
-      expect(groups().map(entry => entry.querySelector('.sb-person-ini')!.textContent)).toEqual(['AS', 'MT', 'RP', 'LW', 'TR'])
+      expect(scopeButton('everyone').querySelector('span')!.textContent).toBe('4')
+      expect(groupNames()).toEqual(['Mai Tanaka', 'You', 'Ravi Patel', 'Lena Weber'])
+      expect(groups().map(entry => entry.querySelector('.sb-person-role')!.textContent)).toEqual(['Biz', 'Admin', 'Dev', 'Removed'])
       expect(mineBotKeys()).toEqual([])
       expect(localStorage.getItem('skd.roster.scope.u-1')).toBe('everyone')
-      expect(rowNames('Mai Tanaka')).toEqual(['Biz grill bot', 'Pricing explainer', 'Shiki'])
-      expect(groupRows('Mai Tanaka')[0]!.querySelector('.sb-person-row-preview')!.textContent).toBe('Working… · 1m')
-      expect(groupRows('Mai Tanaka')[1]!.querySelector('.sb-person-row-preview')!.textContent).toBe('The renewal draft is ready · 3h')
-      expect(group('Mai Tanaka').querySelector('.sb-person-count')!.textContent).toBe('3')
+      expect(list().querySelector('a[href^="?chat="]')).toBeNull()
+      expect(list().querySelector('.sb-person-live')).toBeNull()
+      expect(rowNames('Mai Tanaka')).toEqual(['Private terminal'])
+      expect(groupRows('Mai Tanaka')[0]!.querySelector('.sb-person-row-preview')!.textContent).toBe('Terminal · 1m')
     })
 
-    test('groups start as drawn: You closed, the next three people open, the rest closed', () => {
+    test('groups start as drawn: You closed, the next three people open', () => {
       expect(openNames()).toEqual(['Mai Tanaka', 'Ravi Patel', 'Lena Weber'])
       expect(groupRows('You')).toHaveLength(0)
-      expect(groupRows('Tom Reyes')).toHaveLength(0)
-      expect(localStorage.getItem('skd.roster.open.u-1.u-4')).toBeNull()
-    })
-
-    test('the open groups stay put when activity reorders the list', async () => {
-      history = HISTORY.map(item => item.id === 'c-t1' ? { ...item, updatedAt: NOW } : item)
-      await repoll()
-      expect(groupNames()).toEqual(['Tom Reyes', 'You', 'Mai Tanaka', 'Ravi Patel', 'Lena Weber'])
-      expect(openNames()).toEqual(['Mai Tanaka', 'Ravi Patel', 'Lena Weber'])
-      history = HISTORY
-      await repoll()
     })
 
     test('a group shows 3 rows and Show N more', async () => {
-      expect(group('Ravi Patel').querySelector('.sb-person-count')!.textContent).toBe('10')
+      expect(group('Ravi Patel').querySelector('.sb-person-count')!.textContent).toBe('5')
       expect(groupRows('Ravi Patel')).toHaveLength(3)
       const more = group('Ravi Patel').querySelector<HTMLButtonElement>('.sb-person-more')!
-      expect(more.textContent).toBe('Show 7 more')
+      expect(more.textContent).toBe('Show 2 more')
       more.click()
       await flush()
-      expect(groupRows('Ravi Patel')).toHaveLength(10)
-      expect(group('Ravi Patel').querySelector('.sb-person-more')).toBeNull()
-      expect(rowNames('Ravi Patel')).toContain('army')
+      expect(groupRows('Ravi Patel')).toHaveLength(5)
+      expect(rowNames('Ravi Patel')[0]).toBe('army')
     })
 
-    test('a live dot marks a person whose bot is answering', () => {
-      expect(groups().filter(entry => entry.querySelector('.sb-person-live') !== null).map(entry => entry.querySelector('.sb-person-name')!.textContent)).toEqual(['Mai Tanaka'])
-    })
-
-    test('a removed person’s group is marked Removed', () => {
-      expect(group('Lena Weber').querySelector('.sb-person-role')!.textContent).toBe('Removed')
-      expect(rowNames('Lena Weber')).toEqual(['Removed bot'])
-      expect(groupRows('Lena Weber')[0]!.querySelector('.sb-person-row-preview')!.textContent).toBe('RFP answers draft · 6h')
+    test('a private live terminal offers Stop, and a terminal the admin can read does not', () => {
+      expect(groupRows('Mai Tanaka')[0]!.tagName).toBe('DIV')
+      expect(groupRows('Ravi Patel')[0]!.tagName).toBe('A')
+      const stop = groupRows('Mai Tanaka')[0]!.querySelector<HTMLButtonElement>('.sb-person-stop')!
+      expect(stop.textContent).toBe('Stop')
+      stop.click()
+      expect(ended.at(-1)).toBe('t-mai')
+      expect(opened).toEqual([])
+      expect(group('Ravi Patel').querySelector('.sb-person-stop')).toBeNull()
+      expect(group('Lena Weber').querySelector('.sb-person-stop')).toBeNull()
     })
 
     test('a group collapses and stays collapsed', async () => {
-      groupHead('Mai Tanaka').click()
+      groupHead('Ravi Patel').click()
       await flush()
-      expect(groupHead('Mai Tanaka').getAttribute('aria-expanded')).toBe('false')
-      expect(groupRows('Mai Tanaka')).toHaveLength(0)
-      expect(localStorage.getItem('skd.roster.open.u-1.u-2')).toBe('0')
+      expect(groupHead('Ravi Patel').getAttribute('aria-expanded')).toBe('false')
+      expect(localStorage.getItem('skd.roster.open.u-1.u-3')).toBe('0')
       await repoll()
-      expect(groupRows('Mai Tanaka')).toHaveLength(0)
-      groupHead('Mai Tanaka').click()
+      expect(groupRows('Ravi Patel')).toHaveLength(0)
+      groupHead('Ravi Patel').click()
       await flush()
-      expect(groupRows('Mai Tanaka')).toHaveLength(3)
-      expect(localStorage.getItem('skd.roster.open.u-1.u-2')).toBe('1')
+      expect(groupRows('Ravi Patel')).toHaveLength(5)
+      expect(localStorage.getItem('skd.roster.open.u-1.u-3')).toBe('1')
     })
 
-    test('a bot named like markup renders as text in Everyone', () => {
+    test('a terminal named like markup renders as text in Everyone', () => {
       expect(list().querySelector('img')).toBeNull()
       expect(rowNames('Ravi Patel')).toContain(XSS)
     })
 
-    test('opening Mai’s chat from Everyone is read-only', async () => {
-      groupRows('Mai Tanaka')[0]!.click()
-      await flush(30)
-      expect(opened.at(-1)).toBe('c-m1')
-      expect(groupRows('Mai Tanaka')[0]!.classList.contains('sel')).toBe(true)
-      const notice = byId('chat-notice')
-      expect(notice.hidden).toBe(false)
-      expect(notice.querySelector('.chat-notice-text > strong')!.textContent).toBe('Mai Tanaka’s chat')
-      expect(notice.querySelector('.chat-notice-text > span')!.textContent).toBe('You can read it. Only Mai can reply.')
-      expect(notice.querySelector('#chat-notice-spirit use')!.getAttribute('href')).toBe('#eye-icon')
-      expect(byId('chat-notice-new').hidden).toBe(true)
-      expect(doc.querySelector<HTMLElement>('.composer')!.hidden).toBe(true)
-      expect(doc.querySelector('.msg.assistant time')!.textContent).toMatch(/^Mai Tanaka · /)
-      expect(doc.body.dataset.chatOwner).toBe('u-2')
-    })
-
-    test('someone else’s chat offers no answer to a permission, no queued × and no Undo this edit', async () => {
-      groupRows('Mai Tanaka')[0]!.click()
-      await flush(30)
-      const card = doc.querySelector('.chat-perm')!
-      expect(card).not.toBeNull()
-      expect(card.querySelectorAll('.chat-perm-actions button')).toHaveLength(0)
-      expect(card.querySelector('.chat-perm-note')!.textContent).toBe('Nothing runs until Mai chooses')
-      expect(byId('queued').querySelector('.queued-row')).not.toBeNull()
-      expect(byId('queued').querySelector('.queued-x')).toBeNull()
-      const edit = doc.querySelector<HTMLDetailsElement>('.tool-row[data-kind="edit"]')!
-      edit.open = true
-      edit.dispatchEvent(new window.Event('toggle'))
-      expect(doc.querySelector('.diff-undo')).toBeNull()
-      expect(doc.querySelector('.diff-open')).not.toBeNull()
-    })
-
-    test('on a phone only the group holding the open chat starts open', async () => {
-      localStorage.removeItem('skd.roster.open.u-1.u-2')
-      phone = true
-      await repoll()
-      expect(openNames()).toEqual(['Mai Tanaka'])
-      phone = false
-      await repoll()
-      expect(openNames()).toEqual(['Mai Tanaka', 'Ravi Patel', 'Lena Weber'])
-    })
-
-    test('reading someone else’s chat with a bot you also use leaves Mine unselected', async () => {
-      groupRows('Mai Tanaka')[2]!.click()
-      await flush(30)
-      expect(opened.at(-1)).toBe('c-m4')
-      await showMine()
-      expect(list().querySelector('.sb-row.sel')).toBeNull()
-      await showEveryone()
-      expect(groupRows('Mai Tanaka')[2]!.classList.contains('sel')).toBe(true)
-      groupRows('Mai Tanaka')[0]!.click()
-      await flush(30)
-    })
-
-    test('the N chats menu of someone else’s chat keeps Export only', async () => {
-      const chats = byId('chat-chats')
-      expect(chats.hidden).toBe(false)
-      expect(chats.textContent).toBe('2 chats')
-      chats.click()
-      await flush()
-      const items = [...doc.querySelectorAll<HTMLElement>('.chats-menu .chats-item')]
-      expect(items.map(entry => entry.dataset.id)).toEqual(['c-m1', 'c-m3'])
-      items[0]!.querySelector<HTMLButtonElement>('.chats-more')!.click()
-      await flush()
-      expect([...doc.querySelectorAll('.row-menu [role="menuitem"]')].map(entry => entry.textContent)).toEqual(['Export as Markdown'])
-      chats.click()
-      await flush()
-    })
-
-    test('the phone ⋯ on someone else’s chat keeps Export only, as the server refuses their delete', async () => {
-      dispatchEvent(new window.CustomEvent('quiet:screen', { detail: 'conversation' }))
-      doc.querySelector<HTMLElement>('[data-screen-actions]')!.click()
-      await flush()
-      expect([...doc.querySelectorAll('.row-menu [role="menuitem"]')].map(entry => entry.textContent)).toEqual(['Export as Markdown'])
-      doc.body.click()
-      await flush()
-    })
-
-    test('a new chat leaves the read-only notice behind', async () => {
-      dispatchEvent(new window.Event('quiet:new-chat'))
-      await flush()
-      expect(byId('chat-notice').hidden).toBe(true)
-      expect(doc.body.dataset.chatOwner).toBeUndefined()
-      expect(byId('chat-notice-new').hidden).toBe(false)
-    })
-
-    test('Everyone with nobody else', async () => {
+    test('Everyone with nobody else says chats are never shown', async () => {
       history = HISTORY.filter(item => item.owner === 'u-1')
       await repoll()
       expect(groupNames()).toEqual(['You'])
-      expect(list().querySelector('.sb-person-empty')!.textContent).toBe('No one else has chats yet.')
+      expect(list().querySelector('.sb-person-empty')!.textContent).toBe('No one else has terminals open. Chats are only ever seen by the people in them.')
       history = HISTORY
       await repoll()
     })
 
-    test('someone added elsewhere gets their name once their chat shows up, and focus refetches people', async () => {
-      await showEveryone()
+    test('someone added elsewhere gets their name once their terminal shows up, and focus refetches people', async () => {
       const asked = usersAsked
       users = { ...USERS, users: [...USERS.users, person('u-9', 'Nora Lin', 'biz')] }
-      history = [...HISTORY, chat('c-n1', 'First chat', NOW, 'u-9')]
+      history = [...HISTORY, terminal('t-n1', 'First shell', 'u-9', NOW)]
       await repoll()
       await repoll()
       await Bun.sleep(400)
       await flush()
       expect(groupNames()).toContain('Nora Lin')
       expect(usersAsked).toBe(asked + 1)
-      users = { ...users, users: users.users.map(entry => entry.id === 'u-4' ? { ...entry, role: 'dev' } : entry) }
+      users = { ...users, users: users.users.map(entry => entry.id === 'u-3' ? { ...entry, role: 'po' } : entry) }
       window.dispatchEvent(new window.Event('focus'))
       window.dispatchEvent(new window.Event('focus'))
       await Bun.sleep(400)
       await flush()
       expect(usersAsked).toBe(asked + 2)
-      expect(group('Tom Reyes').querySelector('.sb-person-role')!.textContent).toBe('Dev')
+      expect(group('Ravi Patel').querySelector('.sb-person-role')!.textContent).toBe('PO')
       users = USERS
       history = HISTORY
       window.dispatchEvent(new window.Event('focus'))
@@ -381,6 +277,56 @@ if (VIEWER !== 'admin') {
       expect([...screen.querySelectorAll('.bots-section[data-kind="people"] .bots-owner')].map(entry => entry.textContent)).toEqual(['Ravi Patel'])
       ;[...screen.querySelectorAll<HTMLButtonElement>('.bots-chip')].find(entry => entry.firstChild?.textContent === 'All roles')!.click()
       await flush()
+    })
+  })
+
+  describe('a person’s own terminal they can no longer read', () => {
+    test('Mine shows it as the same stop-only row as Everyone: no rename, no pin, no drag', async () => {
+      const ended: unknown[] = []
+      const dragged: unknown[] = []
+      const onEnd = (event: Event): void => { ended.push((event as CustomEvent).detail) }
+      const onDrag = (event: Event): void => { dragged.push((event as CustomEvent).detail) }
+      window.addEventListener('quiet:terminal-end', onEnd)
+      window.addEventListener('quiet:pane-drag', onDrag)
+      history = [...HISTORY, privateTerminal('t-own', 'u-1', NOW - 30_000)]
+      try {
+        await showMine()
+        await repoll()
+        await repoll()
+        const row = list().querySelector<HTMLElement>('.sb-terms .sb-row[data-key="terminal:t-own"]')!
+        expect({ tag: row.tagName, private: row.dataset.private, name: row.querySelector('.sb-person-row-name')?.textContent, stop: row.querySelector('.sb-person-stop')?.textContent }).toEqual({ tag: 'DIV', private: 'true', name: 'Private terminal', stop: 'Stop' })
+        const box = list().querySelector<HTMLElement>('.sb-terms')!
+        expect(row.closest(Sortable.get(box)!.options.draggable!)).toBeNull()
+        expect(row.querySelector('.sb-menu, .sb-morph')).toBeNull()
+        row.dispatchEvent(new window.MouseEvent('contextmenu', { bubbles: true, cancelable: true }))
+        row.querySelector('.sb-person-row-name')!.dispatchEvent(new window.MouseEvent('dblclick', { bubbles: true }))
+        await flush()
+        expect(list().querySelector('.row-menu, .sb-rename')).toBeNull()
+        for (const type of ['pointerdown', 'pointermove', 'pointerup']) row.dispatchEvent(new window.Event(type, { bubbles: true }))
+        await flush()
+        expect(dragged).toEqual([])
+        list().querySelector<HTMLButtonElement>('.sb-terms .sb-row[data-key="terminal:t-own"] .sb-person-stop')!.click()
+        expect(ended).toEqual(['t-own'])
+        expect(opened).toEqual([])
+      } finally {
+        window.removeEventListener('quiet:terminal-end', onEnd)
+        window.removeEventListener('quiet:pane-drag', onDrag)
+        history = HISTORY
+        await repoll()
+      }
+    })
+  })
+
+  describe('the live terminal refresh', () => {
+    test('a private terminal listed by /api/terminals stays a stop-only row and never opens a socket', async () => {
+      terminalSessions = [{ id: 't-mai', owner: 'u-2', engine: 'claude', createdAt: NOW - MIN, private: true }]
+      await import('../client/terminals')
+      await flush(30)
+      await showEveryone()
+      const row = groupRows('Mai Tanaka')[0]!
+      expect({ tag: row.tagName, private: row.dataset.private, stop: row.querySelector('.sb-person-stop')?.textContent }).toEqual({ tag: 'DIV', private: 'true', stop: 'Stop' })
+      expect(rowNames('Mai Tanaka')).toEqual(['Private terminal'])
+      expect(sockets.filter(url => url.includes('t-mai'))).toEqual([])
     })
   })
 }

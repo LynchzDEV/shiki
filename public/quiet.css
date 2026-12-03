@@ -3023,6 +3023,8 @@ body:not([data-role="admin"]) .toolbar { min-height: 82px; }
 .sb-person-row-name { overflow: hidden; text-overflow: ellipsis; color: var(--text-strong); }
 .sb-person-row-preview { overflow: hidden; text-overflow: ellipsis; font-size: 11px; color: var(--muted); }
 .sb-person-row-preview[data-tone="live"] { color: var(--accent); }
+.sb-row.sb-person-row[data-private] { cursor: default; }
+.sb-person-stop { flex: none; padding: 2px 6px; color: var(--danger); font-size: 12px; font-weight: 600; }
 .sb-person-more { justify-self: start; padding: 3px 8px 6px; border: 0; background: transparent; font-size: 12px; color: var(--muted); }
 .sb-person-more:hover:not(:disabled) { transform: none; }
 .sb-person-empty { margin: 14px 10px; font-size: 12.5px; color: var(--muted); }

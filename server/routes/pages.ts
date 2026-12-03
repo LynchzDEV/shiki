@@ -1,9 +1,9 @@
 import { Elysia } from 'elysia'
 
-import { gate, principalOf } from '../gate'
+import { gate, openNow, principalOf, staleOpen } from '../gate'
 import type { GroupStore } from '../groups'
 import type { JobManager, JobRecord } from '../jobs'
-import { firstAdminNow, isMember, memberReadsJob } from '../ownership'
+import { readsJob } from '../ownership'
 import type { PageIndex } from '../page-index'
 import { chatFirst, findPage, inScope, PAGE_GONE, PAGE_NOT_FOUND, pageRows, parsePageId, searchRows, type PageRow, type PageScope } from '../pages'
 
@@ -25,8 +25,7 @@ export function pagesRoutes(deps: PagesDeps) {
   async function readableRows(request: Request, scope: PageScope = {}): Promise<PageRow[]> {
     const principal = principalOf(request)
     const groups = new Map((await deps.groups.listAny()).map(group => [group.id, group]))
-    const firstAdmin = firstAdminNow()
-    const reads = (root: JobRecord) => inScope(root, scope) && (!isMember(principal) || memberReadsJob(principal, root, getJob, id => groups.get(id) ?? null, firstAdmin))
+    const reads = (root: JobRecord) => inScope(root, scope) && (principal.via === 'open' ? openNow(principal) : readsJob(principal, root, getJob, id => groups.get(id) ?? null))
     return pageRows(await deps.index.entries(), getJob, reads)
   }
 
@@ -58,6 +57,10 @@ export function pagesRoutes(deps: PagesDeps) {
         return { error: PAGE_NOT_FOUND }
       }
       const html = await deps.index.html(getJob(found.version.turn)!, parsePageId(found.version.id)!.n)
+      if (staleOpen(request)) {
+        set.status = 404
+        return { error: PAGE_NOT_FOUND }
+      }
       if (html === null) {
         set.status = 404
         return { error: PAGE_GONE }

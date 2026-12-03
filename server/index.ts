@@ -107,7 +107,7 @@ import { createProjectStore } from './projects'
 import { createGroupStore } from './groups'
 import { createBotStore } from './bots'
 import type { GroupFlushDeps } from './group-flush'
-import { firstNameOf, ownerOf, pingsServerOwner, recentsKey } from './ownership'
+import { firstNameOf, ownerOf, pingsServerOwner, recentsKey, useSourceLinks } from './ownership'
 import { revokeTerminal } from './live-connections'
 import { CLICKUP_PLUGIN, clickupCaller, clickupQuickStatus, createClickupStatusCache } from './connectors/clickup'
 import { connectorViews } from './connectors/token-store'
@@ -265,7 +265,7 @@ export async function createApp(options: AppOptions = {}): Promise<Elysia> {
     const head = job === undefined ? undefined : groupRootOf(job, jobManager.getJob)
     return head === undefined ? null : (await groups.get(head.group!))?.role ?? 'gone'
   }
-  const team = await createTeam({ ...options.team, getJob: id => jobManager.getJob(id), groupRoleOf })
+  const team = await createTeam({ ...options.team, getJob: id => jobManager.getJob(id), listJobs: () => jobManager.listJobs(), groupRoleOf })
   useTeam(team)
   const ownerRole: OwnerRole = team.ownerRole
   const resolver = options.resolver ?? realEngineResolver
@@ -299,8 +299,14 @@ export async function createApp(options: AppOptions = {}): Promise<Elysia> {
       return team.mode().on && id !== null ? team.userName(id) : null
     },
     recentsKey: owner => recentsKey(owner ?? null, team.mode().firstAdmin),
-    onJobSlow: (record) => { notifyOn.slow(record); void attentionOn.slow(record).catch(error => console.error('Attention raise failed', error)) },
-    onPermissionRequest: (record, request) => { if (pingsServerOwner(record, jobManager.getJob)) notifyOn.permission(record, request); void attentionOn.permission(record, request).catch(error => console.error('Attention raise failed', error)) },
+    onJobSlow: async (record) => {
+      void attentionOn.slow(record).catch(error => console.error('Attention raise failed', error))
+      try { if (await pingsServerOwner(record, jobManager.getJob)) notifyOn.slow(record) } catch (error) { console.error('Webhook check failed', error) }
+    },
+    onPermissionRequest: async (record, request) => {
+      void attentionOn.permission(record, request).catch(error => console.error('Attention raise failed', error))
+      try { if (await pingsServerOwner(record, jobManager.getJob)) notifyOn.permission(record, request) } catch (error) { console.error('Webhook check failed', error) }
+    },
     onJobStarted: (record) => { log(jobLine('started', record)); runEvents.changed(); void attentionOn.started(record).catch(() => {}) },
     onJobProgress: () => runEvents.changed(),
     onJobStopping: (record) => approvals.stopJob(record.id),
@@ -357,6 +363,15 @@ export async function createApp(options: AppOptions = {}): Promise<Elysia> {
     onSessionStep: run => { void chatFlusher.onSessionStep(run).catch(error => console.error('In Session chat nudge failed', error)) },
     onChange: () => { runEvents.changed(); syncStatus() },
     availability: createAvailabilityCheck({ secrets: readSecrets, quota: () => quotaCache.get() }),
+  })
+  useSourceLinks({
+    getJob: id => jobManager.getJob(id),
+    groups,
+    runOf: id => workflowRunner.get(id),
+    terminalOf: id => terminalRegistry.get(id) ?? terminalRegistry.ended().find(terminal => terminal.id === id),
+    terminalOfSession: sessionId => terminalRegistry.list().find(terminal => terminal.sessionId === sessionId) ?? terminalRegistry.ended().findLast(terminal => terminal.sessionId === sessionId),
+    liveTerminals: () => terminalRegistry.list(),
+    jobOfSession: sessionId => jobManager.listJobs().find(job => job.sessionId === sessionId),
   })
   const chatQueue = createChatQueue(chatQueuePath())
   const knownDirectories = () => [...jobManager.listJobs().map(job => job.baseRepo ?? job.cwd), ...terminalRegistry.list().map(session => session.cwd)]
@@ -548,7 +563,7 @@ export async function createApp(options: AppOptions = {}): Promise<Elysia> {
     .use(healthApi())
     .use(authRoutes(team))
     .use(passwordResetRoutes(team, mailer, resetLinks))
-    .use(usersRoutes(team, { manager: jobManager, registry: terminalRegistry, asks: botAsks, queue: chatQueue, groups, mail: { mailer, links: resetLinks } }))
+    .use(usersRoutes(team, { manager: jobManager, registry: terminalRegistry, asks: botAsks, queue: chatQueue, groups, runs: workflowRunner, mail: { mailer, links: resetLinks } }))
     .use(quotaRoutes({ externalSessions: () => externalSessionsCache.get() }))
     .use(metaRoutes(jobManager))
     .use(jobsRoutes(jobManager, resolver, { settingsApprovals, queue: chatQueue, terminals: terminalRegistry, attention, knownDirectories, asks: botAsks, groups, onQueued: chatId => { void chatFlusher.kick(chatId).catch(error => console.error('Chat queue failed', error)) }, onRoundEnded: chatId => chatFlusher.endRound(chatId) }))
@@ -569,7 +584,7 @@ export async function createApp(options: AppOptions = {}): Promise<Elysia> {
     .use(notifyRoutes(notifier, () => queueStore.list()))
     .use(mailRoutes(mailer, jobManager.getJob))
     .use(claudeAccountsRoutes(jobManager.getJob))
-    .use(updateRoutes({ update: selfUpdate, getJob: jobManager.getJob, openTerminals: () => terminalRegistry.list().length }))
+    .use(updateRoutes({ update: selfUpdate, getJob: jobManager.getJob, listJobs: () => jobManager.listJobs(), openTerminals: () => terminalRegistry.list().length }))
     .use(rolesRoutes)
     .use(flowApprovalRoutes)
     .use(modelsRoutes)

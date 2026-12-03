@@ -5,7 +5,7 @@ import { PHONE_QUERY, copyButton, enterIntent, errorText, getJson, openChatHome,
 import { type LaunchProvider } from './shell-launch'
 import { POWER, botCardParts, readFeed, type BotAsk, type BotLook, type BotsFeed, type PickerBot } from './bot-picker'
 import { createOutcomeStrip } from './outcome-strip'
-import { BOT_GONE, EARLIER_STEP, SHIKIDAN_BOT_ID, chatBot, drawnStart, foldLine, toolFold, turnStatus, type ChatBot, chatModeChoice, chatSignal, costText, filterSlashCommands, groupMentions, headStatus, historyAction, historyDay, historyLabel, historyOpen, botMentions, liveStep, mentionMarks, mentionToken, parseAgentReport, runningLabel, WAITING_FOR_OK, slashQuery, teamRows, titleFrom, turnTime, turnsFrom, type AgentJob, type ChatCommand, type HistoryItem, type PermissionView, type TeamRow, type Turn, type TurnJob } from './chat-view'
+import { BOT_GONE, EARLIER_STEP, SHIKIDAN_BOT_ID, chatBot, drawnStart, foldLine, toolFold, turnStatus, type ChatBot, chatModeChoice, chatSignal, costText, filterSlashCommands, groupMentions, headStatus, historyAction, historyDay, historyLabel, historyOpen, PRIVATE_TERMINAL, botMentions, liveStep, mentionMarks, mentionToken, parseAgentReport, runningLabel, WAITING_FOR_OK, slashQuery, teamRows, titleFrom, turnTime, turnsFrom, type AgentJob, type ChatCommand, type HistoryItem, type PermissionView, type TeamRow, type ThreadMessage, type Turn, type TurnJob } from './chat-view'
 import { ansiHtml, capOutput, type ToolCard, type ToolCardKind } from './tool-cards'
 import { collectRowStates, followList, listStateOf, rowScrollOf, setListState, setRowScroll, trackListScroll, trackRowScroll, type ListState, type RowState } from './tool-row-scroll'
 import { createLiveFeed, steadyLiveText, type LiveFeed } from './live-text'
@@ -15,8 +15,7 @@ import { askCard, askerRow, type AskCardActions } from './bot-asks'
 import { isAdmin, isPane } from './viewer'
 import { type ChatPaneHead } from './chat-split'
 import { approvalCard, expireApprovals, mayAnswer, type ApprovalDeps } from './approval-card'
-import { firstName } from './names'
-import { UNKNOWN_PERSON, me, people, seesEveryone, type Me, type Person } from './people'
+import { me, type Me } from './people'
 import { shownDropName } from '../server/drop-name'
 import { castElement, castSubline, type CastBot } from './group-cast'
 import { NEW_CHAT_DRAFT, chatDrafts, groupDraftKey, type Draft } from './chat-drafts'
@@ -66,7 +65,6 @@ let rootBot: string | null | undefined
 let historyBot: string | undefined
 let rootOwner: string | null | undefined
 let viewer: Me = { teamMode: false, role: 'admin', userId: null }
-let names: ReadonlyMap<string, Person> = new Map()
 let sendWhenBotsLoad = false
 let easterEggRun: AbortController | null = null
 let rootCwd: string | null = null
@@ -131,7 +129,7 @@ const shownBot = (): ChatBot | null => {
 const askThread = (): { by: { id: string; name: string }; in: { id: string; title: string } } | null => (askedBy === null || askedIn === null ? null : { by: askedBy, in: askedIn })
 const chatOwner = (): string | null => rootOwner ?? botChats.find(chat => chat.id === root)?.owner ?? null
 const APP_TOOL_PREFIX = 'mcp__shiki_apps__'
-const approvalViewer = (): Pick<ApprovalDeps, 'viewerId' | 'readOnlyBy'> => ({ viewerId: viewer.userId, readOnlyBy: othersChat()?.name ?? null })
+const approvalViewer = (): Pick<ApprovalDeps, 'viewerId' | 'readOnlyBy'> => ({ viewerId: viewer.userId, readOnlyBy: null })
 function okLabel(turn: Turn): string | null {
   const pending = turn.running ? turn.approvals.filter(approval => approval.state === 'pending') : []
   if (pending.some(approval => mayAnswer(approval, approvalViewer()))) return WAITING_FOR_OK
@@ -139,16 +137,10 @@ function okLabel(turn: Turn): string | null {
   return other === undefined ? null : `Waiting for ${other.approverName ?? approvalViewer().readOnlyBy ?? 'the person who asked'}`
 }
 const liveLabel = (turn: Turn, now: number): string => okLabel(turn) ?? runningLabel(turn, now, askingName(turn))
-const othersChat = (): Person | null => {
-  if (shownGroup() !== null) return null
-  const owner = chatOwner()
-  if (root === null || owner === null || !seesEveryone(viewer) || owner === viewer.userId) return null
-  return names.get(owner) ?? { ...UNKNOWN_PERSON, id: owner }
-}
 const readOnly = (): boolean => {
   const group = shownGroup()
   if (group !== null) return !writesInGroup(group, viewer)
-  return (shownBot()?.unavailable ?? null) !== null || askThread() !== null || othersChat() !== null
+  return (shownBot()?.unavailable ?? null) !== null || askThread() !== null
 }
 
 function setSpirit(host: HTMLElement, look: BotLook, size: number, state: string, track = false): void {
@@ -169,14 +161,6 @@ function aboutParts(bot: ChatBot): HTMLElement[] {
   const text = bot.description
   const chips = bot.power === null ? [] : [headChip(POWER[bot.power].icon, POWER[bot.power].label, 'paper'), ...(bot.web ? [headChip('search-icon', 'Web', 'sky')] : [])]
   return [...(text === '' ? [] : [Object.assign(document.createElement('span'), { className: 'chat-head-desc', textContent: text })]), ...chips]
-}
-
-function paintOthersNotice(owner: Person): void {
-  if (noticeTitle !== null) noticeTitle.textContent = `${owner.name}’s chat`
-  if (noticeText !== null) noticeText.textContent = `You can read it. Only ${firstName(owner.name)} can reply.`
-  noticeButton.hidden = true
-  const tile = Object.assign(document.createElement('span'), { className: 'chat-notice-tile', innerHTML: '<svg aria-hidden="true"><use href="#eye-icon"/></svg>' })
-  $('chat-notice-spirit').replaceChildren(tile)
 }
 
 function paintGroupNotice(group: GroupHead): void {
@@ -224,7 +208,6 @@ function paintGroupHead(group: GroupHead): void {
   const newest = newestAnswer(shownTurns)
   const choice = groupChoices.find(entry => entry.id === group.id)
   const canAdd = !group.removed && choice?.canEdit === true && choice.addable.length > 0
-  document.body.removeAttribute('data-chat-others')
   document.body.toggleAttribute('data-chat-no-rename', !writesInGroup(group, viewer))
   document.body.toggleAttribute('data-chat-no-delete', group.removed || choice?.canEdit !== true)
   const now = Date.now()
@@ -253,11 +236,9 @@ function paintGroupHead(group: GroupHead): void {
 
 function paintNotice(bot: ChatBot | null): void {
   const asked = bot === null ? null : askThread()
-  const others = asked === null ? othersChat() : null
-  const gone = (bot?.unavailable ?? null) !== null || asked !== null || others !== null
+  const gone = (bot?.unavailable ?? null) !== null || asked !== null
   composer.hidden = gone
   notice.hidden = !gone
-  if (others !== null) { paintOthersNotice(others); return }
   noticeButton.hidden = false
   $('chat-notice-spirit').querySelector('.chat-notice-tile')?.remove()
   if (noticeTitle !== null) noticeTitle.textContent = asked === null ? NOTICE_TITLE : `Only ${asked.by.name} writes here`
@@ -324,12 +305,10 @@ function paintBotHead(): void {
   const asked = askThread()
   const status = bot?.unavailable ? 'No longer available' : asked !== null ? `Asked by ${asked.by.name} in “${asked.in.title}”` : heading.text
   const owner = chatOwner()
-  const others = othersChat()
   if (owner === null) delete document.body.dataset.chatOwner
   else document.body.dataset.chatOwner = owner
-  document.body.toggleAttribute('data-chat-others', others !== null)
   const chats = bot === null || asked !== null ? 0 : botChats.filter(chat => chat.bot === bot.id && (owner === null || chat.owner === undefined || chat.owner === owner)).length
-  const signature = JSON.stringify([bot, status, chats, phone.matches, asked, others?.name ?? null])
+  const signature = JSON.stringify([bot, status, chats, phone.matches, asked])
   if (signature === headSignature) return
   headSignature = signature
   head.hidden = bot === null
@@ -454,9 +433,8 @@ const queued = $('queued')
 function paintQueue(items: QueuedItem[]): void {
   const waiting = unanswered(items)
   for (const row of messages.querySelectorAll<HTMLElement>(':scope > .pending')) if (!waiting.includes(row)) row.remove()
-  const others = othersChat() !== null
   const group = shownGroup()
-  const signature = JSON.stringify([others, group?.id ?? null, items.map(item => [item.id, item.by])])
+  const signature = JSON.stringify([group?.id ?? null, items.map(item => [item.id, item.by])])
   if (queued.dataset.sig === signature) return
   queued.dataset.sig = signature
   queued.replaceChildren(...items.map(item => {
@@ -469,7 +447,7 @@ function paintQueue(items: QueuedItem[]): void {
     const column = document.createElement('div'); column.className = 'queued-column'; column.append(bubble, meta)
     const sender = senderOf(item.by, group, viewer.userId)
     if (sender !== null) column.prepend(Object.assign(document.createElement('span'), { className: 'chat-sender', textContent: sender }))
-    if (!others && (group === null || item.by === viewer.userId)) meta.append(cancel)
+    if (group === null || item.by === viewer.userId) meta.append(cancel)
     row.append(column)
     return row
   }))
@@ -863,7 +841,7 @@ function diffCard(card: ToolCard, turn: Turn): HTMLElement {
   const spacer = document.createElement('span')
   spacer.className = 'sp'
   head.append(spacer)
-  if (diff.tool !== 'Write' && othersChat() === null) {
+  if (diff.tool !== 'Write') {
     const undo = document.createElement('button')
     undo.type = 'button'
     undo.className = 'text-button diff-undo'
@@ -1000,8 +978,7 @@ function permissionCard(turnId: string, permission: PermissionView, cwd: string 
   const note = document.createElement('span')
   note.className = 'chat-perm-note'
   note.insertAdjacentHTML('afterbegin', '<svg><use href="#lock-icon"/></svg>')
-  const owner = othersChat()
-  note.append(waitingFor !== null ? `Waiting for ${waitingFor}` : owner === null ? 'Nothing runs until you choose' : `Nothing runs until ${firstName(owner.name)} chooses`)
+  note.append(waitingFor !== null ? `Waiting for ${waitingFor}` : 'Nothing runs until you choose')
   head.append(icon, title, note)
   card.append(head)
   if (permission.plan !== null) {
@@ -1037,7 +1014,7 @@ function permissionCard(turnId: string, permission: PermissionView, cwd: string 
   reason.className = 'chat-reason'
   reason.textContent = permission.description
   footer.append(reason)
-  const answers = owner === null && waitingFor === null
+  const answers = waitingFor === null
   if (answers) footer.append(permissionButton(turnId, permission, 'Deny', 'text-button', 'deny'), permissionButton(turnId, permission, 'Allow once', 'pill', 'allow_once'))
   if (answers && !permission.suppressAlways && !permission.toolName.startsWith(APP_TOOL_PREFIX)) footer.append(permissionButton(turnId, permission, 'Always allow in this chat', 'pill chat-primary', 'allow_always'))
   card.append(footer)
@@ -1306,8 +1283,7 @@ const readerInput = (ms = READER_INPUT_MS): void => { readerUntil = performance.
 
 function assistantRow(turn: Turn, rows: TeamRow[], project: string | null): HTMLElement {
   const row = ($('assistant-row') as HTMLTemplateElement).content.firstElementChild!.cloneNode(true) as HTMLElement
-  const others = othersChat()
-  row.querySelector('time')!.textContent = others === null ? turnTime(turn.started, Date.now()) : `${others.name} · ${turnTime(turn.started, Date.now())}`
+  row.querySelector('time')!.textContent = turnTime(turn.started, Date.now())
   paintAvatar(row, turn)
   const body = row.querySelector('.msg-body')!
   if (!turn.running) body.append(activityNode(turn))
@@ -1372,7 +1348,7 @@ function paint(turns: Turn[], project: string | null): void {
   shownProject = project
   settleAnswered(turns)
   const group = shownGroup()
-  const botKey = JSON.stringify([shownBot(), phone.matches, othersChat()?.name ?? null, group?.bots ?? null, newestAnswer(turns)?.id ?? null])
+  const botKey = JSON.stringify([shownBot(), phone.matches, group?.bots ?? null, newestAnswer(turns)?.id ?? null])
   if (start > 0) ordered.push(earlier)
   for (const turn of turns.slice(start)) {
     const rows = teamRows(agents, turn.id)
@@ -1894,7 +1870,7 @@ function paintHistory(items: HistoryItem[]): void {
     if (item.kind === 'chat') summary.onclick = (event) => { event.preventDefault(); openChat(item.id) }
     const title = document.createElement('span')
     if (signal.state) { const dot = document.createElement('span'); dot.className = 'live-dot'; dot.dataset.state = signal.state; dot.title = signal.count ? `${signal.count} ${signal.state === 'running' ? 'running' : signal.state === 'needs-you' ? 'need you' : 'landed'}` : signal.state; title.append(dot); if (signal.count > 1) { const count = document.createElement('small'); count.className = 'dot-count'; count.textContent = String(signal.count); title.append(count) } }
-    title.append(item.title)
+    title.append(item.title ?? PRIVATE_TERMINAL)
     const dot = title.querySelector<HTMLElement>('.live-dot')
     if (dot) queueMicrotask(() => blendColor(dot, dotColors.get(key)))
     const time = document.createElement('time'); time.textContent = historyDay(item.updatedAt, Date.now())
@@ -2433,7 +2409,6 @@ void getJson('/api/groups').then(result => { if (result.ok && groupChoices.lengt
 void getJson('/api/history').then(result => { if (result.ok && botChats.length === 0) takeHistory(result.data.items) })
 async function learnViewer(): Promise<void> {
   viewer = await me()
-  if (seesEveryone(viewer)) names = await people()
   repaint()
 }
 void learnViewer()

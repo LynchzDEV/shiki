@@ -1,7 +1,7 @@
 import { Elysia } from 'elysia'
 
 import type { AttentionStore } from '../attention'
-import { gate, principalOf } from '../gate'
+import { gate, principalOf, staleOpen } from '../gate'
 import type { Group, GroupStore } from '../groups'
 import type { JobRecord } from '../jobs'
 import { liveSignal } from '../live-connections'
@@ -11,17 +11,13 @@ import { eventStreamResponse } from '../run-events'
 type GroupMap = ReadonlyMap<string, Group>
 
 export function attentionRoutes(store: AttentionStore, getJob: (id: string) => JobRecord | undefined = () => undefined, groups?: GroupStore): Elysia {
-  const groupMap = async (): Promise<GroupMap> => new Map((await groups?.list() ?? []).map(group => [group.id, group]))
-  const visible = (request: Request, known: GroupMap) => attentionFor(principalOf(request), store.list(), getJob, firstAdminNow(), id => known.get(id) ?? null)
+  const groupMap = async (): Promise<GroupMap> => new Map((await groups?.listAny() ?? []).map(group => [group.id, group]))
+  const visible = (request: Request, known: GroupMap) => staleOpen(request) ? [] : attentionFor(principalOf(request), store.list(), getJob, firstAdminNow(), id => known.get(id) ?? null)
   return new Elysia()
     .onBeforeHandle(gate)
     .get('/api/attention', async ({ request }) => ({ items: visible(request, await groupMap()) }))
     .get('/api/attention/stream', async ({ request }) => {
-      let known = await groupMap()
-      const signal = liveSignal(request)
-      const stop = store.subscribe(() => { void groupMap().then(next => { known = next }) })
-      signal.addEventListener('abort', stop, { once: true })
-      return eventStreamResponse(store, () => ({ items: visible(request, known) }), signal)
+      return eventStreamResponse(store, async () => ({ items: visible(request, await groupMap()) }), liveSignal(request))
     })
     .post('/api/attention/:key/dismiss', async ({ params, set, request }) => {
       const key = decodeURIComponent(params.key)

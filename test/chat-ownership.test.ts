@@ -9,6 +9,7 @@ import { createJobManager, type JobRecord } from '../server/jobs'
 import { jobsRoutes } from '../server/routes/jobs'
 import { decideTool, type ToolGuard } from '../server/tool-guard'
 import { turnToken } from '../server/turn-tokens'
+import { initScratchGitRepo } from './support/scratch-git-repo'
 import { closeTeamApps, teamApp, type TeamApp } from './support/team-app'
 
 afterEach(closeTeamApps)
@@ -32,7 +33,7 @@ async function jobsOf(team: TeamApp, init: Init): Promise<JobRecord[]> {
 async function settled(team: TeamApp, id: string): Promise<void> {
   const deadline = Date.now() + 5000
   while (Date.now() < deadline) {
-    const jobs = (await jobsOf(team, { bearer: team.bearer })).filter(job => job.id === id || job.threadRoot === id)
+    const jobs = team.team.listJobs().filter(job => job.id === id || job.threadRoot === id)
     if (jobs.every(job => job.status !== 'running')) return
     await Bun.sleep(25)
   }
@@ -85,14 +86,92 @@ describe('chats belong to a person', () => {
     expect(ids).toContain(maiChat.id)
     expect(ids).not.toContain(aikoChat.id)
     const all = await jobsOf(team, { bearer: team.bearer })
-    expect(all.find(job => job.id === maiChat.id)?.owner).toBe('u-2')
+    expect(all.find(job => job.id === maiChat.id)).toBeUndefined()
     expect(all.find(job => job.id === aikoChat.id)?.owner).toBe('u-1')
   })
 
-  test("an admin reads someone else's chat", async () => {
+  test("an admin can't read someone else's chat", async () => {
     const team = await teamApp()
     const chat = await startChat(team, { cookie: await mai(team) })
-    expect((await team.call('GET', `/api/jobs/${chat.id}/thread`, { cookie: await aiko(team) })).status).toBe(200)
+    await settled(team, chat.id)
+    for (const init of [{ cookie: await aiko(team) }, { cookie: await team.signIn('kenji@kumo.co', 'long-password-4') }, { bearer: team.bearer }]) {
+      for (const path of ['thread', 'stream', 'log', 'export.md', 'activity', 'commands', 'queue']) {
+        const response = await team.call('GET', `/api/jobs/${chat.id}/${path}`, init)
+        expect({ path, status: response.status, body: await response.json() }).toEqual({ path, status: 404, body: { error: 'job not found' } })
+      }
+    }
+    expect((await team.call('GET', `/api/jobs/${chat.id}/thread`, { cookie: await mai(team) })).status).toBe(200)
+  })
+
+  async function turnOnlyAgent(team: TeamApp, owner: Init, chatTurn: string, label: string): Promise<JobRecord> {
+    const repo = join(team.home, `repo-${label}`)
+    await mkdir(repo)
+    await initScratchGitRepo(repo)
+    const created = await team.call('POST', '/api/jobs', { ...owner, body: { engine: 'claude', cwd: repo, prompt: 'p', label, chatTurn } })
+    expect(created.status).toBe(200)
+    return await created.json() as JobRecord
+  }
+
+  test("an agent that names only a chat turn stays that chat's: another admin can't list, read or stream it", async () => {
+    const team = await teamApp()
+    const owner = { cookie: await aiko(team) }
+    const chat = await startChat(team, owner)
+    await settled(team, chat.id)
+    const agent = await turnOnlyAgent(team, owner, chat.id, 'OKAPI-TURN-ONLY')
+    await settled(team, agent.id)
+    const kenji = { cookie: await team.signIn('kenji@kumo.co', 'long-password-4') }
+    const listed = await (await team.call('GET', '/api/jobs', kenji)).text()
+    expect(listed).not.toContain(agent.id)
+    expect(listed).not.toContain('OKAPI')
+    for (const path of ['log', 'stream', 'activity', 'thread']) {
+      const response = await team.call('GET', `/api/jobs/${agent.id}/${path}`, kenji)
+      expect({ path, status: response.status, body: await response.json() }).toEqual({ path, status: 404, body: { error: 'job not found' } })
+    }
+    expect((await jobsOf(team, owner)).map(job => job.id)).toContain(agent.id)
+    expect((await team.call('GET', `/api/jobs/${agent.id}/log`, owner)).status).toBe(200)
+  })
+
+  test("naming a chat turn the creator can't read refuses the job with the same 404 as a missing turn", async () => {
+    const team = await teamApp()
+    const owner = { cookie: await aiko(team) }
+    const chat = await startChat(team, owner)
+    await settled(team, chat.id)
+    const agent = await turnOnlyAgent(team, owner, chat.id, 'turn-only')
+    await settled(team, agent.id)
+    const kenji = { cookie: await team.signIn('kenji@kumo.co', 'long-password-4') }
+    const before = team.team.listJobs().length
+    const answers = await Promise.all([chat.id, agent.id, 'no-such-turn'].map(async chatTurn => {
+      const response = await team.call('POST', '/api/jobs', { ...kenji, body: { engine: 'claude', cwd: agent.cwd, prompt: 'p', label: 'x', chatTurn } })
+      return [response.status, await response.json()]
+    }))
+    expect(answers).toEqual([[404, { error: 'job not found' }], [404, { error: 'job not found' }], [404, { error: 'job not found' }]])
+    expect(team.team.listJobs()).toHaveLength(before)
+  })
+
+  test("an agent whose chat turn no longer exists is readable by nobody in team mode, and an admin can still stop it by id", async () => {
+    const team = await teamApp()
+    const owner = { cookie: await aiko(team) }
+    const chat = await startChat(team, owner)
+    await settled(team, chat.id)
+    const hold = join(team.home, 'hold.sh')
+    await writeFile(hold, '#!/bin/sh\nexec sleep 30\n', { mode: 0o755 })
+    process.env.SKD_FAKE_ENGINE_CMD = hold
+    try {
+      const agent = await turnOnlyAgent(team, owner, chat.id, 'TAPIR-GONE-TURN')
+      Object.assign(team.team.getJob(agent.id)!, { chatTurn: 'gone-turn' })
+      const kenji = { cookie: await team.signIn('kenji@kumo.co', 'long-password-4') }
+      for (const init of [owner, kenji, { bearer: team.bearer }]) {
+        expect(await (await team.call('GET', '/api/jobs', init)).text()).not.toContain(agent.id)
+        expect((await team.call('GET', `/api/jobs/${agent.id}/log`, init)).status).toBe(404)
+      }
+      expect(team.team.getJob(agent.id)?.status).toBe('running')
+      const stopped = await team.call('POST', `/api/jobs/${agent.id}/kill`, kenji)
+      expect({ status: stopped.status, body: await stopped.json() }).toEqual({ status: 200, body: { ok: true } })
+      await settled(team, agent.id)
+      expect(team.team.getJob(agent.id)?.status).not.toBe('running')
+    } finally {
+      delete process.env.SKD_FAKE_ENGINE_CMD
+    }
   })
 
   test("an admin cannot reply in someone else's chat", async () => {
@@ -101,13 +180,12 @@ describe('chats belong to a person', () => {
     await settled(team, chat.id)
     for (const init of [{ cookie: await aiko(team) }, { bearer: team.bearer }]) {
       const reply = await team.call('POST', `/api/jobs/${chat.id}/reply`, { ...init, body: { message: 'hello' } })
-      expect(reply.status).toBe(403)
-      expect(await reply.json()).toEqual({ error: 'Only Mai can reply.' })
+      expect({ status: reply.status, body: await reply.json() }).toEqual({ status: 404, body: { error: 'job not found' } })
     }
     const rename = await team.call('PATCH', `/api/jobs/${chat.id}`, { bearer: team.bearer, body: { label: 'Mine now' } })
-    expect(rename.status).toBe(403)
+    expect(rename.status).toBe(404)
     const permission = await team.call('POST', `/api/jobs/${chat.id}/permission`, { bearer: team.bearer, body: { id: 'x', allow: true } })
-    expect(permission.status).toBe(403)
+    expect(permission.status).toBe(404)
   })
 
   test("an admin can stop someone else's turn", async () => {
@@ -161,7 +239,7 @@ describe('chats belong to a person', () => {
     expect(files.status).toBe(200)
     expect(((await files.json()) as { files: Array<string | { path: string }> }).files.map(file => typeof file === 'string' ? file : file.path)).toContain('index.html')
     const aikoChat = await startChat(team, { cookie: await aiko(team) })
-    expect((await team.call('GET', `/api/chat/files?root=${aikoChat.id}`, { cookie })).status).toBe(403)
+    expect((await team.call('GET', `/api/chat/files?root=${aikoChat.id}`, { cookie })).status).toBe(404)
   })
 
   test("a member's chat with no project lists no files", async () => {
@@ -436,7 +514,7 @@ describe('chats belong to a person', () => {
     expect(await reply.json()).toEqual({ error: 'Image photo.png cannot be sent: attach it again' })
   })
 
-  test("asks of a chat are read only by its owner and by admins", async () => {
+  test("asks of a chat are read only by its owner", async () => {
     const team = await teamApp()
     const target = await makeBot(team, { name: 'Asked', roles: ['admin', 'biz'], tools: { read: false, edit: false, web: false } })
     const aikoChat = await startChat(team, { cookie: await aiko(team) }, { prompt: 'fixture:slow' })
@@ -453,9 +531,13 @@ describe('chats belong to a person', () => {
     expect((await team.call('GET', `/api/bots/asks/${turn}`, maiTurn)).status).toBe(404)
     expect((await team.call('GET', `/api/bots/asks?chat=${maiChat.id}`, maiTurn)).status).toBe(200)
     expect((await team.call('GET', `/api/bots/asks/${turn}`, { cookie: await aiko(team) })).status).toBe(200)
+    const kenji = await team.signIn('kenji@kumo.co', 'long-password-4')
+    expect((await team.call('GET', `/api/bots/asks?chat=${aikoChat.id}`, { cookie: kenji })).status).toBe(404)
+    expect((await team.call('GET', `/api/bots/asks/${turn}`, { cookie: kenji })).status).toBe(404)
     const intoMai = await team.call('POST', '/api/bots/ask', { bearer: team.bearer, body: { chat: maiChat.id, bot: target, question: 'hi' } })
-    expect(intoMai.status).toBe(403)
-    expect(await intoMai.json()).toEqual({ error: 'Only Mai can reply.' })
+    const intoNothing = await team.call('POST', '/api/bots/ask', { bearer: team.bearer, body: { chat: 'no-such-chat', bot: target, question: 'hi' } })
+    expect({ status: intoMai.status, body: await intoMai.json() }).toEqual({ status: 404, body: { error: 'job not found' } })
+    expect({ status: intoNothing.status, body: await intoNothing.json() }).toEqual({ status: 404, body: { error: 'job not found' } })
     for (const id of [aikoChat.id, maiChat.id]) await team.call('POST', `/api/jobs/${id}/kill`, { bearer: team.bearer })
   })
 
@@ -468,7 +550,7 @@ describe('chats belong to a person', () => {
 })
 
 describe('only the chat owner starts work in a chat', () => {
-  const OWNER_ONLY = { error: "Only the chat's owner can write in it." }
+  const NOT_FOUND = { error: 'job not found' }
 
   async function gitRepo(team: TeamApp): Promise<string> {
     const repo = join(team.home, 'agent-repo')
@@ -478,7 +560,7 @@ describe('only the chat owner starts work in a chat', () => {
   }
 
   const agentBody = (repo: string, chat: string) => ({ engine: 'claude', cwd: repo, prompt: 'look around', label: 'Injected', chat })
-  const turnsIn = async (team: TeamApp, chat: string) => ((await (await team.call('GET', `/api/jobs?chat=${chat}`, { bearer: team.bearer })).json()) as { jobs: JobRecord[] }).jobs.length
+  const turnsIn = async (team: TeamApp, chat: string) => team.team.listJobs().filter(job => job.chatId === chat || job.threadRoot === chat).length
 
   test("an admin cannot start an agent in someone else's chat", async () => {
     const team = await teamApp()
@@ -489,8 +571,15 @@ describe('only the chat owner starts work in a chat', () => {
     const before = await turnsIn(team, maiChat.id)
     for (const init of [{ cookie: await aiko(team) }, { bearer: team.bearer }]) {
       const refused = await team.call('POST', '/api/jobs', { ...init, body: agentBody(repo, maiChat.id) })
-      expect(refused.status).toBe(403)
-      expect(await refused.json()).toEqual(OWNER_ONLY)
+      const missing = await team.call('POST', '/api/jobs', { ...init, body: agentBody(repo, 'no-such-chat') })
+      expect({ status: refused.status, body: await refused.json() }).toEqual({ status: 404, body: NOT_FOUND })
+      expect({ status: missing.status, body: await missing.json() }).toEqual({ status: 404, body: NOT_FOUND })
+      for (const key of ['chatTurn', 'reviewOf']) {
+        const named = await team.call('POST', '/api/jobs', { ...init, body: { engine: 'claude', cwd: repo, prompt: 'p', label: 'l', [key]: maiChat.id } })
+        const unknown = await team.call('POST', '/api/jobs', { ...init, body: { engine: 'claude', cwd: repo, prompt: 'p', label: 'l', [key]: 'no-such-job' } })
+        expect({ key, status: named.status, body: await named.json() }).toEqual({ key, status: 404, body: NOT_FOUND })
+        expect({ key, status: unknown.status, body: await unknown.json() }).toEqual({ key, status: 404, body: NOT_FOUND })
+      }
     }
     const member = await team.call('POST', '/api/jobs', { cookie: maiCookie, body: agentBody(repo, maiChat.id) })
     expect(member.status).toBe(403)
@@ -513,8 +602,10 @@ describe('only the chat owner starts work in a chat', () => {
       const started = await team.call('POST', '/api/jobs', { cookie: kenji, body: agentBody(repo, chat.id) })
       expect(started.status).toBe(200)
       const agent = await started.json() as JobRecord
-      const listed = (await jobsOf(team, { bearer: team.bearer })).find(job => job.id === agent.id)
+      const listed = (await jobsOf(team, { cookie: kenji })).find(job => job.id === agent.id)
       expect({ owner: listed?.owner, status: listed?.status }).toEqual({ owner: 'u-4', status: 'running' })
+      expect((await jobsOf(team, { bearer: team.bearer })).find(job => job.id === agent.id)).toBeUndefined()
+      expect((await team.call('GET', `/api/jobs/${agent.id}/log`, { bearer: team.bearer })).status).toBe(404)
       expect((await team.call('DELETE', '/api/users/u-4', { bearer: team.bearer })).status).toBe(200)
       await settled(team, agent.id)
     } finally {
@@ -535,8 +626,7 @@ describe('only the chat owner starts work in a chat', () => {
     for (const init of [{ cookie: await aiko(team) }, { bearer: team.bearer }]) {
       for (const [path, body] of [['reply', { message: 'keep going' }], ['permission', { requestId: 'r-1', decision: 'allow_once' }]] as const) {
         const refused = await team.call('POST', `/api/jobs/${agent.id}/${path}`, { ...init, body })
-        expect({ path, status: refused.status }).toEqual({ path, status: 403 })
-        expect(await refused.json()).toEqual({ error: 'Only Kenji can reply.' })
+        expect({ path, status: refused.status, body: await refused.json() }).toEqual({ path, status: 404, body: NOT_FOUND })
       }
     }
     expect(await turnsIn(team, chat.id)).toBe(before)
@@ -551,8 +641,9 @@ describe('only the chat owner starts work in a chat', () => {
     const runBody = (chat: string) => ({ cwd: repo, request: 'Check the build', label: 'Injected', chat })
     for (const init of [{ cookie: await aiko(team) }, { bearer: team.bearer }]) {
       const refused = await team.call('POST', '/api/studio/runs', { ...init, body: runBody(maiChat.id) })
-      expect(refused.status).toBe(403)
-      expect(await refused.json()).toEqual(OWNER_ONLY)
+      const missing = await team.call('POST', '/api/studio/runs', { ...init, body: runBody('no-such-chat') })
+      expect({ status: refused.status, body: await refused.json() }).toEqual({ status: 404, body: NOT_FOUND })
+      expect({ status: missing.status, body: await missing.json() }).toEqual({ status: 404, body: NOT_FOUND })
     }
     const own = await startChat(team, { bearer: team.bearer }, { prompt: 'fixture:slow' })
     const started = await team.call('POST', '/api/studio/runs', { bearer: turnToken(own.id, team.bearer), body: runBody(own.id) })

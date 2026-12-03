@@ -57,7 +57,7 @@ const MEMBER_ROUTES: readonly MemberRow[] = [
   { methods: ['DELETE'], routes: ['/api/jobs/:id/queue/:itemId'], roles: MEMBERS },
   { methods: ['GET', 'POST'], routes: ['/api/terminals'], roles: DEV },
   { methods: ['PATCH', 'DELETE'], routes: ['/api/terminals/:id'], roles: DEV },
-  { methods: ['GET'], routes: ['/api/terminals/:id/thread'], roles: DEV },
+  { methods: ['GET'], routes: ['/api/terminals/:id/thread', '/api/terminals/sessions'], roles: DEV },
   { methods: ['POST'], routes: ['/api/terminals/drops'], roles: DEV },
   { methods: ['WS'], routes: ['/ws/terminal/:id'], roles: DEV },
 ]
@@ -97,6 +97,15 @@ export function principalOf(request: Request): Principal {
   const principal = principals.get(request)
   if (principal === undefined) throw new Error('ungated route')
   return principal
+}
+
+export function openNow(principal: Principal): boolean {
+  return principal.via === 'open' && currentTeam()?.mode().on !== true
+}
+
+export function staleOpen(request: Request): boolean {
+  const principal = principals.get(request)
+  return principal?.via === 'open' && !openNow(principal)
 }
 
 const principal = (via: Principal['via'], role: Role, userId: string | null, extra: Partial<Principal> = {}): Principal =>

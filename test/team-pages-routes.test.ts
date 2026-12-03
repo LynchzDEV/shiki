@@ -30,7 +30,7 @@ async function setup(): Promise<Setup> {
 }
 
 async function jobsOf(t: Setup, chat: string): Promise<JobRecord[]> {
-  return ((await (await t.call('GET', `/api/jobs?chat=${chat}`, { bearer: t.bearer })).json()) as { jobs: JobRecord[] }).jobs
+  return t.team.listJobs().filter(job => job.id === chat || job.threadRoot === chat || job.chatId === chat)
 }
 
 async function idle(t: Setup, chat: string): Promise<void> {
@@ -64,7 +64,7 @@ async function startChat(t: Setup, init: Init, prompt: string): Promise<string> 
 }
 
 describe('pages in team mode', () => {
-  test('members see only their own pages, admins and the CLI token see all, and a deleted chat takes its pages along', async () => {
+  test('everyone sees only their own pages, admins and the CLI token included, and a deleted chat takes its pages along', async () => {
     const t = await setup()
     const mai = await t.as('mai')
     const lena = await t.as('lena')
@@ -77,7 +77,13 @@ describe('pages in team mode', () => {
     expect((await pages(t, mai)).map((row) => row.chat.id)).toEqual([maiChat])
     const shown = await (await t.call('GET', `/api/pages/${maiRow.id}`, mai)).json() as Shown
     expect(shown.html).toBe(SALES_BOARD_HTML)
-    for (const init of [await t.as('aiko'), { bearer: t.bearer }]) expect((await pages(t, init)).map((row) => row.chat.id).sort()).toEqual([maiChat, lenaChat].sort())
+    const aikoChat = await startChat(t, await t.as('aiko'), 'fixture:page')
+    await rowOf(t, await t.as('aiko'), aikoChat)
+    for (const init of [await t.as('aiko'), { bearer: t.bearer }]) expect((await pages(t, init)).map((row) => row.chat.id)).toEqual([aikoChat])
+    for (const init of [await t.as('aiko'), { bearer: t.bearer }]) {
+      const hidden = await t.call('GET', `/api/pages/${maiRow.id}`, init)
+      expect({ status: hidden.status, body: await hidden.json() }).toEqual({ status: 404, body: { error: 'page not found' } })
+    }
     const refused = await t.call('GET', `/api/pages/${maiRow.id}`, lena)
     expect(refused.status).toBe(404)
     expect(await refused.json()).toEqual({ error: 'page not found' })
@@ -111,7 +117,7 @@ describe('pages in team mode', () => {
     expect((await rowOf(t, mai, unclosed)).title).toBe('Draft board')
   })
 
-  test('group pages are strict and readable by the group, also after the group is deleted', async () => {
+  test('group pages are strict and readable by the group, and go with the group', async () => {
     const t = await setup()
     const store = createBotStore()
     await store.save(botFixture({ id: 'm', name: 'Market research' }))
@@ -132,7 +138,8 @@ describe('pages in team mode', () => {
     }
     expect((await pages(t, await t.as('ravi'))).map((row) => row.chat.id)).not.toContain(chat)
 
+    expect((await pages(t, await t.as('aiko'))).map((row) => row.chat.id)).not.toContain(chat)
     expect((await t.call('DELETE', `/api/groups/${group}`, mai)).status).toBe(200)
-    for (const init of [mai, lena]) expect((await pages(t, init)).map((row) => row.chat.id)).toContain(chat)
+    for (const init of [mai, lena]) expect((await pages(t, init)).map((row) => row.chat.id)).not.toContain(chat)
   })
 })

@@ -18,8 +18,17 @@ import {
 } from '../server/terminals'
 import { flowDesignRules } from '../server/flow-design'
 import { createTerminalLog } from '../server/terminal-log'
+import { OPEN_ELSEWHERE } from '../server/terminals'
 import { initScratchGitRepo } from './support/scratch-git-repo'
 import { createWorkflowStore, defaultWorkflow } from '../server/workflows'
+import { createBotStore } from '../server/bots'
+import type { JobRecord } from '../server/jobs'
+import { terminalLinkOf } from '../server/ownership'
+import { CLOSE_SIGNED_OUT, terminalsRoutes } from '../server/routes/terminals'
+import { readPolicy } from '../server/tool-policy'
+import { projectSlug } from '../server/transcripts'
+import { holdReads } from './support/fifo-hold'
+import { closeTeamApps, teamApp, type TeamApp } from './support/team-app'
 
 let configDir: string
 let repo: string
@@ -446,4 +455,330 @@ test('a terminal pins AI flow design by default or when chosen, and its instruct
   const picking = terminalInstructions({ id: 't2', workflow: saved.terminal.workflow!, mcUrl: url, cwd: repo })
   expect(picking).not.toContain(flowDesignRules(url))
   expect(picking).toContain('the default above when unsure')
+})
+
+describe('resuming a chat someone else has open', () => {
+  test('in-flight and open resumes are shared only with the same person', async () => {
+    const session = crypto.randomUUID()
+    const mine = registry.createTerminal({ engine: 'claude', cwd: repo, resumeSessionId: session, owner: 'u-2', claimant: 'u-2' })
+    const theirs = await registry.createTerminal({ engine: 'claude', cwd: repo, resumeSessionId: session, owner: 'u-5', claimant: 'u-5' })
+    const again = registry.createTerminal({ engine: 'claude', cwd: repo, resumeSessionId: session, owner: 'u-2', claimant: 'u-2' })
+    expect(theirs).toEqual({ ok: false, status: 409, error: OPEN_ELSEWHERE })
+    const [first, second] = await Promise.all([mine, again])
+    expect(first.ok && second.ok && first.terminal.id === second.terminal.id).toBe(true)
+    expect(registry.list()).toHaveLength(1)
+    expect(await registry.createTerminal({ engine: 'claude', cwd: repo, resumeSessionId: session, owner: 'u-5', claimant: 'u-5' })).toEqual({ ok: false, status: 409, error: OPEN_ELSEWHERE })
+    const shared = await registry.createTerminal({ engine: 'claude', cwd: repo, resumeSessionId: session })
+    expect(shared.ok && first.ok && shared.terminal.id === first.terminal.id).toBe(true)
+  })
+})
+
+describe('a session follows the record it belongs to', () => {
+  async function settledJob(team: TeamApp, id: string): Promise<void> {
+    for (let tries = 0; tries < 300 && team.team.getJob(id)?.status === 'running'; tries++) await Bun.sleep(25)
+  }
+
+  test("a dev can't list or resume an agent's session, even one started from their own chat", async () => {
+    const claude = await mkdtemp(join(tmpdir(), 'skd-claude-'))
+    const previous = process.env.CLAUDE_CONFIG_DIR
+    process.env.CLAUDE_CONFIG_DIR = claude
+    const team = await teamApp()
+    try {
+      await team.call('PUT', '/api/policy', { bearer: team.bearer, body: { role: 'dev', tool: 'terminal', access: 'allowed' } })
+      const ravi = await team.signIn('ravi@kumo.co', 'long-password-3')
+      const chat = await (await team.call('POST', '/api/jobs', { cookie: ravi, body: { purpose: 'chat', engine: 'claude', cwd: team.home, prompt: 'hi' } })).json() as JobRecord
+      await settledJob(team, chat.id)
+      const agentRepo = join(team.home, 'repo')
+      await mkdir(agentRepo)
+      await initScratchGitRepo(agentRepo)
+      const agent = await (await team.call('POST', '/api/jobs', { bearer: team.bearer, body: { engine: 'claude', cwd: agentRepo, prompt: 'p', label: 'agent' } })).json() as JobRecord
+      await settledJob(team, agent.id)
+      const chatSession = crypto.randomUUID()
+      const agentSession = crypto.randomUUID()
+      Object.assign(team.team.getJob(chat.id)!, { sessionId: chatSession })
+      Object.assign(team.team.getJob(agent.id)!, { chatId: chat.id, sessionId: agentSession })
+      const folder = join(claude, 'projects', projectSlug(team.home))
+      await mkdir(folder, { recursive: true })
+      for (const id of [chatSession, agentSession]) await writeFile(join(folder, `${id}.jsonl`), `${JSON.stringify({ type: 'user', message: { content: `OKAPI ${id}` } })}\n`)
+      const listed = await team.call('GET', `/api/terminals/sessions?cwd=${encodeURIComponent(team.home)}`, { cookie: ravi })
+      const ids = ((await listed.json()) as { sessions: Array<{ id: string }> }).sessions.map(session => session.id)
+      expect({ own: ids.includes(chatSession), agent: ids.includes(agentSession) }).toEqual({ own: true, agent: false })
+      const resumed = await team.call('POST', '/api/terminals', { cookie: ravi, body: { engine: 'claude', cwd: team.home, resumeSessionId: agentSession } })
+      expect({ status: resumed.status, body: await resumed.json() }).toEqual({ status: 404, body: { error: 'session not found' } })
+    } finally {
+      const open = ((await (await team.call('GET', '/api/terminals', { bearer: team.bearer })).json()) as { sessions: Array<{ id: string }> }).sessions
+      for (const terminal of open) await team.call('DELETE', `/api/terminals/${terminal.id}`, { bearer: team.bearer })
+      await closeTeamApps()
+      if (previous === undefined) delete process.env.CLAUDE_CONFIG_DIR
+      else process.env.CLAUDE_CONFIG_DIR = previous
+      await rm(claude, { recursive: true, force: true })
+    }
+  })
+
+  test("a dev's own terminal running an agent's session is private to them, even when the agent came from their own chat", async () => {
+    const team = await teamApp()
+    try {
+      await team.call('PUT', '/api/policy', { bearer: team.bearer, body: { role: 'dev', tool: 'terminal', access: 'allowed' } })
+      const ravi = await team.signIn('ravi@kumo.co', 'long-password-3')
+      const chat = await (await team.call('POST', '/api/jobs', { cookie: ravi, body: { purpose: 'chat', engine: 'claude', cwd: team.home, prompt: 'hi' } })).json() as JobRecord
+      await settledJob(team, chat.id)
+      const agentRepo = join(team.home, 'repo')
+      await mkdir(agentRepo)
+      await initScratchGitRepo(agentRepo)
+      const agent = await (await team.call('POST', '/api/jobs', { bearer: team.bearer, body: { engine: 'claude', cwd: agentRepo, prompt: 'p', label: 'agent' } })).json() as JobRecord
+      await settledJob(team, agent.id)
+      const agentSession = crypto.randomUUID()
+      Object.assign(team.team.getJob(agent.id)!, { chatId: chat.id, sessionId: agentSession })
+      const opened = await team.call('POST', '/api/terminals', { cookie: ravi, body: { engine: 'claude', cwd: team.home } })
+      expect(opened.status).toBe(200)
+      const terminal = (await opened.json() as { id: string }).id
+      Object.assign(terminalLinkOf(terminal)!, { sessionId: agentSession })
+      const listed = ((await (await team.call('GET', '/api/terminals', { cookie: ravi })).json()) as { sessions: Array<{ id: string; private?: boolean }> }).sessions
+      expect(listed.find(entry => entry.id === terminal)?.private).toBe(true)
+      expect((await team.call('GET', `/api/terminals/${terminal}/thread`, { cookie: ravi })).status).toBe(404)
+      const history = ((await (await team.call('GET', '/api/history', { cookie: ravi })).json()) as { items: Array<{ id: string; private?: boolean }> }).items
+      expect(history.find(item => item.id === terminal)?.private).toBe(true)
+    } finally {
+      const open = ((await (await team.call('GET', '/api/terminals', { bearer: team.bearer })).json()) as { sessions: Array<{ id: string }> }).sessions
+      for (const terminal of open) await team.call('DELETE', `/api/terminals/${terminal.id}`, { bearer: team.bearer })
+      await closeTeamApps()
+    }
+  })
+
+  test("a terminal resumed from an agent's session while team mode was off stays closed to the dev whose chat started the agent", async () => {
+    const team = await teamApp()
+    try {
+      await team.call('PUT', '/api/policy', { bearer: team.bearer, body: { role: 'dev', tool: 'terminal', access: 'allowed' } })
+      const chat = await (await team.call('POST', '/api/jobs', { cookie: await team.signIn('ravi@kumo.co', 'long-password-3'), body: { purpose: 'chat', engine: 'claude', cwd: team.home, prompt: 'hi' } })).json() as JobRecord
+      await settledJob(team, chat.id)
+      const agentRepo = join(team.home, 'repo')
+      await mkdir(agentRepo)
+      await initScratchGitRepo(agentRepo)
+      const agent = await (await team.call('POST', '/api/jobs', { bearer: team.bearer, body: { engine: 'claude', cwd: agentRepo, prompt: 'p', label: 'agent' } })).json() as JobRecord
+      await settledJob(team, agent.id)
+      const agentSession = crypto.randomUUID()
+      Object.assign(team.team.getJob(agent.id)!, { chatId: chat.id, sessionId: agentSession })
+      expect((await team.call('POST', '/api/auth/off', { bearer: team.bearer })).status).toBe(200)
+      const resumed = await team.call('POST', '/api/terminals', { body: { engine: 'claude', cwd: team.home, resumeSessionId: agentSession } })
+      expect(resumed.status).toBe(200)
+      const terminal = await resumed.json() as { id: string; sourceChat?: string }
+      expect(terminal.sourceChat).toBe(chat.id)
+      expect((await team.call('POST', '/api/auth/on', { body: { email: 'aiko@kumo.co', password: 'long-password-1' } })).status).toBe(200)
+      const ravi = await team.signIn('ravi@kumo.co', 'long-password-3')
+      expect((await team.call('GET', `/api/terminals/${terminal.id}/thread`, { cookie: ravi })).status).toBe(404)
+    } finally {
+      const open = ((await (await team.call('GET', '/api/terminals', { bearer: team.bearer })).json()) as { sessions: Array<{ id: string }> }).sessions
+      for (const terminal of open) await team.call('DELETE', `/api/terminals/${terminal.id}`, { bearer: team.bearer })
+      await closeTeamApps()
+    }
+  })
+
+  test("an admin who can't read an agent can't read a terminal resumed from its session, though the terminal saved only the admin's chat", async () => {
+    const team = await teamApp()
+    try {
+      const chat = await (await team.call('POST', '/api/jobs', { cookie: await team.signIn('kenji@kumo.co', 'long-password-4'), body: { purpose: 'chat', engine: 'claude', cwd: team.home, prompt: 'hi' } })).json() as JobRecord
+      await settledJob(team, chat.id)
+      const machineOnly = ((await (await team.call('POST', '/api/terminals', { bearer: team.bearer, body: { engine: 'claude', cwd: team.home } })).json()) as { id: string }).id
+      Object.assign(terminalLinkOf(machineOnly)!, { sourceChat: 'machine' })
+      const agentRepo = join(team.home, 'repo')
+      await mkdir(agentRepo)
+      await initScratchGitRepo(agentRepo)
+      const agent = await (await team.call('POST', '/api/jobs', { bearer: team.bearer, body: { engine: 'claude', cwd: agentRepo, prompt: 'p', label: 'agent' } })).json() as JobRecord
+      await settledJob(team, agent.id)
+      const agentSession = crypto.randomUUID()
+      Object.assign(team.team.getJob(agent.id)!, { chatId: chat.id, sessionId: agentSession, terminalId: machineOnly })
+      expect((await team.call('POST', '/api/auth/off', { bearer: team.bearer })).status).toBe(200)
+      const resumed = await team.call('POST', '/api/terminals', { body: { engine: 'claude', cwd: team.home, resumeSessionId: agentSession } })
+      const terminal = await resumed.json() as { id: string; sourceChat?: string }
+      expect({ status: resumed.status, sourceChat: terminal.sourceChat }).toEqual({ status: 200, sourceChat: chat.id })
+      expect((await team.call('POST', '/api/auth/on', { body: { email: 'aiko@kumo.co', password: 'long-password-1' } })).status).toBe(200)
+      const kenji = await team.signIn('kenji@kumo.co', 'long-password-4')
+      expect((await team.call('GET', `/api/jobs/${agent.id}/thread`, { cookie: kenji })).status).toBe(404)
+      expect((await team.call('GET', `/api/terminals/${terminal.id}/thread`, { cookie: kenji })).status).toBe(404)
+    } finally {
+      const open = ((await (await team.call('GET', '/api/terminals', { bearer: team.bearer })).json()) as { sessions: Array<{ id: string }> }).sessions
+      for (const terminal of open) await team.call('DELETE', `/api/terminals/${terminal.id}`, { bearer: team.bearer })
+      await closeTeamApps()
+    }
+  })
+
+  test("resuming a terminal that came from a chat with its own terminal keeps that chat, and another admin can't read it", async () => {
+    const team = await teamApp()
+    try {
+      const aiko = await team.signIn('aiko@kumo.co', 'long-password-1')
+      const kenji = await team.signIn('kenji@kumo.co', 'long-password-4')
+      const chat = await (await team.call('POST', '/api/jobs', { cookie: aiko, body: { purpose: 'chat', engine: 'claude', cwd: team.home, prompt: 'hi' } })).json() as JobRecord
+      await settledJob(team, chat.id)
+      const openTerminal = async (): Promise<string> => ((await (await team.call('POST', '/api/terminals', { cookie: aiko, body: { engine: 'claude', cwd: team.home } })).json()) as { id: string }).id
+      const chatTerminal = await openTerminal()
+      const fromChat = await openTerminal()
+      Object.assign(team.team.getJob(chat.id)!, { terminalId: chatTerminal })
+      const session = crypto.randomUUID()
+      Object.assign(terminalLinkOf(fromChat)!, { sessionId: session, sourceChat: chat.id })
+      expect((await team.call('DELETE', `/api/terminals/${fromChat}`, { cookie: aiko })).status).toBe(200)
+      const resumed = await team.call('POST', '/api/terminals', { cookie: aiko, body: { engine: 'claude', cwd: team.home, resumeSessionId: session } })
+      expect(resumed.status).toBe(200)
+      const terminal = await resumed.json() as { id: string; sourceChat?: string }
+      expect(terminal.sourceChat).toBe(chat.id)
+      expect((await team.call('GET', `/api/terminals/${terminal.id}/thread`, { cookie: kenji })).status).toBe(404)
+      expect((await team.call('GET', `/api/terminals/${terminal.id}/thread`, { cookie: aiko })).status).toBe(200)
+    } finally {
+      const open = ((await (await team.call('GET', '/api/terminals', { bearer: team.bearer })).json()) as { sessions: Array<{ id: string }> }).sessions
+      for (const terminal of open) await team.call('DELETE', `/api/terminals/${terminal.id}`, { bearer: team.bearer })
+      await closeTeamApps()
+    }
+  })
+})
+
+describe('a terminal request let in before team mode turned on', () => {
+  const turnOn = (team: TeamApp) => team.call('POST', '/api/auth/on', { body: { email: 'aiko@kumo.co', password: 'long-password-1' } })
+
+  async function acrossActivation(team: TeamApp, send: () => Promise<Response>): Promise<Response> {
+    const saved = JSON.stringify(await readPolicy(team.dir))
+    const policy = await holdReads(join(team.dir, 'tool-policy.json'))
+    const answer = send()
+    await policy.parked()
+    expect((await turnOn(team)).status).toBe(200)
+    await policy.release(saved)
+    return answer
+  }
+
+  async function withMachineSession(run: (team: TeamApp, session: string) => Promise<void>): Promise<void> {
+    const claude = await mkdtemp(join(tmpdir(), 'skd-claude-'))
+    const previous = process.env.CLAUDE_CONFIG_DIR
+    process.env.CLAUDE_CONFIG_DIR = claude
+    const team = await teamApp({ on: false })
+    try {
+      const session = crypto.randomUUID()
+      const folder = join(claude, 'projects', projectSlug(team.home))
+      await mkdir(folder, { recursive: true })
+      await writeFile(join(folder, `${session}.jsonl`), `${JSON.stringify({ type: 'user', message: { content: 'ZEBRA-MACHINE' } })}\n`)
+      await run(team, session)
+    } finally {
+      if (team.team.mode().on) {
+        const open = ((await (await team.call('GET', '/api/terminals', { bearer: team.bearer })).json()) as { sessions: Array<{ id: string }> }).sessions
+        for (const terminal of open) await team.call('DELETE', `/api/terminals/${terminal.id}`, { bearer: team.bearer })
+      }
+      await closeTeamApps()
+      if (previous === undefined) delete process.env.CLAUDE_CONFIG_DIR
+      else process.env.CLAUDE_CONFIG_DIR = previous
+      await rm(claude, { recursive: true, force: true })
+    }
+  }
+
+  test('reads no transcript once team mode is on', async () => {
+    const team = await teamApp({ on: false })
+    try {
+      const transcript = join(team.dir, 'transcript.jsonl')
+      await writeFile(transcript, `${JSON.stringify({ type: 'user', message: { content: 'ZEBRA-TRANSCRIPT' } })}\n`)
+      const record = { id: 't-open', owner: 'u-1', engine: 'claude', cwd: team.home, title: 'shell', createdAt: Date.now(), sessionId: null }
+      let release = (): void => {}
+      const held = new Promise<void>(resolve => { release = resolve })
+      let asked = (): void => {}
+      const reading = new Promise<void>(resolve => { asked = resolve })
+      const fake = { get: (id: string) => id === record.id ? record : undefined, ended: () => [], transcriptPath: async () => { asked(); await held; return transcript } } as unknown as TerminalRegistry
+      const answer = terminalsRoutes(fake).handle(new Request(`http://127.0.0.1:7777/api/terminals/${record.id}/thread`))
+      await reading
+      expect((await turnOn(team)).status).toBe(200)
+      release()
+      const response = await answer
+      const text = await response.text()
+      expect({ status: response.status, leaked: text.includes('ZEBRA') }).toEqual({ status: 404, leaked: false })
+    } finally {
+      await closeTeamApps()
+    }
+  })
+
+  test('lists no sessions once team mode is on', async () => {
+    await withMachineSession(async (team, session) => {
+      const list = () => team.call('GET', `/api/terminals/sessions?cwd=${encodeURIComponent(team.home)}`)
+      expect(((await (await list()).json()) as { sessions: Array<{ id: string }> }).sessions.map(entry => entry.id)).toEqual([session])
+      const listed = await acrossActivation(team, list)
+      expect({ status: listed.status, body: await listed.json() }).toEqual({ status: 200, body: { sessions: [] } })
+    })
+  })
+
+  test('resumes nothing once team mode is on', async () => {
+    await withMachineSession(async (team, session) => {
+      const resumed = await acrossActivation(team, () => team.call('POST', '/api/terminals', { body: { engine: 'claude', cwd: team.home, resumeSessionId: session } }))
+      expect({ status: resumed.status, body: await resumed.json() }).toEqual({ status: 404, body: { error: 'session not found' } })
+    })
+  })
+})
+
+describe('terminal access ends everywhere it reads', () => {
+  type Group = { team: TeamApp; aiko: string; kenji: string; group: string; chat: string }
+
+  async function kenjiInAikosGroup(): Promise<Group> {
+    const team = await teamApp()
+    for (const [id, name] of [['m', 'Market research'], ['b', 'Biz grill bot']] as const) {
+      await createBotStore().save({
+        id, name, description: '', kind: 'general', ownerId: 'u-1', presetId: null, look: { kind: 'kumo', palette: 'sky' }, engine: 'claude', model: null,
+        allowedModels: [], instructions: '', starters: [], tools: { read: false, edit: false, web: false }, projects: [], roles: ['biz'], canAsk: [],
+        limits: { maxRunMinutes: 5, answersPerDay: 0, generalAsks: 3 },
+      })
+    }
+    const aiko = await team.signIn('aiko@kumo.co', 'long-password-1')
+    const kenji = await team.signIn('kenji@kumo.co', 'long-password-4')
+    const made = await team.call('POST', '/api/groups', { cookie: aiko, body: { bots: ['m', 'b'], people: ['u-4'], name: 'Ops review' } })
+    expect(made.status).toBe(201)
+    const group = (await made.json() as { id: string }).id
+    const opened = await team.call('POST', `/api/groups/${group}/chats`, { cookie: aiko, body: { message: '@Market research hi' } })
+    expect(opened.status).toBe(201)
+    return { team, aiko, kenji, group, chat: (await opened.json() as { chat: string }).chat }
+  }
+
+  const leaveGroup = (t: Group) => t.team.call('PUT', `/api/groups/${t.group}`, { cookie: t.aiko, body: { people: [] } })
+
+  test('a terminal with two sources, one in a group, closes its open socket when the viewer leaves the group', async () => {
+    const t = await kenjiInAikosGroup()
+    const listening = t.team.app.listen({ hostname: '127.0.0.1', port: 0 })
+    const port = listening.server!.port!
+    const openTerminal = async (): Promise<string> => ((await (await t.team.call('POST', '/api/terminals', { cookie: t.kenji, body: { engine: 'claude', cwd: t.team.home } })).json()) as { id: string }).id
+    const watched = await openTerminal()
+    const other = await openTerminal()
+    try {
+      const repo = join(t.team.home, 'repo')
+      await mkdir(repo)
+      await initScratchGitRepo(repo)
+      const agent = await (await t.team.call('POST', '/api/jobs', { cookie: t.aiko, body: { engine: 'claude', cwd: repo, prompt: 'p', label: 'two sources' } })).json() as JobRecord
+      for (let tries = 0; tries < 200 && t.team.team.getJob(agent.id)?.status === 'running'; tries++) await Bun.sleep(25)
+      const session = crypto.randomUUID()
+      Object.assign(t.team.team.getJob(agent.id)!, { sessionId: session, chatId: t.chat, terminalId: other })
+      Object.assign(terminalLinkOf(watched)!, { sessionId: session })
+      const socket = new WebSocket(`ws://127.0.0.1:${port}/ws/terminal/${watched}`, { headers: { host: `127.0.0.1:${port}`, origin: `http://127.0.0.1:${port}`, cookie: t.kenji } } as unknown as string[])
+      const closed = new Promise<number>(resolve => socket.addEventListener('close', event => resolve(event.code)))
+      await new Promise<void>((resolve, reject) => { socket.addEventListener('open', () => resolve()); socket.addEventListener('error', () => reject(new Error('socket refused'))) })
+      expect((await leaveGroup(t)).status).toBe(200)
+      expect(await Promise.race([closed, Bun.sleep(2000).then(() => 'still open')])).toBe(CLOSE_SIGNED_OUT)
+    } finally {
+      for (const id of [watched, other]) await t.team.call('DELETE', `/api/terminals/${id}`, { bearer: t.team.bearer })
+      void listening.stop(true)
+      await closeTeamApps()
+    }
+  })
+
+  test('a transcript read during which access ends sends nothing', async () => {
+    const t = await kenjiInAikosGroup()
+    try {
+      const transcript = join(t.team.dir, 'transcript.jsonl')
+      await writeFile(transcript, `${JSON.stringify({ type: 'user', message: { content: 'ZEBRA-TRANSCRIPT' } })}\n`)
+      const record = { id: 't-group', owner: 'u-1', engine: 'claude', cwd: t.team.home, title: 'shell', createdAt: Date.now(), sessionId: null, sourceChat: t.chat }
+      let release = (): void => {}
+      const held = new Promise<void>(resolve => { release = resolve })
+      let asked = (): void => {}
+      const reading = new Promise<void>(resolve => { asked = resolve })
+      const fake = { get: (id: string) => id === record.id ? record : undefined, ended: () => [], transcriptPath: async () => { asked(); await held; return transcript } } as unknown as TerminalRegistry
+      const app = terminalsRoutes(fake)
+      const answer = app.handle(new Request(`http://127.0.0.1:7777/api/terminals/${record.id}/thread`, { headers: { cookie: t.kenji } }))
+      await reading
+      expect((await leaveGroup(t)).status).toBe(200)
+      release()
+      const response = await answer
+      const text = await response.text()
+      expect({ status: response.status, leaked: text.includes('ZEBRA') }).toEqual({ status: 404, leaked: false })
+    } finally {
+      await closeTeamApps()
+    }
+  })
 })

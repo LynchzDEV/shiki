@@ -39,7 +39,7 @@ async function setup(): Promise<Setup> {
 }
 
 async function allJobs(t: TeamApp): Promise<JobRecord[]> {
-  return ((await (await t.call('GET', '/api/jobs', { bearer: t.bearer })).json()) as { jobs: JobRecord[] }).jobs
+  return t.team.listJobs()
 }
 
 async function until<T>(read: () => Promise<T | undefined>, what: string): Promise<T> {
@@ -107,13 +107,11 @@ describe('thread payload', () => {
     expect(plain.group).toBeNull()
   })
 
-  test('a deleted group reads as removed, keeping its bots asleep and its people', async () => {
+  test('a deleted group takes its chats out of reach of its people', async () => {
     const t = await setup()
     const chat = await openChat(t, '@Biz grill bot hi')
     expect((await t.call('DELETE', `/api/groups/${t.group}`, { cookie: await t.as('mai') })).status).toBe(200)
-    const thread = await threadOf(t, chat)
-    expect(thread.group).toMatchObject({ id: t.group, name: 'Removed group', removed: true, people: [{ id: 'u-2', name: 'Mai' }, { id: 'u-5', name: 'Lena' }], speakers: { [chat]: 'b' } })
-    expect((thread.group!.bots as Array<{ id: string; awake: boolean }>).map(bot => [bot.id, bot.awake])).toEqual([['m', false], ['b', false], ['s', false]])
+    for (const who of ['mai', 'lena']) expect([who, (await t.call('GET', `/api/jobs/${chat}/thread`, { cookie: await t.as(who) })).status]).toEqual([who, 404])
   })
 
   test('export names the sender and the speaker', async () => {

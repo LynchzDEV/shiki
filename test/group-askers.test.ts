@@ -1,3 +1,4 @@
+import { chatQueuePath, createChatQueue } from '../server/chat-queue'
 import { afterEach, describe, expect, test } from 'bun:test'
 import { mkdir, mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
@@ -5,7 +6,7 @@ import { join } from 'node:path'
 
 import { createAttentionStore, type AttentionItem, type AttentionStore } from '../server/attention'
 import { createGroupStore, type Group } from '../server/groups'
-import { askerCanUseGroup, attentionFor, canUseGroup, memberReadsJob, pingsServerOwner } from '../server/ownership'
+import { askerCanUseGroup, attentionFor, canUseGroup, readsJob, pingsServerOwner } from '../server/ownership'
 
 import { createBotStore, type Bot } from '../server/bots'
 import { gate, principalOf, type Principal } from '../server/gate'
@@ -54,8 +55,15 @@ async function setup(): Promise<Setup> {
   return setupApp
 }
 
+const queueOf = (chat: string) => createChatQueue(chatQueuePath()).list(chat)
+
+async function withAikoInGroup(t: Setup): Promise<void> {
+  const joined = await t.call('PUT', `/api/groups/${t.group}`, { cookie: await t.as('mai'), body: { people: ['ken@kumo.co', 'lena@kumo.co', 'aiko@kumo.co'] } })
+  expect(joined.status).toBe(200)
+}
+
 async function allJobs(t: TeamApp): Promise<JobRecord[]> {
-  return ((await (await t.call('GET', '/api/jobs', { bearer: t.bearer })).json()) as { jobs: JobRecord[] }).jobs
+  return t.team.listJobs()
 }
 
 async function until<T>(read: () => Promise<T | undefined>, what: string): Promise<T> {
@@ -162,7 +170,7 @@ describe('job write routes', () => {
 
 async function settled(t: Setup, chat: string): Promise<void> {
   await until(async () => {
-    const queue = ((await (await t.call('GET', `/api/jobs/${chat}/queue`, { bearer: t.bearer })).json()) as { items: unknown[] }).items
+    const queue = (queueOf(chat) as unknown[])
     const busy = (await allJobs(t)).some(job => job.threadRoot === chat && job.status === 'running') || queue.length > 0 || (t.team.getJob(chat)?.queueBots?.length ?? 0) > 0
     return busy ? undefined : true
   }, `${chat} to settle`)
@@ -197,11 +205,11 @@ describe('role isolation', () => {
     expect((await t.call('GET', `/api/jobs?chat=${chat}`, { cookie: lena })).status).toBe(200)
     expect(await (await t.call('GET', `/api/jobs?chat=${chat}`, { cookie: lena })).json()).toEqual({ jobs: [] })
     expect((await t.call('GET', `/api/bots/asks?chat=${chat}`, { cookie: lena })).status).toBe(404)
-    expect((await t.call('GET', `/api/chat/files?root=${chat}`, { cookie: lena })).status).toBe(403)
+    expect((await t.call('GET', `/api/chat/files?root=${chat}`, { cookie: lena })).status).toBe(404)
     expect((await t.call('GET', `/api/jobs/${chat}/stream`, { cookie: lena })).status).toBe(404)
     expect((await t.call('GET', `/api/jobs/${chat}/thread`, { cookie: lena })).status).toBe(404)
     expect((await t.call('POST', `/api/bots/ask`, { cookie: lena, body: { chat, bot: 's', question: 'peek' } })).status).toBe(403)
-    expect((await t.call('GET', `/api/chat/files?root=${turn}`, { cookie: lena })).status).toBe(403)
+    expect((await t.call('GET', `/api/chat/files?root=${turn}`, { cookie: lena })).status).toBe(404)
     expect((await t.call('GET', `/api/bots/asks?chat=${turn}`, { cookie: lena })).status).toBe(404)
     expect((await t.call('POST', `/api/bots/ask`, { cookie: lena, body: { chat: turn, bot: 's', question: 'peek' } })).status).toBe(403)
     expect((await t.call('GET', `/api/jobs/${turn}/thread`, { cookie: lena })).status).toBe(404)
@@ -269,7 +277,7 @@ describe('member job lists', () => {
     const jobs = [record({ id: 'r', threadRoot: 'r', owner: 'u-5', group: t.group }), record({ id: 'a', threadRoot: 'a', owner: 'u-5', askChat: 'r', askTurn: 'r' }), record({ id: 'a2', threadRoot: 'a' })]
     const getJob = (id: string) => jobs.find(job => job.id === id)
     const person = (userId: string, role: 'biz' | 'dev') => ({ via: 'session', userId, role, sessionId: 's' }) as Principal
-    const reads = (principal: Principal, groupOf: (id: string) => Group | null = () => group) => jobs.map(job => memberReadsJob(principal, job, getJob, groupOf))
+    const reads = (principal: Principal, groupOf: (id: string) => Group | null = () => group) => jobs.map(job => readsJob(principal, job, getJob, groupOf))
     expect(reads(person('u-5', 'biz'))).toEqual([true, true, true])
     expect(reads(person('u-5', 'dev'))).toEqual([false, false, false])
     expect(reads(person('u-3', 'biz'))).toEqual([false, false, false])
@@ -278,8 +286,9 @@ describe('member job lists', () => {
 
   test('an agent attached to a group chat belongs to the group: members never see it, and its asker is the turn that started it', async () => {
     const t = await setup()
+    await withAikoInGroup(t)
     const group = (await createGroupStore().get(t.group))!
-    const record = (fields: Partial<JobRecord>) => ({ status: 'running', ...fields }) as JobRecord
+    const record = (fields: Partial<JobRecord>) => ({ status: 'running', reviewOf: null, ...fields }) as JobRecord
     const root = record({ id: 'r', purpose: 'chat', threadRoot: 'r', owner: 'u-2', group: t.group, said: { by: 'u-2', text: 'a' }, groupAsk: { by: 'u-5', text: 'b', at: 1 } })
     const kens = record({ id: 'k', purpose: 'chat', threadRoot: 'r', said: { by: 'u-4', text: 'c' } })
     const aikos = record({ id: 'a', purpose: 'chat', threadRoot: 'r', said: { by: 'u-1', text: 'd' } })
@@ -293,8 +302,8 @@ describe('member job lists', () => {
     expect([agent, reply, stray].map(job => groupRootOf(job, getJob)?.id)).toEqual(['r', 'r', 'r'])
     expect([agent, reply, aikosAgent, stray].map(job => groupAsker(job, root, getJob))).toEqual(['u-4', 'u-4', 'u-1', null])
     const ken = { via: 'session', userId: 'u-4', role: 'biz', sessionId: 's' } as Principal
-    expect([kens, agent, reply].map(job => memberReadsJob(ken, job, getJob, () => group))).toEqual([true, false, false])
-    expect([agent, aikosAgent].map(job => pingsServerOwner(job, getJob))).toEqual([false, true])
+    expect([kens, agent, reply].map(job => readsJob(ken, job, getJob, () => group))).toEqual([true, false, false])
+    expect(await Promise.all([agent, aikosAgent].map(job => pingsServerOwner(job, getJob)))).toEqual([false, true])
   })
 
   test("an agent attached to a group chat answers to the group: members get 404, and an admin outside it can't reply", async () => {
@@ -309,21 +318,22 @@ describe('member job lists', () => {
     Object.assign(t.team.getJob(agent.id)!, { chatId: chat })
     expect((await t.call('GET', `/api/jobs/${agent.id}/log`, { cookie: await t.as('ken') })).status).toBe(404)
     const aikos = await t.call('POST', `/api/jobs/${agent.id}/reply`, { cookie: await t.as('aiko'), body: { message: 'go on' } })
-    expect({ status: aikos.status, body: await aikos.json() }).toEqual({ status: 403, body: { error: 'Only people in this group can write here.' } })
+    expect({ status: aikos.status, body: await aikos.json() }).toEqual({ status: 404, body: { error: 'job not found' } })
   })
 })
 
 describe('notify ping', () => {
   test('the ping for a group turn follows the asker, not the root owner', async () => {
-    await setup()
-    const record = (fields: Partial<JobRecord>) => ({ purpose: 'chat', status: 'running', ...fields }) as JobRecord
-    const aikosRoot = record({ id: 'r1', threadRoot: 'r1', owner: 'u-1', group: 'g-000000000001', speaker: 'm', said: { by: 'u-4', text: 'x' }, groupAsk: { by: 'u-4', text: 'x', at: 1 } })
-    const maisRoot = record({ id: 'r2', threadRoot: 'r2', owner: 'u-2', group: 'g-000000000001', speaker: 'm', said: { by: 'u-1', text: 'y' }, groupAsk: { by: 'u-1', text: 'y', at: 1 } })
+    const t = await setup()
+    await withAikoInGroup(t)
+    const record = (fields: Partial<JobRecord>) => ({ purpose: 'chat', status: 'running', reviewOf: null, ...fields }) as JobRecord
+    const aikosRoot = record({ id: 'r1', threadRoot: 'r1', owner: 'u-1', group: t.group, speaker: 'm', said: { by: 'u-4', text: 'x' }, groupAsk: { by: 'u-4', text: 'x', at: 1 } })
+    const maisRoot = record({ id: 'r2', threadRoot: 'r2', owner: 'u-2', group: t.group, speaker: 'm', said: { by: 'u-1', text: 'y' }, groupAsk: { by: 'u-1', text: 'y', at: 1 } })
     const later = record({ id: 't2', threadRoot: 'r2', speaker: 'b' })
     const askRoot = record({ id: 'a1', threadRoot: 'a1', askChat: 'r2', askTurn: 'r2' })
     const jobs = [aikosRoot, maisRoot, later, askRoot]
     const getJob = (id: string) => jobs.find(job => job.id === id)
-    expect(jobs.map(job => pingsServerOwner(job, getJob))).toEqual([false, true, true, true])
+    expect(await Promise.all(jobs.map(job => pingsServerOwner(job, getJob)))).toEqual([false, true, true, true])
   })
 })
 
@@ -362,7 +372,7 @@ describe('stop', () => {
     const t = await setup()
     const chat = await startGroupChat(t, 'lena', '@Market research fixture:hold')
     expect((await t.call('PUT', `/api/groups/${t.group}`, { cookie: await t.as('mai'), body: { people: ['ken@kumo.co'] } })).status).toBe(200)
-    expect(await (await t.call('POST', `/api/jobs/${chat}/kill`, { cookie: await t.as('lena') })).json()).toEqual({ error: 'Only people in this group can write here.' })
+    expect(await (await t.call('POST', `/api/jobs/${chat}/kill`, { cookie: await t.as('lena') })).json()).toEqual({ error: 'job not found' })
     expect(t.team.getJob(chat)?.status).toBe('running')
     expect((await t.call('POST', `/api/jobs/${chat}/kill`, { cookie: await t.as('ken') })).status).toBe(200)
   }, 20_000)
@@ -435,7 +445,7 @@ describe('delete races', () => {
       ])
       await Bun.sleep(700)
       for (const job of await survivors(t, group)) left.push(`${round}:turn`)
-      const queued = ((await (await t.call('GET', `/api/jobs/${chat}/queue`, { bearer: t.bearer })).json()) as { items: unknown[] }).items
+      const queued = (queueOf(chat) as unknown[])
       if (queued.length > 0 || (t.team.getJob(chat)?.queueBots?.length ?? 0) > 0) left.push(`${round}:queue`)
     }
     expect(left).toEqual([])
@@ -466,7 +476,7 @@ describe('delete races', () => {
       ])
       await Bun.sleep(700)
       for (const job of await survivors(t, group)) if (job.said?.by === 'u-4') left.push(`${round}:turn`)
-      const queued = ((await (await t.call('GET', `/api/jobs/${chat}/queue`, { bearer: t.bearer })).json()) as { items: Array<{ by?: string }> }).items
+      const queued = (queueOf(chat) as Array<{ by?: string }>)
       if (queued.some(item => item.by === 'u-4')) left.push(`${round}:queue`)
     }
     expect(left).toEqual([])
@@ -518,7 +528,7 @@ describe('askers', () => {
     const t = await setup()
     const bizChat = await startGroupChat(t, 'mai', '@Market research fixture:hold')
     expect((await t.call('POST', `/api/jobs/${bizChat}/reply`, { cookie: await t.as('ken'), body: { message: 'ken in biz' } })).status).toBe(202)
-    const texts = async (chat: string) => ((await (await t.call('GET', `/api/jobs/${chat}/queue`, { bearer: t.bearer })).json()) as { items: Array<{ text: string }> }).items.map(item => item.text)
+    const texts = async (chat: string) => (queueOf(chat) as Array<{ text: string }>).map(item => item.text)
     expect((await t.call('PUT', '/api/users/u-4/role', { bearer: t.bearer, body: { role: 'admin' } })).status).toBe(200)
     expect(await texts(bizChat)).toEqual(['ken in biz'])
     const made = await t.call('POST', '/api/groups', { cookie: await t.as('ken'), body: { bots: ['m', 'b'], name: 'Admins' } })
@@ -539,7 +549,7 @@ describe('askers', () => {
     await t.call('POST', `/api/jobs/${chat}/reply`, { cookie: await t.as('lena'), body: { message: 'lena asks' } })
     await t.call('POST', `/api/jobs/${chat}/reply`, { cookie: await t.as('ken'), body: { message: 'ken asks' } })
     expect((await t.call('PUT', '/api/users/u-5/role', { bearer: t.bearer, body: { role: 'dev' } })).status).toBe(200)
-    const queued = ((await (await t.call('GET', `/api/jobs/${chat}/queue`, { bearer: t.bearer })).json()) as { items: Array<{ text: string }> }).items
+    const queued = (queueOf(chat) as Array<{ text: string }>)
     expect(queued.map(item => item.text)).toEqual(['ken asks'])
     expect((await t.call('POST', `/api/jobs/${chat}/kill`, { cookie: await t.as('mai') })).status).toBe(200)
     await until(async () => (await allJobs(t)).some(job => job.threadRoot === chat && job.said?.text === 'ken asks') ? true : undefined, "Ken's message")
@@ -552,7 +562,7 @@ describe('askers', () => {
     await t.call('POST', `/api/jobs/${chat}/reply`, { cookie: await t.as('lena'), body: { message: 'lena asks' } })
     await t.call('POST', `/api/jobs/${chat}/reply`, { cookie: await t.as('ken'), body: { message: 'ken asks' } })
     expect((await t.call('PUT', `/api/groups/${t.group}`, { cookie: await t.as('mai'), body: { people: ['ken@kumo.co'] } })).status).toBe(200)
-    const queued = ((await (await t.call('GET', `/api/jobs/${chat}/queue`, { bearer: t.bearer })).json()) as { items: Array<{ text: string }> }).items
+    const queued = (queueOf(chat) as Array<{ text: string }>)
     expect(queued.map(item => item.text)).toEqual(['ken asks'])
   }, 20_000)
 
@@ -568,7 +578,7 @@ describe('askers', () => {
     expect((await t.call('DELETE', `/api/groups/${t.group}`, { cookie: await t.as('mai') })).status).toBe(200)
     expect(typeof t.team.getJob(card.jobId)?.stoppedAt).toBe('number')
     expect(t.team.getJob(chat)?.queueBots).toEqual([])
-    expect(((await (await t.call('GET', `/api/jobs/${chat}/queue`, { bearer: t.bearer })).json()) as { items: unknown[] }).items).toEqual([])
+    expect((queueOf(chat) as unknown[])).toEqual([])
     await until(async () => (await allJobs(t)).some(job => job.threadRoot === chat && job.status === 'running') ? undefined : true, 'the turns to end')
     expect((await allJobs(t)).filter(job => job.threadRoot === chat).map(job => job.speaker).sort()).toEqual(['b', 'm'])
   }, 20_000)
@@ -620,7 +630,7 @@ describe('askers', () => {
     expect(t.team.getJob(kens.id)?.stoppedAt).toBeNumber()
     expect(t.team.getJob(kensBiz.id)?.stoppedAt).toBeNumber()
     expect(t.team.getJob(chat)?.queueBots).toEqual([])
-    const queued = ((await (await t.call('GET', `/api/jobs/${chat}/queue`, { bearer: t.bearer })).json()) as { items: Array<{ text: string }> }).items
+    const queued = (queueOf(chat) as Array<{ text: string }>)
     expect(queued.map(item => item.text)).not.toContain('ken asks again')
     await until(async () => (await allJobs(t)).some(job => job.threadRoot === chat && job.said?.text === 'lena asks') ? true : undefined, "Lena's message")
     const turns = (await allJobs(t)).filter(job => job.threadRoot === chat)
@@ -641,7 +651,7 @@ describe('askers', () => {
     expect((await t.call('DELETE', '/api/users/u-4', { bearer: t.bearer })).status).toBe(503)
     t.fake.fail(false)
     expect(t.team.getJob(kens.id)?.stoppedAt).toBeNumber()
-    const queued = ((await (await t.call('GET', `/api/jobs/${chat}/queue`, { bearer: t.bearer })).json()) as { items: Array<{ text: string }> }).items
+    const queued = (queueOf(chat) as Array<{ text: string }>)
     expect(queued.map(item => item.text)).not.toContain('ken asks again')
     await until(async () => (await allJobs(t)).some(job => job.threadRoot === chat && job.said?.text === 'lena asks') ? true : undefined, "Lena's message")
   })

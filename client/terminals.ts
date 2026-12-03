@@ -656,9 +656,10 @@ async function refreshSessions(): Promise<void> {
   const result = await getJson('/api/terminals')
   if (!result.ok || generation !== refreshGeneration) return
   sessions = (readArray(result.data.sessions) as Session[]).filter(item => typeof item.id === 'string')
-  for (const session of sessions) ensureView(session)
+  const readable = sessions.filter(session => session.private !== true)
+  for (const session of readable) ensureView(session)
   const order = [...views.keys()]
-  const removed = order.filter(id => !sessions.some(session => session.id === id))
+  const removed = order.filter(id => !readable.some(session => session.id === id))
   for (const id of removed) { panes.hide(id); views.get(id)?.dispose(); views.delete(id) }
   if (activeId !== null && removed.includes(activeId)) {
     const survivors = order.filter(id => !removed.includes(id) || id === activeId)

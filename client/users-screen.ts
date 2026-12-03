@@ -5,7 +5,7 @@ import { ROLE_LABELS, readViewer, type Role } from './viewer'
 import { getJson, postJson, putJson, readArray, readRecord, type ApiResult, type JsonRecord } from './shared'
 import { createUndoToast, type UndoToast } from './undo-toast'
 
-type User = { id: string; name: string; email: string; role: Role; tempPassword: boolean; chats: number; lastActive: number | null; pending: string | null }
+type User = { id: string; name: string; email: string; role: Role; tempPassword: boolean; running: number; lastActive: number | null; pending: string | null }
 type Status = { on: boolean; pluginState: string; admins: number | null; firstAdmin: string | null }
 type List = { kind: 'loading' } | { kind: 'ready'; users: User[] } | { kind: 'failed'; reason: string | null } | { kind: 'admins-only' }
 type Locks = { role: string | null; remove: string | null; reset: string | null }
@@ -19,7 +19,7 @@ const ROLE_ALLOWS: Record<Role, string> = {
   dev: 'Chats and bots shared with Dev.',
 }
 const TEAM_COPY = {
-  on: { title: 'Team mode is on', line: 'Everyone signs in. Biz, PO and Dev see only their own chats and the bots shared with their role. Sessions last 7 days.', short: 'Everyone signs in' },
+  on: { title: 'Team mode is on', line: 'Everyone signs in. Each person sees only their own chats, admins included. Biz, PO and Dev see the bots shared with their role. Sessions last 7 days.', short: 'Everyone signs in' },
   off: { title: 'Team mode is off', line: 'Anyone who can reach this address gets full access. Turn it on to make people sign in.', short: 'No sign-in' },
 }
 const EMAIL_PATTERN = /^[^\s@<>"']+@[^\s@<>"']+\.[^\s@<>"']+$/
@@ -72,7 +72,7 @@ function pendingOf(entry: JsonRecord): string | null {
 
 function readUsers(data: JsonRecord): User[] {
   return readArray(data.users).flatMap(entry => typeof entry.id === 'string' && typeof entry.name === 'string' && isRole(entry.role)
-    ? [{ id: entry.id, name: entry.name, email: String(entry.email ?? ''), role: entry.role, tempPassword: entry.tempPassword === true, chats: typeof entry.chats === 'number' ? entry.chats : 0, lastActive: typeof entry.lastActive === 'number' ? entry.lastActive : null, pending: pendingOf(entry) }]
+    ? [{ id: entry.id, name: entry.name, email: String(entry.email ?? ''), role: entry.role, tempPassword: entry.tempPassword === true, running: typeof entry.running === 'number' ? entry.running : 0, lastActive: typeof entry.lastActive === 'number' ? entry.lastActive : null, pending: pendingOf(entry) }]
     : [])
 }
 
@@ -150,7 +150,7 @@ function rowElement(user: User, now: number): HTMLElement {
     actionButton('users-act users-remove', 'trash-icon', removeLabel(user), locks.remove, () => void confirmRemove(user)),
     more,
   )
-  row.append(person, tag('span', 'users-email', user.email), chip, tag('span', 'users-chats', String(user.chats)), tag('span', 'users-seen', lastSeen(user.lastActive, now)), actions)
+  row.append(person, tag('span', 'users-email', user.email), chip, runningCell(user), tag('span', 'users-seen', lastSeen(user.lastActive, now)), actions)
   return row
 }
 
@@ -200,7 +200,7 @@ function render(): void {
   const card = tag('div', 'users-card')
   const cols = tag('div', 'users-row users-cols')
   cols.setAttribute('aria-hidden', 'true')
-  for (const label of ['Person', 'Email', 'Role', 'Chats', 'Last active', '']) cols.append(tag('span', '', label))
+  for (const label of ['Person', 'Email', 'Role', 'Running', 'Last active', '']) cols.append(tag('span', '', label))
   const now = Date.now()
   card.append(cols, ...shown.map(user => rowElement(user, now)))
   const empty = query !== '' && shown.length === 0 ? `No one matches ‘${query}’.`
@@ -252,7 +252,6 @@ function menuKeys(element: HTMLElement, selector: string): void {
 
 function impactNote(note: HTMLElement, user: User, to: Role, data: JsonRecord): void {
   const stops = readArray(data.stops).map(stop => ({ name: String(stop.name ?? ''), preset: typeof stop.preset === 'string' ? stop.preset : null }))
-  const chats = typeof data.chats === 'number' ? data.chats : 0
   note.replaceChildren(`Moving ${firstName(user.name)} to ${ROLE_LABELS[to]}: `)
   if (stops.length === 0) note.append('no bots stop working.')
   else {
@@ -265,7 +264,6 @@ function impactNote(note: HTMLElement, user: User, to: Role, data: JsonRecord): 
     const presetName = preset === null || /\bpreset$/i.test(preset) ? preset : `${preset} preset`
     note.append(presetName ? ` ${stops.length === 1 ? 'uses' : 'use'} the ${presetName} and will stop working.` : ' will stop working.')
   }
-  if (chats > 0) note.append(chats === 1 ? ' Their 1 chat stays.' : ` Their ${chats} chats stay.`)
   note.hidden = false
 }
 
@@ -444,6 +442,24 @@ function showError(error: HTMLElement, message: string): void {
   error.hidden = false
 }
 
+function runningCell(user: User): HTMLElement {
+  const cell = tag('span', 'users-chats')
+  if (user.running === 0) { cell.textContent = '—'; return cell }
+  const stop = tag('button', 'text-button users-stop', 'Stop')
+  stop.type = 'button'
+  stop.setAttribute('aria-label', `Stop ${firstName(user.name)}’s ${user.running} running`)
+  stop.onclick = () => void stopTurns(user)
+  cell.append(`${user.running} running · `, stop)
+  return cell
+}
+
+async function stopTurns(user: User): Promise<void> {
+  const result = await postJson(path(user, '/stop-turns'), {})
+  if (!result.ok) failed(result, 'Couldn’t stop them. Try again.')
+  else toast(`Stopped ${Number(result.data.stopped ?? 0)}.`)
+  await load()
+}
+
 async function resetPassword(user: User): Promise<void> {
   const result = await postJson(path(user, '/reset'), {})
   if (!result.ok || typeof result.data.password !== 'string') {
@@ -469,8 +485,7 @@ async function botsOf(user: User): Promise<number> {
 function removeBody(user: User, bots: number): string {
   const first = firstName(user.name)
   const goes = bots === 0 ? `${first} can’t sign in any more.` : `${first} can’t sign in any more and their ${bots === 1 ? '1 bot is' : `${bots} bots are`} removed.`
-  if (user.chats === 0) return goes
-  return `${goes} ${user.chats === 1 ? 'Their 1 chat stays' : `Their ${user.chats} chats stay`} readable for admins under Everyone, marked “Removed”.`
+  return `${goes} Their chats stay on this computer, and nobody can open them in Shikidan.`
 }
 
 async function confirmRemove(user: User): Promise<void> {

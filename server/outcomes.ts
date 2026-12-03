@@ -5,14 +5,16 @@ import { logSecrets, redactAll } from './log-redaction'
 import { emptyParseState, parseClaudeOutcomes, parseCodexExecOutcomes, parseCodexRolloutOutcomes, type Actor, type OutcomeDraft, type ParseContext, type ParseResult, type ParseState } from './outcome-sources'
 import { configDir } from './secrets'
 
-export type Outcome = OutcomeDraft & { seq: number }
+export type OutcomeOrigin = { main: true } | { job: string } | { run: string }
+export type Outcome = OutcomeDraft & { seq: number; origin?: OutcomeOrigin }
+export type OutcomeFilter = (origin: OutcomeOrigin) => boolean
 export type OutcomeParser = 'claude' | 'codex-rollout' | 'codex-exec'
 export type FileSource = { id: string; parser: OutcomeParser; path: string; actor: Actor; final?: boolean; subagents?: boolean }
 export type SessionSources = { files: FileSource[]; records: OutcomeDraft[] }
 export type SourceResolver = (key: string) => Promise<SessionSources | null>
 export type OutcomePage = { items: Outcome[]; totals: { passed: number; failed: number }; last: number }
 export type OutcomeLedger = {
-  read(key: string, after: number, limit: number): Promise<OutcomePage | null>
+  read(key: string, after: number, limit: number, visible?: OutcomeFilter): Promise<OutcomePage | null>
   prune(maxAgeMs: number): Promise<number>
 }
 export type LedgerDeps = {
@@ -55,6 +57,24 @@ const PARSERS: Record<OutcomeParser, (text: string, state: ParseState, context: 
 
 export function outcomesDir(base: string = configDir()): string {
   return join(base, 'outcomes')
+}
+
+export function originOf(key: string): OutcomeOrigin | null {
+  if (key.startsWith('main:') || key.startsWith('main/')) return { main: true }
+  const job = /^job:([^:/#]+)/.exec(key)
+  if (job !== null) return { job: job[1]! }
+  const run = /^run:([^:/#]+)#/.exec(key)
+  return run === null ? null : { run: run[1]! }
+}
+
+function visiblePage(stored: readonly Outcome[], after: number, limit: number, visible: OutcomeFilter): OutcomePage {
+  const shown = stored.filter(item => {
+    const origin = item.origin ?? originOf(item.key)
+    return origin !== null && visible(origin)
+  }).map((item, index) => ({ ...item, seq: index + 1 }))
+  const items = after <= 0 ? shown.slice(-limit) : shown.filter(item => item.seq > after).slice(0, limit)
+  const passed = shown.filter(item => item.ok).length
+  return { items, totals: { passed, failed: shown.length - passed }, last: shown.length }
 }
 
 export function sessionFileStem(key: string): string {
@@ -200,7 +220,8 @@ export function createOutcomeLedger(deps: LedgerDeps): OutcomeLedger {
     const known = await secrets()
     const added = fresh.sort((a, b) => a.at - b.at).map((item): Outcome => {
       session.last += 1
-      return { ...item, target: redactAll(item.target, known), detail: redactAll(item.detail, known), seq: session.last }
+      const origin = originOf(item.key)
+      return { ...item, target: redactAll(item.target, known), detail: redactAll(item.detail, known), seq: session.last, ...(origin === null ? {} : { origin }) }
     })
     for (const item of added) {
       session.keys.add(item.key)
@@ -237,10 +258,11 @@ export function createOutcomeLedger(deps: LedgerDeps): OutcomeLedger {
   }
 
   return {
-    async read(key, after, limit) {
+    async read(key, after, limit, visible) {
       const session = await load(key)
       const known = await sync(key, session)
       if (!known && session.last === 0) return null
+      if (visible !== undefined) return visiblePage(parseJsonl<Outcome>(await readFile(session.file, 'utf8').catch(() => '')), after, limit, visible)
       const first = session.recent[0]?.seq ?? 1
       const items = after <= 0 ? session.recent.slice(-limit) : after >= first - 1 ? session.recent.filter((item) => item.seq > after).slice(0, limit) : await olderThanRecent(session, after, limit)
       return { items, totals: { passed: session.passed, failed: session.failed }, last: session.last }

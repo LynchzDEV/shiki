@@ -16,7 +16,7 @@ import { allowMember, allowMemberTurn } from '../server/gate'
 import { createGroupStore } from '../server/groups'
 import type { JobRecord } from '../server/jobs'
 import { createMcpStore } from '../server/mcp-store'
-import { attentionFor } from '../server/ownership'
+import { attentionFor, terminalLinkOf } from '../server/ownership'
 import { setAccess } from '../server/tool-policy'
 import { appsKey, turnToken } from '../server/turn-tokens'
 import { GROUP_SEED, closeTeamApps, teamApp, type TeamApp } from './support/team-app'
@@ -64,8 +64,7 @@ async function startChat(team: TeamApp, cookie: string | undefined, extra: Recor
 async function runningTurn(team: TeamApp, chatId: string, speaker: string): Promise<JobRecord> {
   const deadline = Date.now() + 8000
   for (;;) {
-    const jobs = (await body(await team.call('GET', '/api/jobs', { bearer: team.bearer }))).jobs as JobRecord[]
-    const turn = jobs.find(job => job.threadRoot === chatId && job.status === 'running' && job.speaker === speaker)
+    const turn = team.team.listJobs().find(job => job.threadRoot === chatId && job.status === 'running' && job.speaker === speaker)
     if (turn !== undefined) return turn
     if (Date.now() > deadline) throw new Error(`no running ${speaker} turn in ${chatId}`)
     await Bun.sleep(20)
@@ -347,6 +346,22 @@ describe('answering approvals', () => {
     })
   }
 
+  test("an approval in a chat the answerer can't read because of its terminal answers 404, and nothing posts", async () => {
+    const { team, answer, fake, chat } = await opened()
+    const mai = await startChat(team, await team.signIn('mai@kumo.co', 'long-password-2'))
+    const terminal = ((await (await team.call('POST', '/api/terminals', { bearer: team.bearer, body: { engine: 'claude', cwd: team.home } })).json()) as { id: string }).id
+    try {
+      Object.assign(terminalLinkOf(terminal)!, { sourceChat: mai.id })
+      Object.assign(team.team.getJob(chat.id)!, { terminalId: terminal })
+      const response = await answer({ decision: 'post' })
+      expect({ status: response.status, body: await body(response) }).toEqual({ status: 404, body: { error: 'There’s no request with that id.' } })
+      expect(fake.calls).toEqual([])
+    } finally {
+      await team.call('DELETE', `/api/terminals/${terminal}`, { bearer: team.bearer })
+      await stopped(team, mai.id)
+    }
+  })
+
   test("a turn token can't answer its own approval", async () => {
     const { answer, bearer, fake } = await opened()
     const response = await answer({ decision: 'post' }, { bearer })
@@ -435,13 +450,15 @@ describe('answering approvals', () => {
 
   test('Stop expires the turn’s approvals on the request itself, so a Post, Skip or edit right behind it never runs', async () => {
     const { team, chat, answer, outcome, fake } = await opened()
-    expect((await team.call('POST', `/api/jobs/${chat.id}/kill`, { bearer: team.bearer })).status).toBe(200)
-    for (const decision of [{ decision: 'post' }, { decision: 'post', text: 'Edited' }, { decision: 'skip' }]) {
-      const response = await answer(decision)
-      expect(response.status).toBe(409)
-      expect(await body(response)).toEqual({ error: 'This turn was stopped.' })
-    }
-    expect((await body(await outcome())).state).toBe('expired')
+    await whileFrozen(team, chat.id, async () => {
+      expect((await team.call('POST', `/api/jobs/${chat.id}/kill`, { bearer: team.bearer })).status).toBe(200)
+      for (const decision of [{ decision: 'post' }, { decision: 'post', text: 'Edited' }, { decision: 'skip' }]) {
+        const response = await answer(decision)
+        expect(response.status).toBe(409)
+        expect(await body(response)).toEqual({ error: 'This turn was stopped.' })
+      }
+      expect((await body(await outcome())).state).toBe('expired')
+    })
     expect(fake.calls).toEqual([])
   })
 
@@ -588,7 +605,7 @@ describe('approvals in groups', () => {
     const group = (await body(await team.call('POST', '/api/groups', { cookie: mai, body: { bots: ['research', 'grill'], people: ['ken@kumo.co'], name: 'Renewals' } }))).id as string
     const chatId = (await body(await team.call('POST', `/api/groups/${group}/chats`, { cookie: mai, body: { message: '@Biz grill hello' } }))).chat as string
     const deadline = Date.now() + 8000
-    while (((await body(await team.call('GET', '/api/jobs', { bearer: team.bearer }))).jobs as JobRecord[]).some(job => job.threadRoot === chatId && job.status === 'running')) {
+    while (team.team.listJobs().some(job => job.threadRoot === chatId && job.status === 'running')) {
       if (Date.now() > deadline) throw new Error('first turn kept running')
       await Bun.sleep(20)
     }

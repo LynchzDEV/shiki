@@ -1,4 +1,4 @@
-import type { HistoryItem } from './chat-view'
+import { PRIVATE_TERMINAL, type HistoryItem } from './chat-view'
 import { initials } from './names'
 import { UNKNOWN_PERSON, type Me, type Person } from './people'
 import { ROLE_LABELS } from './viewer'
@@ -13,7 +13,7 @@ const SHOWN_ROWS = 3
 const OPEN_PEOPLE_WIDE = 3
 const SCOPE_KEY = 'skd.roster.scope.'
 const OPEN_KEY = 'skd.roster.open.'
-const NOBODY_ELSE = 'No one else has chats yet.'
+const NOBODY_ELSE = 'No one else has terminals open. Chats are only ever seen by the people in them.'
 
 const tag = <K extends keyof HTMLElementTagNameMap>(name: K, className: string, text?: string): HTMLElementTagNameMap[K] => Object.assign(document.createElement(name), { className, ...(text === undefined ? {} : { textContent: text }) })
 const stored = (key: string): string | null => { try { return localStorage.getItem(key) } catch { return null } }
@@ -35,31 +35,35 @@ export function openGroups(groups: readonly PersonGroup[], ranked: Map<string, b
   }).map(group => group.id))
 }
 
-export function everyoneGroups(items: readonly HistoryItem[], terminals: readonly TerminalItem[], bots: readonly RosterBot[], names: ReadonlyMap<string, Person>, viewer: Me, now: number, teams: readonly RosterGroup[] = []): PersonGroup[] {
-  const owned = new Map<string, HistoryItem[]>()
-  for (const item of [...items.filter(entry => entry.kind === 'chat'), ...terminals]) {
+export const terminalEntry = (key: string, item: TerminalItem, now: number): GroupEntry => ({ key, name: item.title ?? PRIVATE_TERMINAL, preview: `Terminal · ${shortTime(item.updatedAt, now)}`, live: false, at: item.updatedAt, look: null, opens: item })
+
+export function everyoneGroups(terminals: readonly TerminalItem[], names: ReadonlyMap<string, Person>, viewer: Me, now: number): PersonGroup[] {
+  const owned = new Map<string, TerminalItem[]>()
+  for (const item of terminals) {
     const owner = ownerOfItem(item)
     if (owner !== undefined) owned.set(owner, [...owned.get(owner) ?? [], item])
   }
   return [...owned].map(([id, mine]): PersonGroup => {
-    const botEntries = rosterRows(mine, bots).flatMap((row): GroupEntry[] => {
-      const chat = row.latest
-      if (chat === null) return []
-      const subtitle = row.unavailable ? chat.reply ?? chat.title : botSubtitle(row).preview
-      return [{ key: `${id}/${row.key}`, name: row.name, preview: `${subtitle} · ${shortTime(chat.updatedAt, now)}`, live: chat.running, at: chat.updatedAt, look: row.look, opens: chat }]
-    })
-    const teamEntries = groupRows(mine, teams, viewer.userId, {}, true, now).flatMap((row): GroupEntry[] => row.latest === null ? [] : [{ key: `${id}/${row.key}`, name: row.name, preview: row.preview, live: row.latest.running, at: row.latest.updatedAt, look: row.looks[0] ?? null, opens: row.latest, group: true }])
-    const terminalEntries = mine.flatMap((item): GroupEntry[] => item.kind === 'chat' ? [] : [{ key: `${id}/${item.kind}:${item.id}`, name: item.title, preview: `Terminal · ${shortTime(item.updatedAt, now)}`, live: false, at: item.updatedAt, look: null, opens: item }])
-    const entries = [...botEntries, ...teamEntries, ...terminalEntries].sort((a, b) => b.at - a.at)
-    return { id, person: names.get(id) ?? { ...UNKNOWN_PERSON, id }, you: id === viewer.userId, live: mine.some(item => item.kind === 'chat' && item.running), at: entries[0]?.at ?? 0, entries }
+    const entries = mine.map(item => terminalEntry(`${id}/${item.kind}:${item.id}`, item, now)).sort((a, b) => b.at - a.at)
+    return { id, person: names.get(id) ?? { ...UNKNOWN_PERSON, id }, you: id === viewer.userId, live: false, at: entries[0]?.at ?? 0, entries }
   }).sort((a, b) => b.at - a.at)
 }
 
 export const groupSignature = (groups: readonly PersonGroup[], expanded: ReadonlySet<string>, open: ReadonlySet<string>): unknown[] => groups.map(group => [group.id, group.person.name, group.person.role, group.person.removed, group.you, group.live, open.has(group.id), expanded.has(group.id), group.entries.map(entry => [entry.key, entry.name, entry.preview, entry.look, entry.live])])
 
-function entryElement(entry: GroupEntry, actions: GroupActions): HTMLAnchorElement {
-  const row = tag('a', 'sb-row sb-person-row')
-  row.href = entry.opens.kind === 'chat' ? `?chat=${encodeURIComponent(entry.opens.id)}` : '#'
+function stopButton(terminalId: string): HTMLButtonElement {
+  const stop = tag('button', 'text-button sb-person-stop', 'Stop')
+  stop.type = 'button'
+  stop.setAttribute('aria-label', `Stop ${PRIVATE_TERMINAL.toLowerCase()}`)
+  stop.onclick = (event) => { event.preventDefault(); event.stopPropagation(); dispatchEvent(new CustomEvent('quiet:terminal-end', { detail: terminalId })) }
+  return stop
+}
+
+export function entryElement(entry: GroupEntry, actions: GroupActions): HTMLElement {
+  const terminal = entry.opens.kind === 'terminal' ? entry.opens : null
+  const unreadable = terminal?.private === true
+  const row = unreadable ? tag('div', 'sb-row sb-person-row') : Object.assign(tag('a', 'sb-row sb-person-row'), { href: entry.opens.kind === 'chat' ? `?chat=${encodeURIComponent(entry.opens.id)}` : '#' })
+  if (unreadable) row.dataset.private = 'true'
   row.dataset.key = entry.key
   if (entry.group) row.dataset.kind = 'group'
   if (entry.look !== null) row.style.setProperty('--tone', `var(--tone-${entry.look.palette})`)
@@ -76,6 +80,10 @@ function entryElement(entry: GroupEntry, actions: GroupActions): HTMLAnchorEleme
   if (entry.live) preview.dataset.tone = 'live'
   text.append(tag('span', 'sb-person-row-name', entry.name), preview)
   row.append(tile, text)
+  if (unreadable) {
+    if (terminal?.live === true) row.append(stopButton(terminal.id))
+    return row
+  }
   row.onclick = (event) => { event.preventDefault(); actions.open(entry.opens) }
   return row
 }

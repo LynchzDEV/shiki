@@ -13,6 +13,7 @@ export type HistoryGroup = { id: string; name: string; bots: string[]; people: s
 export type HistoryItem =
   | { kind: 'chat'; id: string; title: string; reply?: string; updatedAt: number; project: string | null; bot: string; pinned?: boolean; waiting?: true; waitingFor?: string; asking?: string; running: boolean; agents: HistoryAgent[]; owner?: string; group?: HistoryGroup }
   | { kind: 'terminal'; id: string; title: string; updatedAt: number; cwd: string; engine: string; sessionId: string | null; live: boolean; owner?: string }
+  | { kind: 'terminal'; id: string; updatedAt: number; engine: string; live: boolean; owner?: string; private: true }
   | { kind: 'claude-history'; id: string; title: string; updatedAt: number; cwd: string; bytes: number }
 
 export type HistoryInput = {
@@ -25,6 +26,7 @@ export type HistoryInput = {
   asking?: ReadonlyMap<string, string>
   groups?: readonly Group[]
   replies?: ReadonlyMap<string, string>
+  sessionOwners?: readonly JobRecord[]
 }
 
 export function ownedPids(jobs: readonly JobRecord[], terminals: readonly TerminalRecord[]): Set<number> {
@@ -94,7 +96,7 @@ function endedTerminalItems(input: HistoryInput): HistoryItem[] {
 }
 
 function sessionItems(input: HistoryInput): HistoryItem[] {
-  const owned = new Set([...input.jobs, ...input.terminals, ...input.ended].map(owner => owner.sessionId).filter((id): id is string => id !== null))
+  const owned = new Set([...(input.sessionOwners ?? input.jobs), ...input.terminals, ...input.ended].map(owner => owner.sessionId).filter((id): id is string => id !== null))
   return input.sessions.filter(session => !owned.has(session.id)).map(session => ({ kind: 'claude-history', id: session.id, title: session.title, updatedAt: session.updatedAt, cwd: session.cwd, bytes: session.bytes }))
 }
 

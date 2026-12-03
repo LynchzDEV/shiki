@@ -97,6 +97,10 @@ async function summarize(filePath: string, fileName: string): Promise<SessionSum
   }
 }
 
+export async function transcriptExists(cwd: string, sessionId: string, projectsDir: string = defaultProjectsDir()): Promise<boolean> {
+  return stat(join(projectsDir, projectSlug(cwd), `${sessionId}.jsonl`)).then(info => info.isFile(), () => false)
+}
+
 export async function listSessions(
   cwd: string,
   opts: { projectsDir?: string; limit?: number } = {},

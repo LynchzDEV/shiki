@@ -41,7 +41,7 @@ async function startChat(team: TeamApp, init: { cookie?: string; bearer?: string
 async function settled(team: TeamApp, id: string): Promise<void> {
   const deadline = Date.now() + 5000
   while (Date.now() < deadline) {
-    const { jobs } = await (await team.call('GET', `/api/jobs?chat=${id}`, { bearer: team.bearer })).json() as { jobs: JobRecord[] }
+    const jobs = team.team.listJobs().filter(job => job.chatId === id || job.threadRoot === id)
     if (jobs.every(job => job.status !== 'running')) return
     await Bun.sleep(25)
   }
@@ -210,8 +210,7 @@ describe('turn tokens with team mode on', () => {
     const { thread } = await asked.json() as { thread: string }
     const entry = await waitFor(() => paramsFor(team, 'member ask question')[0])
     expect((entry.params.toolGuard as { tools: { edit: string } }).tools.edit).toBe('off')
-    const jobs = ((await (await team.call('GET', `/api/jobs?chat=${thread}`, { bearer: team.bearer })).json()) as { jobs: JobRecord[] }).jobs
-    expect(jobs.find(job => job.id === thread)?.owner).toBe('u-2')
+    expect(team.team.getJob(thread)?.owner).toBe('u-2')
     await team.call('POST', `/api/jobs/${chat.id}/kill`, { bearer: team.bearer })
   })
 })

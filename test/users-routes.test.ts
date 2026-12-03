@@ -11,7 +11,7 @@ import { closeTeamApps, teamApp, type TeamApp } from './support/team-app'
 afterEach(closeTeamApps)
 
 type Init = { cookie?: string; bearer?: string }
-type UserRow = { id: string; name: string; email: string; role: string; tempPassword: boolean; chats: number; lastActive: number | null; removalUnconfirmed?: true; resetUnconfirmed?: true }
+type UserRow = { id: string; name: string; email: string; role: string; tempPassword: boolean; running: number; lastActive: number | null; removalUnconfirmed?: true; resetUnconfirmed?: true }
 
 const PASSWORDS = { aiko: 'long-password-1', mai: 'long-password-2', ravi: 'long-password-3', kenji: 'long-password-4', lena: 'long-password-5' }
 const signInAs = (team: TeamApp, who: keyof typeof PASSWORDS) => team.signIn(`${who}@kumo.co`, PASSWORDS[who])
@@ -42,7 +42,7 @@ async function streamEnds(response: Response): Promise<boolean> {
 }
 
 describe('users routes', () => {
-  test("list counts each person's chats and last active", async () => {
+  test("list counts each person's running turns, never their chats, and last active", async () => {
     const team = await teamApp()
     const target = await makeBot(team, { bearer: team.bearer }, 'Asked', { kind: 'general', roles: ['admin', 'biz'] })
     const mai = await signInAs(team, 'mai')
@@ -53,7 +53,8 @@ describe('users routes', () => {
     const preset = await makeBot(team, { bearer: team.bearer }, 'Helper', { kind: 'preset', roles: ['biz'] })
     expect((await team.call('POST', '/api/bots/test', { cookie: mai, body: { draft: botBody('Draft', { kind: 'personal', presetId: preset }), message: 'hi' } })).status).toBe(200)
     const row = (await usersOf(team)).users.find(user => user.id === 'u-2')!
-    expect(row.chats).toBe(2)
+    expect(row).not.toHaveProperty('chats')
+    expect(row.running).toBe(team.team.listJobs().filter(job => job.status === 'running' && (job.owner === 'u-2' || job.askChat === first.id)).length)
     expect(row.lastActive).toBe(team.clock.now)
     expect((await usersOf(team)).users.find(user => user.id === 'u-3')!.lastActive).toBeNull()
     await team.call('POST', `/api/jobs/${first.id}/kill`, { bearer: team.bearer })
@@ -119,6 +120,36 @@ describe('users routes', () => {
     expect(await taken.json()).toEqual({ error: 'mai@kumo.co already has an account.', field: 'email' })
   })
 
+  test("an admin stops every running turn of a person by count, without seeing their chats", async () => {
+    const team = await teamApp()
+    const mai = await signInAs(team, 'mai')
+    const kenji = await signInAs(team, 'kenji')
+    const chats = [await startChat(team, { cookie: mai }, 'fixture:slow'), await startChat(team, { cookie: mai }, 'fixture:slow')]
+    const running = (await usersOf(team)).users.find(user => user.id === 'u-2')!.running
+    expect(running).toBe(2)
+    const stopped = await team.call('POST', '/api/users/u-2/stop-turns', { cookie: kenji })
+    const body = await stopped.json() as Record<string, unknown>
+    expect({ status: stopped.status, body }).toEqual({ status: 200, body: { stopped: 2 } })
+    expect(JSON.stringify(body)).not.toContain(chats[0]!.id)
+    expect(await (await team.call('POST', '/api/users/u-2/stop-turns', { bearer: turnToken(chats[0]!.id, team.bearer) })).status).toBe(403)
+    const deadline = Date.now() + 8000
+    while (team.team.listJobs().some(job => job.status === 'running') && Date.now() < deadline) await Bun.sleep(25)
+    expect(chats.map(chat => team.team.getJob(chat.id)?.status)).not.toContain('running')
+    expect(await (await team.call('POST', '/api/users/u-2/stop-turns', { cookie: mai })).status).toBe(403)
+  })
+
+  test("a running turn in a chat from before team mode counts as the owner's and stops with theirs", async () => {
+    const team = await teamApp()
+    const legacy = await startChat(team, { cookie: await signInAs(team, 'aiko') }, 'fixture:slow')
+    delete (team.team.getJob(legacy.id) as { owner?: string }).owner
+    expect((await usersOf(team)).users.find(user => user.id === 'u-1')!.running).toBe(1)
+    const stopped = await team.call('POST', '/api/users/u-1/stop-turns', { cookie: await signInAs(team, 'kenji') })
+    expect({ status: stopped.status, body: await stopped.json() }).toEqual({ status: 200, body: { stopped: 1 } })
+    const deadline = Date.now() + 8000
+    while (team.team.getJob(legacy.id)?.status === 'running' && Date.now() < deadline) await Bun.sleep(25)
+    expect(team.team.getJob(legacy.id)?.status).not.toBe('running')
+  })
+
   test('the password route answers a generated password', async () => {
     const team = await teamApp()
     expect(await (await team.call('GET', '/api/users/password', { bearer: team.bearer })).json()).toEqual({ password: 'plum-river-48' })
@@ -131,8 +162,8 @@ describe('users routes', () => {
     const scribe = await makeBot(team, { cookie: lena }, 'Sprint scribe', { kind: 'personal', presetId: preset })
     await startChat(team, { cookie: lena })
     const impact = await team.call('GET', '/api/users/u-5/impact?role=dev', { bearer: team.bearer })
-    expect(await impact.json()).toEqual({ stops: [{ id: scribe, name: 'Sprint scribe', preset: 'PO helper' }], chats: 1 })
-    expect(await (await team.call('GET', '/api/users/u-5/impact?role=po', { bearer: team.bearer })).json()).toEqual({ stops: [], chats: 1 })
+    expect(await impact.json()).toEqual({ stops: [{ id: scribe, name: 'Sprint scribe', preset: 'PO helper' }] })
+    expect(await (await team.call('GET', '/api/users/u-5/impact?role=po', { bearer: team.bearer })).json()).toEqual({ stops: [] })
   })
 
   test('the last admin cannot be demoted', async () => {
@@ -203,7 +234,7 @@ describe('users routes', () => {
     expect(await refused.json()).toEqual({ error: 'You can’t remove yourself.' })
   })
 
-  test('removing a person removes their personal bots, keeps their chats and remembers their name', async () => {
+  test('removing a person removes their personal bots, keeps their chats out of reach and remembers their name', async () => {
     const team = await teamApp()
     const preset = await makeBot(team, { bearer: team.bearer }, 'PO helper', { kind: 'preset', roles: ['po'] })
     const lena = await signInAs(team, 'lena')
@@ -214,10 +245,11 @@ describe('users routes', () => {
     expect(((await removed.json()) as { removedBots: string[] }).removedBots.sort()).toEqual(bots.sort())
     const listed = ((await (await team.call('GET', '/api/bots', { bearer: team.bearer })).json()) as { bots: Array<{ id: string }> }).bots.map(bot => bot.id)
     for (const bot of bots) expect(listed).not.toContain(bot)
-    expect((await team.call('GET', `/api/jobs/${chat.id}/thread`, { bearer: team.bearer })).status).toBe(200)
+    expect(team.team.getJob(chat.id)?.owner).toBe('u-5')
+    expect((await team.call('GET', `/api/jobs/${chat.id}/thread`, { bearer: team.bearer })).status).toBe(404)
     expect((await usersOf(team)).removed).toEqual([expect.objectContaining({ id: 'u-5', name: 'Lena Park' })])
     const reply = await team.call('POST', `/api/jobs/${chat.id}/reply`, { bearer: team.bearer, body: { message: 'hi' } })
-    expect(await reply.json()).toEqual({ error: 'Only Lena can reply.' })
+    expect(await reply.json()).toEqual({ error: 'job not found' })
     expect((await team.call('GET', '/api/auth/me', { cookie: lena })).status).toBe(401)
   })
 
@@ -341,7 +373,7 @@ describe('removal and role changes end live access', () => {
   async function stops(team: TeamApp, id: string): Promise<boolean> {
     const deadline = Date.now() + KILL_ESCALATION_MS + 1000
     while (Date.now() < deadline) {
-      const turn = ((await (await team.call('GET', `/api/jobs?chat=${id}`, { bearer: team.bearer })).json()) as { jobs: JobRecord[] }).jobs.find(job => job.id === id)
+      const turn = team.team.getJob(id)
       if (turn !== undefined && turn.status !== 'running') return true
       await Bun.sleep(50)
     }
@@ -800,7 +832,7 @@ describe('removal and role changes end live access', () => {
     expect((await team.call('GET', '/api/auth/me', { cookie: mai })).status).toBe(200)
   }, 15_000)
 
-  const runningIds = async (team: TeamApp) => ((await (await team.call('GET', '/api/jobs', { bearer: team.bearer })).json()) as { jobs: JobRecord[] }).jobs.filter(job => job.status === 'running').map(job => job.id)
+  const runningIds = async (team: TeamApp) => team.team.listJobs().filter(job => job.status === 'running').map(job => job.id)
 
   async function cliJob(team: TeamApp): Promise<JobRecord> {
     const repo = join(team.home, 'cli-repo')

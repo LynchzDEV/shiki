@@ -7,7 +7,7 @@ import { flushGroup, type GroupFlushDeps } from './group-flush'
 import { createGroupStore } from './groups'
 import { hiddenThread, type JobManager, type JobRecord } from './jobs'
 import type { EngineResolver } from './jobs-engine-iface'
-import { firstAdminNow, ownerOf } from './ownership'
+import { firstAdminNow, ownerOf, ownerReader, type Reader } from './ownership'
 import { replySessionId, threadChain, threadIsRunning, threadRootOf } from './threads'
 import { updateHeld } from './self-update'
 import { buildTurnTree, nearestSessionId } from './thread-tree'
@@ -113,11 +113,11 @@ function agentRoundsSinceUser(chain: readonly JobRecord[]): number {
 
 const newestFirst = (left: JobRecord, right: JobRecord): number => right.startedAt - left.startedAt
 
-export async function projectMemory(jobs: readonly JobRecord[], project: string, exceptRoot: string, readLog: (id: string) => Promise<string>, bot: string, owner: string | null = null, firstAdmin: string | null = null): Promise<string> {
+export async function projectMemory(jobs: readonly JobRecord[], project: string, exceptRoot: string, readLog: (id: string) => Promise<string>, bot: string, owner: string | null = null, firstAdmin: string | null = null, reads: (job: JobRecord) => boolean = () => true): Promise<string> {
   const now = Date.now()
   const mine = (job: JobRecord): boolean => ownerOf(job, firstAdmin) === owner
   const roots = jobs
-    .filter((job) => job.purpose === 'chat' && threadRootOf(job) === job.id && job.group === undefined && job.project === project && job.id !== exceptRoot && !hiddenThread(job) && (job.bot ?? SHIKIDAN_BOT_ID) === bot && mine(job))
+    .filter((job) => job.purpose === 'chat' && threadRootOf(job) === job.id && job.group === undefined && job.project === project && job.id !== exceptRoot && !hiddenThread(job) && (job.bot ?? SHIKIDAN_BOT_ID) === bot && mine(job) && reads(job))
     .sort(newestFirst)
     .slice(0, MEMORY_ITEMS)
   const lines: string[] = []
@@ -126,7 +126,7 @@ export async function projectMemory(jobs: readonly JobRecord[], project: string,
     lines.push(`- ${root.label} (${relativeDay(root.startedAt, now)}): ${oneLine(lastText(await readLog(latest.id)), MEMORY_TEXT_MAX)}`)
   }
   const agents = jobs
-    .filter((job) => job.purpose !== 'chat' && (job.baseRepo ?? job.cwd) === project && job.chatId !== exceptRoot && mine(job))
+    .filter((job) => job.purpose !== 'chat' && (job.baseRepo ?? job.cwd) === project && job.chatId !== exceptRoot && reads(job))
     .sort(newestFirst)
     .slice(0, MEMORY_ITEMS)
   for (const agent of agents) lines.push(`- agent ${agent.label} (${agent.status})`)
@@ -137,7 +137,7 @@ export function needsReport(job: JobRecord): boolean {
   return Boolean(job.chatId) && job.status !== 'running' && !job.workflowRunId && job.reportedAt === null
 }
 
-type Pending = { id: string; label: string; startedAt: number; report: (readLog: LogReader) => Promise<AgentReport | null>; mark: (at: number) => Promise<void>; nudge?: true }
+type Pending = { id: string; label: string; startedAt: number; readBy: (reader: Reader) => boolean; report: (readLog: LogReader) => Promise<AgentReport | null>; mark: (at: number) => Promise<void>; nudge?: true }
 type Reported = { pending: Pending; report: AgentReport }
 
 function turnPrompt(users: readonly ChatQueueItem[], reports: readonly Reported[], catchingUp: boolean): string {
@@ -163,6 +163,7 @@ export function createChatFlusher(manager: JobManager, resolver: EngineResolver,
     id: job.id,
     label: job.label,
     startedAt: job.startedAt,
+    readBy: (reader) => reader.job(job),
     report: async (readLog) => agentReport(job, await readLog(job.id)),
     mark: async (at) => { await manager.updateJob(job.id, { reportedAt: at }) },
   })
@@ -170,6 +171,7 @@ export function createChatFlusher(manager: JobManager, resolver: EngineResolver,
     id: run.id,
     label: `workflow ${run.workflow.name}`,
     startedAt: run.createdAt,
+    readBy: (reader) => reader.run(run),
     report: async () => workflowReport(run),
     mark: async (at) => { await opts.runs?.markReported(run.id, at) },
   })
@@ -177,6 +179,7 @@ export function createChatFlusher(manager: JobManager, resolver: EngineResolver,
     id: `${run.id}:${attempt.number}`,
     label: `workflow ${run.workflow.name}`,
     startedAt: attempt.startedAt,
+    readBy: (reader) => reader.run(run),
     report: async () => {
       const current = opts.runs?.get(run.id)
       const waiting = current?.attempts[attempt.number]
@@ -216,6 +219,14 @@ export function createChatFlusher(manager: JobManager, resolver: EngineResolver,
     for (const { pending } of reports) await pending.mark(at)
   }
 
+  const dropUnreadable = async (root: JobRecord, hidden: readonly Pending[]): Promise<void> => {
+    const at = Date.now()
+    for (const pending of hidden) {
+      await pending.mark(at)
+      console.error(`chat report dropped: chat ${root.id} ${pending.label} (it comes from a chat or terminal the chat's owner can't read)`)
+    }
+  }
+
   const noSession = async (root: JobRecord, reports: readonly Reported[]): Promise<void> => {
     await markReported(reports.filter(({ pending }) => !pending.nudge))
     for (const { pending } of reports) console.error(`chat report dropped: chat ${root.id} ${pending.label} (chat has no session to resume)`)
@@ -252,8 +263,17 @@ export function createChatFlusher(manager: JobManager, resolver: EngineResolver,
       await flushGroup(root, { ...groupDeps, manager, resolver, queue: opts.queue, readLog: await opts.logReader(), wait: (waiting) => wait(waiting, [], true), needsYou: async (waiting, text) => { await opts.needsYou?.(waiting, text) } })
       return
     }
-    const agents = unreported(chatId)
+    const firstAdmin = firstAdminNow()
+    const owner = ownerOf(root, firstAdmin)
+    const reader = await ownerReader(owner)
+    const pending = unreported(chatId)
     const hasUserMessages = opts.queue.list(chatId).length > 0
+    if (reader === null && pending.length > 0) {
+      wait(root, pending, hasUserMessages)
+      if (!hasUserMessages) return
+    }
+    if (reader !== null) await dropUnreadable(root, pending.filter((item) => !item.readBy(reader)))
+    const agents = reader === null ? [] : pending.filter((item) => item.readBy(reader))
     if (agents.length === 0 && !hasUserMessages) {
       attempts.delete(chatId)
       return
@@ -266,8 +286,7 @@ export function createChatFlusher(manager: JobManager, resolver: EngineResolver,
       attempts.delete(chatId)
       return
     }
-    const firstAdmin = firstAdminNow()
-    const memory = root.project ? await projectMemory(manager.listJobs(), root.project, chatId, readLog, root.bot ?? SHIKIDAN_BOT_ID, ownerOf(root, firstAdmin), firstAdmin) : ''
+    const memory = root.project ? await projectMemory(manager.listJobs(), root.project, chatId, readLog, root.bot ?? SHIKIDAN_BOT_ID, owner, firstAdmin, reader?.job ?? (() => false)) : ''
     const chain = threadChain(manager.listJobs(), chatId)
     if (threadIsRunning(chain)) return wait(root, agents, hasUserMessages)
     const tree = buildTurnTree(chatId, manager.listJobs())

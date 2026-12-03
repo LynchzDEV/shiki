@@ -164,7 +164,8 @@ or
 also work).
 .TP
 .B shiki chat\-home
-The folder chats with Shiki, the built\-in bot, and with bots that have no project of their own, run in: the one you set, or one worked out from your projects (the shared folder of the biggest group under your home folder), or not set when there are no projects yet.
+The folder chats with Shiki, the built\-in bot, and with bots that have no project of their own, run in: the one you set, or, with team mode off, one worked out from your projects (the shared folder of the biggest group under your home folder), or not set when there are no projects yet.
+With team mode on only the one you set counts, because a worked\-out one would come from other people's private work; until it is set, every new chat, bot ask or group turn that would start in Chat home is refused.
 Bots with projects start in the shared folder of their projects' repos and never need it.
 .TP
 .BI "shiki chat\-home set " folder
@@ -273,8 +274,8 @@ with
 .BR "job permission" .
 .SH HISTORY
 .TP
-.B shiki history \fR[\fB\-\-limit\fR \fIN\fR] [\fB\-\-owner\fR \fIemail\fR|me]
-Recent chats, jobs, terminals and sessions. With
+.B shiki history \fR[\fB\-\-limit\fR \fIN\fR]
+Recent chats, jobs, terminals and sessions. In team mode it lists only your own chats and the jobs they started, admins included; another person's terminal you can't read shows as a private terminal with no title or folder, and only the server owner sees the machine's Claude Code sessions. With
 .BR \-\-json ,
 chat entries include a reply preview when available and name their bot.
 Old chats with no bot belong to Shiki
@@ -287,9 +288,6 @@ the sidebar shows it as Needs your OK.
 shows only the first
 .I N
 items.
-.B \-\-owner
-.IR email |me
-keeps only what this person owns in team mode; the OWNER column names each owner.
 .TP
 .B shiki outcomes \-\-chat \fIID\fR | \-\-terminal \fIID\fR [\-\-after \fIN\fR] [\-\-limit \fIN\fR]
 Outcome ledger of one chat or terminal. Exactly one of
@@ -307,17 +305,14 @@ returns at most
 .SH JOBS AND CHATS
 A job is one AI run: a chat turn, a dispatched task, or a workflow step.
 .TP
-.B shiki jobs \fR[\fB\-\-limit\fR \fIN\fR] [\fB\-\-chat\fR \fIID\fR] [\fB\-\-owner\fR \fIemail\fR|me]
+.B shiki jobs \fR[\fB\-\-limit\fR \fIN\fR] [\fB\-\-chat\fR \fIID\fR]
 List jobs, newest first: id, status, engine, age and the first line of the
-prompt.
+prompt. In team mode these are only jobs from your own chats, admins included; admins also see work no chat started.
 .B \-\-limit
 keeps the newest
 .IR N ;
 .B \-\-chat
 keeps only jobs of that chat.
-.B \-\-owner
-.IR email |me
-keeps only what this person owns in team mode; the OWNER column names each owner.
 .TP
 .BI "shiki job new " prompt " \fR[\fIoptions\fR]"
 Start a job. Pass
@@ -614,7 +609,7 @@ An id that matches no terminal or session is a usage error.
 Transcript of a terminal session.
 .TP
 .BR "shiki terminal sessions " [ \-\-cwd \fI\ DIR\fR ]
-Past sessions a terminal could resume in a folder. Default: the current folder.
+Past sessions a terminal could resume in a folder. Default: the current folder. In team mode it lists only sessions from your own chats and terminals.
 .SH PLUGINS AND MARKETPLACES
 Plugins are installed from git and listed by marketplaces. Isolated plugins run
 under the OS sandbox; trusted plugins get full access.
@@ -901,10 +896,10 @@ When the AI can't make one, it says to try other words.
 .BI "shiki looks remove " kind
 Take a character off My characters. Bots that already use it keep it.
 .SS Groups
-A group chat puts 2 to 8 bots in one chat. A group has one role, the role of the person who made it, and every turn in it runs as that role. People join a group only in team mode, and only people with the group's role (or admins) can join. Personal bots can't join. A message in a group chat is at most 4000 characters.
+A group chat puts 2 to 8 bots in one chat. A group has one role, the role of the person who made it, and every turn in it runs as that role. People join a group only in team mode, and only people with the group's role (or admins) can join. Only the people in a group see its chats; an admin outside it manages its settings but can't open them. Personal bots can't join. A message in a group chat is at most 4000 characters.
 .TP
 .BR "shiki groups" ", " "shiki groups list" " \fR[\fB\-\-deleted\fR]"
-Table of the groups you are in, with their ids, bots, people and chats; admins see every group. Deleted groups are left out;
+Table of the groups you are in, with their ids, bots, people and chats; admins see every group, but a group's chats only when they are in it. Deleted groups are left out;
 .B \-\-deleted
 lists only them.
 .TP
@@ -928,7 +923,7 @@ makes the next awake bot in cast order lead. An empty
 leaves only the owner.
 .TP
 .BI "shiki groups remove " id " \fB\-\-yes\fR"
-Delete a group. Its chats stay readable, to its people who still hold its role and to admins, but nobody can post in them, rename them or start turns.
+Delete a group. In team mode nobody can open its chats any more; with team mode off they stay readable, but nobody can post in them, rename them or start turns.
 .TP
 .BI "shiki groups chat " "id message"
 Start a chat in a group and print its id.
@@ -1020,7 +1015,7 @@ Removes a secret.
 Team mode makes people sign in with an email and password and gives each person a role. While it is off, anyone who can reach the server gets full access. The sign\-in plugin
 .RB ( skd\-plugin\-auth )
 keeps the user list and passwords; Shikidan keeps sessions, roles and every access check.
-Admins see and manage everything but write only in their own chats. Biz, PO and Dev see only their own chats, the bots shared with their role and their own personal bots; Dev also gets their own terminals while the Dev terminal switch is on.
+Each person sees only their own chats, admins included; a group chat is seen only by the people in it. Anything else answers as if it didn't exist. Admins still manage people, bots, settings, Tools and access and terminals, and can stop anyone's running work without seeing it. Biz, PO and Dev see the bots shared with their role and their own personal bots; Dev also gets their own terminals while the Dev terminal switch is on. A terminal or a Full access shell can still read chat files on disk.
 The owner is the first admin, made when team mode is first turned on: no one can demote or remove them, chats and bots from before team mode are theirs, and the CLI token acts as them.
 People change their own password from the account menu in the browser.
 .PP
@@ -1051,7 +1046,7 @@ names the admin the CLI token acts as.
 Turn team mode off. Everyone is signed out and anyone who can reach the server gets full access. Users, roles and owners are kept. Works while the sign-in plugin is down.
 .TP
 .BR "shiki users" ", " "shiki users list"
-List people: name, email, role, chats and last active, marking a temporary password, and a removal or reset the sign\-in plugin didn't confirm.
+List people: name, email, role, running work and last active, marking a temporary password, and a removal or reset the sign\-in plugin didn't confirm.
 .TP
 .BI "shiki users add " email " \fB\-\-name\fR \fIname\fR \fB\-\-role\fR \fIrole\fR \fR[\fB\-\-password\-stdin\fR]"
 Add a person and print their temporary password once, or use the password read from standard input. With email set up (\fBshiki mail\fR), they also get an invite with a link, good for 7 days, to choose their own password; the output says whether it went out.
@@ -1060,14 +1055,17 @@ Add a person and print their temporary password once, or use the password read f
 Change a person's role. The owner stays admin, so any role change for them is refused, and the last admin can't be demoted. Giving someone the role they already have changes nothing. The change reaches the person's browser and new chats at once, and their running chat turns and bot asks are stopped, because they carry the old role's tools. They stay signed in.
 .TP
 .BI "shiki users impact " "user role"
-Show what changing a person's role would do before you change it: which of their own bots stop working because their preset isn't shared with the new role, and how many chats they keep. Changes nothing.
+Show what changing a person's role would do before you change it: which of their own bots stop working because their preset isn't shared with the new role. Changes nothing.
 .TP
 .BI "shiki users reset " user " \fR[\fB\-\-password\-stdin\fR]"
 Give a person a new password, generated and printed once or read from standard input, and sign them out everywhere. A password read from standard input must be 10 to 200 characters; any other length is refused before anyone is signed out. They are signed out before the plugin is asked; if it doesn't confirm the reset, they stay listed as \(lqreset not confirmed\(rq until a reset goes through.
 People change their own password in the browser, from Change password in the account menu; it keeps them signed in on that device and signs them out everywhere else.
 .TP
+.BI "shiki users stop " user
+Stop every running chat turn, chat-started agent and flow run of that person. Admins only; shows a count, never the chats.
+.TP
 .BI "shiki users remove " user " \fB\-\-yes\fR"
-Remove a person: they can't sign in, their own bots are removed, their chats stay readable for admins and keep their name. You can't remove yourself or the owner. The person is signed out and their terminals and turns end before the plugin is asked. If the plugin doesn't confirm the removal, they stay listed as \(lqremoval not confirmed\(rq, their sign-in is refused, and their bots are kept until you run the same command again, or until a role change or reset finds the plugin no longer has them. A reset that goes through lets them back in instead.
+Remove a person: they can't sign in, their own bots are removed, and their chats stay on this computer, but nobody can open them in Shikidan. You can't remove yourself or the owner. The person is signed out and their terminals and turns end before the plugin is asked. If the plugin doesn't confirm the removal, they stay listed as \(lqremoval not confirmed\(rq, their sign-in is refused, and their bots are kept until you run the same command again, or until a role change or reset finds the plugin no longer has them. A reset that goes through lets them back in instead.
 .PP
 .I user
 matches an id first, then an email (case-insensitive).

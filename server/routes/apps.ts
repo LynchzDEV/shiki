@@ -7,10 +7,10 @@ import { attentionKey, type AttentionStore } from '../attention'
 import { SHIKIDAN_BOT, createBotStore } from '../bots'
 import { actionOf, actionTitle, channelName, taskIdOf } from '../connectors/catalog'
 import { toolErrorText, type PreCheck, type RunAction } from '../connectors/run'
-import { gate, principalOf } from '../gate'
+import { gate, principalOf, staleOpen } from '../gate'
 import type { GroupStore } from '../groups'
 import type { JobManager, JobRecord } from '../jobs'
-import { canWriteChat, firstAdminNow, firstNameOf, ownerOf } from '../ownership'
+import { canWriteChat, firstAdminNow, firstNameOf, ownerOf, requestReader } from '../ownership'
 import { showHiddenChars } from '../hidden-chars'
 import { groupAsker, groupRootOf, threadRootOf } from '../threads'
 import { appsKeyMatches, turnPrincipal } from '../turn-tokens'
@@ -131,10 +131,13 @@ export function appsRoutes(deps: AppsDeps) {
       if (approval === null || root === undefined) return failed(set, 404, 'There’s no request with that id.')
       const principal = principalOf(request)
       const group = root.group === undefined ? null : await deps.groups.get(root.group)
-      if (!canWriteChat(principal, root, group)) return failed(set, 404, 'There’s no request with that id.')
+      const reader = await requestReader(request)
+      const reads = (job: JobRecord | undefined) => reader === null || (job !== undefined && reader.job(job))
+      if (!reads(root) || !reads(manager.getJob(approval.jobId)) || !canWriteChat(principal, root, group)) return failed(set, 404, 'There’s no request with that id.')
       if (approval.approver !== null && principal.userId !== approval.approver) return failed(set, 403, `Only ${await firstNameOf(approval.approver) ?? 'the person who asked'} can answer this.`)
       const decided = await approvals.decide(approval.id, parsed.data.decision, { ...(parsed.data.text === undefined ? {} : { text: parsed.data.text }), ...(parsed.data.fields === undefined ? {} : { fields: parsed.data.fields }) })
       if ('refused' in decided) return failed(set, decided.refused, decided.error)
+      if (staleOpen(request)) return failed(set, 404, 'There’s no request with that id.')
       return { state: decided.state, ...(decided.result === undefined ? {} : { result: decided.result }), ...(decided.error === undefined ? {} : { error: decided.error }) }
     })
 }

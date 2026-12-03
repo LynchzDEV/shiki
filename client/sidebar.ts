@@ -2,7 +2,7 @@ import Sortable from 'sortablejs'
 import { getJson, isPhone, readArray } from './shared'
 import { currentQueueItems, openQueueStream, QUEUE_KEY, queueGroup, queueRail } from './sidebar-queue'
 import { blendColor, fold, glide, settleIn, still } from './morph'
-import { historyDay, historyOpen, type HistoryItem } from './chat-view'
+import { historyDay, historyOpen, PRIVATE_TERMINAL, type HistoryItem } from './chat-view'
 import { renameValue, sessionSlot, type Session } from './terminal-state'
 import { confirmButton } from './confirm-button'
 import { botMiniElement, botOf, botRowElement, botSubtitle, droppedPinned, groupRowElement, groupRows, keepRowlessPins, presetBots, presetRowElement, railRows, readBots, readGroups, rosterRows, sectionHead, shortTime, terminalOrder, terminalPinKey, terminalRowElement, type BotRow, type GroupRow, type RosterBot, type RosterGroup, type TerminalItem } from './roster'
@@ -10,7 +10,7 @@ import { chatDragSource, type PaneSource } from './chat-split'
 import { panePointer, startPaneDrag } from './pane-drag'
 import { isAdmin, isPane } from './viewer'
 import { knowOwners, me, people, seesEveryone, type Me, type Person } from './people'
-import { everyoneElements, everyoneGroups, groupSignature, isMine, openGroups, ownerOfItem, readScope, saveGroupOpen, saveScope, type Scope } from './roster-everyone'
+import { entryElement, everyoneElements, everyoneGroups, groupSignature, isMine, openGroups, ownerOfItem, readScope, saveGroupOpen, saveScope, terminalEntry, type Scope } from './roster-everyone'
 
 type PinField = 'pinned' | 'terminals'
 type DragBox = PinField | 'groups'
@@ -40,13 +40,17 @@ export function withLiveTerminals(items: HistoryItem[], sessions: Session[] | nu
   if (!sessions) return items
   const known = new Map(items.flatMap(item => item.kind === 'terminal' ? [[item.id, item] as const] : []))
   const ownerOf = (session: Session): string | undefined => { const owner = (session as { owner?: unknown }).owner ?? known.get(session.id)?.owner; return typeof owner === 'string' ? owner : undefined }
-  const live = sessions.map((session): HistoryItem => { const owner = ownerOf(session); return { kind: 'terminal', id: session.id, title: session.title, updatedAt: known.get(session.id)?.updatedAt ?? now, cwd: session.cwd, engine: session.engine, sessionId: session.sessionId ?? known.get(session.id)?.sessionId ?? null, live: true, ...(owner === undefined ? {} : { owner }) } })
+  const live = sessions.map((session): HistoryItem => {
+    const owner = ownerOf(session)
+    const shared = { kind: 'terminal' as const, id: session.id, updatedAt: known.get(session.id)?.updatedAt ?? now, engine: session.engine, live: true, ...(owner === undefined ? {} : { owner }) }
+    return session.private === true ? { ...shared, private: true } : { ...shared, title: session.title, cwd: session.cwd, sessionId: session.sessionId ?? known.get(session.id)?.sessionId ?? null }
+  })
   const liveIds = new Set(sessions.map(session => session.id))
   const openSessions = new Set(sessions.flatMap(session => session.sessionId ? [session.sessionId] : []))
   const superseded = (item: HistoryItem): boolean => {
     if (item.kind === 'claude-history') return openSessions.has(item.id)
     if (item.kind !== 'terminal') return false
-    return item.live || liveIds.has(item.id) || (item.sessionId !== null && openSessions.has(item.sessionId))
+    return item.live || liveIds.has(item.id) || (typeof item.sessionId === 'string' && openSessions.has(item.sessionId))
   }
   return [...items.filter(item => !superseded(item)), ...live].sort((a, b) => b.updatedAt - a.updatedAt)
 }
@@ -208,7 +212,7 @@ function startRename(item: HistoryItem, text: HTMLElement, onSettled?: () => voi
     if (settled) return
     settled = true
     renaming = false
-    const title = save ? renameValue(item.title, input.value) : null
+    const title = save ? renameValue(item.title ?? PRIVATE_TERMINAL, input.value) : null
     input.replaceWith(text)
     settleIn(text)
     if (title !== null) dispatchEvent(new CustomEvent('quiet:terminal-rename', { detail: { id: item.id, title } }))
@@ -292,12 +296,15 @@ function moreButton(key: string, name: string): HTMLButtonElement {
   return more
 }
 
+const unreadable = (item: TerminalItem): boolean => item.kind === 'terminal' && item.private === true
+
 function terminalRow(item: TerminalItem, now: number, pinned: boolean): HTMLElement {
+  if (unreadable(item)) return entryElement(terminalEntry(keyOf(item), item, now), groupActions)
   const element = terminalRowElement(item, isLiveTerminal(item) ? `?terminal=${encodeURIComponent(item.id)}#terminal` : '#', now, pinned)
   element.onclick = (event) => { event.preventDefault(); open(item) }
   const wrap = document.createElement('div')
   wrap.className = 'sb-item'
-  wrap.append(element, moreButton(keyOf(item), item.title))
+  wrap.append(element, moreButton(keyOf(item), item.title ?? PRIVATE_TERMINAL))
   if (isLiveTerminal(item)) renameOnDoubleClick(item, element.querySelector<HTMLElement>('.sb-t'))
   removeButton(item, wrap, pinned)
   return wrap
@@ -588,7 +595,7 @@ function paint(items: HistoryItem[]): void {
   const minis = railRows(bots)
   const everyTerminal = withLiveTerminals(items, liveTerminals, now).filter((item): item is TerminalItem => item.kind !== 'chat')
   const allTerminals = everyoneOn ? everyTerminal.filter(item => isMine(item, viewer)) : everyTerminal
-  const groups = everyoneOn && knownBots !== null ? everyoneGroups(items, recentTerminals(everyTerminal, now), knownBots, names, viewer, now, knownGroups ?? []) : []
+  const groups = everyoneOn ? everyoneGroups(recentTerminals(everyTerminal, now), names, viewer, now) : []
   const teams = knownGroups === null ? [] : groupRows(items, knownGroups, viewer.userId, personNames(), false, now)
   const openChat = items.find(item => item.kind === 'chat' && item.id === openChatId)
   const openIds = openGroups(groups, rankedOpen, viewer, openChat === undefined ? null : ownerOfItem(openChat) ?? null, isPhone())
@@ -601,7 +608,7 @@ function paint(items: HistoryItem[]): void {
   const keys = slots.map(([key]) => key)
   numbered = slots.map(([, run]) => run)
   shownPins.pinned = bots.map(row => ({ key: row.key, pin: row.id, name: row.name, pinned: row.pinned, ...(row.known ? {} : { unknown: true as const }) }))
-  shownPins.terminals = terminals.map(item => ({ key: keyOf(item), pin: terminalPinKey(item), name: item.title, pinned: order.pinned.includes(item), ...(isLiveTerminal(item) ? { liveId: item.id } : {}) }))
+  shownPins.terminals = terminals.filter(item => !unreadable(item)).map(item => ({ key: keyOf(item), pin: terminalPinKey(item), name: item.title ?? PRIVATE_TERMINAL, pinned: order.pinned.includes(item), ...(isLiveTerminal(item) ? { liveId: item.id } : {}) }))
   paneSources.clear()
   for (const row of [...bots, ...teams]) {
     if (!row.latest) continue

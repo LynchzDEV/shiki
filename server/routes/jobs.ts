@@ -7,8 +7,8 @@ import { approvalView } from './settings-approvals'
 
 import { Elysia } from 'elysia'
 
-import { ADMINS_ONLY, gate, principalOf, type Principal } from '../gate'
-import { CHAT_OWNER_ONLY, GROUP_NO_AGENTS, GROUP_PEOPLE_ONLY, botOwnerOf, canDeleteGroupChat, canRead, canReadChat, canStopGroupChat, canUseGroup, canWrite, canWriteChat, firstAdminNow, firstNameOf, groupPeople, isMember, jobOwnership, memberReadsJob, onlyOwnerCanReply, onlyOwnerChangesGroup, ownerOf, recentsKey, type JobOwnership } from '../ownership'
+import { ADMINS_ONLY, gate, openNow, principalOf, staleOpen, type Principal } from '../gate'
+import { CHAT_OWNER_ONLY, GROUP_NO_AGENTS, GROUP_PEOPLE_ONLY, botOwnerOf, canDeleteGroupChat, canStopGroupChat, canUseGroup, canWrite, canWriteChat, firstAdminNow, firstNameOf, groupPeople, isMember, jobOwnership, groupLookup, onlyOwnerCanReply, readerFor, readsJob, requestReader, stopsUnseen, terminalLinkOf, onlyOwnerChangesGroup, ownerOf, ownerReader, recentsKey, type GroupOf, type JobOwnership } from '../ownership'
 import { createGroupStore, type Group, type GroupStore } from '../groups'
 import { groupCast, lastSpeaker, NO_BOT_AWAKE } from '../group-flush'
 import { GROUP_MESSAGE_TOO_LONG, ITEM_MAX, speakersFor } from '../group-route'
@@ -247,7 +247,8 @@ async function chatMemory(manager: JobManager, project: string | null | undefine
   if (!project) return {}
   const read = await redactedTailReader()
   const firstAdmin = firstAdminNow()
-  return { memory: await projectMemory(manager.listJobs(), project, rootId, (id) => read(manager.logPath(id)), bot, ownerOf({ owner }, firstAdmin), firstAdmin) }
+  const reader = await ownerReader(ownerOf({ owner }, firstAdmin))
+  return { memory: await projectMemory(manager.listJobs(), project, rootId, (id) => read(manager.logPath(id)), bot, ownerOf({ owner }, firstAdmin), firstAdmin, reader?.job ?? (() => false)) }
 }
 
 function chatTitle(prompt: string): string {
@@ -259,7 +260,8 @@ async function projectInChatHome(path: string, root: JobRecord): Promise<string 
   const check = await validateWorkspaceCwd(path, home, { requireGit: false })
   if (!check.ok) return { status: 400, error: check.error }
   const chat = chatHome(await readConfig(), [root.cwd], home)
-  if (!chat.ok || (check.path !== chat.path && !check.path.startsWith(`${chat.path}/`))) {
+  if (!chat.ok) return { status: 400, error: NO_CHAT_HOME }
+  if (check.path !== chat.path && !check.path.startsWith(`${chat.path}/`)) {
     return { status: 400, error: 'project must be inside Chat home' }
   }
   return check.path
@@ -284,7 +286,7 @@ async function botChatFields(payload: Record<string, unknown>, knownDirectories:
   const { role } = principal
   const resolved = await resolveBot(createBotStore(), payload.bot)
   if ('unavailable' in resolved || !botUsableBy(resolved, role)) return { status: 409, error: BOT_UNAVAILABLE }
-  if (resolved.kind === 'personal' && principal.via !== 'open' && botOwnerOf(resolved, firstAdminNow()) !== principal.userId) return { status: 409, error: BOT_UNAVAILABLE }
+  if (resolved.kind === 'personal' && !openNow(principal) && botOwnerOf(resolved, firstAdminNow()) !== principal.userId) return { status: 409, error: BOT_UNAVAILABLE }
   const start = await botChatStart(resolved, role, payload.cwd, knownDirectories)
   return 'error' in start ? start : { engine: baseEngine(resolved.engine), ...start }
 }
@@ -376,7 +378,12 @@ function sseHeaders(): HeadersInit {
   }
 }
 
-export function createLogStreamResponse(path: string, signal: AbortSignal, secrets: ReadonlyArray<string | null> = [], startOffset?: number): Response {
+export type StreamAccess = () => Promise<boolean>
+const ALWAYS: StreamAccess = async () => true
+export type LogReads = { tail: typeof readLogTail; since: typeof readLogSince; lines: typeof readCompleteLinesSince }
+const DISK_READS: LogReads = { tail: readLogTail, since: readLogSince, lines: readCompleteLinesSince }
+
+export function createLogStreamResponse(path: string, signal: AbortSignal, secrets: ReadonlyArray<string | null> = [], startOffset?: number, allowed: StreamAccess = ALWAYS, reads: LogReads = DISK_READS): Response {
   const encoder = new TextEncoder()
   const redactor = createSecretsRedactor(secrets)
   let watcher: ReturnType<typeof watch> | null = null
@@ -393,6 +400,25 @@ export function createLogStreamResponse(path: string, signal: AbortSignal, secre
 
   const stream = new ReadableStream<Uint8Array>({
     async start(controller) {
+      const stop = () => {
+        cleanup()
+        try {
+          controller.close()
+        } catch {
+          // stream already closed by the client disconnecting first
+        }
+      }
+      signal.addEventListener('abort', stop, { once: true })
+      if (signal.aborted) {
+        stop()
+        return
+      }
+      const open = (): boolean => !closed && !signal.aborted
+      const stillAllowed = async (): Promise<boolean> => {
+        if (open() && await allowed() && open()) return true
+        stop()
+        return false
+      }
       const emit = (content: string): void => {
         const text = redactor.redact(content)
         if (text === '') return
@@ -400,9 +426,9 @@ export function createLogStreamResponse(path: string, signal: AbortSignal, secre
       }
 
       const pushTail = async (): Promise<void> => {
-        if (closed) return
-        const chunk = await readLogSince(path, offset)
-        if (closed || chunk.content === '') return
+        if (!(await stillAllowed())) return
+        const chunk = await reads.since(path, offset)
+        if (chunk.content === '' || !(await stillAllowed())) return
         offset = chunk.offset
         emit(chunk.content)
       }
@@ -410,20 +436,21 @@ export function createLogStreamResponse(path: string, signal: AbortSignal, secre
       let pushing = Promise.resolve()
       const pushLines = (): Promise<void> => {
         pushing = pushing.then(async () => {
-          if (closed) return
-          const chunk = await readCompleteLinesSince(path, offset)
-          if (closed || chunk.content === '') return
+          if (!(await stillAllowed())) return
+          const chunk = await reads.lines(path, offset)
+          if (chunk.content === '' || !(await stillAllowed())) return
           offset = chunk.offset
           emit(chunk.content)
         }).catch(() => {})
         return pushing
       }
 
+      if (!(await stillAllowed())) return
       if (startOffset === undefined) {
-        const initial = await readLogTail(path, SSE_TAIL_BYTES)
+        const initial = await reads.tail(path, SSE_TAIL_BYTES)
+        if (!(await stillAllowed())) return
         offset = initial.offset
-        const initialText = redactor.redact(initial.content)
-        if (initialText !== '') controller.enqueue(encoder.encode(formatSSEData(initialText)))
+        emit(initial.content)
       } else {
         offset = startOffset
       }
@@ -434,23 +461,10 @@ export function createLogStreamResponse(path: string, signal: AbortSignal, secre
       } catch {
         watcher = null
       }
-      await pushUpdates()
-
       heartbeat = setInterval(() => {
-        if (closed) return
-        controller.enqueue(encoder.encode(': heartbeat\n\n'))
+        void stillAllowed().then(ok => { if (ok) safeEnqueue(controller, () => closed, encoder.encode(': heartbeat\n\n')) })
       }, HEARTBEAT_MS)
-
-      const stop = () => {
-        cleanup()
-        try {
-          controller.close()
-        } catch {
-          // stream already closed by the client disconnecting first
-        }
-      }
-      if (signal.aborted) stop()
-      else signal.addEventListener('abort', stop, { once: true })
+      await pushUpdates()
     },
     cancel() {
       cleanup()
@@ -460,14 +474,14 @@ export function createLogStreamResponse(path: string, signal: AbortSignal, secre
   return new Response(stream, { headers: sseHeaders() })
 }
 
-function followLines(path: string, from: number, emit: (content: string) => void, isClosed: () => boolean): () => void {
+function followLines(path: string, from: number, emit: (content: string) => void, isClosed: () => boolean, allowed: () => Promise<boolean>, read: LogReads['lines']): () => void {
   let offset = from
   let pushing = Promise.resolve()
   const push = (): void => {
     pushing = pushing.then(async () => {
-      if (isClosed()) return
-      const chunk = await readCompleteLinesSince(path, offset)
-      if (isClosed() || chunk.content === '') return
+      if (isClosed() || !(await allowed())) return
+      const chunk = await read(path, offset)
+      if (chunk.content === '' || isClosed() || !(await allowed())) return
       offset = chunk.offset
       emit(chunk.content)
     }).catch(() => {})
@@ -484,7 +498,7 @@ function followLines(path: string, from: number, emit: (content: string) => void
 
 export type LiveTurnSource = { id: string; path: string; offset: number }
 
-export function createLiveStreamResponse(turns: readonly LiveTurnSource[], signal: AbortSignal, secrets: ReadonlyArray<string | null>): Response {
+export function createLiveStreamResponse(turns: readonly LiveTurnSource[], signal: AbortSignal, secrets: ReadonlyArray<string | null>, allowed: StreamAccess = ALWAYS, reads: LogReads = DISK_READS): Response {
   const encoder = new TextEncoder()
   const closers: Array<() => void> = []
   let heartbeat: ReturnType<typeof setInterval> | null = null
@@ -497,14 +511,6 @@ export function createLiveStreamResponse(turns: readonly LiveTurnSource[], signa
   }
   const stream = new ReadableStream<Uint8Array>({
     start(controller) {
-      for (const turn of turns) {
-        const redactor = createSecretsRedactor(secrets)
-        closers.push(followLines(turn.path, turn.offset, (content) => {
-          const text = redactor.redact(content)
-          if (text !== '') safeEnqueue(controller, () => closed, encoder.encode(`event: ${turn.id}\n${formatSSEData(text)}`))
-        }, () => closed))
-      }
-      heartbeat = setInterval(() => safeEnqueue(controller, () => closed, encoder.encode(': heartbeat\n\n')), HEARTBEAT_MS)
       const stop = (): void => {
         cleanup()
         try {
@@ -513,8 +519,27 @@ export function createLiveStreamResponse(turns: readonly LiveTurnSource[], signa
           // the client closed the stream first
         }
       }
-      if (signal.aborted) stop()
-      else signal.addEventListener('abort', stop, { once: true })
+      signal.addEventListener('abort', stop, { once: true })
+      if (signal.aborted) {
+        stop()
+        return
+      }
+      const open = (): boolean => !closed && !signal.aborted
+      const stillAllowed = async (): Promise<boolean> => {
+        if (open() && await allowed() && open()) return true
+        stop()
+        return false
+      }
+      for (const turn of turns) {
+        const redactor = createSecretsRedactor(secrets)
+        closers.push(followLines(turn.path, turn.offset, (content) => {
+          const text = redactor.redact(content)
+          if (text !== '') safeEnqueue(controller, () => closed, encoder.encode(`event: ${turn.id}\n${formatSSEData(text)}`))
+        }, () => closed, stillAllowed, reads.lines))
+      }
+      heartbeat = setInterval(() => {
+        void stillAllowed().then(ok => { if (ok) safeEnqueue(controller, () => closed, encoder.encode(': heartbeat\n\n')) })
+      }, HEARTBEAT_MS)
     },
     cancel() {
       cleanup()
@@ -576,19 +601,26 @@ const chatOwnership = (manager: JobManager, job: JobRecord): JobOwnership => job
 
 type AccessContext = { params?: Record<string, string | undefined>; request: Request; route: string; set: { status?: number | string }; body?: unknown }
 
+const NOT_FOUND = 'job not found'
+const KILL = 'POST /api/jobs/:id/kill'
+
+function hidden(set: AccessContext['set']): { error: string } {
+  set.status = 404
+  return { error: NOT_FOUND }
+}
+
 async function groupAccess(principal: Principal, job: JobRecord, head: JobRecord, group: Group | null, key: string, body: unknown, set: AccessContext['set'], getJob: (id: string) => JobRecord | undefined): Promise<{ error: string } | undefined> {
   const writing = CHAT_WRITES.has(key)
-  if ((group === null || group.deletedAt !== undefined) && writing) {
-    set.status = 409
-    return { error: GROUP_REMOVED }
-  }
-  if (principal.via === 'open') return
-  if (!canReadChat(principal, head, group)) {
-    set.status = writing ? 403 : 404
-    return { error: writing ? GROUP_PEOPLE_ONLY : 'job not found' }
+  if (principal.via === 'open') {
+    if (!openNow(principal)) return hidden(set)
+    if ((group === null || group.deletedAt !== undefined) && writing) {
+      set.status = 409
+      return { error: GROUP_REMOVED }
+    }
+    return
   }
   if (group === null) return
-  if (key === 'POST /api/jobs/:id/kill' && !canStopGroupChat(principal, group)) {
+  if (key === KILL && !canStopGroupChat(principal, group)) {
     set.status = 403
     return { error: GROUP_PEOPLE_ONLY }
   }
@@ -610,20 +642,27 @@ async function groupAccess(principal: Principal, job: JobRecord, head: JobRecord
   }
 }
 
+const readsJobNow = (principal: Principal, job: JobRecord, getJob: (id: string) => JobRecord | undefined, groupOf: GroupOf): boolean =>
+  principal.via === 'open' ? openNow(principal) : readsJob(principal, job, getJob, groupOf)
+
+function staleOpenAnswer({ params, request, set }: AccessContext): { error: string } | undefined {
+  if (params?.id !== undefined && staleOpen(request)) return hidden(set)
+}
+
 function chatAccess(manager: JobManager, groups: GroupStore) {
   return async ({ params, request, route, set, body }: AccessContext): Promise<{ error: string } | undefined> => {
-    const job = params?.id === undefined ? undefined : manager.getJob(params.id)
+    if (params?.id === undefined) return
+    const job = manager.getJob(params.id)
     const principal = principalOf(request)
-    if (job === undefined) return
+    const key = `${request.method} ${route}`
+    if (key === KILL && stopsUnseen(principal)) return
+    if (job === undefined) return openNow(principal) ? undefined : hidden(set)
+    if (!readsJobNow(principal, job, manager.getJob, await groupLookup(groups))) return hidden(set)
     const head = groupRootOf(job, manager.getJob)
-    const { isChat, inChat, owner } = chatOwnership(manager, job)
-    if (head !== undefined && (isChat || !isMember(principal))) return groupAccess(principal, job, head, await groups.getAny(head.group!), `${request.method} ${route}`, body, set, manager.getJob)
+    if (head !== undefined) return groupAccess(principal, job, head, await groups.getAny(head.group!), key, body, set, manager.getJob)
     if (principal.via === 'open') return
-    if (isMember(principal) && (!isChat || !canRead(principal, owner))) {
-      set.status = 404
-      return { error: 'job not found' }
-    }
-    if (inChat && CHAT_WRITES.has(`${request.method} ${route}`) && !canWrite(principal, owner)) {
+    const { inChat, owner } = chatOwnership(manager, job)
+    if (inChat && CHAT_WRITES.has(key) && !canWrite(principal, owner)) {
       set.status = 403
       return { error: await onlyOwnerCanReply(owner) }
     }
@@ -664,9 +703,44 @@ export function jobsRoutes(manager: JobManager, resolver: EngineResolver, option
   const turnOfRequest = (request: Request) => turnPrincipal(request, manager.getJob)
   const groups = options.groups ?? createGroupStore()
   const bots = createBotStore()
+  const reads = async (principal: Principal, job: JobRecord): Promise<boolean> => readsJobNow(principal, job, manager.getJob, await groupLookup(groups))
+  function streamAccess(principal: Principal, id: string): StreamAccess {
+    if (principal.via === 'open') return async () => openNow(principal)
+    return async () => {
+      const job = manager.getJob(id)
+      return job !== undefined && (await reads(principal, job))
+    }
+  }
+  async function referencesReadable(principal: Principal, payload: Record<string, unknown>): Promise<boolean> {
+    if (principal.via === 'open') return openNow(principal)
+    const named = [payload.chat, payload.chatTurn, payload.reviewOf].filter(value => value !== undefined)
+    for (const id of named) {
+      const job = typeof id === 'string' ? manager.getJob(id) : undefined
+      if (job === undefined || !(await reads(principal, job))) return false
+    }
+    if (payload.terminalId === undefined) return true
+    const terminal = typeof payload.terminalId === 'string' ? terminalLinkOf(payload.terminalId) : undefined
+    return terminal !== undefined && (await readerFor(principal)).terminal(terminal)
+  }
+  async function stopTurn(id: string): Promise<{ ok: true } | { ok: false; status: number; error: string }> {
+    const job = manager.getJob(id)
+    const root = job === undefined ? undefined : manager.getJob(threadRootOf(job))
+    if (root?.group !== undefined && !threadIsRunning(threadChain(manager.listJobs(), root.id))) {
+      await options.onRoundEnded?.(root.id)
+      return { ok: true }
+    }
+    if (root?.group !== undefined && job?.status === 'running') {
+      await manager.updateJob(root.id, { queueBots: [] })
+      const together = threadChain(manager.listJobs(), root.id).filter(turn => turn.status === 'running' && turn.id !== job.id)
+      await Promise.all(together.map(turn => manager.killJob(turn.id)))
+    }
+    const result = await manager.killJob(id)
+    return result.ok ? { ok: true } : { ok: false, status: result.status, error: result.error }
+  }
   return new Elysia()
     .onBeforeHandle(gate)
     .onBeforeHandle(chatAccess(manager, groups))
+    .onAfterHandle(staleOpenAnswer)
     .post('/api/jobs', async ({ body, set, request }) => {
       const payload = body as (Partial<CreateJobParams> & Record<string, unknown>) | null
       const isChat = payload?.purpose === 'chat'
@@ -694,6 +768,10 @@ export function jobsRoutes(manager: JobManager, resolver: EngineResolver, option
           return { error: ADMINS_ONLY }
         }
         await memberChatPayload(payload)
+      }
+      if (!(await referencesReadable(principalOf(request), payload))) {
+        set.status = 404
+        return { error: NOT_FOUND }
       }
       if (isChat && payload.bot === SHIKIDAN_BOT_ID) {
         const start = await chatHomeStart(payload.cwd, knownDirectories, await realHome())
@@ -802,19 +880,25 @@ export function jobsRoutes(manager: JobManager, resolver: EngineResolver, option
         set.status = result.status
         return { error: result.error }
       }
-      return result.job
+      return staleOpen(request) ? hidden(set) : result.job
     })
     .get('/api/jobs', async ({ query, request }) => {
       const chat = typeof query.chat === 'string' && query.chat !== '' ? query.chat : null
       const principal = principalOf(request)
+      const groupOf = await groupLookup(groups)
+      const redact = await activityRedactor()
+      const reader = await requestReader(request)
       const owned = manager.listJobs().map((job) => ({ job, ...chatOwnership(manager, job) }))
-      const groupMap = isMember(principal) ? new Map((await groups.listAny()).map(group => [group.id, group])) : new Map<string, Group>()
-      const readable = isMember(principal) ? owned.filter(({ job }) => memberReadsJob(principal, job, manager.getJob, id => groupMap.get(id) ?? null)) : owned
+      const readable = owned.filter(({ job }) => readsJobNow(principal, job, manager.getJob, groupOf))
       const visible = readable.filter(({ job }) => !hiddenThread(job) || job.threadRoot === chat || job.chatId === chat)
       const listed = chat === null ? visible : visible.filter(({ job }) => job.chatId === chat || job.threadRoot === chat)
-      const redact = await activityRedactor()
       const sessions = terminalSessionIds(options.terminals)
-      return { jobs: listed.map(({ job, owner }) => { const terminalSessionId = job.terminalId ? sessions.get(job.terminalId) : undefined; return { ...job, ...(owner === null ? {} : { owner }), prompt: job.prompt.split('\n', 1)[0], currentActivity: redact(manager.currentActivity(job.id)), ...(terminalSessionId ? { terminalSessionId } : {}) } }) }
+      const sessionOf = (terminalId: string | null): string | undefined => {
+        if (terminalId === null) return undefined
+        const terminal = reader === null ? undefined : terminalLinkOf(terminalId)
+        return reader === null || (terminal !== undefined && reader.terminal(terminal)) ? sessions.get(terminalId) : undefined
+      }
+      return { jobs: listed.map(({ job, owner }) => { const terminalSessionId = sessionOf(job.terminalId); return { ...job, ...(owner === null ? {} : { owner }), prompt: job.prompt.split('\n', 1)[0], currentActivity: redact(manager.currentActivity(job.id)), ...(terminalSessionId ? { terminalSessionId } : {}) } }) }
     })
     .patch('/api/jobs/:id', async ({ params, body, set, request }) => {
       const root = manager.getJob(params.id)
@@ -877,6 +961,7 @@ export function jobsRoutes(manager: JobManager, resolver: EngineResolver, option
       }
       const path = manager.logPath(params.id)
       const signal = liveSignal(request, groupRootOf(job, manager.getJob)?.group)
+      const allowed = streamAccess(principalOf(request), job.id)
       if (query.offset !== undefined) {
         const offset = Number(query.offset)
         const info = await stat(path).catch(() => null)
@@ -884,9 +969,9 @@ export function jobsRoutes(manager: JobManager, resolver: EngineResolver, option
           set.status = 400
           return { error: 'offset must be an integer within the log' }
         }
-        return createLogStreamResponse(path, signal, await logSecrets(), offset)
+        return createLogStreamResponse(path, signal, await logSecrets(), offset, allowed)
       }
-      return createLogStreamResponse(path, signal, await logSecrets())
+      return createLogStreamResponse(path, signal, await logSecrets(), undefined, allowed)
     })
     .get('/api/jobs/:id/live', async ({ params, query, set, request }) => {
       const head = manager.getJob(params.id)
@@ -899,7 +984,7 @@ export function jobsRoutes(manager: JobManager, resolver: EngineResolver, option
         set.status = 400
         return { error: LIVE_TURNS_INVALID }
       }
-      return createLiveStreamResponse(turns, liveSignal(request, groupRootOf(head, manager.getJob)?.group), await logSecrets())
+      return createLiveStreamResponse(turns, liveSignal(request, groupRootOf(head, manager.getJob)?.group), await logSecrets(), streamAccess(principalOf(request), head.id))
     })
     .get('/api/jobs/:id/thread', async ({ params, query, set, request }) => {
       const job = manager.getJob(params.id)
@@ -1303,6 +1388,7 @@ export function jobsRoutes(manager: JobManager, resolver: EngineResolver, option
         const principal = principalOf(request)
         const item = queue.list(root.id).find(entry => entry.id === params.itemId)
         const group = await groups.get(root.group)
+        if (staleOpen(request)) return hidden(set)
         const sender = item?.by === principal.userId && group !== null && canUseGroup(principal, group)
         if (item !== undefined && principal.via !== 'open' && (principal.via === 'turn' || (principal.role !== 'admin' && !sender))) {
           set.status = 403
@@ -1370,19 +1456,14 @@ export function jobsRoutes(manager: JobManager, resolver: EngineResolver, option
       await options.attention?.resolve(attentionKey.permission(params.id, requestId))
       return { ok: true }
     })
-    .post('/api/jobs/:id/kill', async ({ params, set }) => {
+    .post('/api/jobs/:id/kill', async ({ params, set, request }) => {
+      const principal = principalOf(request)
       const job = manager.getJob(params.id)
-      const root = job === undefined ? undefined : manager.getJob(threadRootOf(job))
-      if (root?.group !== undefined && !threadIsRunning(threadChain(manager.listJobs(), root.id))) {
-        await options.onRoundEnded?.(root.id)
+      if (stopsUnseen(principal) && (job === undefined || !(await reads(principal, job)))) {
+        if (job?.status === 'running') await stopTurn(params.id)
         return { ok: true }
       }
-      if (root?.group !== undefined && job?.status === 'running') {
-        await manager.updateJob(root.id, { queueBots: [] })
-        const together = threadChain(manager.listJobs(), root.id).filter(turn => turn.status === 'running' && turn.id !== job.id)
-        await Promise.all(together.map(turn => manager.killJob(turn.id)))
-      }
-      const result = await manager.killJob(params.id)
+      const result = await stopTurn(params.id)
       if (!result.ok) {
         set.status = result.status
         return { error: result.error }

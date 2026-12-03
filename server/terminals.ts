@@ -49,6 +49,7 @@ export type TerminalRecord = {
   firstMessageDropped?: true
   workflow?: { id: string; revision: string; name: string; selectedDefault: boolean; design?: boolean }
   owner?: string
+  sourceChat?: string
 }
 
 export type CreateTerminalParams = {
@@ -64,7 +65,11 @@ export type CreateTerminalParams = {
   revision?: string
   design?: boolean
   owner?: string
+  sourceChat?: string
+  claimant?: string
 }
+
+export const OPEN_ELSEWHERE = 'This chat is already open in another person’s terminal.'
 
 export type CreateTerminalResult =
   | { ok: true; terminal: TerminalRecord }
@@ -187,7 +192,7 @@ export function createTerminalRegistry(options: TerminalRegistryOptions = {}): T
   const sessions = new Map<string, Session>()
   const home = options.home
   const log = options.log
-  const remember = (record: TerminalRecord, endedAt: number | null): void => log?.record({ id: record.id, engine: record.engine, cwd: record.cwd, title: record.title, sessionId: record.sessionId, createdAt: record.createdAt, endedAt, ...(record.owner === undefined ? {} : { owner: record.owner }) })
+  const remember = (record: TerminalRecord, endedAt: number | null): void => log?.record({ id: record.id, engine: record.engine, cwd: record.cwd, title: record.title, sessionId: record.sessionId, createdAt: record.createdAt, endedAt, ...(record.owner === undefined ? {} : { owner: record.owner }), ...(record.sourceChat === undefined ? {} : { sourceChat: record.sourceChat }) })
 
   function forget(id: string): void {
     const session = sessions.get(id)
@@ -199,15 +204,18 @@ export function createTerminalRegistry(options: TerminalRegistryOptions = {}): T
     for (const subscriber of subscribers) subscriber.close?.()
   }
 
-  const resuming = new Map<string, Promise<CreateTerminalResult>>()
+  const resuming = new Map<string, { claimant?: string; pending: Promise<CreateTerminalResult> }>()
+  const elsewhere = (claimant: string | undefined, holder: string | undefined): boolean => claimant !== undefined && claimant !== holder
 
   function createTerminal(params: CreateTerminalParams): Promise<CreateTerminalResult> {
     const resume = params.resumeSessionId
     if (typeof resume !== 'string') return spawnTerminal(params)
     const open = [...sessions.values()].find((session) => session.record.sessionId === resume)
-    if (open) return Promise.resolve({ ok: true, terminal: open.record })
-    const pending = resuming.get(resume) ?? spawnTerminal(params).finally(() => resuming.delete(resume))
-    resuming.set(resume, pending)
+    if (open) return Promise.resolve(elsewhere(params.claimant, open.record.owner) ? { ok: false, status: 409, error: OPEN_ELSEWHERE } : { ok: true, terminal: open.record })
+    const inFlight = resuming.get(resume)
+    if (inFlight !== undefined) return elsewhere(params.claimant, inFlight.claimant) ? Promise.resolve({ ok: false, status: 409, error: OPEN_ELSEWHERE }) : inFlight.pending
+    const pending = spawnTerminal(params).finally(() => resuming.delete(resume))
+    resuming.set(resume, { ...(params.claimant === undefined ? {} : { claimant: params.claimant }), pending })
     return pending
   }
 
@@ -286,6 +294,7 @@ export function createTerminalRegistry(options: TerminalRegistryOptions = {}): T
       ...(firstMessageDropped ? { firstMessageDropped: true as const } : {}),
       workflow,
       ...(params.owner === undefined ? {} : { owner: params.owner }),
+      ...(params.sourceChat === undefined ? {} : { sourceChat: params.sourceChat }),
     }
     const session: Session = { record, pty, buffer: createRingBuffer(), listeners: new Set(), transcript: sessionId === null ? null : claudeTranscriptPath(env.CLAUDE_CONFIG_DIR, cwdCheck.path, sessionId) }
     sessions.set(id, session)

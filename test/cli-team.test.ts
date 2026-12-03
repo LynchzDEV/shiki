@@ -19,10 +19,10 @@ type Call = { method: string; path: string; search: string; body: Record<string,
 
 const NOW = Date.now()
 const PEOPLE = [
-  { id: 'u-1', name: 'Aiko Sato', email: 'aiko@kumo.co', role: 'admin', tempPassword: false, chats: 4, lastActive: NOW - 120_000 },
-  { id: 'u-2', name: 'Mai Tanaka', email: 'mai@kumo.co', role: 'biz', tempPassword: false, chats: 2, lastActive: NOW - 60_000 },
-  { id: 'u-4', name: 'Tom Reyes', email: 'tom.reyes@kumo.co', role: 'po', tempPassword: false, chats: 0, lastActive: null },
-  { id: 'u-6', name: 'Jun Mori', email: 'jun@kumo.co', role: 'biz', tempPassword: true, chats: 0, lastActive: null },
+  { id: 'u-1', name: 'Aiko Sato', email: 'aiko@kumo.co', role: 'admin', tempPassword: false, running: 0, lastActive: NOW - 120_000 },
+  { id: 'u-2', name: 'Mai Tanaka', email: 'mai@kumo.co', role: 'biz', tempPassword: false, running: 2, lastActive: NOW - 60_000 },
+  { id: 'u-4', name: 'Tom Reyes', email: 'tom.reyes@kumo.co', role: 'po', tempPassword: false, running: 0, lastActive: null },
+  { id: 'u-6', name: 'Jun Mori', email: 'jun@kumo.co', role: 'biz', tempPassword: true, running: 0, lastActive: null },
 ]
 const USERS = { users: PEOPLE, removed: [{ id: 'u-5', name: 'Lena Park', email: 'lena@kumo.co', role: 'po', removedAt: '2026-11-28T00:00:00.000Z' }] }
 
@@ -120,7 +120,7 @@ describe('shiki users', () => {
     const h = harness()
     expect(await main(['users'], h.deps)).toBe(0)
     const lines = h.out().trimEnd().split('\n')
-    expect(lines[0]).toMatch(/^NAME\s+EMAIL\s+ROLE\s+CHATS\s+LAST ACTIVE$/)
+    expect(lines[0]).toMatch(/^NAME\s+EMAIL\s+ROLE\s+RUNNING\s+LAST ACTIVE$/)
     expect(lines.find(line => line.startsWith('Mai Tanaka'))).toMatch(/mai@kumo\.co\s+biz\s+2\s+1m ago$/)
     expect(lines.find(line => line.startsWith('Jun Mori'))).toMatch(/never \(temporary password\)$/)
     const listed = harness()
@@ -177,13 +177,13 @@ describe('shiki users', () => {
   })
 
   test('users impact names the bots a role change stops', async () => {
-    const h = harness((call) => call.path === '/api/users/u-4/impact' ? Response.json({ stops: [{ id: 'scribe', name: 'Sprint scribe', preset: 'PO preset' }], chats: 6 }) : undefined)
+    const h = harness((call) => call.path === '/api/users/u-4/impact' ? Response.json({ stops: [{ id: 'scribe', name: 'Sprint scribe', preset: 'PO preset' }] }) : undefined)
     expect(await main(['users', 'impact', 'tom.reyes@kumo.co', 'dev'], h.deps)).toBe(0)
     expect(h.calls.find(call => call.path === '/api/users/u-4/impact')?.search).toBe('?role=dev')
-    expect(h.out()).toBe('Moving tom.reyes@kumo.co to dev: Sprint scribe (PO preset) stops working. Their 6 chats stay.\n')
-    const none = harness((call) => call.path === '/api/users/u-2/impact' ? Response.json({ stops: [], chats: 1 }) : undefined)
+    expect(h.out()).toBe('Moving tom.reyes@kumo.co to dev: Sprint scribe (PO preset) stops working.\n')
+    const none = harness((call) => call.path === '/api/users/u-2/impact' ? Response.json({ stops: [] }) : undefined)
     expect(await main(['users', 'impact', 'mai@kumo.co', 'po'], none.deps)).toBe(0)
-    expect(none.out()).toBe('Moving mai@kumo.co to po: no bots stop working. Their 1 chat stays.\n')
+    expect(none.out()).toBe('Moving mai@kumo.co to po: no bots stop working.\n')
     expect(none.calls.some(call => call.method !== 'GET')).toBe(false)
     expect(await main(['users', 'impact', 'mai@kumo.co', 'boss'], harness().deps)).toBe(2)
   })
@@ -196,7 +196,7 @@ describe('shiki users', () => {
   })
 
   test('users list marks a removal or reset that was not confirmed, and remove sends it again', async () => {
-    const pending = { users: [{ ...PEOPLE[1], resetUnconfirmed: true }, { id: 'u-5', name: 'Lena Park', email: 'lena@kumo.co', role: 'po', tempPassword: false, chats: 3, lastActive: null, removalUnconfirmed: true }], removed: [] }
+    const pending = { users: [{ ...PEOPLE[1], resetUnconfirmed: true }, { id: 'u-5', name: 'Lena Park', email: 'lena@kumo.co', role: 'po', tempPassword: false, running: 0, lastActive: null, removalUnconfirmed: true }], removed: [] }
     const reply = (call: Call) => call.method === 'GET' && call.path === '/api/users' ? Response.json(pending) : call.method === 'DELETE' ? Response.json({ ok: true, removedBots: [] }) : undefined
     const h = harness(reply)
     expect(await main(['users'], h.deps)).toBe(0)
@@ -215,7 +215,18 @@ describe('shiki users', () => {
     const yes = harness((call) => call.method === 'DELETE' ? Response.json({ ok: true, removedBots: ['bot-9'] }) : undefined)
     expect(await main(['users', 'remove', 'tom.reyes@kumo.co', '--yes'], yes.deps)).toBe(0)
     expect(yes.calls.find(call => call.method === 'DELETE')?.path).toBe('/api/users/u-4')
-    expect(yes.out()).toContain('Removed tom.reyes@kumo.co')
+    expect(yes.out()).toBe('Removed tom.reyes@kumo.co. Their bots were removed: bot-9. Their chats stay on this computer; nobody can open them in Shikidan.\n')
+  })
+
+  test('users stop ends a person’s running work and prints only a count', async () => {
+    const h = harness((call) => call.path === '/api/users/u-2/stop-turns' ? Response.json({ stopped: 2 }) : undefined)
+    expect(await main(['users', 'stop', 'mai@kumo.co'], h.deps)).toBe(0)
+    expect(h.calls.find(call => call.method === 'POST')).toEqual({ method: 'POST', path: '/api/users/u-2/stop-turns', search: '', body: {} })
+    expect(h.out()).toBe('Stopped 2.\n')
+    const json = harness((call) => call.path === '/api/users/u-2/stop-turns' ? Response.json({ stopped: 0 }) : undefined)
+    expect(await main(['users', 'stop', 'u-2', '--json'], json.deps)).toBe(0)
+    expect(JSON.parse(json.out())).toEqual({ stopped: 0 })
+    expect(await main(['users', 'stop', 'nobody@kumo.co'], harness().deps)).toBe(1)
   })
 
   test("the server's refusal is printed", async () => {
@@ -233,46 +244,30 @@ describe('owners in lists', () => {
   ]
   const jobsReply = (jobs: unknown[]) => (call: Call) => call.path === '/api/jobs' ? Response.json({ jobs }) : call.path === '/api/auth/me' ? Response.json({ user: null, userId: 'u-1' }) : undefined
 
-  test('jobs shows owners in team mode', async () => {
+  test('jobs shows no OWNER column and refuses --owner, as every listed job is yours', async () => {
     const h = harness(jobsReply(JOBS))
     expect(await main(['jobs'], h.deps)).toBe(0)
-    const lines = h.out().trimEnd().split('\n')
-    expect(lines[0]).toMatch(/^ID\s+STATUS\s+ENGINE\s+AGE\s+OWNER\s+PROMPT$/)
-    expect(lines[1]).toMatch(/^job-a .*Mai Tanaka\s+hello$/)
-    expect(lines[3]).toMatch(/^job-c .*Lena Park\s+gone$/)
-  })
-
-  test('jobs --owner keeps one person', async () => {
-    const h = harness(jobsReply(JOBS))
-    expect(await main(['jobs', '--owner', 'mai@kumo.co'], h.deps)).toBe(0)
-    expect(h.out().trimEnd().split('\n').slice(1).map(line => line.split(/\s+/)[0])).toEqual(['job-a'])
-    const me = harness(jobsReply(JOBS))
-    expect(await main(['jobs', '--owner', 'me', '--json'], me.deps)).toBe(0)
-    expect((JSON.parse(me.out()) as { jobs: Array<{ id: string }> }).jobs.map(job => job.id)).toEqual(['job-b'])
-  })
-
-  test('records without owner show no OWNER column and skip the users call', async () => {
-    const h = harness(jobsReply(JOBS.map(({ owner: _owner, ...job }) => job)))
-    expect(await main(['jobs'], h.deps)).toBe(0)
-    expect(h.out().split('\n')[0]).not.toContain('OWNER')
+    expect(h.out().split('\n')[0]).toMatch(/^ID\s+STATUS\s+ENGINE\s+AGE\s+PROMPT$/)
     expect(h.calls.some(call => call.path === '/api/users')).toBe(false)
+    expect(await main(['jobs', '--owner', 'me'], harness(jobsReply(JOBS)).deps)).toBe(2)
   })
 
   test('owner names fall back to ids when people cannot be listed', async () => {
-    const h = harness((call) => call.path === '/api/users' ? Response.json({ error: 'Install and turn on the sign-in plugin first.' }, { status: 409 }) : jobsReply(JOBS)(call))
-    expect(await main(['jobs'], h.deps)).toBe(0)
+    const reply = (call: Call) => call.path === '/api/users' ? Response.json({ error: 'Install and turn on the sign-in plugin first.' }, { status: 409 }) : call.path === '/api/terminals' ? Response.json({ sessions: [{ id: 't-1', engine: 'claude', createdAt: NOW, title: 'one', cwd: '/h', owner: 'u-2' }] }) : call.path === '/api/roster' ? Response.json({ pinned: [], terminals: [] }) : undefined
+    const h = harness(reply)
+    expect(await main(['terminals'], h.deps)).toBe(0)
     expect(h.out()).toContain('u-2')
   })
 
-  test('terminals, bots and history show and filter owners', async () => {
+  test('terminals and bots show and filter owners; history refuses --owner', async () => {
     const reply = (call: Call) => {
       if (call.path === '/api/terminals') return Response.json({ sessions: [{ id: 't-1', engine: 'claude', createdAt: NOW, title: 'one', cwd: '/h', owner: 'u-2' }, { id: 't-2', engine: 'claude', createdAt: NOW, title: 'two', cwd: '/h', owner: 'u-1' }] })
       if (call.path === '/api/roster') return Response.json({ pinned: [], terminals: [] })
       if (call.path === '/api/bots') return Response.json({ bots: [{ id: 'b-1', name: 'Mine', kind: 'personal', engine: 'claude', power: 'read', roles: [], owner: 'u-2' }, { id: 'b-2', name: 'Shared', kind: 'preset', engine: 'claude', power: 'read', roles: ['biz'], owner: 'u-1' }], recent: [] })
-      if (call.path === '/api/history') return Response.json({ items: [{ kind: 'chat', id: 'c-1', title: 'Pricing', updatedAt: NOW, project: null, bot: 'shikidan', running: false, agents: [], owner: 'u-2' }, { kind: 'chat', id: 'c-2', title: 'Ops', updatedAt: NOW, project: null, bot: 'shikidan', running: false, agents: [], owner: 'u-1' }] })
+      if (call.path === '/api/history') return Response.json({ items: [{ kind: 'chat', id: 'c-2', title: 'Ops', updatedAt: NOW, project: null, bot: 'shikidan', running: false, agents: [], owner: 'u-1' }] })
       return undefined
     }
-    for (const argv of [['terminals'], ['bots'], ['history']]) {
+    for (const argv of [['terminals'], ['bots']]) {
       const all = harness(reply)
       expect(await main(argv, all.deps)).toBe(0)
       expect(all.out()).toContain('OWNER')
@@ -282,6 +277,11 @@ describe('owners in lists', () => {
       expect(one.out()).not.toContain('Mai Tanaka')
       expect(one.out()).toContain('Aiko Sato')
     }
+    const history = harness(reply)
+    expect(await main(['history'], history.deps)).toBe(0)
+    expect(history.out()).toContain('Ops')
+    expect(history.calls.some(call => call.path === '/api/users')).toBe(false)
+    expect(await main(['history', '--owner', 'u-1'], harness(reply).deps)).toBe(2)
   })
 })
 

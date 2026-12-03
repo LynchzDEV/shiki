@@ -1,8 +1,8 @@
 import { Elysia } from 'elysia'
 import { z, ZodError } from 'zod'
 
-import { ADMINS_ONLY, gate, principalOf, type Principal } from '../gate'
-import { botOwnerOf, firstAdminNow, isMember, ownsBot, recentsKeyOf, seesBot } from '../ownership'
+import { ADMINS_ONLY, gate, openNow, principalOf, type Principal } from '../gate'
+import { botOwnerOf, firstAdminNow, isMember, ownsBot, recentsKeyOf, requestReader, seesBot } from '../ownership'
 import { BOT_UNAVAILABLE } from '../bot-turn'
 import { NOT_SHARED_ROLE, type ShapeLookup, duplicateName, engineStatus, failureBody, isFailure, testRoleOf, toolNotInPreset, usableNow, validateBotInput, type EngineStatus } from '../bot-validation'
 import { DEFAULT_LIMITS, RECENT_BOTS_MAX, SHIKIDAN_BOT, createBotStore, readBotRecents, readRemovedBots, readRoster, recordRecentBot, resolveBot, resolveDraftBot, takesBotQuestions, updateRoster, toolSwitches, engineTools, type Bot, type Role, type Roster } from '../bots'
@@ -61,8 +61,8 @@ async function entryFor(bot: Bot, store: ReturnType<typeof createBotStore>, poli
 
 const knownProjects = async (): Promise<Set<string>> => new Set((await createProjectStore().list()).map(project => project.id))
 
-function botsWithChats(manager: JobManager): Set<string> {
-  const roots = manager.listJobs().filter(job => job.purpose === 'chat' && job.threadRoot === job.id && job.deletedAt === undefined && !hiddenThread(job))
+function botsWithChats(manager: JobManager, reads: (job: JobRecord) => boolean): Set<string> {
+  const roots = manager.listJobs().filter(job => job.purpose === 'chat' && job.threadRoot === job.id && job.deletedAt === undefined && !hiddenThread(job) && reads(job))
   return new Set(roots.map(root => root.bot ?? SHIKIDAN_BOT.id))
 }
 
@@ -75,7 +75,7 @@ export async function personalBotRefusal(principal: Principal, draft: unknown, s
   const fields = typeof draft === 'object' && draft !== null ? draft as Record<string, unknown> : {}
   if (isMember(principal) && fields.kind !== 'personal') return { status: 403, error: ADMINS_ONLY }
   const source = typeof fields.id === 'string' ? await store.get(fields.id) : null
-  if (principal.via !== 'open' && source?.kind === 'personal' && botOwnerOf(source, firstAdminNow()) !== principal.userId) return { status: 409, error: BOT_UNAVAILABLE }
+  if (!openNow(principal) && source?.kind === 'personal' && botOwnerOf(source, firstAdminNow()) !== principal.userId) return { status: 409, error: BOT_UNAVAILABLE }
   return null
 }
 
@@ -91,10 +91,12 @@ export async function editMerge(stored: Bot, body: unknown, store: ReturnType<ty
 export function botsRoutes(manager: JobManager, resolver: EngineResolver, knownDirectories: () => string[] = () => [], asks?: Pick<BotAsks, 'endAsksTo'>, endDevTerminals: () => Promise<void> = async () => {}, approvals?: SettingsApprovals): Elysia {
   const endAsksTo = (id: string) => asks?.endAsksTo(id).catch((error: unknown) => console.error(`ending asks to ${id} failed: ${error instanceof Error ? error.message : String(error)}`))
   const store = () => createBotStore()
-  const shownRoster = async ({ pinned, terminals }: Roster, principal: Principal): Promise<Roster> => {
+  const shownRoster = async ({ pinned, terminals }: Roster, request: Request): Promise<Roster> => {
+    const principal = principalOf(request)
     const [bots, removed] = await Promise.all([store().list(), readRemovedBots()])
     const stored = new Set(bots.filter(bot => seesBot(principal, bot)).map(bot => bot.id))
-    const chatting = botsWithChats(manager)
+    const reader = await requestReader(request)
+    const chatting = botsWithChats(manager, job => reader === null || reader.job(job))
     return { pinned: pinned.filter(id => stored.has(id) || (!isMember(principal) && Object.hasOwn(removed, id) && chatting.has(id))), terminals }
   }
   async function entries(bots: Bot[], principal: Principal) {
@@ -198,7 +200,7 @@ export function botsRoutes(manager: JobManager, resolver: EngineResolver, knownD
       await endAsksTo(params.id)
       return { ok: true }
     }))
-    .get('/api/roster', async ({ request }) => shownRoster(await readRoster(undefined, recentsKeyOf(request)), principalOf(request)))
+    .get('/api/roster', async ({ request }) => shownRoster(await readRoster(undefined, recentsKeyOf(request)), request))
     .put('/api/roster', async ({ body, set, request }) => {
       const parsed = rosterBody.safeParse(body)
       if (!parsed.success) { set.status = 400; return { error: rosterError(body, parsed.error.issues[0]) } }
@@ -209,7 +211,7 @@ export function botsRoutes(manager: JobManager, resolver: EngineResolver, knownD
       const principal = principalOf(request)
       const visible = new Set(bots.filter(bot => seesBot(principal, bot)).map(bot => bot.id))
       const change = parsed.data.pinned === undefined || !isMember(principal) ? parsed.data : { ...parsed.data, pinned: parsed.data.pinned.filter(id => visible.has(id)) }
-      return shownRoster(await updateRoster(change, undefined, recentsKeyOf(request)), principal)
+      return shownRoster(await updateRoster(change, undefined, recentsKeyOf(request)), request)
     })
     .get('/api/policy', async ({ request }) => {
       const policy = await readPolicy()

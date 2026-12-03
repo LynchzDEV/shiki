@@ -75,6 +75,7 @@ export type JobRecord = {
   workflowRunId?: string
   workflowNodeId?: string
   workflowAttempt?: number
+  sourceChat?: string
   purpose?: JobPurpose
   resumeSupported?: boolean
   chatId?: string
@@ -145,6 +146,7 @@ export type CreateJobParams = {
   workflowRunId?: string
   workflowNodeId?: string
   workflowAttempt?: number
+  sourceChat?: string
   connection?: import('./agent-connections').AgentConnection
   coreRules?: string
   mcpServers?: import('./workflows').WorkflowNode['mcpServers']
@@ -1058,6 +1060,7 @@ export function createJobManager(options: JobManagerOptions = {}): JobManager {
       ...(turn === null || turn.grant.tools.length === 0 ? {} : { appGrant: turn.grant.tools.map(({ name, app, action, kind, decision }) => ({ name, app, action, kind, decision })) }),
       ...(params.threadRoot === undefined && strictChat(params, turn) ? { strictPreview: true as const } : {}),
       ...(params.workflowRunId ? { workflowRunId: params.workflowRunId, workflowNodeId: params.workflowNodeId, workflowAttempt: params.workflowAttempt } : {}),
+      ...(params.sourceChat === undefined ? {} : { sourceChat: params.sourceChat }),
     }
     sessionScans.set(id, '')
     await persist(record)

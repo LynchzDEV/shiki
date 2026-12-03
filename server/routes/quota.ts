@@ -1,6 +1,7 @@
 import { Elysia } from 'elysia'
 
-import { gate } from '../gate'
+import { gate, principalOf } from '../gate'
+import { isServerOwner } from '../ownership'
 import { createTokenSampler, type TokenSampler } from '../meta'
 import { createQuotaCache, type ExternalSession, fetchQuotaComposite, type QuotaComposite } from '../quota'
 import { readSecrets } from '../secrets'
@@ -20,5 +21,8 @@ export function quotaRoutes(deps: { externalSessions: () => Promise<ExternalSess
   return new Elysia()
     .onBeforeHandle(gate)
     .get('/api/quota', () => quotaCache.get())
-    .get('/api/sessions/external', async () => ({ sessions: await deps.externalSessions() }))
+    .get('/api/sessions/external', async ({ request, set }) => {
+      if (!isServerOwner(principalOf(request))) { set.status = 404; return { error: 'not found' } }
+      return { sessions: await deps.externalSessions() }
+    })
 }

@@ -1,5 +1,5 @@
 import { opensScreen } from '../server/views/screen-link'
-import { chatSignal, type HistoryItem } from './chat-view'
+import { chatSignal, PRIVATE_TERMINAL, type HistoryItem } from './chat-view'
 import { firstName } from './names'
 import { readArray, terminalEngineName, type JsonRecord } from './shared'
 import { readLook as lookOf, type SpiritLook } from './spirit-shapes'
@@ -237,7 +237,7 @@ export function groupRowElement(row: GroupRow, now: number): HTMLAnchorElement {
 export function terminalRowElement(item: TerminalItem, href: string, now: number, pinned = false): HTMLAnchorElement {
   const live = item.kind === 'terminal' && item.live
   return rosterRow(link(href), {
-    key: `${item.kind}:${item.id}`, kind: item.kind, name: item.title, time: shortTime(item.updatedAt, now), pinned,
+    key: `${item.kind}:${item.id}`, kind: item.kind, name: item.title ?? PRIVATE_TERMINAL, time: shortTime(item.updatedAt, now), pinned,
     preview: `${terminalEngineName(item.kind === 'terminal' ? item.engine : 'claude')} · ${live ? 'live' : 'ended'}`, ...(live ? { tone: 'live' as const } : {}),
     tile: '<svg aria-hidden="true"><use href="#terminal-icon"/></svg>',
   })

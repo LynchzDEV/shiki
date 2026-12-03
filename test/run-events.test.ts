@@ -56,3 +56,19 @@ test('closing the connection unsubscribes and stops the heartbeat', async () => 
   await Bun.sleep(30)
   expect(snapshots).toBe(before)
 })
+
+test('a request that ends while its snapshot is still being read gets nothing, and the stream closes', async () => {
+  const request = new AbortController()
+  const snapshot = async () => { await Bun.sleep(0); request.abort(); return { runs: ['READ-AFTER-END'] } }
+  const reader = eventStreamResponse(createRunEvents(), snapshot, request.signal).body!.getReader()
+  const decoder = new TextDecoder()
+  let text = ''
+  const deadline = Date.now() + 2000
+  for (;;) {
+    const next = await Promise.race([reader.read(), Bun.sleep(Math.max(0, deadline - Date.now())).then(() => null)])
+    if (next === null) throw new Error(`stream stayed open; got ${JSON.stringify(text)}`)
+    if (next.done) break
+    text += decoder.decode(next.value)
+  }
+  expect(text).toBe('')
+})

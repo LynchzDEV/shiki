@@ -6,7 +6,7 @@ import { verifyBearerToken } from '../auth'
 import { ChangeUnconfirmed, ENTER_A_NAME, PluginDown, Refused, SIGN_IN_UNAVAILABLE, isPersonName, type PublicUser } from '../auth-plugin'
 import { gate, LOCAL_ONLY, principalOf, type Principal } from '../gate'
 import { onGoogleGate } from '../gate-sign-in'
-import { closeAllUsers, closeSession, closeUser } from '../live-connections'
+import { closeAllUsers, closeOpen, closeSession, closeUser } from '../live-connections'
 import { localRequestAllowed, peerAddress } from '../local-access'
 import { Busy, type LoginTry } from '../login-limit'
 import { readRemovedUsers } from '../removed-users'
@@ -172,6 +172,7 @@ async function turnOn(team: Team, set: Set, request: Request, payload: Body): Pr
   }
   await readApiToken()
   await team.setMode({ on: true, firstAdmin }, fromCli ? 'cli' : browserAdmin?.id ?? 'local')
+  closeOpen()
   if (browserAdmin !== null && !fromCli) await startSession(team, set, request, browserAdmin)
   return { on: true, firstAdmin }
 }

@@ -332,7 +332,8 @@ export function historyDay(at: number, now: number): string {
 export type HistoryGroup = { id: string; name: string; bots: string[]; people: string[]; answering: string | null; spoke: string | null; last: { from: string | null; text: string } | null }
 export type HistoryItem =
   | { kind: 'chat'; id: string; title: string; reply?: string; updatedAt: number; project: string | null; bot?: string; waiting?: boolean; waitingFor?: string; asking?: string; running: boolean; agents: SignalJob[]; owner?: string; group?: HistoryGroup }
-  | { kind: 'terminal'; id: string; title: string; updatedAt: number; cwd: string; engine: string; sessionId: string | null; live: boolean; owner?: string }
+  | { kind: 'terminal'; id: string; title: string; updatedAt: number; cwd: string; engine: string; sessionId: string | null; live: boolean; owner?: string; private?: undefined }
+  | { kind: 'terminal'; id: string; title?: undefined; updatedAt: number; cwd?: undefined; engine: string; sessionId?: undefined; live: boolean; owner?: string; private: true }
   | { kind: 'claude-history'; id: string; title: string; updatedAt: number; cwd: string; bytes: number }
 
 export type ResumeRequest = { sessionId: string; cwd: string; title: string; engine: string }
@@ -343,12 +344,16 @@ const RESUMABLE_ENGINES = new Set(['claude', 'glm'])
 
 export function historyLabel(item: HistoryItem): string {
   if (item.kind === 'chat') return `Chat${item.project ? ` · ${folderName(item.project)}` : ''}`
+  if (item.kind === 'terminal' && item.private) return `${PRIVATE_TERMINAL} · ${item.live ? 'live' : 'ended'} · ${item.engine}`
   if (item.kind === 'terminal') return `Terminal · ${item.live ? 'live' : 'ended'} · ${folderName(item.cwd)} · ${item.engine}`
   return `Claude Code · ${folderName(item.cwd)} · ${Math.max(1, Math.round(item.bytes / 1024))} KB`
 }
 
+export const PRIVATE_TERMINAL = 'Private terminal'
+
 export function historyOpen(item: HistoryItem): HistoryOpen {
   if (item.kind === 'chat') return { chat: item.id }
+  if (item.kind === 'terminal' && item.private) return null
   if (item.kind === 'claude-history') return { terminal: { resume: { sessionId: item.id, cwd: item.cwd, title: item.title, engine: 'claude' } } }
   if (item.live) return { terminal: { id: item.id } }
   if (item.sessionId === null || !RESUMABLE_ENGINES.has(item.engine)) return null

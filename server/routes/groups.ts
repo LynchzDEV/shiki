@@ -3,13 +3,13 @@ import { Elysia } from 'elysia'
 import type { PublicUser } from '../auth-plugin'
 import { promptingMode } from '../chat-bridge-core'
 import { botUsableBy, readRemovedBots, resolveBot, type createBotStore } from '../bots'
-import { gate, principalOf, type Principal } from '../gate'
+import { gate, openNow, principalOf, staleOpen, type Principal } from '../gate'
 import { endAskedBy, endGroupChats, groupCast, groupRootsOf, startGroupChat, type GroupFlushDeps } from '../group-flush'
 import { GROUP_MESSAGE_TOO_LONG, ITEM_MAX } from '../group-route'
 import { groupBotViews, groupChatCount, type BotView } from '../group-view'
 import { checkGroup, editCheckInput, GroupError, newGroupRecord, nextInCast, type Group, type GroupCheck, type GroupPatch, type GroupStore } from '../groups'
-import { canEditGroup, canSeeGroup, canUseGroup, GROUP_PEOPLE_ONLY, groupPeople, isMember, onlyOwnerChangesGroup } from '../ownership'
-import { closeGroup, closeGroupPerson } from '../live-connections'
+import { canEditGroup, canSeeGroup, canUseGroup, GROUP_PEOPLE_ONLY, groupPeople, isMember, onlyOwnerChangesGroup, seesGroupChats, terminalsOfGroup } from '../ownership'
+import { closeGroup, closeGroupPerson, revokeTerminal } from '../live-connections'
 import type { Team } from '../team'
 import { askCard, settingsCaller, type SettingsCaller } from '../settings-cards'
 import type { SettingsApprovals } from '../settings-approvals'
@@ -45,11 +45,13 @@ export async function closeLeavers(before: Group, after: Group, flush: GroupFlus
 
 export async function endGroupPerson(groupId: string, person: string, flush: GroupFlushDeps): Promise<void> {
   closeGroupPerson(groupId, person)
+  for (const terminal of terminalsOfGroup(groupId)) revokeTerminal(terminal)
   await endAskedBy(person, groupRootsOf(flush.manager.listJobs(), groupId), flush)
 }
 
 export async function endGroup(groupId: string, flush: GroupFlushDeps): Promise<void> {
   closeGroup(groupId)
+  for (const terminal of terminalsOfGroup(groupId)) revokeTerminal(terminal)
   await endGroupChats(groupId, flush)
 }
 
@@ -100,13 +102,15 @@ export function groupsRoutes(deps: GroupsDeps) {
     const team = deps.team()
     const peopleNames = Object.fromEntries(await Promise.all(groupPeople(group).map(async id => [id, await team?.userName(id) ?? id] as const)))
     const canEdit = group.deletedAt === undefined && canEditGroup(principal, group)
+    const botViews = await groupBotViews(group, deps.bots)
+    const addableBots = canEdit ? await addable(group) : []
     return {
       ...group,
-      botViews: await groupBotViews(group, deps.bots),
+      botViews,
       peopleNames,
-      chats: groupChatCount(deps.flush.manager.listJobs(), group.id),
+      chats: (principal.via === 'open' ? openNow(principal) : seesGroupChats(principal, group)) ? groupChatCount(deps.flush.manager.listJobs(), group.id) : 0,
       canEdit,
-      addable: canEdit ? await addable(group) : [],
+      addable: addableBots,
     }
   }
 
@@ -139,7 +143,8 @@ export function groupsRoutes(deps: GroupsDeps) {
       const listed = deleted ? (await deps.groups.listAny()).filter(group => group.deletedAt !== undefined) : await deps.groups.list()
       const visible = listed.filter(group => canSeeGroup(principal, group)).sort((left, right) => left.createdAt - right.createdAt)
       const choices = (await users()).filter(user => user.id !== principal.userId && (user.role === principal.role || user.role === 'admin'))
-      return { groups: await Promise.all(visible.map(group => view(principal, group))), peopleChoices: choices.map(user => ({ id: user.id, name: user.name })) }
+      const views = await Promise.all(visible.map(group => view(principal, group)))
+      return { groups: staleOpen(request) ? views.map(shown => ({ ...shown, chats: 0 })) : views, peopleChoices: choices.map(user => ({ id: user.id, name: user.name })) }
     })
     .get('/api/groups/:id', async ({ params, request, set }) => {
       const group = await deps.groups.get(params.id)
@@ -206,12 +211,13 @@ export function groupsRoutes(deps: GroupsDeps) {
       if (message.length > ITEM_MAX) return refused(set, 400, GROUP_MESSAGE_TOO_LONG)
       const principal = principalOf(request)
       const group = await deps.groups.get(params.id)
-      if (group === null || !canSeeGroup(principal, group)) return refused(set, 404, NOT_FOUND)
+      if (group === null || staleOpen(request) || !seesGroupChats(principal, group)) return refused(set, 404, NOT_FOUND)
       if (!canUseGroup(principal, group)) return refused(set, 403, GROUP_PEOPLE_ONLY)
       if (updateHeld()) return refused(set, 503, UPDATING)
       const mode = isMember(principal) ? undefined : promptingMode((body as { permissionMode?: unknown } | null)?.permissionMode)
       const started = await startGroupChat(group, { text: message, by: principal.via === 'open' ? null : principal.userId, ...(mode === undefined ? {} : { mode }) }, deps.flush)
       if (!started.ok) return refused(set, started.status, started.error)
+      if (staleOpen(request)) return refused(set, 404, NOT_FOUND)
       set.status = 201
       return { chat: started.chat }
     })

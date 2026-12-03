@@ -46,3 +46,16 @@ describe('chatHome', () => {
     expect(chatHome({ chatHome: '/tmp/elsewhere' }, [], home)).toEqual({ ok: false, reason: 'none' })
   })
 })
+
+describe('chatHome in team mode', () => {
+  const home = '/Users/me'
+  test('is never worked out from job or terminal folders, since those hold other people’s private work', () => {
+    expect(chatHome({ chatHome: null }, ['/Users/me/work/a', '/Users/me/work/b'], home, true)).toEqual({ ok: false, reason: 'none' })
+  })
+  test('a configured home still counts', () => {
+    expect(chatHome({ chatHome: '/Users/me/code' }, ['/Users/me/work/a'], home, true)).toEqual({ ok: true, path: '/Users/me/code', source: 'config' })
+  })
+  test('team mode off still works it out from every known folder', () => {
+    expect(chatHome({ chatHome: null }, ['/Users/me/work/a', '/Users/me/work/b'], home, false)).toEqual({ ok: true, path: '/Users/me/work', source: 'derived' })
+  })
+})

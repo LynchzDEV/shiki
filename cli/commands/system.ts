@@ -90,11 +90,6 @@ async function setRole(ctx: Context): Promise<void> {
   emit(ctx, await ctx.client.post('/api/roles', next), keyValue)
 }
 
-function ownerNamed(value: unknown, owners: Owners): unknown {
-  if (owners.column.length === 0) return value
-  return { ...(isRecord(value) ? value : {}), items: records(value, 'items').map(({ owner, ...item }) => ({ kind: item.kind, id: item.id, title: item.title, owner: owners.name(owner), ...item })) }
-}
-
 function listWithLimit(key: string, limit: number | undefined) {
   return (value: unknown): unknown => {
     if (limit === undefined || !isRecord(value) || !Array.isArray(value[key])) return value
@@ -127,7 +122,7 @@ function terminalsText(value: unknown, owners: Owners): string {
     { header: 'ID', value: (row) => cell(row.id) },
     { header: 'ENGINE', value: (row) => cell(row.engine) },
     { header: 'AGE', value: (row) => relativeAge(row.createdAt) },
-    { header: 'TITLE', value: (row) => `${cell(row.title)}${pinMark(row)}` },
+    { header: 'TITLE', value: (row) => `${row.private === true ? 'Private terminal' : cell(row.title)}${pinMark(row)}` },
     ...owners.column,
     { header: 'CWD', value: (row) => cell(row.cwd) },
   ])
@@ -297,13 +292,11 @@ export const systemCommands: Command[] = [
   { path: ['providers'], summary: 'List connected AI providers', run: async (ctx) => emit(ctx, await ctx.client.get('/api/providers'), keyValue) },
   {
     path: ['history'],
-    options: { limit: { type: 'string', description: 'show only the first N items', placeholder: 'N' }, ...OWNER_OPTION },
+    options: { limit: { type: 'string', description: 'show only the first N items', placeholder: 'N' } },
     summary: 'Recent chats, jobs, terminals and sessions (reply previews in JSON)',
     run: async (ctx) => {
       const history = await ctx.client.get('/api/history')
-      const owners = await ownersOf(ctx, records(history, 'items'))
-      const shown = listWithLimit('items', countOpt(ctx, 'limit'))({ ...(isRecord(history) ? history : {}), items: owners.keep(records(history, 'items')) })
-      emit(ctx, shown, (value) => keyValue(ownerNamed(value, owners)))
+      emit(ctx, listWithLimit('items', countOpt(ctx, 'limit'))(history), keyValue)
     },
   },
   {

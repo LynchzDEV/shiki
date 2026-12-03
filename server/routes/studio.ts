@@ -1,7 +1,7 @@
 import { Elysia } from 'elysia'
 import { z } from 'zod'
-import { gate, principalOf } from '../gate'
-import { CHAT_OWNER_ONLY, GROUP_NO_AGENTS, canWriteChat } from '../ownership'
+import { gate, openNow, principalOf, staleOpen } from '../gate'
+import { CHAT_OWNER_ONLY, GROUP_NO_AGENTS, canWriteChat, chatFree, requestReader, runSource, runStartSource, sourceLink, stopsUnseen, terminalLinkOf } from '../ownership'
 import { liveSignal } from '../live-connections'
 import { fromBrowser } from '../local-access'
 import { BUILTIN_AGENTS, CONNECTION_PRESETS, connectionSchema, createConnectionStore, type AgentConnection } from '../agent-connections'
@@ -26,6 +26,8 @@ function approvalContext(request: Request, body: unknown): ApprovalContext {
   return fromBrowser(request) ? { via: 'drawer', ...(version ? { version } : {}) } : { via: 'conversation', ...session, ...(version ? { version } : {}) }
 }
 
+const STOPPABLE = new Set(['running', 'paused', 'awaiting-approval'])
+export const PRIVATE_RUN_SAVE = 'A run started from a chat stays private, so it can’t be saved as a shared workflow.'
 const publicRun = (run: WorkflowRun) => ({ ...run, versions: run.versions.map(versionView) })
 
 function workflowIdFor(label: string, runId: string): string {
@@ -62,8 +64,29 @@ async function saveConnection(connections: ReturnType<typeof createConnectionSto
 
 export function studioRoutes(store: WorkflowStore, runner: WorkflowRunner, builder?: WorkflowBuilder, events?: RunEvents, jobs?: () => JobRecord[], discovery: ModelDiscovery = modelDiscovery()) {
   const connections = createConnectionStore()
+  const runAccess = async ({ params, request, route, set }: { params?: Record<string, string | undefined>; request: Request; route: string; set: { status?: number | string } }) => {
+    if (params?.id === undefined || !route.startsWith('/api/studio/runs/:id')) return
+    const principal = principalOf(request)
+    const reader = await requestReader(request)
+    if (reader === null) return
+    const run = runner.get(params.id)
+    const readable = run !== undefined && reader.run(run)
+    if (readable) return
+    if (route === '/api/studio/runs/:id/stop' && stopsUnseen(principal)) {
+      if (run !== undefined && STOPPABLE.has(run.status)) await runner.stop(params.id).catch(() => undefined)
+      return { ok: true }
+    }
+    set.status = 404
+    return { error: 'Run not found' }
+  }
   return new Elysia()
     .onBeforeHandle(gate)
+    .onBeforeHandle(runAccess)
+    .onAfterHandle(({ params, request, route, set }) => {
+      if (params?.id === undefined || !route.startsWith('/api/studio/runs/:id') || !staleOpen(request)) return
+      set.status = 404
+      return { error: 'Run not found' }
+    })
     .onError(({ error, set }) => {
       set.status = error instanceof RunActionError ? error.status : 400
       return { error: error instanceof Error ? error.message : 'Studio request failed' }
@@ -125,21 +148,40 @@ export function studioRoutes(store: WorkflowStore, runner: WorkflowRunner, build
     .get('/api/studio/events', ({ query, request }) => {
       if (!events || !jobs) throw new Error('Live updates unavailable')
       const scope = { chat: query.chat || undefined, terminal: query.terminal || undefined, run: query.run || undefined }
-      return eventStreamResponse(events, () => scopeSnapshot(runner.list(), jobs(), scope), liveSignal(request))
+      return eventStreamResponse(events, async () => {
+        const reader = await requestReader(request)
+        return scopeSnapshot(runner.list().filter(run => reader === null || reader.run(run)), jobs().filter(job => reader === null || reader.job(job)), scope)
+      }, liveSignal(request))
     })
-    .get('/api/studio/runs', ({ query }) => ({ runs: runner.list()
+    .get('/api/studio/runs', async ({ query, request }) => {
+      const reader = await requestReader(request)
+      return { runs: runner.list()
+      .filter(run => reader === null || reader.run(run))
       .filter(run => (!query.chat || run.chatId === query.chat) && (!query.terminal || run.terminalId === query.terminal))
-      .map(run => ({ id: run.id, label: run.label, status: run.status, error: run.error, workflowName: run.workflow.name, revision: run.workflow.revision, currentNodeId: run.currentNodeId, workingNodeIds: run.tokens.filter(token => token.state === 'working').map(token => token.nodeId), createdAt: run.createdAt, origin: run.origin, pending: run.versions.some(version => version.state === 'pending') })) }))
+      .map(run => ({ id: run.id, label: run.label, status: run.status, error: run.error, workflowName: run.workflow.name, revision: run.workflow.revision, currentNodeId: run.currentNodeId, workingNodeIds: run.tokens.filter(token => token.state === 'working').map(token => token.nodeId), createdAt: run.createdAt, origin: run.origin, pending: run.versions.some(version => version.state === 'pending') })) }
+    })
     .post('/api/studio/runs', async ({ body, request, set }) => {
       const getJob = (id: string) => jobs?.().find(job => job.id === id)
       const principal = await turnPrincipal(request, getJob)
       if (principal !== null && principal !== 'invalid' && getJob(principal.turn)?.askChat !== undefined) { set.status = 403; return { error: ASKED_NO_JOBS } }
-      const chat = typeof body === 'object' && body !== null ? (body as Record<string, unknown>).chat : undefined
-      const root = typeof chat === 'string' ? getJob(chat) : undefined
+      const payload = typeof body === 'object' && body !== null ? body as Record<string, unknown> : {}
+      const root = typeof payload.chat === 'string' ? getJob(payload.chat) : undefined
+      const terminal = typeof payload.terminalId === 'string' ? terminalLinkOf(payload.terminalId) : undefined
+      const person = principalOf(request)
+      const reader = await requestReader(request)
+      if (reader !== null) {
+        if (payload.chat !== undefined && (root === undefined || !reader.job(root))) { set.status = 404; return { error: 'job not found' } }
+        if (payload.terminalId !== undefined && (terminal === undefined || !reader.terminal(terminal))) { set.status = 404; return { error: 'terminal not found' } }
+      }
       if (root?.group !== undefined) { set.status = 409; return { error: GROUP_NO_AGENTS } }
-      if (root !== undefined && !canWriteChat(principalOf(request), root, null)) { set.status = 403; return { error: CHAT_OWNER_ONLY } }
+      if (root !== undefined && !canWriteChat(person, root, null)) { set.status = 403; return { error: CHAT_OWNER_ONLY } }
+      const source = reader === null ? {} : runStartSource(root, terminal)
+      if (source === 'conflict') { set.status = 409; return { error: "Start the run from that terminal's own chat." } }
       if (principal === null && updateHeld()) { set.status = 503; return { error: UPDATING } }
-      return runner.start(body, { startedByUser: fromBrowser(request) }).then(publicRun)
+      const run = await runner.start(body, { startedByUser: fromBrowser(request), ...source })
+      if (!staleOpen(request)) return publicRun(run)
+      set.status = 404
+      return { error: 'job not found' }
     })
     .get('/api/studio/runs/:id', ({ params, set }) => {
       const run = runner.get(params.id)
@@ -159,6 +201,7 @@ export function studioRoutes(store: WorkflowStore, runner: WorkflowRunner, build
       if (!fromBrowser(request)) throw new RunActionError('Save from the drawer', 403)
       const run = runner.get(params.id)
       if (!run) throw new RunActionError('Run not found', 404)
+      if (!openNow(principalOf(request)) && !chatFree(runSource(run, sourceLink.job))) throw new RunActionError(PRIVATE_RUN_SAVE, 409)
       const id = workflowIdFor(run.label, run.id)
       if (await workflowExists(store, id)) throw new RunActionError('A workflow with that name exists', 409)
       const { revision: _revision, createdAt: _createdAt, ...graph } = run.workflow

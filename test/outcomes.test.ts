@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
 import type { Actor, OutcomeDraft } from '../server/outcome-sources'
-import { createOutcomeLedger, sessionFileStem, type SessionSources } from '../server/outcomes'
+import { createOutcomeLedger, originOf, sessionFileStem, type OutcomeOrigin, type SessionSources } from '../server/outcomes'
 
 const line = (value: unknown) => `${JSON.stringify(value)}\n`
 const MAIN: Actor = { by: 'main', label: 'Main agent', engine: 'claude' }
@@ -169,5 +169,30 @@ describe('outcome ledger', () => {
     clock = Date.now()
     expect(await ledger().prune(30 * 86_400_000)).toBe(1)
     expect(await readFile(file, 'utf8').catch(() => null)).toBeNull()
+  })
+})
+
+describe('outcomes a caller may not see', () => {
+  const record = (key: string, at: number, ok = true): OutcomeDraft => ({ at, ok, kind: 'job', tool: 'Job', target: key, result: ok ? 'Done' : 'Failed', detail: '', actor: MAIN, key })
+  const hidesH = (origin: OutcomeOrigin) => !('job' in origin && origin.job === 'h')
+
+  test('each stored outcome knows where it came from', () => {
+    expect([originOf('main:t1'), originOf('main/agent-a:t2'), originOf('job:j1'), originOf('job:j1:tool'), originOf('run:r1#2#0'), originOf('odd:x')]).toEqual([{ main: true }, { main: true }, { job: 'j1' }, { job: 'j1' }, { run: 'r1' }, null])
+  })
+
+  test('hidden outcomes leave no gap in numbering, paging or totals', async () => {
+    sources = { files: [], records: [record('job:a', 1), record('job:h', 2, false), record('job:b', 3)] }
+    const withHidden = await ledger().read('terminal:t1', 0, 50, hidesH)
+    sources = { files: [], records: [record('job:a', 1), record('job:b', 3)] }
+    const without = await createOutcomeLedger({ base: join(root, 'other'), resolve: async () => sources, secrets: async () => [], now: () => clock, throttleMs: 0 }).read('terminal:t1', 0, 50, () => true)
+    const shape = (page: typeof withHidden) => ({ items: page?.items.map(item => [item.seq, item.target]), totals: page?.totals, last: page?.last })
+    expect(shape(withHidden)).toEqual(shape(without))
+    expect(shape(withHidden)).toEqual({ items: [[1, 'job:a'], [2, 'job:b']], totals: { passed: 2, failed: 0 }, last: 2 })
+    expect((await ledger().read('terminal:t1', 1, 50, hidesH))?.items.map(item => item.target)).toEqual(['job:b'])
+  })
+
+  test('a ledger whose every outcome is hidden reads like an empty one, and unknown origins never show', async () => {
+    sources = { files: [], records: [record('job:h', 1), record('odd:legacy', 2)] }
+    expect(await ledger().read('terminal:t1', 0, 50, hidesH)).toEqual({ items: [], totals: { passed: 0, failed: 0 }, last: 0 })
   })
 })

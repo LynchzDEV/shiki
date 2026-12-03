@@ -6,16 +6,16 @@ import { TERMINALS_PEOPLE_ONLY, sentTurnToken } from '../turn-tokens'
 const transcriptCache = new Map<string, { key: string; messages: TranscriptMessage[] }>()
 
 import type { GuardContext } from '../auth'
-import { gate, gateSocket, principalOf } from '../gate'
-import { firstAdminNow, isMember, ownerOf, recentsKey } from '../ownership'
-import { onSessionClosed, onTerminalRevoked, onUserClosed } from '../live-connections'
+import { gate, gateSocket, openNow, principalOf, staleOpen } from '../gate'
+import { firstAdminNow, isMember, ownerOf, recentsKey, requestReader, sessionSource, sourceChatOf, type Reader } from '../ownership'
+import { onOpenClosed, onSessionClosed, onTerminalRevoked, onUserClosed } from '../live-connections'
 import { sameOrigin } from '../local-access'
 import { checkDropSize, findOriginalFile, returnedOriginals, saveDroppedCopy, saveMemberDrop } from '../drops'
 import { MAX_MODEL_LENGTH } from '../engines'
 import type { Role } from '../bots'
 import { mayOpenTerminal, readPolicy } from '../tool-policy'
 import { MAX_TITLE_LENGTH, normalizeTitle, type TerminalRegistry } from '../terminals'
-import { listSessions } from '../transcripts'
+import { listSessions, transcriptExists } from '../transcripts'
 import { configDir } from '../secrets'
 import { validateWorkspaceCwd } from '../workspace'
 
@@ -69,6 +69,29 @@ function seesTerminal(request: Request, terminal: { owner?: string } | undefined
   const principal = principalOf(request)
   return terminal !== undefined && (!isMember(principal) || ownerOf(terminal, firstAdminNow()) === principal.userId)
 }
+const SESSION_NOT_FOUND = 'session not found'
+
+type TerminalLike = { id: string; owner?: string; engine: string; createdAt: number; sessionId: string | null; sourceChat?: string }
+
+const readsContent = (reader: Reader | null, terminal: TerminalLike | undefined): boolean => terminal !== undefined && (reader === null || reader.terminal(terminal))
+
+export function privateTerminal(terminal: TerminalLike): { id: string; owner?: string; engine: string; createdAt: number; private: true } {
+  return { id: terminal.id, ...(terminal.owner === undefined ? {} : { owner: terminal.owner }), engine: terminal.engine, createdAt: terminal.createdAt, private: true }
+}
+
+async function resumeSource(request: Request, cwd: string, sessionId: string): Promise<{ sourceChat?: string; claimant?: string } | null> {
+  const principal = principalOf(request)
+  const check = await validateWorkspaceCwd(cwd, undefined, { requireGit: false })
+  const exists = check.ok && await transcriptExists(check.path, sessionId)
+  const source = sessionSource(sessionId, exists)
+  const reader = await requestReader(request)
+  if (reader === null) return source === null ? {} : sourceChatOf(source)
+  if (source === null || !reader.session(sessionId, exists)) return null
+  return { ...sourceChatOf(source), ...(principal.userId === null ? {} : { claimant: principal.userId }) }
+}
+
+const contentRoutes = new Set(['GET /api/terminals/:id/thread', 'PATCH /api/terminals/:id'])
+const socketReads = new WeakMap<Request, boolean>()
 const TERMINALS_OFF = 'Terminals are off for your role.'
 const terminalAllowed = async (roleOf: (request: Request) => Role, request: Request) => mayOpenTerminal(roleOf(request), await readPolicy())
 
@@ -115,6 +138,11 @@ function terminalApi(registry: TerminalRegistry, helpers: TerminalHelpers) {
         set.status = 400
         return { error: 'initialPrompt cannot be used when resuming' }
       }
+      const resumed = resumeSessionId === undefined ? {} : await resumeSource(request, payload.cwd, resumeSessionId)
+      if (resumed === null) {
+        set.status = 404
+        return { error: SESSION_NOT_FOUND }
+      }
       const title = typeof payload.title === 'string' ? payload.title : undefined
       if (['workflowId', 'revision'].some(key => payload[key] !== undefined && (typeof payload[key] !== 'string' || payload[key] === ''))) {
         set.status = 400
@@ -132,12 +160,15 @@ function terminalApi(registry: TerminalRegistry, helpers: TerminalHelpers) {
         ...(initialPrompt === undefined ? {} : { initialPrompt }),
         ...(title === undefined ? {} : { title }),
         ...(principalOf(request).userId === null ? {} : { owner: principalOf(request).userId! }),
+        ...resumed,
       })
       if (!result.ok) {
         set.status = result.status
         return { error: result.error }
       }
-      return result.terminal
+      if (!staleOpen(request)) return result.terminal
+      set.status = 404
+      return { error: NOT_FOUND }
     })
     .post('/api/terminals/drops', async ({ body, request, set }) => {
       const payload = body as Record<string, unknown> | null
@@ -161,7 +192,7 @@ function terminalApi(registry: TerminalRegistry, helpers: TerminalHelpers) {
       if (!isMember(principal)) return { path: await save(file.name, await file.arrayBuffer()), original: false }
       return { path: await saveMemberDrop(file.name, new Uint8Array(await file.arrayBuffer()), join(configDir(), 'drops', recentsKey(principal.userId, firstAdminNow()))), original: false }
     })
-    .get('/api/terminals/sessions', async ({ query, set }) => {
+    .get('/api/terminals/sessions', async ({ query, set, request }) => {
       const cwd = typeof query.cwd === 'string' ? query.cwd : ''
       if (cwd === '') {
         set.status = 400
@@ -172,19 +203,26 @@ function terminalApi(registry: TerminalRegistry, helpers: TerminalHelpers) {
         set.status = 400
         return { error: check.error }
       }
-      return { sessions: await sessionsFor(check.path) }
+      const sessions = await sessionsFor(check.path)
+      const reader = await requestReader(request)
+      if (reader === null) return { sessions }
+      return { sessions: sessions.filter(session => reader.session(session.id, true)) }
     })
     .get('/api/terminals', async ({ request }) => {
       await registry.refreshTitles()
-      return { sessions: registry.list().filter(terminal => seesTerminal(request, terminal)) }
+      const reader = await requestReader(request)
+      return { sessions: registry.list().filter(terminal => seesTerminal(request, terminal)).map(terminal => readsContent(reader, terminal) ? terminal : privateTerminal(terminal)) }
     })
-    .onBeforeHandle(({ params, request, set }) => {
+    .onBeforeHandle(async ({ params, request, set, route }) => {
       const id = (params as Record<string, string | undefined> | undefined)?.id
-      if (id === undefined || !isMember(principalOf(request)) || seesTerminal(request, registry.get(id) ?? registry.ended().find(terminal => terminal.id === id))) return
+      if (id === undefined) return
+      const terminal = registry.get(id) ?? registry.ended().find(entry => entry.id === id)
+      const content = contentRoutes.has(`${request.method} ${route}`)
+      if (content ? readsContent(await requestReader(request), terminal) : (!isMember(principalOf(request)) || seesTerminal(request, terminal))) return
       set.status = 404
       return { error: NOT_FOUND }
     })
-    .get('/api/terminals/:id/thread', async ({ params, set }) => {
+    .get('/api/terminals/:id/thread', async ({ params, set, request }) => {
       const record = registry.get(params.id)
       if (record === undefined) {
         set.status = 404
@@ -203,6 +241,10 @@ function terminalApi(registry: TerminalRegistry, helpers: TerminalHelpers) {
           transcriptCache.set(params.id, { key, messages })
         }
       } else transcriptCache.delete(params.id)
+      if (!readsContent(await requestReader(request), registry.get(params.id))) {
+        set.status = 404
+        return { error: NOT_FOUND }
+      }
       return {
         engine: record.engine,
         sessionId: record.sessionId,
@@ -212,13 +254,13 @@ function terminalApi(registry: TerminalRegistry, helpers: TerminalHelpers) {
         messages,
       }
     })
-    .patch('/api/terminals/:id', ({ params, body, set }) => {
+    .patch('/api/terminals/:id', ({ params, body, set, request }) => {
       const title = normalizeTitle((body as Record<string, unknown> | null)?.title)
       if (title === null) {
         set.status = 400
         return { error: `title must be 1-${MAX_TITLE_LENGTH} characters` }
       }
-      if (!registry.rename(params.id, title)) {
+      if (!registry.rename(params.id, title) || staleOpen(request)) {
         set.status = 404
         return { error: 'terminal not found' }
       }
@@ -254,22 +296,31 @@ function terminalSocket(registry: TerminalRegistry, roleOf: (request: Request) =
         set.status = 403
         return 'local access only'
       }
-      if (await terminalAllowed(roleOf, request)) return
-      set.status = 403
-      return TERMINALS_OFF
+      if (!(await terminalAllowed(roleOf, request))) {
+        set.status = 403
+        return TERMINALS_OFF
+      }
+      const terminal = registry.get((context.params as { id: string }).id)
+      socketReads.set(request, seesTerminal(request, terminal) && readsContent(await requestReader(request), terminal))
     },
     open(ws) {
       const id = ws.data.params.id
-      if (!seesTerminal(ws.data.request, registry.get(id))) {
+      if (socketReads.get(ws.data.request) !== true) {
         ws.close(CLOSE_TERMINAL_NOT_FOUND, NOT_FOUND)
         return
       }
-      const { userId, via, sessionId } = principalOf(ws.data.request)
+      const principal = principalOf(ws.data.request)
+      const { userId, via, sessionId } = principal
       const signedOut = () => ws.close(CLOSE_SIGNED_OUT, 'signed out')
+      if (via === 'open' && !openNow(principal)) {
+        signedOut()
+        return
+      }
       const stopUser = via === 'session' && userId !== null ? onUserClosed(userId, signedOut) : () => {}
       const stopSession = via === 'session' && sessionId !== null ? onSessionClosed(sessionId, signedOut) : () => {}
+      const stopOpen = via === 'open' ? onOpenClosed(signedOut) : () => {}
       const stopTerminal = onTerminalRevoked(id, () => ws.close(CLOSE_SIGNED_OUT, 'access ended'))
-      const stopWatching = (): void => { stopUser(); stopSession(); stopTerminal() }
+      const stopWatching = (): void => { stopUser(); stopSession(); stopOpen(); stopTerminal() }
       const replay = registry.replay(id)
       if (replay !== '') ws.send(replay)
       detach(ws.id)
@@ -289,6 +340,7 @@ function terminalSocket(registry: TerminalRegistry, roleOf: (request: Request) =
       detachers.set(ws.id, () => { unsubscribe(); stopWatching() })
     },
     message(ws, message) {
+      if (socketReads.get(ws.data.request) !== true) return
       const id = ws.data.params.id
       const control = readSocketMessage(message)
       if (control.kind === 'resize') registry.resize(id, control.cols, control.rows)

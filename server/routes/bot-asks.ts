@@ -1,29 +1,33 @@
 import { Elysia } from 'elysia'
 
-import { gate, principalOf } from '../gate'
+import { gate, openNow, principalOf, staleOpen, type Principal } from '../gate'
 import type { BotAsks } from '../bot-asks'
 import { hiddenThread, type JobManager, type JobRecord } from '../jobs'
 import type { GroupStore } from '../groups'
-import { GROUP_PEOPLE_ONLY, canReadChat, canWriteChat, firstAdminNow, isMember, onlyOwnerCanReply, ownerOf } from '../ownership'
+import { GROUP_PEOPLE_ONLY, canWriteChat, firstAdminNow, groupLookup, onlyOwnerCanReply, ownerOf, readsJob } from '../ownership'
 import { groupRootOf } from '../threads'
 import { turnPrincipal } from '../turn-tokens'
 
 const TURN_CANT_ASK = "This turn can't ask other bots."
 const ASK_NOT_FOUND = 'ask not found'
 
-export function botAsksRoutes(manager: JobManager, asks: BotAsks, groups?: Pick<GroupStore, 'getAny'>): Elysia {
+export function botAsksRoutes(manager: JobManager, asks: BotAsks, groups?: Pick<GroupStore, 'getAny' | 'listAny'>): Elysia {
   const groupOf = async (root: JobRecord) => root.group === undefined ? null : await groups?.getAny(root.group) ?? null
+  const reads = async (principal: Principal, root: JobRecord): Promise<boolean> => {
+    const groupOf = groups === undefined ? () => null : await groupLookup(groups)
+    return principal.via === 'open' ? openNow(principal) : readsJob(principal, root, manager.getJob, groupOf)
+  }
   const headOf = (chatId: string): JobRecord | undefined => {
     const named = manager.getJob(chatId)
     return named === undefined ? undefined : groupRootOf(named, manager.getJob) ?? named
   }
   const mayReadAsksOf = async (request: Request, chatId: string | undefined): Promise<boolean> => {
     const principal = principalOf(request)
-    if (!isMember(principal)) return true
+    if (principal.via === 'open') return openNow(principal)
     if (chatId === undefined) return false
     if (principal.via === 'turn') return principal.chatId === chatId
     const root = headOf(chatId)
-    return root !== undefined && canReadChat(principal, root, await groupOf(root))
+    return root !== undefined && (await reads(principal, root))
   }
   return new Elysia()
     .onBeforeHandle(gate)
@@ -43,22 +47,27 @@ export function botAsksRoutes(manager: JobManager, asks: BotAsks, groups?: Pick<
         if (typeof payload.chat !== 'string' || payload.chat === '') { set.status = 400; return { error: 'Send chat with the chat id.' } }
         const root = headOf(payload.chat)
         chatId = root?.id ?? payload.chat
+        const principalHere = principalOf(request)
+        if (!openNow(principalHere) && (root === undefined || !(await reads(principalHere, root)))) { set.status = 404; return { error: 'job not found' } }
         if (root !== undefined && !canWriteChat(principalOf(request), root, await groupOf(root))) { set.status = 403; return { error: root.group === undefined ? await onlyOwnerCanReply(ownerOf(root, firstAdminNow())) : GROUP_PEOPLE_ONLY } }
       }
       const result = await asks.startAsk({ chatId, askTurn, targetId: payload.bot, question: payload.question })
       if (!result.ok) { set.status = result.status; return { error: result.error } }
+      if (staleOpen(request)) { set.status = 404; return { error: 'job not found' } }
       return { thread: result.thread, turn: result.turn }
     })
     .get('/api/bots/asks', async ({ query, set, request }) => {
       const chat = typeof query.chat === 'string' ? query.chat : ''
       if (chat === '') { set.status = 400; return { error: 'Send chat with the chat id.' } }
       if (!(await mayReadAsksOf(request, chat))) { set.status = 404; return { error: 'chat not found' } }
-      return { asks: await asks.asksOfChat(chat) }
+      const listed = await asks.asksOfChat(chat)
+      if (staleOpen(request)) { set.status = 404; return { error: 'chat not found' } }
+      return { asks: listed }
     })
     .get('/api/bots/asks/:turn', async ({ params, set, request }) => {
       if (!(await mayReadAsksOf(request, manager.getJob(params.turn)?.askChat))) { set.status = 404; return { error: ASK_NOT_FOUND } }
       const status = await asks.askStatus(params.turn)
-      if (status === null) { set.status = 404; return { error: ASK_NOT_FOUND } }
+      if (status === null || staleOpen(request)) { set.status = 404; return { error: ASK_NOT_FOUND } }
       return status
     })
 }
