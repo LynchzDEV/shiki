@@ -25,6 +25,7 @@ import { CONFIG_DIR_NAME, configDir, LEGACY_CONFIG_DIR_NAME, listenTarget, migra
 import { createJobManager, type OwnerRole } from './jobs'
 import { createBotAsks, type BotAsks } from './bot-asks'
 import { botAsksRoutes } from './routes/bot-asks'
+import { compressJson } from './compress-json'
 import { attentionEvents } from './attention-events'
 import { createChatFlusher } from './chat-reports'
 import { chatQueuePath, createChatQueue } from './chat-queue'
@@ -516,6 +517,7 @@ export async function createApp(options: AppOptions = {}): Promise<Elysia> {
       if (!shouldLogRequest(request.method, status, verboseLog)) return
       log(requestLine(request.method, request.url, status, performance.now() - (requestStarts.get(request) ?? performance.now())))
     })
+    .use(compressJson())
     .get('/', async ({ request, server, set }) => {
       const viewer = await pageViewer(request, server)
       if (viewer.kind === 'refused') { set.status = 403; return 'local access only' }
