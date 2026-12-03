@@ -1,5 +1,7 @@
 # Bots on named Claude accounts
 
+See also [2026-12-03-active-claude-account.md](2026-12-03-active-claude-account.md): the "Main login" limit below no longer holds when an active account is picked.
+
 Date: 2026-12-01. Decided with the owner while setting up the team server `kbot`.
 
 ## What we wanted
