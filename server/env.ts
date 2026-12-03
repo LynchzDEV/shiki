@@ -23,3 +23,10 @@ function legacyExportName(name: string): string {
 export function exportEnv(vars: Record<string, string>): Record<string, string> {
   return Object.fromEntries(Object.entries(vars).flatMap(([name, value]) => [[`SKD_${name}`, value], [legacyExportName(name), value]]))
 }
+
+// A service manager (launchd, systemd) starts the server with no locale, and tools such as
+// pbcopy then read UTF-8 as Mac Roman or Latin-1. C.UTF-8 is missing on older macOS.
+export function ensureUtf8Locale(env: Env = process.env, platform: string = process.platform): void {
+  if ([env.LC_ALL, env.LC_CTYPE, env.LANG].some(value => value !== undefined && value !== '')) return
+  env.LANG = platform === 'darwin' ? 'en_US.UTF-8' : 'C.UTF-8'
+}

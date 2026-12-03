@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test'
-import { envNames, exportEnv, readEnv } from '../server/env'
+import { ensureUtf8Locale, envNames, exportEnv, readEnv } from '../server/env'
 import { fakeEnginesEnabled } from '../server/engines'
 import { allowedRemoteHosts } from '../server/local-access'
 import { configDir } from '../server/secrets'
@@ -66,5 +66,23 @@ describe('legacy names reach the readers', () => {
   })
   test('MISSION_CONTROL_FULL_AGENT_SETUP turns on the full agent setup', () => {
     withEnv({ MISSION_CONTROL_FULL_AGENT_SETUP: '1' }, () => expect(fullAgentSetup()).toBe(true))
+  })
+})
+
+describe('ensureUtf8Locale', () => {
+  test('sets a UTF-8 LANG when the server starts with no locale', () => {
+    const mac: Record<string, string | undefined> = {}
+    ensureUtf8Locale(mac, 'darwin')
+    expect(mac.LANG).toBe('en_US.UTF-8')
+    const linux: Record<string, string | undefined> = { LANG: '' }
+    ensureUtf8Locale(linux, 'linux')
+    expect(linux.LANG).toBe('C.UTF-8')
+  })
+  test('leaves a locale the user set alone', () => {
+    for (const set of [{ LANG: 'th_TH.UTF-8' }, { LC_ALL: 'C' }, { LC_CTYPE: 'ja_JP.UTF-8' }]) {
+      const env: Record<string, string | undefined> = { ...set }
+      ensureUtf8Locale(env, 'darwin')
+      expect(env).toEqual(set)
+    }
   })
 })

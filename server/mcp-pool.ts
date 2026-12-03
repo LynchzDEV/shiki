@@ -14,7 +14,7 @@ import { MIN_REDACTED_SECRET_LENGTH } from './jobs'
 import { checkServerUrl, secretParts, serverSpec, type McpSecret, type McpStore, type ServerSpec, type ToolInfo } from './mcp-store'
 import { listenTarget } from './secrets'
 
-const INHERITED_ENV = ['HOME', 'LOGNAME', 'PATH', 'SHELL', 'TERM', 'USER'] as const
+const INHERITED_ENV = ['HOME', 'LANG', 'LC_ALL', 'LC_CTYPE', 'LOGNAME', 'PATH', 'SHELL', 'TERM', 'USER'] as const
 const MAX_DESCRIPTION = 1024
 const MAX_TOOL_NAME = 64
 const TOOL_NAME = /^[A-Za-z0-9_.-]+$/
