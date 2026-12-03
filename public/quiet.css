@@ -728,6 +728,8 @@ body[data-chat-group] #attach-files { display: none; }
 .chats-menu { top: calc(100% + 6px); right: 0; z-index: 20; grid-template-columns: minmax(0, 1fr); width: 300px; max-height: min(420px, 60vh); overflow-y: auto; gap: 2px; }
 .chats-item { position: relative; display: flex; align-items: center; gap: 2px; }
 .chats-item .chats-open { flex: 1; min-width: 0; gap: 10px; padding: 9px 10px; border: 0; background: transparent; color: var(--text); }
+.chats-pane-source { cursor: grab; }
+.chats-pane-source.sb-on-stage { cursor: grabbing; }
 .chats-item[aria-current="true"] .chats-open { background: var(--field-hover, #e0e5f1); }
 .chats-text { display: flex; align-items: baseline; gap: 10px; }
 .chats-title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text-strong); }
@@ -784,7 +786,7 @@ body[data-chat-group] #attach-files { display: none; }
   .chat-head-tile { width: 44px; height: 44px; }
   .stage:has(> #conversation:not([hidden])) { padding: 20px 14px; }
   #chat-head-name { font-size: 16px; }
-  .chat-head-l2, .chat-chats { display: none; }
+  .chat-head-l2, .chat-chats:not([data-pane-history]) { display: none; }
   .cast { gap: 10px; }
   .chat { gap: 18px; }
   .chat .user-message, .chat .md { font-size: 15px; }
@@ -2872,7 +2874,7 @@ body:not([data-role="admin"]) .toolbar { min-height: 82px; }
 @media (max-width: 899px) {
   .pw-field input { min-height: 44px; font-size: 16px; }
   body:not([data-role="admin"]) .toolbar { min-height: 0; }
-  body:not([data-role="admin"]) .chat-head { display: none; }
+  body:not([data-role="admin"]) .chat-head:not(:has([data-pane-history])) { display: none; }
   body:not([data-role="admin"]) .canvas[data-screen="conversation"]:has(.chat-head:not([hidden])) > .toolbar { display: flex; }
   body:not([data-role="admin"]) .canvas[data-screen="conversation"]:not([data-live="true"]) .chat-head[data-group]:not([hidden]) { display: flex; }
   body:not([data-role="admin"]) .canvas[data-screen="conversation"]:has(.chat-head[data-group]:not([hidden])) > .toolbar { display: none; }

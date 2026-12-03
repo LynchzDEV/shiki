@@ -15,7 +15,7 @@ function withPaneMotion(root: Element | null, change: () => void): void {
 export type PaneDirection = 'right' | 'below'
 export type Panes = {
   show(id: string, host: HTMLElement, header: PaneHeader): void
-  split(id: string, host: HTMLElement, header: PaneHeader, direction: PaneDirection): void
+  split(id: string, host: HTMLElement, header: PaneHeader, direction: PaneDirection, reference?: string): void
   hide(id: string): void
   clear(): void
   focus(id: string): void
@@ -127,9 +127,9 @@ export function createPanes(root: HTMLElement, hostFor: (id: string) => HTMLElem
       add(id, host, header, { referencePanel: current.id, direction: 'within' })
       current.api.close()
     },
-    split(id, host, header, direction) {
+    split(id, host, header, direction, referenceId) {
       if (api.getPanel(id)) return
-      const reference = api.activePanel ?? api.panels[0]
+      const reference = (referenceId === undefined ? undefined : api.getPanel(referenceId)) ?? api.activePanel ?? api.panels[0]
       if (!reference) { add(id, host, header); return }
       withPaneMotion(root, () => add(id, host, header, { referencePanel: reference.id, direction }))
       settleIn(host)

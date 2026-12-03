@@ -13,7 +13,7 @@ import { isBadApple, playBadApple } from './badapple'
 import { askCardBot, askGroups, runningAsk, type AskTurnView } from './ask-groups'
 import { askCard, askerRow, type AskCardActions } from './bot-asks'
 import { isAdmin, isPane } from './viewer'
-import { botCaption, groupCaption, type ChatPaneHead } from './chat-split'
+import { type ChatPaneHead } from './chat-split'
 import { approvalCard, expireApprovals, mayAnswer, type ApprovalDeps } from './approval-card'
 import { firstName } from './names'
 import { UNKNOWN_PERSON, me, people, seesEveryone, type Me, type Person } from './people'
@@ -272,16 +272,33 @@ function paintHead(): void {
 }
 
 let paneHeadSignature = ''
+let chatTitleLoaded = false
+let historyTitles = new Map<string, string>()
+let readyChat: string | null = null
+if (isPane()) addEventListener('message', (event) => {
+  if (event.origin === location.origin && event.source === window.parent && event.data?.type === 'skd:pane-focus' && event.data.chat === readyChat) {
+    document.getElementById('message')?.focus()
+  }
+})
+function resetChatTitle(): void {
+  chatTitle = ''
+  chatTitleLoaded = false
+}
 function announcePaneHead(group: GroupHead | null): void {
   const bot = group === null ? shownBot() : null
+  const title = chatTitleLoaded ? chatTitle || 'Chat' : (root === null ? undefined : historyTitles.get(root)) || 'Chat'
   const head: ChatPaneHead | null = root === null ? null
-    : group !== null ? { chat: root, title: group.name, caption: groupCaption(group.bots.length), ...(group.bots[0] ? { face: group.bots[0].look } : {}) }
-    : bot === null ? null : { chat: root, title: bot.name, caption: botCaption(feed?.bots.find(entry => entry.id === bot.id)?.kind), face: bot.look }
-  const signature = JSON.stringify(head)
+    : group !== null ? { chat: root, title, caption: group.name, ...(group.bots[0] ? { face: group.bots[0].look } : {}) }
+    : bot === null ? null : { chat: root, title, caption: bot.name, face: bot.look }
+  const signature = JSON.stringify([head, chatTitleLoaded])
   if (signature === paneHeadSignature) return
   paneHeadSignature = signature
   dispatchEvent(new CustomEvent('quiet:chat-head', { detail: head }))
-  if (isPane() && head !== null && window.parent !== window) window.parent.postMessage({ type: 'skd:pane-head', head }, location.origin)
+  if (!chatTitleLoaded || !isPane() || head === null || window.parent === window) return
+  window.parent.postMessage({ type: 'skd:pane-head', head }, location.origin)
+  if (readyChat === head.chat) return
+  readyChat = head.chat
+  window.parent.postMessage({ type: 'skd:pane-ready', chat: readyChat }, location.origin)
 }
 
 function announceScope(group: GroupHead | null): void {
@@ -342,6 +359,7 @@ function takeFeed(payload: unknown): void {
 function takeHistory(items: unknown): void {
   const chats = readArray(items).filter(item => item.kind === 'chat' && typeof item.id === 'string')
   const groupOf = (item: Record<string, unknown>): string | undefined => typeof (item.group as Record<string, unknown> | undefined)?.id === 'string' ? (item.group as { id: string }).id : undefined
+  historyTitles = new Map(chats.flatMap(item => typeof item.title === 'string' ? [[item.id as string, item.title] as const] : []))
   chatGroups = new Map(chats.flatMap(item => groupOf(item) === undefined ? [] : [[item.id as string, groupOf(item)!] as const]))
   botChats = chats.flatMap(item => typeof item.bot === 'string' && groupOf(item) === undefined ? [{ id: item.id as string, bot: item.bot, ...(typeof item.owner === 'string' ? { owner: item.owner } : {}) }] : [])
   paintHead()
@@ -1393,6 +1411,7 @@ async function refresh(): Promise<void> {
   if (rootJob !== undefined) rootOwner = typeof rootJob.owner === 'string' ? rootJob.owner : null
   rootCwd = rootJob?.cwd ?? null
   chatTitle = typeof rootJob?.label === 'string' ? rootJob.label : ''
+  chatTitleLoaded = true
   const project = rootJob?.project ?? null
   threadVersions = (thread.data.versions ?? {}) as Record<string, VersionEntry>
   branchPoints = readArray(thread.data.branchPoints) as unknown as BranchPoint[]
@@ -1557,17 +1576,22 @@ function askBot(): BotAsk {
 }
 
 async function createChat(start: ChatStart, trip = navigation, carryDraft = false): Promise<string | null> {
-  const result = await postJson('/api/jobs', { purpose: 'chat', ...(start.bot ? { bot: start.bot } : {}), engine: start.engine, ...(start.model ? { model: start.model } : {}), ...(start.project ? { project: start.project } : {}), ...(start.edit === undefined ? {} : { edit: start.edit }), ...(start.permissionMode ? { permissionMode: start.permissionMode } : {}), cwd: start.cwd, prompt: start.prompt, label: titleFrom(start.prompt), ...(start.images.length > 0 ? { images: start.images.map(path => ({ path })) } : {}) })
+  const label = titleFrom(start.prompt)
+  const result = await postJson('/api/jobs', { purpose: 'chat', ...(start.bot ? { bot: start.bot } : {}), engine: start.engine, ...(start.model ? { model: start.model } : {}), ...(start.project ? { project: start.project } : {}), ...(start.edit === undefined ? {} : { edit: start.edit }), ...(start.permissionMode ? { permissionMode: start.permissionMode } : {}), cwd: start.cwd, prompt: start.prompt, label, ...(start.images.length > 0 ? { images: start.images.map(path => ({ path })) } : {}) })
   if (!result.ok) { if (trip === navigation) chatError(errorText(result)); return null }
   if (trip !== navigation) return String(result.data.id)
   navigation += 1
   const from = drafts.owner()
   root = String(result.data.id)
+  threadGroup = null
+  resetChatTitle()
+  historyTitles.set(root, label)
   if (carryDraft) drafts.adopt(from, root)
   else { keepRefusedDraft(); drafts.switchTo(root) }
   document.body.dataset.chat = root
   document.body.dataset.chatEngine = start.engine
   showChatBot(start.bot ?? SHIKIDAN_BOT_ID)
+  paintHead()
   setUrl(root)
   dispatchEvent(new CustomEvent('quiet:chat-agents', { detail: root }))
   announceOpen(root)
@@ -1834,6 +1858,7 @@ export function openChat(id: string, turn: string | null = null): void {
   keepRefusedDraft()
   drafts.switchTo(id)
   root = id
+  resetChatTitle()
   openGroup = null
   threadGroup = null
   rootBot = undefined
@@ -1905,7 +1930,9 @@ async function startGroupChat(prompt: string): Promise<string | null> {
   navigation += 1
   openGroup = null
   root = String(result.data.chat)
+  resetChatTitle()
   drafts.adopt(groupDraftKey(group), root)
+  paintHead()
   document.body.dataset.chat = root
   setUrl(root)
   dispatchEvent(new CustomEvent('quiet:chat-agents', { detail: root }))

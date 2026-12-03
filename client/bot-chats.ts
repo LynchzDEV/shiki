@@ -1,7 +1,10 @@
+import { chatDragSource, type OpenBeside, type OpenBesideResult } from './chat-split'
+import { startPaneDrag } from './pane-drag'
+import { isPane } from './viewer'
 import { confirmButton } from './confirm-button'
 import { shortTime } from './roster'
 import { chatExportUrl } from './screen-actions'
-import { readArray } from './shared'
+import { deviceMedia, isPhoneDevice, PHONE_QUERY, readArray } from './shared'
 import { currentChatId, deleteChat, renameChat } from './sidebar'
 import { renameValue } from './terminal-state'
 
@@ -27,8 +30,19 @@ export function initBotChats(): void {
   let rowMenu: { list: HTMLElement; more: HTMLButtonElement } | null = null
   let signature = ''
   let stale = false
+  let dragging = false
+  let pending: { chat: string; row: HTMLElement; timer: ReturnType<typeof setTimeout> } | null = null
+  const pane = isPane()
+  const deviceWidth = deviceMedia(PHONE_QUERY)
+  const syncWidth = (): void => {
+    const phone = deviceWidth?.matches === true
+    host.toggleAttribute('data-pane-history', pane && !phone)
+    if (phone) close(false)
+  }
+  deviceWidth?.addEventListener('change', syncWidth)
+  syncWidth()
 
-  const busy = (): boolean => rowMenu !== null || menu?.querySelector('.chats-rename') != null
+  const busy = (): boolean => dragging || pending !== null || rowMenu !== null || menu?.querySelector('.chats-rename') != null
   const settle = (): void => { if (stale) paint() }
 
   function closeRowMenu(refocus: boolean, flush = true): void {
@@ -45,6 +59,8 @@ export function initBotChats(): void {
     if (menu === null) return
     const shown = menu
     menu = null
+    if (pending !== null) clearTimeout(pending.timer)
+    pending = null
     closeRowMenu(false)
     shown.remove()
     stale = false
@@ -83,10 +99,85 @@ export function initBotChats(): void {
     input.select()
   }
 
+  function finishBeside(result: OpenBesideResult | undefined, row: HTMLElement): void {
+    if (pending !== null) clearTimeout(pending.timer)
+    pending = null
+    if (result !== 'full') { close(false); return }
+    closeRowMenu(false, false)
+    row.focus()
+    settle()
+  }
+
+  function openBeside(chat: BotChat, row: HTMLElement): void {
+    if (pending !== null || isPhoneDevice()) return
+    const source = chatDragSource(chat, document.getElementById('chat-head-name')?.textContent ?? '')
+    if (pane && window.parent !== window) {
+      pending = { chat: chat.id, row, timer: setTimeout(() => finishBeside(undefined, row), 2000) }
+      window.parent.postMessage({ type: 'skd:pane-open', chat: chat.id, header: source.header }, location.origin)
+      return
+    }
+    const request: OpenBeside = { source }
+    dispatchEvent(new CustomEvent('quiet:open-beside', { detail: request }))
+    finishBeside(request.result, row)
+  }
+
+  if (pane) addEventListener('message', (event) => {
+    if (event.origin !== location.origin || event.source !== window.parent || pending === null) return
+    const message = event.data
+    if (message?.type !== 'skd:pane-open-result' || message.chat !== pending.chat) return
+    if (message.result === 'full' || message.result === 'focused' || message.result === 'added') finishBeside(message.result, pending.row)
+  })
+
+  function bindDrag(row: HTMLButtonElement, chat: BotChat): void {
+    row.classList.add('chats-pane-source')
+    let swallowClick = false
+    row.addEventListener('click', (event) => {
+      if (!swallowClick || event.detail === 0) return
+      event.stopImmediatePropagation()
+      event.preventDefault()
+    }, true)
+    row.addEventListener('pointerdown', (start) => {
+      if (start.button !== 0 || start.pointerType === 'touch' || isPhoneDevice()) return
+      swallowClick = false
+      const stop = (event?: Event): void => {
+        if (event?.type === 'blur' && event.target !== window) return
+        removeEventListener('pointermove', move, true)
+        removeEventListener('pointerup', stop, true)
+        removeEventListener('pointercancel', stop, true)
+        removeEventListener('blur', stop, true)
+      }
+      const move = (event: PointerEvent): void => {
+        if (event.pointerId !== start.pointerId || Math.hypot(event.clientX - start.clientX, event.clientY - start.clientY) < 5) return
+        stop()
+        swallowClick = true
+        dragging = true
+        const finish = startPaneDrag(row, chatDragSource(chat, document.getElementById('chat-head-name')?.textContent ?? ''), event, () => {
+          removeEventListener('pointerup', release, true)
+          dragging = false
+          settle()
+        })
+        const release = (up: PointerEvent): void => { if (up.pointerId === start.pointerId) finish(up) }
+        addEventListener('pointerup', release, true)
+      }
+      addEventListener('pointermove', move, true)
+      addEventListener('pointerup', stop, true)
+      addEventListener('pointercancel', stop, true)
+      addEventListener('blur', stop, true)
+    })
+  }
+
   function actions(chat: BotChat, item: HTMLElement): HTMLElement {
     const list = tag('div', 'popover row-menu')
     list.setAttribute('role', 'menu')
     list.setAttribute('aria-label', chat.title)
+    if (item.getAttribute('aria-current') !== 'true' && !isPhoneDevice()) {
+      const beside = Object.assign(menuRow('button', 'Open beside', 'open-icon'), { type: 'button' })
+      beside.onclick = (event) => {
+        event.stopPropagation()
+        openBeside(chat, item.querySelector<HTMLElement>('.chats-open')!)
+      }
+      list.append(beside)
+    }
     const rename = Object.assign(menuRow('button', 'Rename', 'pencil-icon'), { type: 'button' })
     rename.onclick = (event) => { event.stopPropagation(); startRename(chat, item) }
     const exported = Object.assign(menuRow('a', 'Export as Markdown', 'export-icon'), { href: chatExportUrl(chat.id) })
@@ -114,7 +205,9 @@ export function initBotChats(): void {
     text.append(tag('span', 'chats-title', chat.title), tag('small', 'chats-time', shortTime(chat.updatedAt, Date.now())))
     open.append(text)
     if (current) open.insertAdjacentHTML('beforeend', '<svg class="check" aria-hidden="true"><use href="#check-icon"/></svg>')
+    if (!pane) bindDrag(open, chat)
     open.onclick = () => {
+      if (pane) { openBeside(chat, open); return }
       close(false)
       if (!current) dispatchEvent(new CustomEvent('quiet:open-chat', { detail: chat.id }))
     }
@@ -172,7 +265,7 @@ export function initBotChats(): void {
   }
 
   button.addEventListener('click', () => { if (menu === null) open(); else close(true) })
-  document.addEventListener('click', (event) => { if (menu !== null && !(event.target instanceof Node && host.contains(event.target))) close(false) })
+  document.addEventListener('click', (event) => { if (menu !== null && pending === null && !dragging && !(event.target instanceof Node && host.contains(event.target))) close(false) })
   addEventListener('quiet:history', (event) => {
     chats = readArray((event as CustomEvent<unknown>).detail).flatMap(entry => entry.kind === 'chat' && typeof entry.id === 'string' && typeof entry.bot === 'string'
       ? [{ id: entry.id, title: typeof entry.title === 'string' ? entry.title : '', updatedAt: typeof entry.updatedAt === 'number' ? entry.updatedAt : 0, bot: entry.bot, ...(typeof entry.owner === 'string' ? { owner: entry.owner } : {}), ...(typeof (entry.group as { id?: unknown } | undefined)?.id === 'string' ? { group: (entry.group as { id: string }).id } : {}) }]

@@ -182,14 +182,21 @@ test('the N chats menu lists the bot\'s chats and opens one', async () => {
   expect(new URL(window.location.href).searchParams.get('chat')).toBe('c-grill-2')
 })
 
+function clickRenameAction(): void {
+  const actions = [...doc.querySelectorAll<HTMLButtonElement>('.chat-chats > .row-menu .row')]
+  actions.find(row => row.textContent === 'Rename')!.click()
+}
+
 test('Rename, Export and Delete work from the chats menu', async () => {
   const actions = (index: number): string[] => {
     byId('chat-chats').click()
     chatRows()[index]!.querySelector<HTMLButtonElement>('.chats-more')!.click()
     return [...doc.querySelectorAll<HTMLElement>('.chat-chats > .row-menu .row')].map(row => row.textContent ?? '')
   }
-  expect(actions(0)).toEqual(['Rename', 'Export as Markdown', 'Delete chat'])
-  doc.querySelector<HTMLButtonElement>('.chat-chats > .row-menu .row')!.click()
+  expect(actions(1)).toEqual(['Rename', 'Export as Markdown', 'Delete chat'])
+  key(chatsMenu()!, 'Escape')
+  expect(actions(0)).toEqual(['Open beside', 'Rename', 'Export as Markdown', 'Delete chat'])
+  clickRenameAction()
   const input = chatsMenu()!.querySelector<HTMLInputElement>('.chats-item input')!
   expect(input.value).toBe('Pricing page objections')
   input.value = 'Pricing objections v2'
@@ -349,7 +356,7 @@ test('a history update does not discard an in-progress rename', async () => {
   }
   byId('chat-chats').click()
   chatRows()[0]!.querySelector<HTMLButtonElement>('.chats-more')!.click()
-  doc.querySelector<HTMLButtonElement>('.chat-chats > .row-menu .row')!.click()
+  clickRenameAction()
   const input = chatsMenu()!.querySelector<HTMLInputElement>('.chats-rename')!
   input.value = 'Half-typed name'
   update(30)
@@ -458,7 +465,7 @@ test('moving from one row menu to another keeps the deferred repaint waiting', a
   second.click()
   expect(second.isConnected).toBe(true)
   expect(second.getAttribute('aria-expanded')).toBe('true')
-  doc.querySelector<HTMLButtonElement>('.chat-chats > .row-menu .row')!.click()
+  clickRenameAction()
   const input = chatsMenu()!.querySelector<HTMLInputElement>('.chats-rename')
   expect(input?.isConnected).toBe(true)
   key(input!, 'Escape')

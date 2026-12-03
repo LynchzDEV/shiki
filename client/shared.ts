@@ -192,7 +192,12 @@ export const PHONE_TERMINAL_QUERY = '(max-width: 899px), (orientation: landscape
 export const DUO_OPEN_QUERY = '(min-width: 900px) and (max-width: 1100px) and (pointer: coarse) and (orientation: landscape)'
 
 const matches = (query: string): boolean => typeof matchMedia === 'function' && matchMedia(query).matches
-const deviceMatches = (query: string): boolean => isPane() && window.top !== null && window.top !== window ? window.top.matchMedia(query).matches : matches(query)
+export const deviceMedia = (query: string): MediaQueryList | null => {
+  if (isPane() && window.top !== null && window.top !== window) return window.top.matchMedia(query)
+  return typeof matchMedia === 'function' ? matchMedia(query) : null
+}
+const deviceMatches = (query: string): boolean => deviceMedia(query)?.matches ?? false
+export const isPhoneDevice = (): boolean => deviceMatches(PHONE_QUERY)
 export const isPhone = (): boolean => matches(PHONE_QUERY)
 export const isTouchLayout = (): boolean => deviceMatches(PHONE_TERMINAL_QUERY) || deviceMatches(DUO_OPEN_QUERY)
 

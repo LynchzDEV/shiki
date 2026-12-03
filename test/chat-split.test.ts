@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test'
-import { botCaption, chatDropPlan, chatOfPane, chatPaneId, groupCaption, lostPanes, paneChips, readSplit } from '../client/chat-split'
+import { chatDragSource, chatDropPlan, chatOfPane, chatPaneId, lostPanes, paneChips, readSplit } from '../client/chat-split'
 
 describe('chat pane ids', () => {
   test('a chat pane is chat:<id>; terminal ids are not chats', () => {
@@ -25,14 +25,13 @@ describe('chatDropPlan', () => {
   })
 })
 
-describe('captions', () => {
-  test('bots by kind, groups by size', () => {
-    expect(botCaption('general')).toBe('General')
-    expect(botCaption('preset')).toBe('Preset')
-    expect(botCaption('personal')).toBe('Personal')
-    expect(botCaption(undefined)).toBe('Bot')
-    expect(groupCaption(3)).toBe('Group · 3 bots')
-    expect(groupCaption(1)).toBe('Group · 1 bot')
+describe('chat drag sources', () => {
+  test('history rows use the chat id and title even when they share a bot', () => {
+    const source = (id: string, title: string) => chatDragSource({ id, title }, 'Moni bot')
+    expect(source('a', 'First topic')).toEqual({ id: 'chat:a', header: { title: 'First topic', caption: 'Moni bot' } })
+    expect(source('b', 'Second topic').id).toBe('chat:b')
+    expect(source('c', 'Group topic').header.title).toBe('Group topic')
+    expect(chatDropPlan(source('d', 'Fourth topic').id, ['chat:a', 'chat:b', 'chat:c'], 'right')).toBe('full')
   })
 })
 

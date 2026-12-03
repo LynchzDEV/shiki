@@ -203,6 +203,7 @@ describe(`a group chat as ${AS}`, () => {
   test('the chats menu offers Rename to people who write and Delete chat to those the server allows', async () => {
     byId('chat-chats').click()
     doc.querySelector<HTMLElement>('.chats-menu .chats-item .chats-more')!.click()
+    expect(doc.querySelector('.chats-menu .chats-item')?.getAttribute('aria-current')).toBe('true')
     const rows = [...doc.querySelectorAll<HTMLElement>('.row-menu .row')].map(row => row.textContent!.trim())
     expect(rows).toEqual(member ? ['Rename', 'Export as Markdown', 'Delete chat'] : lena ? ['Rename', 'Export as Markdown'] : ['Export as Markdown', 'Delete chat'])
     doc.body.click()
@@ -338,7 +339,7 @@ describe(`a group chat as ${AS}`, () => {
     expect(byId('chat-head-status').textContent).toBe(member ? 'Group · 3 bots · you and Lena' : lena ? 'Group · 3 bots · you and Mai' : 'Group · 3 bots · Mai and Lena')
     byId('chat-chats').click()
     doc.querySelector<HTMLElement>('.chats-menu .chats-item .chats-more')!.click()
-    expect([...doc.querySelectorAll<HTMLElement>('.row-menu .row')].map(row => row.textContent!.trim())).toEqual(['Export as Markdown'])
+    expect([...doc.querySelectorAll<HTMLElement>('.row-menu .row')].map(row => row.textContent!.trim())).toEqual(['Open beside', 'Export as Markdown'])
     doc.body.click()
     byId('chat-chats').click()
     doc.querySelector<HTMLElement>('[data-screen-actions]')!.click()

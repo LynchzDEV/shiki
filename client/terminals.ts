@@ -8,7 +8,7 @@ import { RECENT_CWD_KEY, launchChoice, readRecentDirectories, restoreRequested }
 import { launchWorkflowOptions, launchWorkflowRequest } from './workflow-options'
 import { writeOnlyClipboard, dragKind, dropCopy, findCount, findKeys, restoreTarget, nextActive, sessionSlot, sessionState, statusPill, terminalKeys, type Session, type TerminalKey, type SessionState } from './terminal-state'
 import { createPanes, type PaneHeader } from './terminal-panes'
-import { SPLIT_FULL, SPLIT_KEY, chatDropPlan, chatOfPane, chatPaneCount, chatPaneId, lostPanes, paneChips, readSplit, type ChatPaneHead, type PaneDrag } from './chat-split'
+import { SPLIT_FULL, SPLIT_KEY, chatDropPlan, chatOfPane, chatPaneCount, chatPaneId, lostPanes, paneChips, readSplit, type ChatPaneHead, type OpenBeside, type OpenBesideResult, type PaneDrag, type PaneSource } from './chat-split'
 import { createOutcomeStrip } from './outcome-strip'
 import type { ResumeRequest } from './chat-view'
 import { morph, reveal, rollText } from './morph'
@@ -46,6 +46,7 @@ let opening = false
 let models: Record<string, string[]> = {}
 let workflowsReady = false
 const landscape = createLandscape(() => activeId ? views.get(activeId) ?? null : null)
+const ownsFocus = (id: string): boolean => activeId === id && (canvas.dataset.live !== 'true' || panes.active() === id)
 const engineName = (engine: string | undefined): string => terminalEngineName(engine ?? '')
 cwdInput.value = (window as { SKD_WORKSPACE_DIR?: string }).SKD_WORKSPACE_DIR ?? ''
 
@@ -155,7 +156,7 @@ export class TerminalView {
       if (this.socket !== connection) return
       this.terminal.options.disableStdin = false
       this.setStatus(`Connected · live ${engineName(this.session.engine)}`)
-      if (activeId === this.session.id) { this.resize(); this.terminal.focus() }
+      if (activeId === this.session.id) { this.resize(); if (ownsFocus(this.session.id)) this.terminal.focus() }
     }
     connection.onmessage = (event) => {
       if (this.socket !== connection) return
@@ -192,7 +193,13 @@ function visible(on: boolean): void {
   const active = on && activeId ? views.get(activeId)?.session ?? null : null
   if (changed) dispatchEvent(new CustomEvent('quiet:activity-scope', { detail: active }))
   history.replaceState(null, '', liveUrl(on))
-  if (on) requestAnimationFrame(() => { activeId && views.get(activeId)?.resize(); if (!(document.activeElement instanceof HTMLInputElement)) activeId && views.get(activeId)?.terminal.focus() })
+  if (on) requestAnimationFrame(() => {
+    const active = panes.active()
+    if (canvas.dataset.live !== 'true' || active === null || chatOfPane(active) !== null) return
+    const view = views.get(active)
+    view?.resize()
+    if (!(document.activeElement instanceof HTMLInputElement)) view?.terminal.focus()
+  })
   else { const newChat = $('new-chat'); (newChat.offsetParent !== null ? newChat : $('message')).focus() }
 }
 
@@ -253,6 +260,17 @@ export function activate(id: string): void {
 const hasChats = (): boolean => chatPaneCount(panes.shown()) > 0
 let shownChat: ChatPaneHead | null = null
 let restoring = false
+let pendingFocus: string | null = null
+const readyPanes = new Set<string>()
+
+function deliverPaneFocus(id: string): void {
+  if (pendingFocus !== id || !readyPanes.has(id) || panes.active() !== id || canvas.dataset.live !== 'true') return
+  const frame = chatHosts.get(id)?.querySelector('iframe')
+  if (!frame) return
+  pendingFocus = null
+  frame.focus()
+  frame.contentWindow?.postMessage({ type: 'skd:pane-focus', chat: chatOfPane(id) }, location.origin)
+}
 addEventListener('quiet:chat-head', (event) => { shownChat = (event as CustomEvent<ChatPaneHead | null>).detail })
 
 function chatHost(id: string): HTMLElement {
@@ -268,14 +286,27 @@ function chatHost(id: string): HTMLElement {
 }
 
 addEventListener('message', (event) => {
-  const data = event.data as { type?: unknown; head?: ChatPaneHead } | null
-  if (event.origin !== location.origin || data?.type !== 'skd:pane-head' || typeof data.head?.title !== 'string') return
-  const id = [...chatHosts].find(([, host]) => host.querySelector('iframe')?.contentWindow === event.source)?.[0]
-  if (id === undefined) return
-  const { chat: _chat, ...header } = data.head
-  panes.retitle(id, header)
-  paintChips()
-  saveSplit()
+  if (event.origin !== location.origin || event.source === null) return
+  const message = event.data as { type?: unknown; head?: ChatPaneHead; chat?: unknown; header?: PaneHeader } | null
+  if (!message || !['skd:pane-head', 'skd:pane-open', 'skd:pane-ready'].includes(String(message.type))) return
+  const sender = [...chatHosts].find(([, host]) => host.querySelector('iframe')?.contentWindow === event.source)
+  if (!sender || !panes.shown().includes(sender[0])) return
+  const [id, host] = sender
+  if (message.type === 'skd:pane-ready' && message.chat === chatOfPane(id)) {
+    readyPanes.add(id)
+    deliverPaneFocus(id)
+  }
+  if (message.type === 'skd:pane-head' && message.head?.chat === chatOfPane(id) && typeof message.head.title === 'string') {
+    const { chat: _chat, ...header } = message.head
+    panes.retitle(id, header)
+    paintChips()
+    saveSplit()
+  }
+  if (message.type === 'skd:pane-open' && typeof message.chat === 'string' && message.chat !== '') {
+    const header = typeof message.header?.title === 'string' && typeof message.header.caption === 'string' ? message.header : undefined
+    const result = openBeside({ id: chatPaneId(message.chat), header }, id)
+    host.querySelector('iframe')?.contentWindow?.postMessage({ type: 'skd:pane-open-result', chat: message.chat, result }, location.origin)
+  }
 })
 
 const headerOf = (id: string, given?: PaneHeader): PaneHeader => given ?? panes.header(id) ?? (views.get(id) ? paneHeader(views.get(id)!.session) : { title: 'Chat', caption: '' })
@@ -297,7 +328,7 @@ function paintChips(): void {
     const face = chip.header.face ? document.createElement('shiki-spirit') : Object.assign(document.createElement('img'), { src: chip.header.logo ?? '', alt: '' })
     if (chip.header.face) for (const [name, value] of Object.entries({ kind: chip.header.face.kind, palette: chip.header.face.palette, size: '18', calm: '1' })) face.setAttribute(name, value)
     button.append(face, chip.header.title)
-    button.onclick = () => panes.focus(chip.id)
+    button.onclick = () => focusPane(chip.id)
     return button
   }))
   panes.maximize(list.length > 0 ? panes.active() : null)
@@ -324,10 +355,14 @@ function focusPane(id: string): void {
   panes.focus(id)
   if (views.has(id)) setActiveState(id)
   if (canvas.dataset.live !== 'true') visible(true)
+  pendingFocus = chatOfPane(id) === null ? null : id
+  deliverPaneFocus(id)
 }
 
 panes.onActive(id => { if (id !== activeId && views.has(id)) setActiveState(id); paintActive() })
 panes.onHide(id => {
+  readyPanes.delete(id)
+  if (pendingFocus === id) pendingFocus = null
   const host = chatHosts.get(id)
   if (host) { host.remove(); chatHosts.delete(id) }
   const view = views.get(id)
@@ -372,8 +407,8 @@ function dropPane(drag: PaneDrag): boolean {
   const chat = live === undefined ? chatZone(drag.x, drag.y) : undefined
   paintZones(dropStage, null, false)
   paintZones(chatDrop, null, false)
-  if (live !== undefined) return intoSplit(drag, live)
-  if (chat !== undefined) return splitFromChat(drag, chat)
+  if (live) return intoSplit(drag, live)
+  if (chat) return splitFromChat(drag, chat)
   return false
 }
 
@@ -384,8 +419,8 @@ function intoSplit(drag: PaneDrag, zone: Zone): true {
   const host = chatOfPane(drag.id) === null ? views.get(drag.id)?.host : chatHost(drag.id)
   if (!host) return true
   panes.split(drag.id, host, headerOf(drag.id, drag.header), plan.direction)
-  if (views.has(drag.id)) setActiveState(drag.id)
   visible(true)
+  focusPane(drag.id)
   saveSplit()
   return true
 }
@@ -401,6 +436,47 @@ function splitFromChat(drag: PaneDrag, zone: Zone): true {
   dispatchEvent(new Event('quiet:new-chat'))
   return intoSplit(drag, zone)
 }
+
+function leavePageChat(): void {
+  if (canvas.dataset.live !== 'true') dispatchEvent(new Event('quiet:new-chat'))
+}
+
+function openBeside(source: PaneSource, sender: string | null): OpenBesideResult | undefined {
+  if (isPane() || phone.matches || chatOfPane(source.id) === null) return
+  const shown = panes.shown()
+  if (shown.includes(source.id)) {
+    leavePageChat()
+    focusPane(source.id)
+    return 'focused'
+  }
+  const plan = chatDropPlan(source.id, shown, 'right')
+  if (plan === 'full') {
+    toast(SPLIT_FULL, 4000)
+    return 'full'
+  }
+  if (!plan) return
+  const current = shownChat === null ? null : chatPaneId(shownChat.chat)
+  let reference = sender ?? panes.active() ?? undefined
+  if (shown.length < 2 && shownChat !== null && current !== null) {
+    if (current === source.id) return
+    const { chat: _chat, ...header } = shownChat
+    panes.clear()
+    panes.show(current, chatHost(current), header)
+    reference = current
+  } else if (sender === null && canvas.dataset.live === 'true' && current !== null && shown.includes(current)) {
+    reference = current
+  }
+  panes.split(source.id, chatHost(source.id), headerOf(source.id, source.header), 'right', reference)
+  leavePageChat()
+  focusPane(source.id)
+  saveSplit()
+  return 'added'
+}
+
+addEventListener('quiet:open-beside', (event) => {
+  const request = (event as CustomEvent<OpenBeside>).detail
+  request.result = openBeside(request.source, null)
+})
 
 async function restoreSplit(): Promise<void> {
   if (isPane() || location.hash !== '#split') return
@@ -539,6 +615,12 @@ dropStage.addEventListener('drop', (event) => {
 })
 addEventListener('quiet:pane-drag', (event) => {
   const drag = (event as CustomEvent<PaneDrag>).detail
+  if (drag.cancel) {
+    delete document.body.dataset.paneDrag
+    paintZones(dropStage, null, false)
+    paintZones(chatDrop, null, false)
+    return
+  }
   if (drag.drop ? dropPane(drag) : previewPaneDrop(drag.x, drag.y)) event.preventDefault()
 })
 
@@ -548,7 +630,7 @@ async function endSession(id: string): Promise<void> {
   if (!ok) { toast('Could not remove this terminal. Try again.'); return }
   dispatchEvent(new CustomEvent('quiet:terminal-ended', { detail: id }))
   await refreshSessions()
-  if (canvas.dataset.live === 'true' && activeId) views.get(activeId)?.terminal.focus()
+  if (canvas.dataset.live === 'true' && activeId && ownsFocus(activeId)) views.get(activeId)?.terminal.focus()
 }
 
 async function rename(id: string, title: string): Promise<void> {

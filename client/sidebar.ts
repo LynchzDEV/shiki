@@ -6,14 +6,14 @@ import { historyDay, historyOpen, type HistoryItem } from './chat-view'
 import { renameValue, sessionSlot, type Session } from './terminal-state'
 import { confirmButton } from './confirm-button'
 import { botMiniElement, botOf, botRowElement, botSubtitle, droppedPinned, groupRowElement, groupRows, keepRowlessPins, presetBots, presetRowElement, railRows, readBots, readGroups, rosterRows, sectionHead, shortTime, terminalOrder, terminalPinKey, terminalRowElement, type BotRow, type GroupRow, type RosterBot, type RosterGroup, type TerminalItem } from './roster'
-import { botCaption, chatPaneId, groupCaption, type PaneDrag, type PaneHeader } from './chat-split'
+import { chatDragSource, type PaneSource } from './chat-split'
+import { panePointer, startPaneDrag } from './pane-drag'
 import { isAdmin, isPane } from './viewer'
 import { knowOwners, me, people, seesEveryone, type Me, type Person } from './people'
 import { everyoneElements, everyoneGroups, groupSignature, isMine, openGroups, ownerOfItem, readScope, saveGroupOpen, saveScope, type Scope } from './roster-everyone'
 
 type PinField = 'pinned' | 'terminals'
 type DragBox = PinField | 'groups'
-type PaneSource = { id: string; header?: PaneHeader }
 type PinRow = { key: string; pin: string; name: string; pinned: boolean; liveId?: string; unknown?: true }
 
 const POLL_MS = 5000
@@ -82,8 +82,7 @@ let dragStarted = false
 let pressed = false
 let chosenByTouch = false
 let swallowClickUntil = 0
-let draggedPane: { source: PaneSource; box: HTMLElement } | null = null
-let dragPoint = { x: 0, y: 0 }
+let finishPaneDrag: (() => boolean) | undefined
 let hidden: Record<string, number> = readHidden()
 let viewer: Me = { teamMode: false, role: 'admin', userId: null }
 let names: ReadonlyMap<string, Person> = new Map()
@@ -445,36 +444,6 @@ function dropRow(field: PinField, from: number | undefined, to: number | undefin
 
 const rowKeyAt = (target: EventTarget | null): string | null => target instanceof Element ? target.closest<HTMLElement>('.sb-bots .sb-row, .sb-terms .sb-row, .sb-groups .sb-row')?.dataset.key ?? null : null
 const isTouch = (event: Event | undefined): boolean => event?.type.startsWith('touch') === true || (event as PointerEvent | undefined)?.pointerType === 'touch'
-const pointerAt = (event: Event | undefined): { x: number; y: number } => {
-  const point = event !== undefined && 'touches' in event ? (event as TouchEvent).touches[0] : event as MouseEvent | undefined
-  return { x: point?.clientX ?? 0, y: point?.clientY ?? 0 }
-}
-
-const handToStage = (drop: boolean): boolean => draggedPane !== null && !dispatchEvent(new CustomEvent<PaneDrag>('quiet:pane-drag', { cancelable: true, detail: { ...draggedPane.source, ...dragPoint, drop } }))
-
-function followPaneDrag(event: Event): void {
-  dragPoint = pointerAt(event)
-  draggedPane?.box.classList.toggle('sb-on-stage', handToStage(false))
-}
-
-function startPaneDrag(box: HTMLElement, item: HTMLElement | undefined, start?: Event): void {
-  const key = rowKeyAt(item?.querySelector('.sb-row') ?? null)
-  const source = key === null ? undefined : paneSources.get(key)
-  if (source === undefined) return
-  draggedPane = { source, box }
-  dragPoint = pointerAt(start)
-  for (const type of ['pointermove', 'touchmove']) addEventListener(type, followPaneDrag, true)
-}
-
-function endPaneDrag(): boolean {
-  if (draggedPane === null) return false
-  for (const type of ['pointermove', 'touchmove']) removeEventListener(type, followPaneDrag, true)
-  draggedPane.box.classList.remove('sb-on-stage')
-  const handed = handToStage(true)
-  draggedPane = null
-  return handed
-}
-
 function clearSortableClick(): void {
   const click = new Event('click', { bubbles: true })
   const stop = (event: Event): void => { if (event === click) event.stopImmediatePropagation() }
@@ -505,12 +474,14 @@ function sortableBox(field: DragBox): HTMLElement {
       dragging = true
       dragStarted = false
       chosenByTouch = isTouch(event.originalEvent)
-      event.item.style.setProperty('--grab-y', `${pointerAt(event.originalEvent).y - event.item.getBoundingClientRect().top}px`)
+      event.item.style.setProperty('--grab-y', `${panePointer(event.originalEvent).y - event.item.getBoundingClientRect().top}px`)
     },
     onStart: (event: Sortable.SortableEvent & { originalEvent?: Event }) => {
       dragStarted = true
       closeMenu(false)
-      startPaneDrag(box, event.item, event.originalEvent)
+      const key = rowKeyAt(event.item?.querySelector('.sb-row') ?? null)
+      const source = key === null ? undefined : paneSources.get(key)
+      finishPaneDrag = source === undefined ? undefined : startPaneDrag(box, source, event.originalEvent)
     },
     onUnchoose: (event) => {
       // Sortable eats the next click after a fallback drag that moved nothing; hand it this one
@@ -525,7 +496,9 @@ function sortableBox(field: DragBox): HTMLElement {
       dragging = false
       dragStarted = false
       swallowClickUntil = performance.now() + DROP_CLICK_MS
-      if (endPaneDrag() || field === 'groups') repaint()
+      const handed = finishPaneDrag?.()
+      finishPaneDrag = undefined
+      if (handed || field === 'groups') repaint()
       else dropRow(field, event.oldDraggableIndex, event.newDraggableIndex)
     },
   })
@@ -630,8 +603,12 @@ function paint(items: HistoryItem[]): void {
   shownPins.pinned = bots.map(row => ({ key: row.key, pin: row.id, name: row.name, pinned: row.pinned, ...(row.known ? {} : { unknown: true as const }) }))
   shownPins.terminals = terminals.map(item => ({ key: keyOf(item), pin: terminalPinKey(item), name: item.title, pinned: order.pinned.includes(item), ...(isLiveTerminal(item) ? { liveId: item.id } : {}) }))
   paneSources.clear()
-  for (const row of bots) if (row.latest) paneSources.set(row.key, { id: chatPaneId(row.latest.id), header: { title: row.name, caption: botCaption(knownBots?.find(bot => bot.id === row.id)?.kind), face: row.look } })
-  for (const row of teams) if (row.latest) paneSources.set(row.key, { id: chatPaneId(row.latest.id), header: { title: row.name, caption: groupCaption(row.looks.length), ...(row.looks[0] ? { face: row.looks[0] } : {}) } })
+  for (const row of [...bots, ...teams]) {
+    if (!row.latest) continue
+    const source = chatDragSource(row.latest, row.name)
+    const face = 'look' in row ? row.look : row.looks[0]
+    paneSources.set(row.key, { ...source, header: { ...source.header, ...(face ? { face } : {}) } })
+  }
   for (const row of shownPins.terminals) if (row.liveId !== undefined) paneSources.set(row.key, { id: row.liveId })
   const next = JSON.stringify([pluginRows.map(plugin => [plugin.id, plugin.name, plugin.icon ?? null, plugin.queueSource === true]), currentQueueItems().map(item => [item.source, item.id, item.title, item.state]), bots.map(row => [row.key, row.name, row.look, row.general, row.unavailable, row.needs, row.state, row.latest?.id ?? null, botSubtitle(row), row.pinned]), teams.map(row => [row.key, row.name, row.looks, row.state, row.latest?.id ?? null, row.preview, row.needs]), terminals.map(item => [item.kind, item.id, item.title, isLiveTerminal(item), order.pinned.includes(item)]), clearable.length, keys, presets.map(bot => [bot.id, bot.name, bot.look, bot.description]), reconnecting, everyoneOn, scope, groupSignature(groups, expanded, openIds)])
   const list = document.getElementById('sidebar-list')!
