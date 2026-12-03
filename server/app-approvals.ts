@@ -1,10 +1,13 @@
 import { randomBytes } from 'node:crypto'
 
 import { CATALOG, actionOf, actionTitle } from './connectors/catalog'
-import { toolErrorText, type RunAction } from './connectors/run'
+import { askAgain, type Actor, type Caller } from './connectors/actor'
+import { toolErrorText, type Connected, type RunAction } from './connectors/run'
 import { NoAnswerError } from './connectors/catalog'
 import { SEND_TIMEOUT_MS } from './apps-proxy'
 import { hasHiddenChars } from './hidden-chars'
+import { redactProviderText } from './log-redaction'
+import { redactShownText } from './redact-text'
 
 export type ApprovalState = 'pending' | 'sending' | 'posted' | 'skipped' | 'failed' | 'unknown' | 'expired' | 'test'
 
@@ -23,6 +26,7 @@ export type Approval = {
   target: string
   text: string
   approver: string | null
+  actor?: Actor
   test: boolean
   state: ApprovalState
   result?: string
@@ -47,7 +51,8 @@ export type Approvals = {
 
 export type ApprovalOptions = {
   run: RunAction
-  connected: (app: string) => Promise<boolean>
+  connected: Connected
+  whose: (approval: Approval) => Caller | null
   clock?: () => number
   ttlMs?: number
   timer?: (ms: number) => Promise<void>
@@ -63,8 +68,11 @@ const appName = (app: string) => CATALOG.find(entry => entry.id === app)?.name ?
 const realTimer = (ms: number) => new Promise<void>(resolve => { setTimeout(resolve, ms).unref() })
 const noAnswer = (error: unknown) => error instanceof NoAnswerError || (error instanceof Error && (error.name === 'TimeoutError' || error.name === 'AbortError'))
 type Settled = { state: ApprovalState; result?: string; error?: string }
+export const redactedInput = (input: Record<string, unknown>): Record<string, unknown> =>
+  Object.fromEntries(Object.entries(input).map(([key, value]) => [key, typeof value === 'string' ? redactShownText(value) : value]))
 const publishedFields = (input: Record<string, unknown>): Record<string, string> =>
-  Object.fromEntries(Object.entries(input).filter(([, value]) => value !== undefined).map(([key, value]) => [key, String(value)]))
+  Object.fromEntries(Object.entries(input).filter(([, value]) => value !== undefined).map(([key, value]) => [key, redactShownText(String(value))]))
+const mainText = (input: Record<string, unknown>, main: string | undefined): string => main === undefined ? '' : redactShownText(String(input[main] ?? ''))
 const shown = (input: Record<string, unknown>) => {
   const fields = publishedFields(input)
   return { fields, hasHidden: Object.fromEntries(Object.entries(fields).filter(([, value]) => hasHiddenChars(value)).map(([key]) => [key, true as const])) }
@@ -100,17 +108,19 @@ export function createApprovals(options: ApprovalOptions): Approvals {
     const parsed = actionOf(approval.app, approval.action)?.input.safeParse(input)
     if (parsed !== undefined && !parsed.success) return refuse(approval, parsed.error.issues[0]?.message ?? 'That edit doesn’t fit this request.')
     const sent = parsed === undefined ? input : parsed.data as Record<string, unknown>
-    Object.assign(approval, { ...shown(sent), text: main === undefined ? '' : String(sent[main] ?? ''), title: actionTitle(approval.app, approval.action, sent, approval.extra) })
+    Object.assign(approval, { ...shown(sent), text: mainText(sent, main), title: actionTitle(approval.app, approval.action, redactedInput(sent), approval.extra) })
     if (approval.test) return leave(approval, 'test')
-    const send = async (): Promise<Settled> => (await options.connected(approval.app))
-      ? { state: 'posted', result: await options.run(approval.app, approval.action, sent) }
+    const caller = options.whose(approval)
+    if (caller === null) return leave(approval, 'failed', { error: askAgain(approval.app) })
+    const send = async (): Promise<Settled> => (await options.connected(approval.app, caller))
+      ? { state: 'posted', result: await options.run(approval.app, approval.action, sent, caller) }
       : { state: 'failed', error: `${appName(approval.app)} is signed out.` }
     const settled = await Promise.race([
       send().catch((error: unknown): Settled => ({ state: noAnswer(error) ? 'unknown' : 'failed', error: toolErrorText(error) })),
       timer(SEND_TIMEOUT_MS).then((): Settled => ({ state: 'unknown', error: `${appName(approval.app)} didn’t answer within a minute.` })),
     ])
-    const { state, ...extra } = settled
-    return leave(approval, state, extra)
+    const { state, result, error } = settled
+    return leave(approval, state, { ...(result === undefined ? {} : { result: redactProviderText(result) }), ...(error === undefined ? {} : { error: redactProviderText(error) }) })
   }
 
   return {
@@ -118,8 +128,7 @@ export function createApprovals(options: ApprovalOptions): Approvals {
       sweep()
       if (pendingOf(input.jobId).length >= MAX_PENDING_PER_JOB) return null
       const editFields = actionOf(input.app, input.action)?.editFields ?? []
-      const text = editFields[0] === undefined ? '' : String(input.input[editFields[0]] ?? '')
-      const approval: Approval = { ...input, ...shown(input.input), editFields, text, id: `ap-${randomBytes(8).toString('hex')}`, state: 'pending', createdAt: clock() }
+      const approval: Approval = { ...input, ...shown(input.input), editFields, text: mainText(input.input, editFields[0]), id: `ap-${randomBytes(8).toString('hex')}`, state: 'pending', createdAt: clock() }
       all.set(approval.id, approval)
       return approval
     },

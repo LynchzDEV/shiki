@@ -37,6 +37,8 @@ let chatUsage: { contextPercent: number | null; costUsd: number | null } = { con
 let passwordReply: (body: { current: string; next: string }) => Response = () => Response.json({ user: VIEWERS[AS]!.user })
 const signInFirst = (): Response => Response.json({ error: 'Sign in first.' }, { status: 401, headers: { 'x-skd-auth': 'signin' } })
 let meReply: () => Response = signInFirst
+const connection = (id: string, name: string, mono: string, tone: string) => ({ id, name, mono, tone, status: 'not-connected', as: null, what: '', source: 'none', personal: true })
+let myConnections: Array<Record<string, unknown>> = [connection('slack', 'Slack', 'S', 'sakura'), connection('drive', 'Google Drive', 'D', 'mint'), connection('clickup', 'ClickUp', 'C', 'lilac'), connection('github', 'GitHub', 'G', 'paper')]
 let staleReplies: Array<() => Promise<Response>> = []
 const flush = async (times = 8): Promise<void> => { for (let index = 0; index < times; index++) await new Promise(resolve => setTimeout(resolve, 0)) }
 const byId = <T extends HTMLElement = HTMLElement>(id: string): T => doc.getElementById(id) as T
@@ -111,6 +113,11 @@ beforeAll(async () => {
     if (url === '/api/auth/logout') return Response.json({ ok: true })
     if (url === '/api/auth/password') return passwordReply(JSON.parse(String(init?.body)) as { current: string; next: string })
     if (url === '/api/jobs/c-grill/thread') return Response.json({ messages: [], usage: chatUsage })
+    if (url === '/api/connectors/mine') return Response.json({ connectors: myConnections, address: null })
+    if (url === '/api/connectors/mine/github' && method === 'POST') {
+      myConnections = myConnections.map(entry => entry.id === 'github' ? { ...entry, status: 'connected', as: 'mai-tan', source: 'personal' } : entry)
+      return Response.json({ connector: myConnections.find(entry => entry.id === 'github') })
+    }
     if (url.startsWith('/api/jobs/')) return Response.json({ items: [], jobs: [], thread: [] })
     return Response.json({})
   }) as typeof fetch
@@ -169,16 +176,39 @@ test.if(isBiz)('quiet:show tools-access as biz is refused with the toast', () =>
   dispatchEvent(new window.CustomEvent('quiet:show', { detail: 'welcome' }))
 })
 
-test.if(isBiz)('the member account menu holds Dark theme, Change password and Sign out', () => {
+test.if(isBiz)('the member account menu holds Dark theme, My connections, Change password and Sign out', () => {
   openMenu()
   expect(doc.querySelector('.acct-head')!.textContent).toBe('Signed in as mai@kumo.co')
-  expect(labels()).toEqual(['Dark theme', 'Change password', 'Sign out'])
-  expect(menuItems().map(entry => entry.querySelector('use')?.getAttribute('href'))).toEqual(['#moon-icon', '#lock-icon', '#signout-icon'])
+  expect(labels()).toEqual(['Dark theme', 'My connections', 'Change password', 'Sign out'])
+  expect(menuItems().map(entry => entry.querySelector('use')?.getAttribute('href'))).toEqual(['#moon-icon', '#link-icon', '#lock-icon', '#signout-icon'])
   expect(item('Dark theme').getAttribute('role')).toBe('menuitemcheckbox')
   expect(doc.querySelectorAll('.acct-menu .divider')).toHaveLength(1)
-  expect(doc.querySelector('.acct-menu .divider')!.previousElementSibling).toBe(item('Dark theme'))
+  expect(doc.querySelector('.acct-menu .divider')!.previousElementSibling).toBe(item('My connections'))
   doc.querySelector('.acct-menu')!.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))
   expect(doc.querySelector('.acct-menu')).toBeNull()
+})
+
+test.if(isBiz)('My connections lists my own logins and connects GitHub with a pasted token', async () => {
+  openMenu()
+  item('My connections').click()
+  await flush()
+  const dialog = byId('ta-dialog')
+  expect(dialog.querySelector('#ta-dialog-head')!.textContent).toBe('My connections')
+  expect([...dialog.querySelectorAll<HTMLElement>('.my-conn-row')].map(row => row.dataset.id)).toEqual(['slack', 'drive', 'clickup', 'github'])
+  expect(dialog.textContent).toContain('Sign-in for Slack and Google Drive works only on the computer running Shikidan')
+  expect(dialog.querySelector('[data-id="clickup"]')!.textContent).not.toContain('Use the plugin’s token')
+  const github = (): HTMLElement => dialog.querySelector<HTMLElement>('[data-id="github"]')!
+  ;[...github().querySelectorAll('button')].find(entry => entry.textContent === 'Connect')!.click()
+  await flush()
+  expect(dialog.querySelector('#ta-dialog-head')!.textContent).toBe('Connect your GitHub')
+  dialog.querySelector<HTMLInputElement>('input')!.value = 'github_pat_mai'
+  ;[...dialog.querySelectorAll('button')].find(entry => entry.textContent === 'Connect')!.click()
+  await flush()
+  expect(requests).toContain('POST /api/connectors/mine/github')
+  expect(github().textContent).toContain('Connected as mai-tan')
+  expect([...github().querySelectorAll('button')].map(entry => entry.textContent)).toEqual(['Disconnect'])
+  ;[...dialog.querySelectorAll('button')].find(entry => entry.textContent === 'Done')!.click()
+  expect((dialog as HTMLDialogElement).open).toBe(false)
 })
 
 test.if(isBiz)('Dark theme flips the theme and remembers it', () => {
@@ -427,7 +457,7 @@ test.if(AS === 'dev')('a dev viewer with terminals keeps New terminal and Termin
   expect(window.location.search).toBe('?terminal=t1')
   expect(forAdmins()).toBe(0)
   openMenu()
-  expect(labels()).toEqual(['Dark theme', 'Change password', 'Sign out'])
+  expect(labels()).toEqual(['Dark theme', 'My connections', 'Change password', 'Sign out'])
   const { pickerGroups, readFeed } = await import('../client/bot-picker')
   expect(pickerGroups(readFeed({ bots, recent: [], lastBotId: null }), '').map(group => group.label)).toContain('Presets for Dev')
 })
@@ -435,8 +465,8 @@ test.if(AS === 'dev')('a dev viewer with terminals keeps New terminal and Termin
 test.if(AS === 'admin')('the admin account menu in team mode', () => {
   openMenu()
   expect(doc.querySelector('.acct-head')!.textContent).toBe('Signed in as aiko@kumo.co')
-  expect(labels()).toEqual(['Users', 'Tools and access', 'Settings', 'Update Shikidan', 'Change password', 'Sign out'])
-  expect(menuItems().map(entry => entry.querySelector('use')?.getAttribute('href'))).toEqual(['#users-icon', '#key-icon', '#settings-icon', '#down-icon', '#lock-icon', '#signout-icon'])
+  expect(labels()).toEqual(['Users', 'Tools and access', 'My connections', 'Settings', 'Update Shikidan', 'Change password', 'Sign out'])
+  expect(menuItems().map(entry => entry.querySelector('use')?.getAttribute('href'))).toEqual(['#users-icon', '#key-icon', '#link-icon', '#settings-icon', '#down-icon', '#lock-icon', '#signout-icon'])
   expect(doc.querySelector('.acct-menu .divider')!.previousElementSibling).toBe(item('Update Shikidan'))
   closeMenu()
   expect([...doc.querySelectorAll<HTMLElement>('[data-admin]')].some(element => element.hidden)).toBe(false)

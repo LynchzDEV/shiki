@@ -1,12 +1,19 @@
-import { afterEach, describe, expect, test } from 'bun:test'
+import { afterEach, describe, expect, spyOn, test } from 'bun:test'
 
-import { mkdtemp, rm } from 'node:fs/promises'
+import { appendFile, mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
 import { clearConnector, updateConnector, writeConnector } from '../server/connectors/token-store'
-import { createSecretsRedactor, logSecrets, redactAll, redactLine, shortSecretWarning } from '../server/log-redaction'
+import { createSecretsRedactor, liveRedactor, logSecrets, redactAll, redactedTailReader, redactLine, redactProviderText, refreshSecretsIfChanged, shortSecretWarning } from '../server/log-redaction'
+import { chatCredential } from '../server/connectors/actor'
+import { clearPersonal, writePersonal } from '../server/connectors/people-store'
+import { setServerSetting } from '../server/plugins/settings'
+import { rememberSecrets } from '../server/remembered-secrets'
+import * as remembered from '../server/remembered-secrets'
+import { createLiveStreamResponse, createLogStreamResponse } from '../server/routes/jobs'
 import { createMcpStore } from '../server/mcp-store'
+import * as jobLogs from '../server/jobs'
 
 const TOKEN = 'mct_0123456789abcdef0123456789abcdef'
 
@@ -60,7 +67,7 @@ describe('logSecrets', () => {
     const secrets = await logSecrets()
     const line = '{"pin":48213579,"neg":-48213579,"twice":4821357948213579,"ts":1764448213579,"cost":0.48213579,"note":"pin \\"48213579\\"","wide":"xx48213579yy"}\n'
     const redacted = redactAll(line, secrets)
-    expect(JSON.parse(redacted)).toEqual({ pin: 10000000, neg: -10000000, twice: 1000000000000000, ts: 1764400000000, cost: 0, note: 'pin "[REDACTED]"', wide: '[REDACTED]' })
+    expect(JSON.parse(redacted)).toEqual({ pin: 0, neg: -0, twice: 0, ts: 0, cost: 0, note: 'pin "[REDACTED]"', wide: '[REDACTED]' })
     for (let cut = 1; cut < line.length; cut += 1) {
       const redactor = createSecretsRedactor(secrets)
       expect(redactor.redact(line.slice(0, cut)) + redactor.redact(line.slice(cut)) + redactor.flush()).toBe(redacted)
@@ -69,7 +76,61 @@ describe('logSecrets', () => {
   })
 
   test('an odd quote on one line never changes how the next line is masked', () => {
-    expect(redactAll('she said "hi\n{"pin":48213579}\n', ['48213579'])).toBe('she said "hi\n{"pin":10000000}\n')
+    expect(redactAll('she said "hi\n{"pin":48213579}\n', ['48213579'])).toBe('she said "hi\n{"pin":0}\n')
+  })
+
+  test('a number mask never equals the secret it hides, and the line stays valid JSON', () => {
+    expect(redactAll('echo 10000000', ['10000000'])).not.toContain('10000000')
+    const line = JSON.stringify({ pin: 10000000, after: 900000000 })
+    const redacted = redactAll(line, ['10000000', '00000000'])
+    expect(redacted).not.toContain('10000000')
+    expect(JSON.parse(redacted)).toEqual({ pin: expect.any(Number), after: expect.any(Number) })
+  })
+
+  test('a number mask never equals or contains another number secret, whichever comes first', () => {
+    for (const secrets of [['10000000', '20000000'], ['20000000', '10000000'], ['10000000', '123456789'], ['123456789', '10000000']]) {
+      const line = JSON.stringify({ a: Number(secrets[0]), b: Number(secrets[1]) })
+      const redacted = redactAll(line, secrets)
+      for (const secret of secrets) expect(redacted).not.toContain(secret)
+      expect(JSON.parse(redacted)).toEqual({ a: expect.any(Number), b: expect.any(Number) })
+    }
+  })
+
+  describe('a number secret masks its whole run of digits', () => {
+    const both = ['20000000', '12345678']
+
+    test('the digits around a secret never join the mask into another secret', () => {
+      expect(redactAll('echo 212345678', both)).toBe('echo 0')
+      expect(redactAll('echo 212345678', [...both].reverse())).toBe('echo 0')
+    })
+
+    test('a JSON number holding a secret stays a valid number', () => {
+      expect(JSON.parse(redactAll('{"n":212345678}', both))).toEqual({ n: 0 })
+      expect(JSON.parse(redactAll('{"n":2.12345678}', both))).toEqual({ n: 2 })
+    })
+
+    test('a run split across two chunks is judged whole', () => {
+      const redactor = createSecretsRedactor(both)
+      expect(redactor.redact('echo 2123') + redactor.redact('45678 done') + redactor.flush()).toBe('echo 0 done')
+    })
+
+    test('no mix of both secrets, digits and JSON leaves a registered secret in the output, however it is cut', () => {
+      const inputs = [
+        'echo 212345678', 'echo 120000000', '2000000012345678', '1234567820000000', '9912345678 and 20000000x',
+        '{"n":212345678,"m":120000000,"s":"2123456789","t":"x20000000y"}', '{"a":[20000000,12345678,2.12345678,-120000000]}',
+        '{"s":"2000000\\"12345678"}', 'pin=12345678\n{"pin":220000000}', '1'.repeat(3) + '12345678' + '0'.repeat(3),
+      ]
+      for (const order of [both, [...both].reverse()]) {
+        for (const input of inputs) {
+          for (let cut = 0; cut <= input.length; cut += 1) {
+            const redactor = createSecretsRedactor(order)
+            const out = redactor.redact(input.slice(0, cut)) + redactor.redact(input.slice(cut)) + redactor.flush()
+            for (const secret of both) expect(out).not.toContain(secret)
+            if (input.startsWith('{')) expect(() => JSON.parse(out)).not.toThrow()
+          }
+        }
+      }
+    })
   })
 
   test('an all-digit secret under 8 characters is left alone', () => {
@@ -82,7 +143,7 @@ describe('logSecrets', () => {
     await createMcpStore(dir).add({ name: 'Army', line: 'army-mcp', tools: [], by: 'u-1', secrets: [{ kind: 'header', name: 'Authorization', value: 'Bearer mcp-hdr-secret' }, { kind: 'env', name: 'PIN_TOKEN', value: '48213579' }] })
     const turn = `skt_123e4567-e89b-12d3-a456-426614174000_${'a'.repeat(64)}`
     const line = JSON.stringify({ type: 'tool', env: `SKD_TOKEN=${turn}`, auth: 'Bearer mcp-hdr-secret', pin: 48213579 })
-    expect(JSON.parse(redactAll(line, await logSecrets()))).toEqual({ type: 'tool', env: 'SKD_TOKEN=[REDACTED]', auth: '[REDACTED]', pin: 10000000 })
+    expect(JSON.parse(redactAll(line, await logSecrets()))).toEqual({ type: 'tool', env: 'SKD_TOKEN=[REDACTED]', auth: '[REDACTED]', pin: 0 })
     await rm(dir, { recursive: true, force: true })
   })
 
@@ -103,6 +164,262 @@ describe('logSecrets', () => {
     await writeConnector('drive', { clientId: 'c', clientSecret: 'drive-client-secret', refreshToken: 'drive-refresh', accessToken: 'drive-access-old', expiresAt: 1, as: 'a@b.c', drives: [], by: 'u-1', connectedAt: 1 }, dir)
     await updateConnector('drive', record => ({ ...record, accessToken: 'drive-access-new' }), dir)
     expect(await logSecrets()).toEqual(expect.arrayContaining(['mcp-old-value', 'mcp-new-value', 'ghp_old_token', 'drive-access-old', 'drive-access-new']))
+    await rm(dir, { recursive: true, force: true })
+  })
+})
+
+describe('personal connector tokens', () => {
+  afterEach(() => { delete process.env.SKD_CONFIG_DIR })
+
+  test('live and retired personal tokens and the ClickUp plugin token are redacted', async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'mc-logsecrets-'))
+    process.env.SKD_CONFIG_DIR = dir
+    await writePersonal('u-2', 'github', { token: 'github_pat_mai-live-1', as: 'mai', what: '', by: 'u-2', connectedAt: 1 }, dir)
+    await writePersonal('u-3', 'github', { token: 'github_pat_ravi-old-1', as: 'ravi', what: '', by: 'u-3', connectedAt: 1 }, dir)
+    await clearPersonal('u-3', 'github', dir)
+    await setServerSetting('clickup-board', 'token', 'pk_plugin_token_1234')
+    const secrets = await logSecrets()
+    expect(secrets).toEqual(expect.arrayContaining(['github_pat_mai-live-1', 'github_pat_ravi-old-1', 'pk_plugin_token_1234']))
+    await rm(dir, { recursive: true, force: true })
+  })
+})
+
+describe('streams follow secrets registered after they open', () => {
+  const sseText = async (response: Response, abort: AbortController, until: string): Promise<string> => {
+    const reader = response.body!.getReader()
+    const decoder = new TextDecoder()
+    let text = ''
+    const deadline = Date.now() + 4000
+    while (!text.includes(until) && Date.now() < deadline) {
+      const { value, done } = await Promise.race([reader.read(), Bun.sleep(100).then(() => ({ value: undefined, done: false }))])
+      if (done) break
+      if (value !== undefined) text += decoder.decode(value)
+    }
+    abort.abort()
+    return text
+  }
+
+  test('a token split across two chunks, registered after the stream opened, never shows', () => {
+    const dir = join(tmpdir(), `mc-live-${crypto.randomUUID()}`)
+    const redactor = liveRedactor(['old-secret-value-1'], dir)
+    const before = redactor.redact('start ')
+    rememberSecrets(dir, ['xoxp-brand-new-token-1'])
+    const out = before + redactor.redact('posted xoxp-brand-') + redactor.redact('new-token-1 done') + redactor.flush()
+    expect(out).not.toContain('xoxp-brand-new-token-1')
+    expect(out).toContain('posted [REDACTED] done')
+  })
+
+  for (const [name, open] of [
+    ['the job stream', (path: string, signal: AbortSignal, secrets: string[] = []) => createLogStreamResponse(path, signal, secrets, 0)],
+    ['the live chat stream', (path: string, signal: AbortSignal, secrets: string[] = []) => createLiveStreamResponse([{ id: 't1', path, offset: 0 }], signal, secrets)],
+  ] as const) {
+    test(`${name} redacts a personal token connected after it opened`, async () => {
+      const dir = await mkdtemp(join(tmpdir(), 'mc-live-sse-'))
+      process.env.SKD_CONFIG_DIR = dir
+      const path = join(dir, 'job.log')
+      await writeFile(path, '')
+      const abort = new AbortController()
+      const response = open(path, abort.signal)
+      await Bun.sleep(50)
+      rememberSecrets(dir, ['github_pat_after-open-1'])
+      await appendFile(path, 'first github_pat_after-')
+      await Bun.sleep(80)
+      await appendFile(path, 'open-1 end\n')
+      const text = await sseText(response, abort, 'end')
+      expect(text).not.toContain('github_pat_after-open-1')
+      expect(text).toContain('[REDACTED]')
+      await rm(dir, { recursive: true, force: true })
+    })
+
+    test(`${name} redacts, in its first chunk, a token remembered after the caller collected its list and before it opened`, async () => {
+      const dir = await mkdtemp(join(tmpdir(), 'mc-live-sse-gap-'))
+      process.env.SKD_CONFIG_DIR = dir
+      const path = join(dir, 'job.log')
+      await writeFile(path, 'first github_pat_between-collect-1 end\n')
+      await refreshSecretsIfChanged(dir)
+      const collected = (await logSecrets()).filter(value => value !== null)
+      rememberSecrets(dir, ['github_pat_between-collect-1'])
+      const abort = new AbortController()
+      const response = open(path, abort.signal, collected)
+      const text = await sseText(response, abort, 'end')
+      expect(text).toContain('first [REDACTED] end')
+      expect(text).not.toContain('github_pat_between-collect-1')
+      await rm(dir, { recursive: true, force: true })
+    })
+  }
+})
+
+describe('the tail reader starts stale', () => {
+  afterEach(() => { delete process.env.SKD_CONFIG_DIR })
+
+  test('a secret remembered while the reader collected its list is redacted by its next read at the latest', async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'mc-tail-gap-'))
+    process.env.SKD_CONFIG_DIR = dir
+    const path = join(dir, 'job.log')
+    await writeFile(path, 'used github_pat_tail-gap-1 end\n')
+    await refreshSecretsIfChanged(dir)
+    const note = remembered.noteSecretOrder
+    const spy = spyOn(remembered, 'noteSecretOrder').mockImplementation((at, ordered) => {
+      spy.mockImplementation(note)
+      note(at, ordered)
+      rememberSecrets(dir, ['github_pat_tail-gap-1'])
+    })
+    try {
+      const read = await redactedTailReader()
+      await read(path)
+      expect(await read(path)).toBe('used [REDACTED] end\n')
+    } finally {
+      spy.mockRestore()
+      await rm(dir, { recursive: true, force: true })
+    }
+  })
+})
+
+describe('a credential written straight to disk is redacted', () => {
+  afterEach(() => { delete process.env.SKD_CONFIG_DIR })
+
+  const peopleFile = (token: string) => JSON.stringify({ version: 1, people: { 'u-2': { github: { token, as: 'mai', what: '', by: 'u-2', connectedAt: 1 } } }, retired: [], migratedAt: null })
+  const sseText = async (response: Response, abort: AbortController, until: string): Promise<string> => {
+    const reader = response.body!.getReader()
+    const decoder = new TextDecoder()
+    let text = ''
+    const deadline = Date.now() + 4000
+    while (!text.includes(until) && Date.now() < deadline) {
+      const { value, done } = await Promise.race([reader.read(), Bun.sleep(100).then(() => ({ value: undefined, done: false }))])
+      if (done) break
+      if (value !== undefined) text += decoder.decode(value)
+    }
+    abort.abort()
+    return text
+  }
+
+  test('reading a personal login remembers it, so provider text echoing it is redacted', async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'mc-disk-read-'))
+    process.env.SKD_CONFIG_DIR = dir
+    await writeFile(join(dir, 'connector-people.json'), peopleFile('github_pat_disk-only-read-1'))
+    expect('record' in await chatCredential({ kind: 'person', slot: 'u-2', owner: false }, 'github', { on: true, firstAdmin: 'u-1' }, dir)).toBe(true)
+    expect(redactProviderText('GitHub said: bad github_pat_disk-only-read-1')).toBe('GitHub said: bad [REDACTED]')
+    await rm(dir, { recursive: true, force: true })
+  })
+
+  for (const [name, open] of [
+    ['the job stream', (path: string, signal: AbortSignal) => createLogStreamResponse(path, signal, [], 0)],
+    ['the live chat stream', (path: string, signal: AbortSignal) => createLiveStreamResponse([{ id: 't1', path, offset: 0 }], signal, [])],
+  ] as const) {
+    test(`${name} redacts a token written to the people file after it opened`, async () => {
+      const dir = await mkdtemp(join(tmpdir(), 'mc-disk-sse-'))
+      process.env.SKD_CONFIG_DIR = dir
+      const token = `github_pat_disk-sse-${crypto.randomUUID()}`
+      const path = join(dir, 'job.log')
+      await writeFile(path, '')
+      const abort = new AbortController()
+      const response = open(path, abort.signal)
+      await Bun.sleep(50)
+      await writeFile(join(dir, 'connector-people.json'), peopleFile(token))
+      await appendFile(path, `used ${token} end\n`)
+      const text = await sseText(response, abort, 'end')
+      expect(text).toContain('used [REDACTED] end')
+      expect(text).not.toContain(token)
+      await rm(dir, { recursive: true, force: true })
+    })
+
+    test(`${name} redacts a ClickUp plugin token written to its settings file after it opened, split across two chunks`, async () => {
+      const dir = await mkdtemp(join(tmpdir(), 'mc-disk-clickup-'))
+      process.env.SKD_CONFIG_DIR = dir
+      const token = `pk_disk_${crypto.randomUUID()}`
+      const path = join(dir, 'job.log')
+      await writeFile(path, '')
+      const abort = new AbortController()
+      const response = open(path, abort.signal)
+      await Bun.sleep(50)
+      await mkdir(join(dir, 'plugin-settings'), { recursive: true })
+      await writeFile(join(dir, 'plugin-settings', 'clickup-board.json'), JSON.stringify({ token }))
+      await appendFile(path, `used ${token.slice(0, 16)}`)
+      await Bun.sleep(80)
+      await appendFile(path, `${token.slice(16)} end\n`)
+      const text = await sseText(response, abort, 'end')
+      expect(text).toContain('used [REDACTED] end')
+      expect(text).not.toContain(token)
+      await rm(dir, { recursive: true, force: true })
+    })
+  }
+
+  test('the tail reader redacts a token written to the people file after it was made', async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'mc-disk-tail-'))
+    process.env.SKD_CONFIG_DIR = dir
+    const token = `github_pat_disk-tail-${crypto.randomUUID()}`
+    const path = join(dir, 'job.log')
+    const read = await redactedTailReader()
+    await writeFile(join(dir, 'connector-people.json'), peopleFile(token))
+    await writeFile(path, `used ${token} end\n`)
+    expect(await read(path)).toBe('used [REDACTED] end\n')
+    await rm(dir, { recursive: true, force: true })
+  })
+})
+
+describe('a credential saved and logged while a reader is between polls', () => {
+  type LogRead = 'readLogTail' | 'readLogSince' | 'readCompleteLinesSince'
+  const spies: Array<{ mockRestore(): void }> = []
+  afterEach(() => {
+    for (const spy of spies.splice(0)) spy.mockRestore()
+    delete process.env.SKD_CONFIG_DIR
+  })
+
+  const peopleFile = (token: string) => JSON.stringify({ version: 1, people: { 'u-2': { github: { token, as: 'mai', what: '', by: 'u-2', connectedAt: 1 } } }, retired: [], migratedAt: null })
+  const sseText = async (response: Response, abort: AbortController, until: string): Promise<string> => {
+    const reader = response.body!.getReader()
+    const decoder = new TextDecoder()
+    let text = ''
+    const deadline = Date.now() + 4000
+    while (!text.includes(until) && Date.now() < deadline) {
+      const { value, done } = await Promise.race([reader.read(), Bun.sleep(100).then(() => ({ value: undefined, done: false }))])
+      if (done) break
+      if (value !== undefined) text += decoder.decode(value)
+    }
+    abort.abort()
+    return text
+  }
+
+  async function savedAndLoggedOnFirstRead(read: LogRead): Promise<{ dir: string; path: string; token: string }> {
+    const dir = await mkdtemp(join(tmpdir(), 'mc-between-polls-'))
+    process.env.SKD_CONFIG_DIR = dir
+    const token = `github_pat_between-polls-${crypto.randomUUID()}`
+    const path = join(dir, 'job.log')
+    await writeFile(path, '')
+    await logSecrets()
+    const original = jobLogs[read] as (...args: unknown[]) => Promise<jobLogs.LogChunk>
+    let fired = false
+    spies.push(spyOn(jobLogs, read).mockImplementation((async (...args: unknown[]) => {
+      if (!fired && args[0] === path) {
+        fired = true
+        await writeFile(join(dir, 'connector-people.json'), peopleFile(token))
+        await appendFile(path, `used ${token} end\n`)
+      }
+      return original(...args)
+    }) as never))
+    return { dir, path, token }
+  }
+
+  for (const [name, read, open] of [
+    ['the job stream from its tail, on the first read', 'readLogTail', (path: string, signal: AbortSignal) => createLogStreamResponse(path, signal, [])],
+    ['the job stream from its tail, on a later read', 'readLogSince', (path: string, signal: AbortSignal) => createLogStreamResponse(path, signal, [])],
+    ['the job stream from an offset', 'readCompleteLinesSince', (path: string, signal: AbortSignal) => createLogStreamResponse(path, signal, [], 0)],
+    ['the live chat stream', 'readCompleteLinesSince', (path: string, signal: AbortSignal) => createLiveStreamResponse([{ id: 't1', path, offset: 0 }], signal, [])],
+  ] as const) {
+    test(`${name} redacts it`, async () => {
+      const { dir, path, token } = await savedAndLoggedOnFirstRead(read)
+      const abort = new AbortController()
+      const text = await sseText(open(path, abort.signal), abort, 'end')
+      expect(text).toContain('used [REDACTED] end')
+      expect(text).not.toContain(token)
+      await rm(dir, { recursive: true, force: true })
+    })
+  }
+
+  test('the tail reader redacts it', async () => {
+    const reader = await redactedTailReader()
+    const { dir, path, token } = await savedAndLoggedOnFirstRead('readLogTail')
+    expect(await reader(path)).toBe('used [REDACTED] end\n')
     await rm(dir, { recursive: true, force: true })
   })
 })

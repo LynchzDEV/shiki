@@ -65,7 +65,9 @@ const MEMBER_ROUTES: readonly MemberRow[] = [
 const MEMBER_TURN_ROUTES: ReadonlyArray<readonly [string, string]> = [['POST', '/api/bots/ask'], ['GET', '/api/bots/asks'], ['GET', '/api/bots/asks/:turn'], ['POST', '/api/apps/call'], ['GET', '/api/apps/approvals/:id']]
 
 const APP_MEMBER_ROUTES: typeof MEMBER_ROUTES = [
-  { methods: ['GET'], routes: ['/api/connectors'], roles: MEMBERS },
+  { methods: ['GET'], routes: ['/api/connectors', '/api/connectors/mine', '/connect/slack/finish', '/connect/drive/finish'], roles: MEMBERS },
+  { methods: ['POST'], routes: ['/api/connectors/mine/github', '/api/connectors/mine/clickup', '/api/connectors/mine/slack/start', '/api/connectors/mine/drive/start'], roles: MEMBERS },
+  { methods: ['DELETE'], routes: ['/api/connectors/mine/:id'], roles: MEMBERS },
   { methods: ['POST'], routes: ['/api/apps/approvals/:id'], roles: MEMBERS },
 ]
 

@@ -8,6 +8,7 @@ import { driveAction, driveSignInUrl, finishDriveSignIn, revokeDrive } from '../
 import { createPendingSignIns, pkcePair, type PendingSignIn } from '../server/connectors/oauth'
 import { connectorViews, writeConnector, type DriveRecord } from '../server/connectors/token-store'
 import { fakeFetch, type FakeAnswer, type SeenRequest } from './support/fake-fetch'
+import { longToken, tokenRuns } from './support/long-token'
 
 const NOW = 1_800_000_000_000
 const record: DriveRecord = {
@@ -132,6 +133,19 @@ describe('Drive actions', () => {
     expect(query(requests[1]!).get('mimeType')).toBe('text/plain')
     expect(text).toContain('where="Q3 plan"')
     expect(text).toContain('Plan body')
+  })
+
+  test('a file name or type echoing the access token is redacted before it is clipped', async () => {
+    const token = longToken('ya29.')
+    const signedIn = { ...record, accessToken: token }
+    const { fetch } = google({
+      'GET www.googleapis.com/drive/v3/files/f1xxxxxxxxx': { body: { id: 'f1xxxxxxxxx', name: `Notes ${token}`, mimeType: 'application/vnd.google-apps.document', driveId: 'd1' } },
+      'GET www.googleapis.com/drive/v3/files/f1xxxxxxxxx/export': { text: 'Plan body' },
+      'GET www.googleapis.com/drive/v3/files/f2xxxxxxxxx': { body: { id: 'f2xxxxxxxxx', name: 'Scan', mimeType: `image/${token}`, driveId: 'd1' } },
+    })
+    expect(tokenRuns(await driveAction('drive_read_file', { fileId: 'f1xxxxxxxxx' }, signedIn, { fetch, now: () => NOW }), token)).toEqual([])
+    const failure = await driveAction('drive_read_file', { fileId: 'f2xxxxxxxxx' }, signedIn, { fetch, now: () => NOW }).catch((error: Error) => error)
+    expect(tokenRuns((failure as Error).message, token)).toEqual([])
   })
 
   test('drive_read_file exports a sheet as CSV and reads plain text up to 1 MB', async () => {

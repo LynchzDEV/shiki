@@ -8,7 +8,7 @@ import { Elysia } from 'elysia'
 import { createAttentionStore } from '../server/attention'
 import { createBotStore } from '../server/bots'
 import { allowMember, allowMemberTurn, gate } from '../server/gate'
-import { LOGS_DIR, type JobRecord } from '../server/jobs'
+import { LOGS_DIR, TEAM_MODE_CHANGED, type JobRecord } from '../server/jobs'
 import { closeUser, liveSignal } from '../server/live-connections'
 import { createQueueStore } from '../server/queue-store'
 import { readApiToken, writeConfig } from '../server/secrets'
@@ -22,7 +22,7 @@ import { closeTeamApps, cookieOf, teamApp, type TeamApp } from './support/team-a
 
 afterEach(closeTeamApps)
 
-const PUBLIC_ROUTES = ['GET /api/health', 'GET /js/:file', 'GET /sw.js', 'GET /', 'GET /lanes', 'GET /dispatch', 'GET /terminals', 'GET /review', 'GET /settings', 'GET /studio', 'POST /api/auth/login', 'POST /api/auth/forgot', 'POST /api/auth/reset', 'GET /reset', 'GET /connect/drive/callback', 'GET /*']
+const PUBLIC_ROUTES = ['GET /api/health', 'GET /js/:file', 'GET /sw.js', 'GET /', 'GET /lanes', 'GET /dispatch', 'GET /terminals', 'GET /review', 'GET /settings', 'GET /studio', 'POST /api/auth/login', 'POST /api/auth/forgot', 'POST /api/auth/reset', 'GET /reset', 'GET /connect/drive/callback', 'GET /connect/slack/callback', 'GET /*']
 
 const routeKey = (route: { method: string; path: string }) => `${route.method} ${route.path}`
 const filled = (path: string) => path.replaceAll(/:[a-zA-Z]+/g, 'x').replace('*', 'x')
@@ -79,6 +79,7 @@ describe('team mode on: every entry point is gated', () => {
     }
     expect([...allowed].map(([key, who]) => `${key} ${who.join(',')}`).sort()).toEqual([
     'DELETE /api/bots/:id biz,dev,po',
+    'DELETE /api/connectors/mine/:id biz,dev,po',
     'DELETE /api/groups/:id biz,dev,po',
     'DELETE /api/jobs/:id/queue/:itemId biz,dev,po',
     'DELETE /api/looks/:kind biz,dev,po',
@@ -91,6 +92,7 @@ describe('team mode on: every entry point is gated', () => {
     'GET /api/bots/asks/:turn biz,dev,po,turn',
     'GET /api/chat/files biz,dev,po',
     'GET /api/connectors biz,dev,po',
+    'GET /api/connectors/mine biz,dev,po',
     'GET /api/groups biz,dev,po',
     'GET /api/groups/:id biz,dev,po',
     'GET /api/history biz,dev,po',
@@ -115,6 +117,8 @@ describe('team mode on: every entry point is gated', () => {
     'GET /api/terminals dev',
     'GET /api/terminals/sessions dev',
     'GET /api/terminals/:id/thread dev',
+    'GET /connect/drive/finish biz,dev,po',
+    'GET /connect/slack/finish biz,dev,po',
     'PATCH /api/jobs/:id biz,dev,po',
     'PATCH /api/terminals/:id dev',
     'POST /api/apps/approvals/:id biz,dev,po',
@@ -125,6 +129,10 @@ describe('team mode on: every entry point is gated', () => {
     'POST /api/bots/ask turn',
     'POST /api/bots/test biz,dev,po',
     'POST /api/chat/drops biz,dev,po',
+    'POST /api/connectors/mine/clickup biz,dev,po',
+    'POST /api/connectors/mine/drive/start biz,dev,po',
+    'POST /api/connectors/mine/github biz,dev,po',
+    'POST /api/connectors/mine/slack/start biz,dev,po',
     'POST /api/groups biz,dev,po',
     'POST /api/groups/:id/chats biz,dev,po',
     'POST /api/jobs biz,dev,po',
@@ -282,7 +290,7 @@ describe('team mode on: every entry point is gated', () => {
     expect({ status: response.status, body: await response.json() }).toEqual({ status: 404, body: { error: 'job not found' } })
   })
 
-  test('a chat made while team mode turned on is kept, and the answer hides it', async () => {
+  test('a chat asked for while team mode turned on is refused and never made', async () => {
     const team = await teamApp({ on: false })
     await createBotStore().save({
       id: 'okapi', name: 'Okapi', description: '', kind: 'general', ownerId: 'u-1', presetId: null, look: { kind: 'kumo', palette: 'sky' }, engine: 'claude', model: null,
@@ -298,8 +306,8 @@ describe('team mode on: every entry point is gated', () => {
     await bot.release(saved)
     await writeFile(botFile, saved)
     const response = await making
-    expect({ status: response.status, body: await response.json() }).toEqual({ status: 404, body: { error: 'job not found' } })
-    expect(team.team.listJobs().some(job => job.prompt.includes('OKAPI-HELD-CHAT'))).toBe(true)
+    expect({ status: response.status, body: await response.json() }).toEqual({ status: 409, body: { error: TEAM_MODE_CHANGED } })
+    expect(team.team.listJobs().some(job => job.prompt.includes('OKAPI-HELD-CHAT'))).toBe(false)
   })
 
   test('a reply sent while team mode turned on is sent, and the answer hides it', async () => {

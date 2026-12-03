@@ -156,6 +156,7 @@ describe('a Post clicked late in the 10-minute window', () => {
     const approvals = createApprovals({
       run: async (_app, _action, input) => { sent.push(input); return await new Promise<string>(resolve => { release = resolve }) },
       connected: async () => true,
+      whose: () => ({ kind: 'server' }),
       clock: () => now,
       timer: ms => new Promise(resolve => timers.push({ at: now + ms, resolve })),
     })

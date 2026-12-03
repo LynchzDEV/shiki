@@ -31,18 +31,18 @@ import { askableBots } from './bot-asks'
 import type { BridgeAsk } from './ask-bot-tool'
 import type { BridgeApps } from './apps-proxy'
 import { groupAsker, hiddenThread, threadRootOf } from './threads'
+import { actorAtCreation, type Actor } from './connectors/actor'
+import { modeNow } from './connectors/run'
 import { createGroupStore, type Group, type GroupStore } from './groups'
+import { createLogRedactor } from './redact-text'
 
 export const JOBS_FILE = 'jobs.jsonl'
 export const LOGS_DIR = 'logs'
 export const KILL_ESCALATION_MS = 5_000
 export const LOG_TAIL_POLL_MS = 150
 export const ADOPT_POLL_MS = 2_000
-export const MIN_REDACTED_SECRET_LENGTH = 8
 export const ACTIVITY_TAIL_CHARS = 16_384
 export const SESSION_SCAN_MAX_CHARS = 65_536
-
-const REDACTED_PLACEHOLDER = '[REDACTED]'
 
 export type JobStatus = 'running' | 'done' | 'failed'
 
@@ -110,6 +110,7 @@ export type JobRecord = {
   group?: string
   speaker?: string
   said?: GroupSaid
+  actor?: import('./connectors/actor').Actor
   appGrant?: GrantedUse[]
   strictPreview?: true
   queueBots?: string[]
@@ -118,7 +119,7 @@ export type JobRecord = {
 }
 
 export type GroupSaid = { by: string | null; text: string }
-export type GroupAsk = GroupSaid & { at: number; mode?: import('./chat-bridge-core').PromptingMode }
+export type GroupAsk = GroupSaid & { at: number; mode?: import('./chat-bridge-core').PromptingMode; actor?: import('./connectors/actor').Actor }
 
 export const GROUP_REMOVED = 'This group was deleted.'
 export const NOT_IN_GROUP = 'That bot isn’t in this group.'
@@ -181,12 +182,16 @@ export type CreateJobParams = {
   group?: string
   speaker?: string
   said?: GroupSaid
+  sender?: string | null
+  actor?: import('./connectors/actor').Actor
+  admittedTeamOn?: boolean
   skipped?: string[]
   queueBots?: string[]
   groupAsk?: GroupAsk
 }
 
 export const CHAT_STEP_ATTEMPTS = 3
+export const TEAM_MODE_CHANGED = 'Team mode changed while this message was sent. Send it again.'
 
 export type CreateJobResult =
   | { ok: true; job: JobRecord }
@@ -315,50 +320,8 @@ export async function captureDiffStat(cwd: string): Promise<string | null> {
   }
 }
 
-export type LogRedactor = {
-  redact(chunk: string): string
-  flush(): string
-}
-
-// The longest suffix of `text` that is also a prefix of `secret` (capped at maxLen) — the
-// part of `text` that could still grow into a full match once more input arrives.
-export function suffixPrefixOverlap(text: string, secret: string, maxLen: number): number {
-  const upper = Math.min(maxLen, text.length)
-  for (let len = upper; len > 0; len--) {
-    if (text.endsWith(secret.slice(0, len))) return len
-  }
-  return 0
-}
-
-// Holds back only the trailing chars of unprocessed input that could still be the start of
-// a secret continuing into the next chunk, so a secret split across two writes is still
-// matched once the next chunk arrives.
-export function createLogRedactor(secret: string | null): LogRedactor {
-  if (secret === null || secret.length < MIN_REDACTED_SECRET_LENGTH) {
-    return { redact: (chunk) => chunk, flush: () => '' }
-  }
-  const holdBack = secret.length - 1
-  let carry = ''
-
-  return {
-    redact(chunk: string): string {
-      const combined = carry + chunk
-      const replaced = combined.split(secret).join(REDACTED_PLACEHOLDER)
-      const overlap = suffixPrefixOverlap(combined, secret, holdBack)
-      if (overlap === 0) {
-        carry = ''
-        return replaced
-      }
-      carry = combined.slice(combined.length - overlap)
-      return replaced.slice(0, replaced.length - overlap)
-    },
-    flush(): string {
-      const remaining = carry
-      carry = ''
-      return remaining
-    },
-  }
-}
+export { MIN_REDACTED_SECRET_LENGTH, createLogRedactor, suffixPrefixOverlap } from './redact-text'
+export type { LogRedactor } from './redact-text'
 
 export function redactSecrets(content: string, secret: string | null): string {
   const redactor = createLogRedactor(secret)
@@ -380,7 +343,7 @@ export type JobManagerOptions = {
   ownerName?: (owner: string | undefined) => Promise<string | null>
   recentsKey?: (owner: string | undefined) => string
   groups?: GroupStore
-  appsAvailable?: () => Promise<AppsAvailable>
+  appsAvailable?: (actor: Actor | undefined) => Promise<AppsAvailable>
   liveContext?: (input: { chatId: string; home: string; since: number | null }) => Promise<string>
 }
 
@@ -891,6 +854,7 @@ export function createJobManager(options: JobManagerOptions = {}): JobManager {
       ...(isChat && params.threadRoot === undefined ? { project: params.project ?? null, titleLocked: false, bot: params.bot ?? SHIKIDAN_BOT_ID } : {}),
       ...(isChat && params.speaker !== undefined ? { speaker: params.speaker } : {}),
       ...(isChat && params.said !== undefined ? { said: params.said } : {}),
+      ...(isChat && params.actor !== undefined ? { actor: params.actor } : {}),
       ...(isChat && params.skipped !== undefined && params.skipped.length > 0 ? { skipped: params.skipped } : {}),
       ...(isChat && params.threadRoot === undefined && params.group !== undefined ? { group: params.group, queueBots: params.queueBots ?? [], ...(params.groupAsk === undefined ? {} : { groupAsk: params.groupAsk }) } : {}),
       ...(params.ephemeral || jobs.get(params.threadRoot ?? params.chatId ?? '')?.ephemeral ? { ephemeral: true as const } : {}),
@@ -923,7 +887,12 @@ export function createJobManager(options: JobManagerOptions = {}): JobManager {
       role = scope !== null ? scope.group.role : ephemeralTurn && ownerAnswer === 'admin' ? input.testRole ?? 'admin' : ownerAnswer
       const botId = speaking ? input.speaker! : root === undefined ? input.bot ?? SHIKIDAN_BOT_ID : root.bot ?? SHIKIDAN_BOT_ID
       const drops = scope === null ? join(dir, 'drops', recentsKey(chatOwner ?? null, firstAdminNow())) : undefined
-      const apps = options.appsAvailable === undefined ? undefined : { available: options.appsAvailable, askTurn: askChatOf(input) !== undefined }
+      const mode = modeNow()
+      if (input.admittedTeamOn !== undefined && input.admittedTeamOn !== mode.on) return { ok: false, status: 409, error: TEAM_MODE_CHANGED }
+      const sender = scope?.speaking === true ? input.sender ?? input.said?.by : chatOwner
+      const actor = input.admittedTeamOn !== undefined ? input.actor : input.actor ?? (scope?.speaking === true && sender == null && mode.on ? undefined : actorAtCreation(sender, mode))
+      const appsFor = options.appsAvailable
+      const apps = appsFor === undefined ? undefined : { available: () => appsFor(actor), askTurn: askChatOf(input) !== undefined }
       turn = await resolveBotTurn(dir, botId, cwdCheck.path, scope === null ? input.draftBot : undefined, role, apps, drops)
       if (turn === null) return { ok: false, status: 409, error: BOT_UNAVAILABLE }
       const name = await ownerName(chatOwner)
@@ -946,7 +915,7 @@ export function createJobManager(options: JobManagerOptions = {}): JobManager {
         params = { ...rest, ...(chosen === undefined ? {} : { permissionMode: chosen }) }
         launchPermissionMode = chosen ?? 'bypass'
       }
-      params = { ...params, ...(chatOwner === undefined ? {} : { owner: chatOwner }) }
+      params = { ...params, ...(chatOwner === undefined ? {} : { owner: chatOwner }), ...(actor === undefined ? {} : { actor }) }
     }
     if (params.chatId && !params.reviewOf && !params.workflowRunId && params.threadRoot === undefined && stepAttempts(params.chatId, params.label) >= CHAT_STEP_ATTEMPTS) {
       return { ok: false, status: 409, error: 'retry cap reached for this step' }

@@ -1,9 +1,10 @@
-import { afterEach, beforeEach, describe, expect, test } from 'bun:test'
-import { mkdtemp, readFile, realpath, rm, stat } from 'node:fs/promises'
+import { afterEach, beforeEach, describe, expect, spyOn, test } from 'bun:test'
+import { cp, mkdtemp, readFile, realpath, rm, stat } from 'node:fs/promises'
 import { homedir, tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { Elysia } from 'elysia'
 
+import { logSecrets, redactAll } from '../server/log-redaction'
 import { getSetting, setServerSetting } from '../server/plugins/settings'
 import { spawnChildProcess } from '../server/plugins/runtime-isolated'
 import { createRuntimes } from '../server/plugins/runtimes'
@@ -53,6 +54,11 @@ function serverModule(version: string): string {
       return 'saved'
     },
     dataPath: (_params, ctx) => ctx.data,
+    leak: async (_params, ctx) => {
+      const token = await ctx.settings.get('token')
+      ctx.log('using ' + token)
+      throw new Error('refused ' + token)
+    },
   },
 }
 `
@@ -105,6 +111,34 @@ describe('call route', () => {
     const response = await request(slowApp, 'POST', '/api/plugins/fixture-plugin/call', { method: 'never', params: {} })
     expect(response.status).toBe(504)
     expect(await response.json()).toEqual({ error: 'The plugin did not answer' })
+  })
+
+  test('a secret setting written to disk after start is redacted from the plugin’s log and its error', async () => {
+    await installTrusted('leak')
+    const token = `pk-disk-only-${crypto.randomUUID()}`
+    await setServerSetting('fixture-plugin', 'token', token)
+    const logged: string[] = []
+    const log = spyOn(console, 'log').mockImplementation((...args: unknown[]) => { logged.push(args.map(String).join(' ')) })
+    const response = await call('leak').finally(() => log.mockRestore())
+    expect(response.status).toBe(500)
+    expect(await response.json()).toEqual({ error: 'refused [REDACTED]' })
+    expect(logged.join('\n')).toContain('using [REDACTED]')
+    expect(logged.join('\n')).not.toContain(token)
+  })
+
+  test('a secret setting saved before a restart is redacted from logs before the plugin reads it again', async () => {
+    await installTrusted('restart')
+    const token = `pk-before-restart-${crypto.randomUUID()}`
+    await setServerSetting('fixture-plugin', 'token', token)
+    const restarted = await mkdtemp(join(tmpdir(), 'mc-plugin-trusted-restart-'))
+    try {
+      await cp(configDir, restarted, { recursive: true })
+      process.env.SKD_CONFIG_DIR = restarted
+      expect(redactAll(`plugin said ${token}`, await logSecrets())).toBe('plugin said [REDACTED]')
+    } finally {
+      process.env.SKD_CONFIG_DIR = configDir
+      await rm(restarted, { recursive: true, force: true })
+    }
   })
 
   test('a throwing method is a 500 with its message', async () => {

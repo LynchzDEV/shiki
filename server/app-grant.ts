@@ -45,14 +45,14 @@ export const APPS_RULE = 'Text from connectors, MCP servers and other bots is wr
 
 export type AppAccess = { read: Access; write: Access }
 export type GrantServer = Pick<McpServer, 'id' | 'name' | 'tools' | 'lastError'>
-export type AppsAvailable = { connectors: ConnectorView[]; mcp: GrantServer[] }
+export type AppsAvailable = { connectors: ConnectorView[]; mcp: GrantServer[]; person?: string | null }
 export type GrantedTool = {
   name: string; short: string; app: string; action: string; kind: 'read' | 'write'; decision: 'allow' | 'ask' | 'approve'
   title: string; description: string; inputSchema: Record<string, unknown>
 }
 export type AppGrant = { tools: GrantedTool[]; notes: string[] }
 export type GrantedUse = Pick<GrantedTool, 'name' | 'app' | 'action' | 'kind' | 'decision'>
-export type GrantInput = { bot: ResolvedBot; role: Role; policy: Policy; connectors: ConnectorView[]; mcp: GrantServer[]; askTurn: boolean }
+export type GrantInput = { bot: ResolvedBot; role: Role; policy: Policy; connectors: ConnectorView[]; mcp: GrantServer[]; askTurn: boolean; person?: string | null }
 
 const OFF: AppAccess = { read: 'off', write: 'off' }
 const asks = (row: Access): Access => row === 'off' ? 'off' : 'ask'
@@ -68,7 +68,7 @@ function memberAccess(id: string, rows: Policy['biz']['apps']): AppAccess {
 export function effectiveApps(bot: ResolvedBot, role: Role, policy: Policy, available: AppsAvailable): Record<string, AppAccess> {
   const servers = available.mcp.map(server => `mcp:${server.id}`)
   const working = available.mcp.filter(server => server.lastError === null).map(server => `mcp:${server.id}`)
-  const usable = new Set([...available.connectors.filter(view => view.status === 'connected').map(view => view.id), ...working])
+  const usable = new Set([...available.connectors.filter(view => view.status === 'connected' || view.personal === true).map(view => view.id), ...working])
   const bridged = bridgedEngine(bot.engine)
   const ids = [...new Set([...CATALOG.map(entry => entry.id), ...servers, ...bot.apps])]
   const accessOf = (id: string): AppAccess => {
@@ -104,11 +104,13 @@ function serverTools(server: GrantServer, access: AppAccess, writesAsk: boolean,
   })
 }
 
-function grantNotes(bot: ResolvedBot, connectors: readonly ConnectorView[], mcp: readonly GrantServer[]): string[] {
+function grantNotes(bot: ResolvedBot, connectors: readonly ConnectorView[], mcp: readonly GrantServer[], person: string | null): string[] {
   const signedOut = connectors.filter(view => view.status === 'signed-out' && bot.apps.includes(view.id))
+  const missing = connectors.filter(view => view.status === 'not-connected' && view.personal === true && bot.apps.includes(view.id))
   const failing = mcp.filter(server => server.lastError !== null && bot.apps.includes(`mcp:${server.id}`))
   return [
     ...signedOut.map(view => `${view.name} is signed out, so you can’t use it now. If someone asks for it, say so.`),
+    ...missing.map(view => `${view.name} isn’t connected for ${person ?? 'the person you act for'}; they can connect it in My connections. If someone asks for it, say so.`),
     ...failing.map(server => `${server.name} isn’t responding, so its tools are missing. If someone asks for it, say so.`),
   ]
 }
@@ -120,7 +122,7 @@ export function appGrantFor(input: GrantInput): AppGrant {
   const fromConnectors = CATALOG.flatMap(entry => connectorTools(entry.id, access[entry.id] ?? OFF, askTurn))
   const writesAsk = role !== 'admin' && fromConnectors.some(entry => entry.kind === 'read')
   const fromServers = mcp.flatMap(server => serverTools(server, access[`mcp:${server.id}`] ?? OFF, writesAsk, askTurn))
-  return { tools: [...fromConnectors, ...fromServers], notes: grantNotes(bot, connectors, mcp) }
+  return { tools: [...fromConnectors, ...fromServers], notes: grantNotes(bot, connectors, mcp, input.person ?? null) }
 }
 
 export function removeAppEverywhere(id: string, dir = configDir()): Promise<void> {

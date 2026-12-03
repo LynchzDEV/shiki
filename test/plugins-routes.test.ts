@@ -214,6 +214,18 @@ describe('settings', () => {
     expect((await cleared.json()).configured).toEqual({ token: false })
   })
 
+  test('a secret setting shorter than 8 characters is refused, and clearing one still works', async () => {
+    const fixture = await makeFixture('isolated')
+    await json('POST', '/api/plugins/install', { repo: fixture.url, ref: 'v1.0.0', commit: fixture.sha })
+    const refused = await json('PUT', '/api/plugins/fixture-plugin/settings', { key: 'token', value: 'pk-1234' })
+    expect(refused.status).toBe(400)
+    expect(await refused.json()).toEqual({ error: 'That token is too short to be real.' })
+    expect((await (await json('GET', '/api/plugins/fixture-plugin/settings')).json()).configured).toEqual({ token: false })
+    expect((await json('PUT', '/api/plugins/fixture-plugin/settings', { key: 'token', value: 'pk-route-secret' })).status).toBe(200)
+    expect((await (await json('PUT', '/api/plugins/fixture-plugin/settings', { key: 'token', value: '' })).json()).configured).toEqual({ token: false })
+    expect((await (await json('PUT', '/api/plugins/fixture-plugin/settings', { key: 'token', value: null })).json()).configured).toEqual({ token: false })
+  })
+
   test('an unknown plugin 404s', async () => {
     expect((await json('GET', '/api/plugins/nope/settings')).status).toBe(404)
   })
@@ -226,7 +238,7 @@ describe('settings', () => {
     const send = (method: string, path: string, body: unknown) => routes.handle(new Request(`http://127.0.0.1:7777${path}`, local({ method, headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) })))
     expect((await send('PUT', '/api/plugins/fixture-plugin/settings', { key: 'unknown', value: 'x' })).status).toBe(400)
     expect(changed).toEqual([])
-    await send('PUT', '/api/plugins/fixture-plugin/settings', { key: 'token', value: 'pk-new' })
+    await send('PUT', '/api/plugins/fixture-plugin/settings', { key: 'token', value: 'pk-new-secret' })
     await send('PATCH', '/api/plugins/fixture-plugin', { enabled: false })
     expect(changed).toEqual(['fixture-plugin', 'fixture-plugin'])
   })

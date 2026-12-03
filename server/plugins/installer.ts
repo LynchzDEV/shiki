@@ -253,6 +253,7 @@ export function createInstaller(overrides: Partial<InstallerDeps> = {}) {
       ...(manifest.queueSource === true ? { queueSource: true as const } : {}),
       ...(manifest.contributes !== undefined ? { contributes: manifest.contributes } : {}),
       ...(manifest.requires !== undefined ? { requires: manifest.requires } : {}),
+      ...(manifest.capabilities !== undefined ? { capabilities: manifest.capabilities } : {}),
       enabled: true,
       installedAt,
       updatedAt: now,

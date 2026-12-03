@@ -2743,8 +2743,10 @@ button.ta-status:hover:not(:disabled) { transform: none; }
 .ta-browse-name { color: var(--text-strong); }
 .ta-browse-desc { max-width: 220px; font-size: 12px; line-height: 1.45; }
 .ta-mcp { display: grid; gap: 10px; }
-.ta-mcp strong { font-size: 14px; font-weight: 600; color: var(--text-strong); }
+.ta-mcp strong, .ta-signin strong { font-size: 14px; font-weight: 600; color: var(--text-strong); }
 .ta-mcp-empty { margin: 0; font-size: 13px; color: var(--muted); }
+.ta-shared-label, .ta-signin-note { margin: 0; font-size: 13px; color: var(--muted); }
+.ta-signin { display: grid; gap: 8px; }
 .ta-mcp-table { overflow: hidden; }
 .ta-mcp-row { display: grid; grid-template-columns: 28px minmax(0, 1fr) minmax(0, 1.4fr) 150px 120px; gap: 14px; align-items: center; width: 100%; padding: 10px 16px; border: 0; border-radius: 0; background: transparent; color: inherit; text-align: left; }
 .ta-mcp-row + .ta-mcp-row { border-top: 1px solid var(--line); }
@@ -2773,6 +2775,11 @@ button.ta-status:hover:not(:disabled) { transform: none; }
 .ta-steps { display: flex; flex-wrap: wrap; gap: 8px; }
 .ta-step { display: inline-flex; align-items: center; gap: 6px; padding: 7px 12px; border: 0; border-radius: var(--r-button); corner-shape: var(--corner); background: var(--paper); box-shadow: var(--raised); font-size: 12.5px; color: var(--accent); text-decoration: none; }
 .ta-step svg { width: 14px; height: 14px; }
+.my-conn-list { display: grid; gap: 10px; }
+.my-conn-row { display: flex; align-items: center; gap: 10px; }
+.my-conn-name { display: grid; flex: 1; min-width: 0; font-size: 13px; }
+.my-conn-status { color: var(--muted); font-size: 12px; overflow-wrap: anywhere; }
+.my-conn-actions { display: flex; flex-wrap: wrap; gap: 6px; justify-content: flex-end; }
 .ta-dialog .cfg-confirm-danger[data-armed="true"] { background: var(--danger); color: #fff; }
 .ta-pick-role { display: none; }
 .sb-link[aria-current="page"] { box-shadow: var(--inset); color: var(--accent); }

@@ -10,16 +10,21 @@ import { createAttentionStore } from '../server/attention'
 import { createBotStore, type Bot } from '../server/bots'
 import { ACTIONS, NoAnswerError, externalText } from '../server/connectors/catalog'
 import { approvalOutcome } from '../server/routes/apps'
-import { FencedError } from '../server/connectors/run'
+import { FencedError, createPreCheck, createRunAction, fakeConnectors } from '../server/connectors/run'
+import { UPDATE_CLICKUP, type PluginCaller } from '../server/connectors/clickup'
 import { writeConnector } from '../server/connectors/token-store'
+import { writePersonal } from '../server/connectors/people-store'
 import { allowMember, allowMemberTurn } from '../server/gate'
 import { createGroupStore } from '../server/groups'
 import type { JobRecord } from '../server/jobs'
 import { createMcpStore } from '../server/mcp-store'
 import { attentionFor, terminalLinkOf } from '../server/ownership'
+import { rememberSecrets } from '../server/remembered-secrets'
+import { configDir } from '../server/secrets'
 import { setAccess } from '../server/tool-policy'
 import { appsKey, turnToken } from '../server/turn-tokens'
 import { GROUP_SEED, closeTeamApps, teamApp, type TeamApp } from './support/team-app'
+import { longToken, tokenRuns } from './support/long-token'
 
 afterEach(closeTeamApps)
 
@@ -50,8 +55,11 @@ const researchBot = (roles: Bot['roles']): Bot => ({
   limits: { maxRunMinutes: 5, answersPerDay: 0, generalAsks: 3 },
 } as Bot)
 
+const OWNER = { kind: 'open' } as const
+
 async function slackReady(): Promise<void> {
   await writeConnector('slack', { token: 'xoxb-test-token', team: 'Kumo', url: 'kumo.slack.com', as: '@shikidan', by: 'u-1', connectedAt: 1 })
+  await writePersonal('owner', 'slack', { token: 'xoxp-owner-token', team: 'Kumo', url: 'kumo.slack.com', as: '@aiko', by: 'u-1', connectedAt: 1 })
   await createBotStore().save(researchBot(['admin', 'biz']))
 }
 
@@ -315,6 +323,19 @@ describe('app calls', () => {
     const chat = await startChat(team, await team.signIn('aiko@kumo.co', 'long-password-1'))
     const response = await team.call('POST', '/api/apps/call', { ...viaBridge(team, chat.id), body: read })
     expect(await body(response)).toEqual({ text: 'Slack is signed out', isError: true })
+  })
+
+  test('a thrown error echoing a long token is redacted before it is clipped', async () => {
+    const token = longToken('xoxp-')
+    const fake = fakes()
+    const team = await teamApp({ apps: { ...fake.apps, run: async () => { throw new Error(`Slack refused the call for ${token}`) } } })
+    await slackReady()
+    rememberSecrets(team.dir, [token])
+    const chat = await startChat(team, await team.signIn('aiko@kumo.co', 'long-password-1'))
+    const answer = await body(await team.call('POST', '/api/apps/call', { ...viaBridge(team, chat.id), body: read }))
+    expect(answer.isError).toBe(true)
+    expect(tokenRuns(answer.text, token)).toEqual([])
+    await stopped(team, chat.id)
   })
 })
 
@@ -652,7 +673,7 @@ describe('approvals in groups', () => {
   })
 
   test('a pending approval waits only in a chat the viewer can still write', () => {
-    const approvals = createApprovals({ run: async () => 'ok', connected: async () => true })
+    const approvals = createApprovals({ run: async () => 'ok', connected: async () => true, whose: () => OWNER })
     approvals.open({ jobId: 'j1', chatId: 'c1', app: 'slack', action: 'slack_post_message', input: { channel: 'sales', text: 'hi' }, title: 'Post', target: '#sales', approver: 'u-4', test: false, extra: {} })
     approvals.open({ jobId: 'j2', chatId: 'c2', app: 'slack', action: 'slack_post_message', input: { channel: 'sales', text: 'hi' }, title: 'Post', target: '#sales', approver: null, test: false, extra: {} })
     expect([...approvals.pendingChats('u-4', () => true)].sort()).toEqual(['c1', 'c2'])
@@ -663,7 +684,7 @@ describe('approvals in groups', () => {
 
 describe('sending', () => {
   const opened = (run: () => Promise<string>) => {
-    const approvals = createApprovals({ run, connected: async () => true })
+    const approvals = createApprovals({ run, connected: async () => true, whose: () => OWNER })
     const approval = approvals.open({ jobId: 'j1', chatId: 'c1', app: 'slack', action: 'slack_post_message', input: { channel: 'sales', text: 'hi' }, title: 'Post', target: '#sales', approver: null, test: false, extra: {} })!
     return { approvals, approval }
   }
@@ -676,6 +697,16 @@ describe('sending', () => {
     expect(await approvals.decide(approval.id, 'post')).toEqual({ refused: 409, error: 'This request was already answered.' })
     release(POSTED)
     expect(await clicked).toMatchObject({ state: 'posted', result: POSTED })
+  })
+
+  test('a card whose login can no longer be resolved fails without sending, and says to ask again', async () => {
+    let runs = 0
+    const approvals = createApprovals({ run: async () => { runs += 1; return POSTED }, connected: async () => true, whose: () => null })
+    const approval = approvals.open({ jobId: 'legacy-turn', chatId: 'grp', app: 'clickup', action: 'clickup_comment', input: { task: '86abc', text: 'hi' }, title: 'Comment', target: '86abc', approver: null, test: false, extra: {} })!
+    const decided = await approvals.decide(approval.id, 'post')
+    expect(decided).toMatchObject({ state: 'failed' })
+    expect(JSON.stringify(decided)).toContain('Ask again so Shikidan knows whose ClickUp to use.')
+    expect(runs).toBe(0)
   })
 
   test.each([
@@ -700,7 +731,7 @@ describe('what an approval shows', () => {
   test('every write action’s approval lists every field it publishes, and every text field is editable', () => {
     const writes = Object.entries(ACTIONS).filter(([, action]) => action.kind === 'write').map(([name]) => name)
     expect(Object.keys(SAMPLES).sort()).toEqual(writes.sort())
-    const approvals = createApprovals({ run: async () => 'ok', connected: async () => true })
+    const approvals = createApprovals({ run: async () => 'ok', connected: async () => true, whose: () => OWNER })
     for (const [action, sample] of Object.entries(SAMPLES)) {
       const input = ACTIONS[action]!.input.parse(sample) as Record<string, unknown>
       const approval = approvals.open({ jobId: `j-${action}`, chatId: 'c1', app: ACTIONS[action]!.app, action, input, title: action, target: '', approver: null, test: false, extra: {} })!
@@ -730,6 +761,46 @@ describe('what an approval shows', () => {
     expect(fake.calls).toEqual([{ app: 'github', action: 'github_create_issue', input: { repo: 'kumo-co/site', title: 'Edited title', body: 'Edited body' } }])
     expect(await body(await team.call('GET', `/api/apps/approvals/${approval.id}`, { bearer }))).toMatchObject({ state: 'posted', text: 'Edited body', fields: { title: 'Edited title', body: 'Edited body' } })
     await stopped(team, chat.id)
+  })
+
+  test('an issue number that is a remembered secret shows redacted in the title, the target and the bell, and so does the bot name in front', async () => {
+    const secret = '90123456789'
+    const botSecret = 'bot-name-secret-01'
+    const fake = fakes()
+    const team = await teamApp({ apps: fake.apps })
+    rememberSecrets(team.dir, [secret, botSecret])
+    await writeConnector('github', { token: 'github_pat_test', as: 'kumo-bot', what: '1 repo', by: 'u-1', connectedAt: 1 })
+    await createBotStore().save({ ...researchBot(['admin']), name: `Helper ${botSecret}`, apps: ['github'] } as Bot)
+    const aiko = await team.signIn('aiko@kumo.co', 'long-password-1')
+    const chat = await startChat(team, aiko)
+    const opened = await team.call('POST', '/api/apps/call', { ...viaBridge(team, chat.id), body: { tool: 'github_comment', input: { repo: 'kumo-co/site', number: Number(secret), body: 'Fixed in main' } } })
+    expect(opened.status).toBe(202)
+    const { approval } = await body(opened)
+    expect(approval.title).toBe('Comment on kumo-co/site#[REDACTED] in GitHub')
+    expect(approval.target).toBe('kumo-co/site#[REDACTED]')
+    const bell = await (await team.call('GET', '/api/attention', { cookie: aiko })).text()
+    expect(bell).not.toContain(secret)
+    expect(bell).not.toContain(botSecret)
+    expect(bell).toContain('Helper [REDACTED] wants to: Comment on kumo-co/site#[REDACTED] in GitHub')
+    expect((await team.call('POST', `/api/apps/approvals/${approval.id}`, { cookie: aiko, body: { decision: 'post' } })).status).toBe(200)
+    expect(fake.calls).toEqual([{ app: 'github', action: 'github_comment', input: { repo: 'kumo-co/site', number: Number(secret), body: 'Fixed in main' } }])
+    await stopped(team, chat.id)
+  })
+
+  test('the title rebuilt when an approval is sent never shows an issue number that is a remembered secret', async () => {
+    const secret = '90123456781'
+    const previous = process.env.SKD_CONFIG_DIR
+    process.env.SKD_CONFIG_DIR = await mkdtemp(join(tmpdir(), 'skd-approval-title-'))
+    try {
+      rememberSecrets(configDir(), [secret])
+      const approvals = createApprovals({ run: async () => 'ok', connected: async () => true, whose: () => OWNER })
+      const input = { repo: 'kumo-co/site', number: Number(secret), body: 'Fixed in main' }
+      const approval = approvals.open({ jobId: 'j-title', chatId: 'c1', app: 'github', action: 'github_comment', input, title: 'Comment', target: '', approver: null, test: false, extra: {} })!
+      expect(await approvals.decide(approval.id, 'post', { text: 'Fixed in main, edited' })).toMatchObject({ state: 'posted', title: 'Comment on kumo-co/site#[REDACTED] in GitHub' })
+    } finally {
+      if (previous === undefined) delete process.env.SKD_CONFIG_DIR
+      else process.env.SKD_CONFIG_DIR = previous
+    }
   })
 
   test('a field with hidden characters is flagged, and the flag follows an edit', async () => {
@@ -764,6 +835,63 @@ describe('what an approval shows', () => {
   })
 })
 
+describe('an approval built from a ClickUp answer', () => {
+  const clickupPlugin = (answer: (method: string) => unknown, capabilities: string[] = ['personal-token']) => {
+    const sent: Array<{ method: string; params: Record<string, unknown> }> = []
+    const caller: PluginCaller = {
+      installed: () => true, enabled: () => true, capabilities: () => capabilities,
+      call: async (_id, method, params) => { sent.push({ method, params: params as Record<string, unknown> }); return answer(method) },
+    }
+    return { sent, deps: { fetch, plugins: async () => caller } }
+  }
+
+  async function clickupChat(team: TeamApp): Promise<{ aiko: string; chat: JobRecord }> {
+    await writePersonal('owner', 'clickup', { token: 'pk_owner_token_123456', as: 'aiko', what: '', by: 'u-1', connectedAt: 1 })
+    await createBotStore().save({ ...researchBot(['admin']), apps: ['clickup'] })
+    const aiko = await team.signIn('aiko@kumo.co', 'long-password-1')
+    return { aiko, chat: await startChat(team, aiko) }
+  }
+
+  test('a remembered credential ClickUp returns as the list id never shows on the card, the outcome or the bell, and the raw id is sent', async () => {
+    const secret = '90123456789'
+    const plugin = clickupPlugin(method => method === 'connector.list' ? { id: secret, name: 'Sales' } : { id: '86new', url: 'https://app.clickup.com/t/86new' })
+    const team = await teamApp({ apps: { run: createRunAction(plugin.deps), preCheck: createPreCheck(plugin.deps) } })
+    rememberSecrets(team.dir, [secret])
+    const { aiko, chat } = await clickupChat(team)
+    const opened = await team.call('POST', '/api/apps/call', { ...viaBridge(team, chat.id), body: { tool: 'clickup_create_task', input: { list: '901', name: 'Renew Acme', description: 'Call Lena' } } })
+    expect(opened.status).toBe(202)
+    const reply = await opened.text()
+    const { approval } = JSON.parse(reply) as { approval: { id: string; fields: Record<string, string> } }
+    const bell = await (await team.call('GET', '/api/attention', { cookie: aiko })).text()
+    const outcome = await (await team.call('GET', `/api/apps/approvals/${approval.id}`, { bearer: turnToken(chat.id, team.bearer) })).text()
+    for (const shown of [reply, bell, outcome]) {
+      expect(shown).not.toContain(secret)
+      expect(shown).toContain('[REDACTED]')
+    }
+    expect(approval.fields.list).toBe('[REDACTED]')
+    expect((JSON.parse(outcome) as { fields: Record<string, string> }).fields.list).toBe('[REDACTED]')
+    const posted = await team.call('POST', `/api/apps/approvals/${approval.id}`, { cookie: aiko, body: { decision: 'post' } })
+    expect(posted.status).toBe(200)
+    expect(await posted.text()).not.toContain(secret)
+    expect(plugin.sent.find(call => call.method === 'connector.create')?.params).toMatchObject({ listId: secret, token: 'pk_owner_token_123456', personal: true })
+    await stopped(team, chat.id)
+  })
+
+  test('a personal comment or new task through a plugin without personal-token answers the update message and opens no card', async () => {
+    const plugin = clickupPlugin(() => ({ id: '901', name: 'Sales' }), [])
+    const team = await teamApp({ apps: { run: createRunAction(plugin.deps), preCheck: createPreCheck(plugin.deps) } })
+    expect(fakeConnectors()).toBe(false)
+    const { aiko, chat } = await clickupChat(team)
+    for (const [tool, input] of [['clickup_comment', { task: '86abc', text: 'Done' }], ['clickup_create_task', { list: '901', name: 'Renew Acme', description: 'Call Lena' }]] as const) {
+      const response = await team.call('POST', '/api/apps/call', { ...viaBridge(team, chat.id), body: { tool, input } })
+      expect({ tool, status: response.status, body: await body(response) }).toEqual({ tool, status: 200, body: { text: UPDATE_CLICKUP, isError: true } })
+    }
+    expect(((await body(await team.call('GET', '/api/attention', { cookie: aiko }))).items as Array<{ kind: string }>).filter(item => item.kind === 'approval')).toEqual([])
+    expect(plugin.sent).toEqual([])
+    await stopped(team, chat.id)
+  })
+})
+
 describe('allowlist rows', () => {
   test('members answer approvals, and bot turns call apps', () => {
     expect(allowMember('/api/apps/approvals/:id', 'POST', 'biz')).toBe(true)
@@ -773,4 +901,31 @@ describe('allowlist rows', () => {
     expect(allowMemberTurn('/api/apps/approvals/:id', 'GET')).toBe(true)
     expect(allowMemberTurn('/api/apps/approvals/:id', 'POST')).toBe(false)
   })
+})
+
+describe('a write by a person without that login', () => {
+  for (const [app, tool, input, name] of [
+    ['github', 'github_comment', { repo: 'kumo-co/site', number: 7, body: 'Fixed' }, 'GitHub'],
+    ['clickup', 'clickup_comment', { task: '86abc', text: 'Done' }, 'ClickUp'],
+  ] as const) {
+    test(`a ${name} write answers Connect ${name} first and opens no card`, async () => {
+      const fake = fakes()
+      const scratch = await mkdtemp(join(tmpdir(), 'skd-no-card-'))
+      const attention = createAttentionStore(join(scratch, 'attention.json'))
+      const team = await teamApp({ attention, apps: { run: fake.apps.run, connected: fake.apps.connected } })
+      expect(fakeConnectors()).toBe(false)
+      await createBotStore().save({ ...researchBot(['admin', 'biz']), apps: [app] })
+      await setAccess('biz', app, 'ask')
+      const mai = await team.signIn('mai@kumo.co', 'long-password-2')
+      const chat = await startChat(team, mai)
+      expect(chat.appGrant?.find(entry => entry.action === tool)?.decision).toBe('approve')
+      const response = await team.call('POST', '/api/apps/call', { ...viaBridge(team, chat.id), body: { tool, input } })
+      expect(response.status).toBe(200)
+      expect(await body(response)).toEqual({ text: `Connect ${name} first. Each person connects their own in My connections.`, isError: true })
+      expect(attention.list().filter(entry => entry.kind === 'approval')).toEqual([])
+      expect(fake.calls).toEqual([])
+      await stopped(team, chat.id)
+      await rm(scratch, { recursive: true, force: true })
+    })
+  }
 })

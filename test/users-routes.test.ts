@@ -1,3 +1,4 @@
+import { readPeople, writePersonal } from '../server/connectors/people-store'
 import { afterEach, describe, expect, test } from 'bun:test'
 import { mkdir, readFile, stat, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
@@ -240,8 +241,11 @@ describe('users routes', () => {
     const lena = await signInAs(team, 'lena')
     const bots = [await makeBot(team, { cookie: lena }, 'One', { kind: 'personal', presetId: preset }), await makeBot(team, { cookie: lena }, 'Two', { kind: 'personal', presetId: preset })]
     const chat = await startChat(team, { cookie: lena })
+    await writePersonal('u-5', 'github', { token: 'github_pat_lena-token-1', as: 'lena', what: '', by: 'u-5', connectedAt: 1 })
     const removed = await team.call('DELETE', '/api/users/u-5', { bearer: team.bearer })
     expect(removed.status).toBe(200)
+    expect((await readPeople()).people['u-5']).toBeUndefined()
+    expect((await readPeople()).retired).toContain('github_pat_lena-token-1')
     expect(((await removed.json()) as { removedBots: string[] }).removedBots.sort()).toEqual(bots.sort())
     const listed = ((await (await team.call('GET', '/api/bots', { bearer: team.bearer })).json()) as { bots: Array<{ id: string }> }).bots.map(bot => bot.id)
     for (const bot of bots) expect(listed).not.toContain(bot)

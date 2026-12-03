@@ -26,7 +26,7 @@ export type AskDeps = {
 }
 export type AskStatus = { status: 'running' | 'done' | 'failed' | 'stopped'; name: string; answer: string; error: string; limit: boolean }
 export type AskTurnView = { thread: string; turn: string; askedIn: string | null; bot: string; question: string; status: AskStatus['status']; permissions: ThreadMessagePermission[]; cwd: string }
-export type StartAskInput = { chatId: string; askTurn: string | null; targetId: string; question: string }
+export type StartAskInput = { chatId: string; askTurn: string | null; targetId: string; question: string; actor?: import('./connectors/actor').Actor; admittedTeamOn?: boolean }
 export type StartAskResult = { ok: true; thread: string; turn: string } | { ok: false; status: number; error: string }
 
 const MAX_QUESTION = 4000
@@ -182,6 +182,8 @@ export function createBotAsks(deps: AskDeps) {
       askDeadline: now() + asked.limits.maxRunMinutes * 60_000,
       ...(input.askTurn === null ? {} : { askTurn: input.askTurn }),
       ...(root.owner === undefined ? {} : { owner: root.owner }),
+      ...(input.actor === undefined ? {} : { actor: input.actor }),
+      ...(input.admittedTeamOn === undefined ? {} : { admittedTeamOn: input.admittedTeamOn }),
     }
     let created: CreateJobResult
     if (thread !== undefined) {

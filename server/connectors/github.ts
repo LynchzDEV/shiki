@@ -1,4 +1,5 @@
 import { fenceAttr } from '../fence'
+import { redactProviderText } from '../log-redaction'
 import { ConnectorSignedOut, INPUTS, externalText, throwIfRateLimited } from './catalog'
 import type { GitHubRecord } from './token-store'
 
@@ -21,7 +22,7 @@ async function githubFetch(token: string, path: string, deps: Deps, post?: unkno
   const body = await response.json().catch(() => null) as { message?: unknown } | null
   if (response.ok) return body
   throwIfRateLimited('GitHub', response)
-  const said = typeof body?.message === 'string' ? `GitHub said ${fenceAttr(body.message)}.` : `GitHub answered ${response.status}.`
+  const said = typeof body?.message === 'string' ? `GitHub said ${fenceAttr(redactProviderText(body.message, [token]))}.` : `GitHub answered ${response.status}.`
   throw new GitHubError(response.status, said)
 }
 

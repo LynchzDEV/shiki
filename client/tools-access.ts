@@ -5,6 +5,7 @@ import { MEMBERS, ROLE_NAME, button, el, openConnectDialog, openSignedOutDialog,
 import { openFailingDialog, openServerDialog, toolsSummary, type McpServer } from './mcp-dialog'
 import { me, people, seesEveryone, type Person } from './people'
 import { readProjectList, type ProjectInfo } from './projects-dialog'
+import { signInSettings } from './sign-in-settings'
 import { PHONE_QUERY, deleteJson, errorText, getJson, putJson, readArray, readNumber, readRecord, stored, store, type ApiResult, type JsonRecord } from './shared'
 import { createUndoToast, type UndoToast } from './undo-toast'
 
@@ -287,7 +288,7 @@ function mcpSection(): HTMLElement {
 
 function connectorsTab(): HTMLElement[] {
   const browse = button('ta-browse', () => dispatchEvent(new CustomEvent('quiet:show', { detail: 'marketplace' })), svg('store-icon'), el('span', 'ta-browse-name', 'Browse marketplace'), el('span', 'ta-browse-desc', 'More connectors and MCP servers, ready to add.'))
-  return [el('div', 'ta-connectors', ...connectors.map(connectorCard), browse), mcpSection()]
+  return [el('p', 'ta-shared-label', 'Shared (server use and team mode off)'), el('div', 'ta-connectors', ...connectors.map(connectorCard), browse), signInSettings(), mcpSection()]
 }
 
 function head(): HTMLElement {

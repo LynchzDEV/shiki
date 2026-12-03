@@ -157,6 +157,30 @@ describe('group flush', () => {
     expect(running(h.manager, chat)).toHaveLength(2)
   })
 
+  test('a queued group message with no recorded sender starts its speakers with no actor, and an open-mode one stays open', async () => {
+    const h = harness()
+    const chat = await openChat(h)
+    await queue.add(chat, '@Market research @Biz grill bot compare')
+    await h.flusher.kick(chat)
+    expect(running(h.manager, chat).map(job => job.actor)).toEqual([{ kind: 'none' }, { kind: 'none' }])
+    await finishAll(h, chat)
+    await queue.add(chat, '@Market research @Biz grill bot and now?', null)
+    await h.flusher.kick(chat)
+    expect(running(h.manager, chat).map(job => job.actor)).toEqual([{ kind: 'open' }, { kind: 'open' }])
+  })
+
+  test('a speaker queued by an older build starts with the stored sender, or with no actor when the stored ask has none, and an open-mode start stays open', async () => {
+    const h = harness()
+    const chat = await openChat(h, '@Market research hi', null)
+    expect(turnsOf(h.manager, chat).map(job => job.actor)).toEqual([{ kind: 'open' }])
+    for (const [by, actor] of [[null, { kind: 'none' }], ['u-4', { kind: 'person', id: 'u-4' }]] as const) {
+      await h.manager.updateJob(chat, { queueBots: ['b'], groupAsk: { by, text: 'saved by an older build', at: 1 } })
+      await h.flusher.kick(chat)
+      expect(running(h.manager, chat).map(job => job.actor)).toEqual([actor])
+      await finishAll(h, chat)
+    }
+  })
+
   test("bots answering together don't see each other's answer that round, and do on their next turn", async () => {
     const h = harness()
     const chat = await openChat(h)

@@ -512,8 +512,8 @@ test('the account row opens Users, Tools and access and Settings, with no sign-o
   account.click()
   const items = (): HTMLElement[] => [...doc.querySelectorAll<HTMLElement>('.acct-menu [role="menuitem"]')]
   expect(account.getAttribute('aria-expanded')).toBe('true')
-  expect(items().map(item => item.textContent)).toEqual(['Users', 'Tools and access', 'Settings', 'Update Shikidan'])
-  expect(items().map(item => item.querySelector('use')?.getAttribute('href'))).toEqual(['#users-icon', '#key-icon', '#settings-icon', '#down-icon'])
+  expect(items().map(item => item.textContent)).toEqual(['Users', 'Tools and access', 'My connections', 'Settings', 'Update Shikidan'])
+  expect(items().map(item => item.querySelector('use')?.getAttribute('href'))).toEqual(['#users-icon', '#key-icon', '#link-icon', '#settings-icon', '#down-icon'])
   expect(doc.querySelector('.acct-menu .divider')).toBeNull()
   expect(doc.querySelector('.acct-menu .acct-head')).toBeNull()
   expect(doc.activeElement).toBe(items()[0])
@@ -530,7 +530,7 @@ test('the account row opens Users, Tools and access and Settings, with no sign-o
   expect(screen().hidden).toBe(false)
   expect(selectedTab()).toBe('By role')
   account.click()
-  items()[2]!.click()
+  items()[3]!.click()
   expect(byId<HTMLDialogElement>('settings').open).toBe(true)
   expect(doc.querySelector('.acct-menu')).toBeNull()
   expect(doc.activeElement).toBe(account)
@@ -539,7 +539,7 @@ test('the account row opens Users, Tools and access and Settings, with no sign-o
   expect(rail.getAttribute('aria-label')).toBe('Account')
   expect(rail.getAttribute('aria-haspopup')).toBe('menu')
   rail.click()
-  expect(items().map(item => item.textContent)).toEqual(['Users', 'Tools and access', 'Settings', 'Update Shikidan'])
+  expect(items().map(item => item.textContent)).toEqual(['Users', 'Tools and access', 'My connections', 'Settings', 'Update Shikidan'])
   expect(rail.getAttribute('aria-expanded')).toBe('true')
   key(items()[0]!, 'Escape')
   expect(doc.activeElement).toBe(rail)
@@ -591,4 +591,31 @@ test('the Tools and access link in bot settings opens this screen', async () => 
   expect(screen().hidden).toBe(false)
   expect(byId('bot-config').hidden).toBe(true)
   expect(deletes()).toHaveLength(1)
+})
+
+test('admins set the Shikidan address and the Slack app people sign in through', async () => {
+  dispatchEvent(new window.CustomEvent('quiet:show', { detail: 'welcome' }))
+  byId('open-connectors').click()
+  await flush()
+  expect(screen().querySelector('.ta-shared-label')?.textContent).toBe('Shared (server use and team mode off)')
+  const dialog = byId<HTMLDialogElement>('ta-dialog')
+  const field = (): HTMLInputElement[] => [...dialog.querySelectorAll<HTMLInputElement>('.ta-input')]
+  const action = (label: string): HTMLElement => [...dialog.querySelectorAll<HTMLElement>('.cfg-confirm-actions button')].find(entry => entry.textContent === label)!
+  byId('ta-signin-address').click()
+  await flush()
+  expect(dialog.querySelector('#ta-dialog-head')?.textContent).toBe('Shikidan address')
+  field()[0]!.value = ' https://shiki.example.com '
+  action('Save').click()
+  await flush()
+  expect(sent.at(-1)).toEqual({ method: 'PUT', url: '/api/connectors/address', body: { address: 'https://shiki.example.com' } })
+  byId('ta-signin-slack').click()
+  await flush()
+  expect(dialog.querySelector('#ta-dialog-head')?.textContent).toBe('Slack app for personal sign-in')
+  const [clientId, secret] = field()
+  clientId!.value = 'slack-client-1'
+  secret!.value = 'slack-secret-1'
+  expect(secret!.type).toBe('password')
+  action('Save').click()
+  await flush()
+  expect(sent.at(-1)).toEqual({ method: 'PUT', url: '/api/connectors/slack/app', body: { clientId: 'slack-client-1', clientSecret: 'slack-secret-1' } })
 })

@@ -132,6 +132,13 @@ describe('the turn grant', () => {
     expect(names).not.toContain('mcp__shiki_apps__m_army-db__insert')
   })
 
+  test('a personal service the person hasn’t connected keeps its tools and says how to connect', () => {
+    const missing = { ...view('github', 'not-connected'), personal: true as const }
+    const grant = grantOf({ bot: bot(['github']), connectors: [missing], person: 'Mai' })
+    expect(grant.tools.map(entry => entry.short)).toContain('github_search')
+    expect(grant.notes).toEqual(['GitHub isn’t connected for Mai; they can connect it in My connections. If someone asks for it, say so.'])
+  })
+
   test('notes name signed-out apps and failing servers, which give no tools', () => {
     expect(grantOf({ bot: bot(['drive']), connectors: [view('drive', 'signed-out')] })).toEqual({ tools: [], notes: ['Google Drive is signed out, so you can’t use it now. If someone asks for it, say so.'] })
     const failing = grantOf({ bot: bot(['mcp:sentry']), connectors: [], mcp: [{ ...server('sentry', [tool('list_issues', true)], '401 token expired'), name: 'Sentry' }] })

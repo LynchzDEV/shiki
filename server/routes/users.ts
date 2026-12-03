@@ -1,4 +1,5 @@
 import { Elysia } from 'elysia'
+import { removePerson } from '../connectors/people-store'
 
 import { auditAuth, type AuthEvent } from '../audit-log'
 import { CHANGE_UNCONFIRMED, ChangeUnconfirmed, ENTER_A_NAME, PluginDown, Refused, isPersonName, type PublicUser } from '../auth-plugin'
@@ -128,6 +129,7 @@ export function usersRoutes(team: Team, deps: UsersDeps) {
   async function endEverythingOf(userId: string, actor: string): Promise<string[]> {
     await revokeAccessOf(userId, actor)
     await clearResetUnconfirmed(userId, team.dir).catch((error: unknown) => console.error('Clearing a reset mark failed', error))
+    await removePerson(userId, team.dir).catch((error: unknown) => console.error(`Forgetting ${userId}'s connections failed`, error))
     const removedBots: string[] = []
     for (const bot of await withSettingsLock(() => personalBotsOf(userId)).catch(() => [])) {
       try {

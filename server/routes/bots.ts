@@ -4,6 +4,7 @@ import { z, ZodError } from 'zod'
 import { ADMINS_ONLY, gate, openNow, principalOf, type Principal } from '../gate'
 import { botOwnerOf, firstAdminNow, isMember, ownsBot, recentsKeyOf, requestReader, seesBot } from '../ownership'
 import { BOT_UNAVAILABLE } from '../bot-turn'
+import { admittedActor } from '../connectors/actor'
 import { NOT_SHARED_ROLE, type ShapeLookup, duplicateName, engineStatus, failureBody, isFailure, testRoleOf, toolNotInPreset, usableNow, validateBotInput, type EngineStatus } from '../bot-validation'
 import { DEFAULT_LIMITS, RECENT_BOTS_MAX, SHIKIDAN_BOT, createBotStore, readBotRecents, readRemovedBots, readRoster, recordRecentBot, resolveBot, resolveDraftBot, takesBotQuestions, updateRoster, toolSwitches, engineTools, type Bot, type Role, type Roster } from '../bots'
 import { hiddenThread, type JobManager } from '../jobs'
@@ -272,6 +273,7 @@ export function botsRoutes(manager: JobManager, resolver: EngineResolver, knownD
         draftBot: draft,
         testRole: role,
         ...(principal.userId === null ? {} : { owner: principal.userId }),
+        ...admittedActor(principal.via !== 'open', principal.userId, firstAdminNow()),
       }, resolver)
       if (!result.ok) { set.status = result.status; return { error: result.error } }
       return { id: result.job.id }

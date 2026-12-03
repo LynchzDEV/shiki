@@ -1,6 +1,8 @@
 import { fenceAttr } from '../fence'
+import { redactProviderText } from '../log-redaction'
 import { ConnectorSignedOut, INPUTS, externalText, throwIfRateLimited } from './catalog'
 import type { PendingSignIn } from './oauth'
+import { retireSecrets } from './people-store'
 import type { DriveRecord } from './token-store'
 
 type FreshToken = { accessToken: string; expiresAt: number }
@@ -30,11 +32,15 @@ class DriveRefused extends Error {
   constructor(readonly status: number) { super(`Google Drive answered ${status}.`) }
 }
 
-const redirectUri = (port: number) => `http://127.0.0.1:${port}/connect/drive/callback`
+type Redirect = { port: number } | { redirectUri: string }
+export type DriveSignIn = Pick<PendingSignIn, 'clientId' | 'clientSecret' | 'verifier' | 'by'>
+export type DriveSignInFailure = { error: string; tokens?: { accessToken: string; refreshToken: string } }
 
-export function driveSignInUrl(input: { clientId: string; port: number; state: string; challenge: string }): string {
+const redirectOf = (input: Redirect) => 'redirectUri' in input ? input.redirectUri : `http://127.0.0.1:${input.port}/connect/drive/callback`
+
+export function driveSignInUrl(input: { clientId: string; state: string; challenge: string } & Redirect): string {
   const params = new URLSearchParams({
-    client_id: input.clientId, redirect_uri: redirectUri(input.port), response_type: 'code', scope: SCOPE,
+    client_id: input.clientId, redirect_uri: redirectOf(input), response_type: 'code', scope: SCOPE,
     access_type: 'offline', prompt: 'consent', code_challenge: input.challenge, code_challenge_method: 'S256', state: input.state,
   })
   return `${AUTH_URL}?${params}`
@@ -47,16 +53,19 @@ async function bearerJson(url: string, token: string, deps: Deps): Promise<unkno
   return response.json()
 }
 
-export async function finishDriveSignIn(input: { code: string; pending: PendingSignIn; port: number }, deps: Deps): Promise<DriveRecord | { error: string }> {
+export async function finishDriveSignIn(input: { code: string; pending: DriveSignIn } & Redirect, deps: Deps): Promise<DriveRecord | DriveSignInFailure> {
   const now = deps.now?.() ?? Date.now()
   const { pending } = input
+  let tokens: DriveSignInFailure['tokens']
   try {
     const response = await deps.fetch(TOKEN_URL, {
       method: 'POST', headers: FORM,
-      body: new URLSearchParams({ code: input.code, client_id: pending.clientId, client_secret: pending.clientSecret, redirect_uri: redirectUri(input.port), grant_type: 'authorization_code', code_verifier: pending.verifier }).toString(),
+      body: new URLSearchParams({ code: input.code, client_id: pending.clientId, client_secret: pending.clientSecret, redirect_uri: redirectOf(input), grant_type: 'authorization_code', code_verifier: pending.verifier }).toString(),
     })
     const token = await response.json() as { access_token?: string; refresh_token?: string; expires_in?: number }
+    await retireSecrets([token.access_token ?? '', token.refresh_token ?? ''])
     if (!response.ok || !token.access_token || !token.refresh_token) return { error: 'Google refused the sign-in.' }
+    tokens = { accessToken: token.access_token, refreshToken: token.refresh_token }
     const user = await bearerJson(USERINFO_URL, token.access_token, deps) as { email?: string }
     const listed = await bearerJson(`${DRIVE_API}/drives?pageSize=100`, token.access_token, deps) as { drives?: { id: string; name: string }[] }
     return {
@@ -65,7 +74,7 @@ export async function finishDriveSignIn(input: { code: string; pending: PendingS
       by: pending.by, connectedAt: now,
     }
   } catch {
-    return { error: 'Google refused the sign-in.' }
+    return { error: 'Google refused the sign-in.', ...(tokens === undefined ? {} : { tokens }) }
   }
 }
 
@@ -78,6 +87,7 @@ async function refresh(record: DriveRecord, deps: Deps, now: number): Promise<st
   if (body.error === 'invalid_grant') throw new ConnectorSignedOut(SIGNED_OUT)
   if (!response.ok || !body.access_token) throw new Error(`Google answered ${response.status} to a token refresh.`)
   const fresh = { accessToken: body.access_token, expiresAt: now + (body.expires_in ?? DEFAULT_EXPIRES_S) * 1000 }
+  await retireSecrets([fresh.accessToken])
   await deps.save?.(fresh)
   return fresh.accessToken
 }
@@ -137,8 +147,8 @@ async function runDriveAction(action: string, input: Record<string, unknown>, re
       let text: string
       if (exportAs !== undefined) text = await readText(`${DRIVE_API}/files/${fileId}/export?${new URLSearchParams({ mimeType: exportAs })}`, token, deps)
       else if (mimeType.startsWith('text/') || mimeType === 'application/json') text = await readText(`${DRIVE_API}/files/${fileId}?alt=media&supportsAllDrives=true`, token, deps, { range: `bytes=0-${MAX_READ_BYTES - 1}` })
-      else throw new Error(`Shikidan can’t read ${fenceAttr(mimeType)} files yet.`)
-      return externalText('drive', file.name ?? fileId, text)
+      else throw new Error(`Shikidan can’t read ${fenceAttr(redactProviderText(mimeType, [token]))} files yet.`)
+      return externalText('drive', redactProviderText(file.name ?? fileId, [token]), text)
     }
     default: throw new Error(`Google Drive has no action ${action}.`)
   }

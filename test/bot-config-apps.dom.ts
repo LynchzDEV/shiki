@@ -199,6 +199,21 @@ test('connectors that aren’t connected are hidden', async () => {
   expect(card('tools').textContent).not.toContain('Not available yet')
 })
 
+test('personal connectors show without a shared login and say each person uses their own', async () => {
+  connectors = START_CONNECTORS().map(entry => ({ ...entry, status: 'not-connected', personal: true }))
+  await open({ id: 'biz-preset' })
+  expect(groupRows('Connectors')).toEqual(['slack', 'drive', 'clickup', 'github'])
+  expect(descOf('github')).toBe('Read issues and PRs, and comment. Each person uses their own login.')
+  expect(whyOf('drive')).toBeNull()
+  expect(isOn('drive')).toBe(true)
+  switchOf(row('slack')).click()
+  save().click()
+  await flush()
+  byId('cfg-save-go').click()
+  await flush()
+  expect(of('PUT', '/api/bots/biz-preset')[0]!.body.apps).toEqual(['drive'])
+})
+
 test('a signed-out connector says so, with a sign-in link for admins', async () => {
   connectors = START_CONNECTORS().map(entry => entry.id === 'drive' ? { ...entry, status: 'signed-out' } : entry)
   await open({ id: 'biz-preset' })

@@ -2,9 +2,10 @@ import { mkdir } from 'node:fs/promises'
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 
+import { redactProviderText } from '../redact-text'
 import { DIR_MODE, configDir } from '../secrets'
 import { errorMessage } from './errors'
-import { getSetting, setServerSetting } from './settings'
+import { readPluginSetting, setServerSetting } from './settings'
 import { pluginFolder, type InstalledPlugin } from './store'
 
 export const RPC_TIMEOUT_MS = 30000
@@ -30,11 +31,11 @@ export type TrustedRuntimeDeps = { rpcTimeoutMs?: number }
 export function createServerContext(installed: InstalledPlugin): ServerContext {
   return {
     settings: {
-      get: key => getSetting(installed.id, key),
+      get: key => readPluginSetting(installed, key),
       set: (key, value) => setServerSetting(installed.id, key, value),
     },
     data: join(configDir(), 'plugin-data', installed.id, 'files'),
-    log: message => console.log(`[plugin ${installed.id}]`, message),
+    log: message => console.log(`[plugin ${installed.id}]`, redactProviderText(String(message))),
   }
 }
 
@@ -92,7 +93,7 @@ export async function createTrustedRuntime(
     await mkdir(ctx.data, { recursive: true, mode: DIR_MODE })
     const outcome = await raceCall(() => handler(params, ctx), timeoutMs)
     if (outcome.kind === 'timeout') return { ok: false, status: 504, error: 'The plugin did not answer' }
-    if (outcome.kind === 'error') return { ok: false, status: 500, error: errorMessage(outcome.error) }
+    if (outcome.kind === 'error') return { ok: false, status: 500, error: redactProviderText(errorMessage(outcome.error)) }
     return { ok: true, result: outcome.value }
   }
 

@@ -11,6 +11,7 @@ import { buildTurnTree } from './thread-tree'
 import { askerCanUseGroup, GROUP_PEOPLE_ONLY } from './ownership'
 import { botStartFolder } from './tool-policy'
 import { baseEngine } from './claude-accounts'
+import { NO_ACTOR, OPEN_ACTOR } from './connectors/actor'
 
 export const NO_BOT_AWAKE = 'No bot in this group can answer right now.'
 const LABEL_MAX = 60
@@ -135,7 +136,7 @@ async function createSpeaker(turn: Turn, deps: GroupFlushDeps): Promise<CreateJo
     items: await groupItems(chain, turn.speaker, turn.ask, deps.readLog, deps.name, nameOf),
     ask: { from: await deps.name(turn.ask.by), text: turn.ask.text },
   })
-  const fields = { engine: baseEngine(bot.engine), cwd: start.path, prompt, purpose: 'chat' as const, source: 'user' as const, speaker: turn.speaker, skipped: turn.skipped, ...(turn.said === undefined ? {} : { said: turn.said }), ...(turn.ask.mode === undefined ? {} : { askedMode: turn.ask.mode }) }
+  const fields = { engine: baseEngine(bot.engine), cwd: start.path, prompt, purpose: 'chat' as const, source: 'user' as const, speaker: turn.speaker, skipped: turn.skipped, sender: turn.ask.by, actor: turn.ask.actor ?? (turn.ask.by === null ? NO_ACTOR : { kind: 'person' as const, id: turn.ask.by }), ...(turn.said === undefined ? {} : { said: turn.said }), ...(turn.ask.mode === undefined ? {} : { askedMode: turn.ask.mode }) }
   if (turn.root === null) {
     const label = (turn.ask.text.split('\n')[0] ?? '').trim().slice(0, LABEL_MAX)
     return deps.manager.createJob({ ...fields, label, group: turn.group.id, bot: turn.speaker, groupAsk: turn.ask, queueBots: [], ...(turn.ask.by === null ? {} : { owner: turn.ask.by }), ...(start.project === undefined ? {} : { project: start.project }) }, deps.resolver)
@@ -167,7 +168,7 @@ export async function startGroupChat(group: Group, input: { text: string; by: st
   const { speakers, skipped } = speakersFor({ text: input.text, bots: cast, lead: group.lead, lastSpeaker: null })
   const [first, ...rest] = speakers
   if (first === undefined) return { ok: false, status: 409, error: NO_BOT_AWAKE }
-  const ask = { by: input.by, text: input.text, at: Date.now(), ...(input.mode === undefined ? {} : { mode: input.mode }) }
+  const ask = { by: input.by, text: input.text, at: Date.now(), ...(input.mode === undefined ? {} : { mode: input.mode }), ...(input.by === null ? { actor: OPEN_ACTOR } : {}) }
   const created = await startSpeaker({ root: null, group, cast, speaker: first, ask, said: { by: input.by, text: input.text }, skipped }, deps)
   if (!created.ok) return created
   await startTogether(created.job, group, cast, rest, ask, deps)
@@ -218,7 +219,7 @@ export async function flushGroup(root: JobRecord, deps: GroupFlushDeps): Promise
     return flushGroup(root, deps)
   }
   const by = item.by ?? null
-  const ask = { by, text: item.text, at: Date.now(), ...(item.mode === undefined ? {} : { mode: item.mode }) }
+  const ask = { by, text: item.text, at: Date.now(), ...(item.mode === undefined ? {} : { mode: item.mode }), ...(item.by === undefined ? { actor: NO_ACTOR } : item.by === null ? { actor: OPEN_ACTOR } : {}) }
   await deps.manager.updateJob(root.id, { groupAsk: ask, queueBots: [] })
   const created = await startSpeaker({ root: current, group, cast, speaker: first, ask, said: { by, text: item.text }, skipped }, deps)
   if (created.ok) {

@@ -1,17 +1,20 @@
 import { Elysia } from 'elysia'
 import { z } from 'zod'
 
-import { TURN_STOPPED, type Approval, type Approvals } from '../app-approvals'
+import { TURN_STOPPED, redactedInput, type Approval, type Approvals } from '../app-approvals'
 import { APPS_KEY_HEADER, APP_TOOL_PREFIX } from '../apps-proxy'
 import { attentionKey, type AttentionStore } from '../attention'
 import { SHIKIDAN_BOT, createBotStore } from '../bots'
 import { actionOf, actionTitle, channelName, taskIdOf } from '../connectors/catalog'
+import { askAgain, callerFor, turnActor, type Actor, type Caller, type TeamMode } from '../connectors/actor'
 import { toolErrorText, type PreCheck, type RunAction } from '../connectors/run'
 import { gate, principalOf, staleOpen } from '../gate'
 import type { GroupStore } from '../groups'
 import type { JobManager, JobRecord } from '../jobs'
 import { canWriteChat, firstAdminNow, firstNameOf, ownerOf, requestReader } from '../ownership'
 import { showHiddenChars } from '../hidden-chars'
+import { redactProviderText } from '../log-redaction'
+import { redactShownText } from '../redact-text'
 import { groupAsker, groupRootOf, threadRootOf } from '../threads'
 import { appsKeyMatches, turnPrincipal } from '../turn-tokens'
 import { readApiToken } from '../secrets'
@@ -23,7 +26,7 @@ export type AppsDeps = {
   preCheck: PreCheck
   attention?: Pick<AttentionStore, 'raise'>
   groups: Pick<GroupStore, 'get'>
-  teamOn: () => boolean
+  mode: () => TeamMode
 }
 
 type Status = { status?: number | string }
@@ -68,22 +71,25 @@ export function appsRoutes(deps: AppsDeps) {
 
   function approverOf(turn: JobRecord, root: JobRecord): string | null {
     if (root.group !== undefined) return groupAsker(turn, root, manager.getJob)
-    return deps.teamOn() ? ownerOf(root, firstAdminNow()) : null
+    return deps.mode().on ? ownerOf(root, firstAdminNow()) : null
   }
 
-  async function openApproval(turn: JobRecord, app: string, action: string, input: Record<string, unknown>, set: Status) {
-    const checked = await deps.preCheck(app, action, input)
-    if ('error' in checked) return { text: checked.error, isError: true }
+  async function openApproval(turn: JobRecord, app: string, action: string, input: Record<string, unknown>, set: Status, actor: Actor | undefined, caller: Caller) {
+    const prechecked = await deps.preCheck(app, action, input, caller)
+    if ('error' in prechecked) return { text: redactProviderText(prechecked.error), isError: true }
+    const checked = { ...prechecked, extra: Object.fromEntries(Object.entries(prechecked.extra).map(([key, value]) => [key, redactShownText(value)])) }
     if (manager.getJob(turn.id)?.stoppedAt !== undefined) return failed(set, 409, TURN_STOPPED)
     const root = groupRootOf(turn, manager.getJob) ?? manager.getJob(threadRootOf(turn)) ?? turn
-    const title = actionTitle(app, action, checked.input, checked.extra)
+    const shownInput = redactedInput(checked.input)
+    const title = actionTitle(app, action, shownInput, checked.extra)
     const approval = approvals.open({
       jobId: turn.id, chatId: root.id, app, action, input: checked.input, extra: checked.extra, title,
-      target: target(action, checked.input, checked.extra), approver: approverOf(turn, root), test: root.ephemeral === true,
+      target: redactShownText(target(action, shownInput, checked.extra)), approver: approverOf(turn, root), test: root.ephemeral === true,
+      ...(actor === undefined ? {} : { actor }),
     })
     if (approval === null) return { text: TOO_MANY, isError: true }
     await deps.attention?.raise({
-      key: attentionKey.approval(turn.id, approval.id), kind: 'approval', title: showHiddenChars(`${await botNameOf(turn)} wants to: ${title}`), detail: showHiddenChars(approval.text),
+      key: attentionKey.approval(turn.id, approval.id), kind: 'approval', title: showHiddenChars(redactShownText(`${await botNameOf(turn)} wants to: ${title}`)), detail: showHiddenChars(approval.text),
       command: `shiki apps approve ${approval.id}`, chatId: root.id, jobId: turn.id, requestId: approval.id, fields: approval.fields,
     })
     return { approval: { id: approval.id, app, title, target: approval.target, text: approval.text, editable: approval.editFields.length > 0, editFields: approval.editFields, fields: approval.fields, hasHidden: approval.hasHidden, approver: approval.approver } }
@@ -104,15 +110,19 @@ export function appsRoutes(deps: AppsDeps) {
       const shape = actionOf(granted.app, granted.action)?.input.safeParse(parsed.data.input)
       if (shape !== undefined && !shape.success) return failed(set, 400, shape.error.issues[0]?.message ?? 'That input doesn’t fit this tool.')
       const input = shape === undefined ? parsed.data.input : shape.data as Record<string, unknown>
+      const mode = deps.mode()
+      const actor = turnActor(job, manager.getJob, mode.firstAdmin)
+      const caller = callerFor(granted.app, actor, mode)
+      if (caller === null) return { text: askAgain(granted.app), isError: true }
       if (granted.decision === 'approve') {
-        const opened = await openApproval(job, granted.app, granted.action, input, set)
+        const opened = await openApproval(job, granted.app, granted.action, input, set, actor, caller)
         if ('approval' in opened) set.status = 202
         return opened
       }
       try {
-        return { text: await deps.run(granted.app, granted.action, input), isError: false }
+        return { text: redactProviderText(await deps.run(granted.app, granted.action, input, caller)), isError: false }
       } catch (error) {
-        return { text: toolErrorText(error), isError: true }
+        return { text: redactProviderText(toolErrorText(error)), isError: true }
       }
     })
     .get('/api/apps/approvals/:id', async ({ params, request, set }) => {

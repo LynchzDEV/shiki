@@ -1,4 +1,5 @@
 import { spawn } from 'node:child_process'
+import { redactProviderText } from '../log-redaction'
 import { existsSync } from 'node:fs'
 import { mkdir, realpath } from 'node:fs/promises'
 import { homedir } from 'node:os'
@@ -16,7 +17,7 @@ import {
 import { DIR_MODE, configDir } from '../secrets'
 import { errorMessage } from './errors'
 import type { CallOutcome } from './runtime-trusted'
-import { getSetting, setServerSetting } from './settings'
+import { readPluginSetting, setServerSetting } from './settings'
 import { pluginFolder, type InstalledPlugin } from './store'
 import { exportEnv } from '../env'
 
@@ -197,7 +198,7 @@ export function createIsolatedRuntime(installed: InstalledPlugin, deps: Isolated
   const stderrTail: string[] = []
 
   function stoppedMessage(): string {
-    return stderrTail.length === 0 ? 'The plugin stopped' : `The plugin stopped: ${stderrTail.join('\n')}`
+    return stderrTail.length === 0 ? 'The plugin stopped' : redactProviderText(`The plugin stopped: ${stderrTail.join('\n')}`)
   }
 
   function recordStderr(chunk: Buffer | string): void {
@@ -236,7 +237,7 @@ export function createIsolatedRuntime(installed: InstalledPlugin, deps: Isolated
       const key = typeof params === 'object' && params !== null && typeof (params as { key?: unknown }).key === 'string'
         ? (params as { key: string }).key
         : ''
-      return getSetting(installed.id, key)
+      return readPluginSetting(installed, key)
     })
     connection.onRequest('settings.set', async params => {
       if (installed.permissions.settings !== true) throw new Error('This plugin did not ask to keep settings')
@@ -250,7 +251,7 @@ export function createIsolatedRuntime(installed: InstalledPlugin, deps: Isolated
       const message = typeof params === 'object' && params !== null && 'message' in params
         ? String((params as { message: unknown }).message)
         : String(params)
-      console.log(`[plugin ${installed.id}]`, message)
+      console.log(`[plugin ${installed.id}]`, redactProviderText(message))
     })
     connection.listen()
     return connection
@@ -376,7 +377,7 @@ export function createIsolatedRuntime(installed: InstalledPlugin, deps: Isolated
     } catch (error) {
       if (timedOut) return { ok: false, status: 504, error: 'The plugin did not answer' }
       if (gen.dead) return { ok: false, status: 500, error: stoppedMessage() }
-      return { ok: false, status: (error as { code?: unknown }).code === METHOD_NOT_FOUND ? 404 : 500, error: pluginErrorText(error) }
+      return { ok: false, status: (error as { code?: unknown }).code === METHOD_NOT_FOUND ? 404 : 500, error: redactProviderText(pluginErrorText(error)) }
     } finally {
       if (timer !== undefined) clearTimeout(timer)
     }

@@ -19,10 +19,11 @@ import { oneLine, parseActivity, parseThread } from '../activity'
 import { GROUP_REMOVED, type ChatJobPatch, type CreateJobParams, type JobManager, type JobRecord } from '../jobs'
 import { hiddenThread, toolOnlyPurpose, completeLinesPrefix, readCompleteLinesSince, readLogSince, readLogTail } from '../jobs'
 import { configDir, readConfig } from '../secrets'
-import { activityRedactor, createSecretsRedactor, logSecrets, readRedactedLog, redactAll, redactedTailReader } from '../log-redaction'
+import { activityRedactor, liveRedactor, logSecrets, readRedactedLog, redactAll, redactedTailReader, refreshSecretsIfChanged } from '../log-redaction'
 import { projectMemory } from '../chat-reports'
 import type { ChatQueue } from '../chat-queue'
 import { chatQueuePath, createChatQueue } from '../chat-queue'
+import { admittedActor, queuedTextActor } from '../connectors/actor'
 import { attentionKey, type AttentionStore } from '../attention'
 import { returnedOriginals } from '../drops'
 import { UPDATING, updateHeld } from '../self-update'
@@ -381,11 +382,11 @@ function sseHeaders(): HeadersInit {
 export type StreamAccess = () => Promise<boolean>
 const ALWAYS: StreamAccess = async () => true
 export type LogReads = { tail: typeof readLogTail; since: typeof readLogSince; lines: typeof readCompleteLinesSince }
-const DISK_READS: LogReads = { tail: readLogTail, since: readLogSince, lines: readCompleteLinesSince }
+const DISK_READS: LogReads = { tail: (...args) => readLogTail(...args), since: (...args) => readLogSince(...args), lines: (...args) => readCompleteLinesSince(...args) }
 
 export function createLogStreamResponse(path: string, signal: AbortSignal, secrets: ReadonlyArray<string | null> = [], startOffset?: number, allowed: StreamAccess = ALWAYS, reads: LogReads = DISK_READS): Response {
   const encoder = new TextEncoder()
-  const redactor = createSecretsRedactor(secrets)
+  const redactor = liveRedactor(secrets)
   let watcher: ReturnType<typeof watch> | null = null
   let heartbeat: ReturnType<typeof setInterval> | null = null
   let offset = 0
@@ -429,6 +430,8 @@ export function createLogStreamResponse(path: string, signal: AbortSignal, secre
         if (!(await stillAllowed())) return
         const chunk = await reads.since(path, offset)
         if (chunk.content === '' || !(await stillAllowed())) return
+        await refreshSecretsIfChanged()
+        if (closed) return
         offset = chunk.offset
         emit(chunk.content)
       }
@@ -439,6 +442,8 @@ export function createLogStreamResponse(path: string, signal: AbortSignal, secre
           if (!(await stillAllowed())) return
           const chunk = await reads.lines(path, offset)
           if (chunk.content === '' || !(await stillAllowed())) return
+          await refreshSecretsIfChanged()
+          if (closed) return
           offset = chunk.offset
           emit(chunk.content)
         }).catch(() => {})
@@ -449,6 +454,7 @@ export function createLogStreamResponse(path: string, signal: AbortSignal, secre
       if (startOffset === undefined) {
         const initial = await reads.tail(path, SSE_TAIL_BYTES)
         if (!(await stillAllowed())) return
+        await refreshSecretsIfChanged()
         offset = initial.offset
         emit(initial.content)
       } else {
@@ -482,6 +488,8 @@ function followLines(path: string, from: number, emit: (content: string) => void
       if (isClosed() || !(await allowed())) return
       const chunk = await read(path, offset)
       if (chunk.content === '' || isClosed() || !(await allowed())) return
+      await refreshSecretsIfChanged()
+      if (isClosed()) return
       offset = chunk.offset
       emit(chunk.content)
     }).catch(() => {})
@@ -531,7 +539,7 @@ export function createLiveStreamResponse(turns: readonly LiveTurnSource[], signa
         return false
       }
       for (const turn of turns) {
-        const redactor = createSecretsRedactor(secrets)
+        const redactor = liveRedactor(secrets)
         closers.push(followLines(turn.path, turn.offset, (content) => {
           const text = redactor.redact(content)
           if (text !== '') safeEnqueue(controller, () => closed, encoder.encode(`event: ${turn.id}\n${formatSSEData(text)}`))
@@ -872,6 +880,7 @@ export function jobsRoutes(manager: JobManager, resolver: EngineResolver, option
           ...chatSpawn,
           ...(isChat && typeof payload.bot === 'string' ? { bot: payload.bot } : {}),
           ...(isChat && principalOf(request).userId !== null ? { owner: principalOf(request).userId! } : {}),
+          ...(isChat ? admittedActor(principalOf(request).via !== 'open', principalOf(request).userId, firstAdminNow()) : {}),
           ...(chatRoot.purpose === 'chat' ? await chatMemory(manager, chatRoot.project, '', payload.bot ?? SHIKIDAN_BOT_ID, principalOf(request).userId ?? undefined) : {}),
         },
         resolver,
@@ -1104,7 +1113,8 @@ export function jobsRoutes(manager: JobManager, resolver: EngineResolver, option
           set.status = 400
           return { error: 'message is required' }
         }
-        const item = await queue.add(rootId, queuedText, undefined, queuedMode(body, principalOf(request)))
+        const viewer = principalOf(request)
+        const item = await queue.add(rootId, queuedText, viewer.via === 'open' ? null : viewer.userId, queuedMode(body, viewer))
         set.status = 202
         return { queued: true, item }
       }
@@ -1183,6 +1193,7 @@ export function jobsRoutes(manager: JobManager, resolver: EngineResolver, option
         return { error: NOT_SHARED_ROLE }
       }
       const earlier = isChat ? await queue.take(rootId) : []
+      const queuedActor = queuedTextActor(earlier.length === 0 ? [] : [...earlier.map(item => item.by), viewer.via === 'open' ? null : viewer.userId], threadHead === undefined ? null : ownerOf(threadHead, firstAdminNow()))
       const sentMode = mostGuardedMode([...earlier.map(item => item.mode), askedMode])
       const prompt = [...earlier.map((item) => item.text), replyText].filter(Boolean).join('\n\n')
       const created = manager.createJob(
@@ -1215,6 +1226,7 @@ export function jobsRoutes(manager: JobManager, resolver: EngineResolver, option
           ...(parent.chatId ? { chatId: parent.chatId } : {}),
           ...(parent.chatTurn ? { chatTurn: parent.chatTurn } : {}),
           ...(parent.reason ? { reason: parent.reason } : {}),
+          ...(isChat ? admittedActor(viewer.via !== 'open', threadHead?.owner, firstAdminNow(), queuedActor) : {}),
         },
         resolver,
       )

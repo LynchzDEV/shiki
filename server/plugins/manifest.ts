@@ -56,7 +56,10 @@ export type PluginManifest = {
   settings?: SettingField[]
   contributes?: PluginContributions
   requires?: PluginRequirement[]
+  capabilities?: string[]
 }
+
+export const PERSONAL_TOKEN = 'personal-token'
 
 export type ParseManifestResult = { ok: true; manifest: PluginManifest } | { ok: false; errors: string[] }
 
@@ -90,6 +93,7 @@ const manifestSchema = z.object({
     flows: z.array(z.string()).optional(),
   }).optional(),
   requires: z.array(z.object({ id: z.string(), version: z.string().optional() })).optional(),
+  capabilities: z.array(z.string().max(60)).max(20).optional(),
 })
 
 function insideRepoPath(value: string): boolean {

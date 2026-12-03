@@ -1,8 +1,14 @@
 import { describe, expect, test } from 'bun:test'
+import { mkdtemp } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import { ConnectorSignedOut, externalText } from '../server/connectors/catalog'
 import { SLACK_MANIFEST, connectSlack, revokeSlack, slackAction, slackPostCheck } from '../server/connectors/slack'
+import { writePersonal } from '../server/connectors/people-store'
+import { createRunAction } from '../server/connectors/run'
 import type { SlackRecord } from '../server/connectors/token-store'
 import { fakeFetch, type FakeAnswer, type SeenRequest } from './support/fake-fetch'
+import { longToken, tokenRuns } from './support/long-token'
 
 const record: SlackRecord = { token: 'xoxb-test', team: 'Kumo', url: 'kumo.slack.com', as: '@shikidan', by: 'u-1', connectedAt: 1 }
 const method = (request: SeenRequest) => new URL(request.url).pathname.replace('/api/', '')
@@ -146,6 +152,15 @@ describe('Slack', () => {
     expect(requests).toHaveLength(0)
   })
 
+  test('a refusal echoing a long token is redacted before it is clipped', async () => {
+    const token = longToken('xoxb-')
+    const { fetch } = slack({ 'auth.test': { ok: false, error: `invalid_auth for ${token}` }, 'users.conversations': { ok: false, error: `missing_scope for ${token}` } })
+    const refused = await connectSlack(token, { fetch })
+    expect('error' in refused && tokenRuns(refused.error, token)).toEqual([])
+    const failure = await slackAction('slack_read_channel', { channel: 'sales' }, { ...record, token }, { fetch }).catch((error: Error) => error)
+    expect(tokenRuns((failure as Error).message, token)).toEqual([])
+  })
+
   test('revokeSlack calls auth.revoke once', async () => {
     const { fetch, requests } = slack({ 'auth.revoke': { ok: true, revoked: true } })
     await revokeSlack(record, { fetch })
@@ -165,5 +180,26 @@ describe('Slack', () => {
     expect(manifest.oauth_config.scopes.bot).toEqual(['channels:read', 'channels:history', 'groups:read', 'groups:history', 'chat:write', 'users:read'])
     expect(manifest.display_information.name).toBe('Shikidan')
     expect(manifest.features.bot_user.display_name).toBe('Shikidan')
+  })
+})
+
+describe('personal Slack logins in chats', () => {
+  test('each person’s chat reads Slack with their own user token, and a person without one gets Connect Slack first with nothing sent', async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'skd-slack-people-'))
+    await writePersonal('u-2', 'slack', { token: 'xoxp-mai-user-token-1', team: 'Kumo', url: 'kumo.slack.com', as: '@mai', by: 'u-2', connectedAt: 1 }, dir)
+    await writePersonal('u-3', 'slack', { token: 'xoxp-ravi-user-token-1', team: 'Kumo', url: 'kumo.slack.com', as: '@ravi', by: 'u-3', connectedAt: 1 }, dir)
+    const { fetch, requests } = slack({ 'users.conversations': channels, 'conversations.history': { ok: true, messages: [] } })
+    const run = createRunAction({ fetch, plugins: async () => { throw new Error('no plugins in this test') }, dir, mode: () => ({ on: true, firstAdmin: 'u-1' }) })
+    const read = (id: string) => run('slack', 'slack_read_channel', { channel: 'sales' }, { kind: 'person', id })
+    const tokensSent = () => [...new Set(requests.map(request => request.headers.authorization))]
+
+    await read('u-2')
+    expect(tokensSent()).toEqual(['Bearer xoxp-mai-user-token-1'])
+    requests.length = 0
+    await read('u-3')
+    expect(tokensSent()).toEqual(['Bearer xoxp-ravi-user-token-1'])
+    requests.length = 0
+    await expect(read('u-4')).rejects.toThrow('Connect Slack first')
+    expect(requests).toEqual([])
   })
 })

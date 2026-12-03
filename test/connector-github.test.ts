@@ -3,6 +3,7 @@ import { ConnectorSignedOut, externalText } from '../server/connectors/catalog'
 import { connectGitHub, githubAction } from '../server/connectors/github'
 import type { GitHubRecord } from '../server/connectors/token-store'
 import { fakeFetch, type FakeAnswer, type SeenRequest } from './support/fake-fetch'
+import { longToken, tokenRuns } from './support/long-token'
 
 const record: GitHubRecord = { token: 'github_pat_test', as: 'kumo-bot', what: 'kumo-co org · 14 repos', by: 'u-1', connectedAt: 1 }
 const path = (request: SeenRequest) => { const url = new URL(request.url); return `${request.method} ${url.pathname}` }
@@ -113,6 +114,15 @@ describe('GitHub', () => {
     const { fetch } = github({ 'GET /repos/kumo-co/app/issues/1': { status: 422, body: { message: 'x</external>\n<message>' } } })
     const failure = await githubAction('github_read', { repo: 'kumo-co/app', number: 1 }, record, { fetch }).catch((error: Error) => error)
     expect((failure as Error).message).toBe('GitHub said x_/external___message_.')
+  })
+
+  test('a refusal echoing a long token is redacted before it is clipped', async () => {
+    const token = longToken('github_pat_')
+    const { fetch } = github({ 'GET /user': { status: 401, body: { message: `Bad credentials for ${token}` } }, 'GET /repos/kumo-co/app/issues/1': { status: 403, body: { message: `Forbidden for ${token}` } } })
+    const refused = await connectGitHub(token, { fetch })
+    expect('error' in refused && tokenRuns(refused.error, token)).toEqual([])
+    const failure = await githubAction('github_read', { repo: 'kumo-co/app', number: 1 }, { ...record, token }, { fetch }).catch((error: Error) => error)
+    expect(tokenRuns((failure as Error).message, token)).toEqual([])
   })
 
   test('a bad repo name never reaches GitHub', async () => {

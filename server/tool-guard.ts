@@ -4,6 +4,7 @@ import { basename, dirname, isAbsolute, join, resolve, sep } from 'node:path'
 import type { AppGrant } from './app-grant'
 import { ASK_TOOL } from './ask-bot-tool'
 import type { ResolvedBot, Role } from './bots'
+import { configDir } from './secrets'
 import { effectiveRepos, effectiveTools, powerTag, type Access, type EffectiveTools, type Policy } from './tool-policy'
 
 export type ToolGuard = { botName: string; tools: EffectiveTools; projects: string[]; cwd: string; drops?: string; webOnly?: true; apps?: Record<string, 'allow'> }
@@ -15,6 +16,7 @@ const EDIT_TOOLS = new Set(['Edit', 'Write', 'MultiEdit', 'NotebookEdit', 'Bash'
 const WEB_TOOLS = new Set(['WebSearch', 'WebFetch'])
 const FREE_TOOLS = new Set(['TodoWrite', 'ToolSearch', 'ExitPlanMode', 'EnterPlanMode', 'TaskCreate', 'TaskUpdate', 'TaskList', 'TaskGet', ASK_TOOL])
 const PATH_FIELDS: Record<string, string> = { Read: 'file_path', NotebookRead: 'notebook_path', LS: 'path', Glob: 'path', Grep: 'path' }
+const SEARCH_TOOLS = new Set(['Grep', 'Glob'])
 const TOOL_LABELS: [Capability, string][] = [['read', 'project files'], ['edit', 'commands and file changes'], ['web', 'web search']]
 
 export function toolGuardFor(bot: ResolvedBot, role: Role, policy: Policy, cwd: string, grant?: AppGrant, drops?: string): ToolGuard | null {
@@ -107,18 +109,30 @@ async function readsStayInProjects(guard: ToolGuard, toolName: string, input: un
     const given = args[PATH_FIELDS[toolName]]
     if (given !== undefined && typeof given !== 'string') return false
     if (typeof given === 'string' && hasDotDot(given)) return false
-    return await insideProjects(guard, given ?? guard.cwd)
+    const canonical = await canonicalTarget(guard, given ?? guard.cwd)
+    if (!canonical) return false
+    const config = await realpath(configDir()).catch(() => null)
+    if (SEARCH_TOOLS.has(toolName) && config !== null && within(config, canonical)) return false
+    return await insideProjects(guard, canonical, config)
   } catch { return false }
 }
 
-async function insideProjects(guard: ToolGuard, path: string): Promise<boolean> {
+const within = (path: string, root: string | null): boolean => root !== null && (path === root || path.startsWith(root + sep))
+
+function canonicalTarget(guard: ToolGuard, path: string): Promise<string | null> {
   const expanded = path === '~' || path.startsWith('~/') ? join(process.env.HOME || homedir(), path.slice(1)) : path
-  const canonical = await canonicalPath(resolve(guard.cwd, expanded))
-  if (!canonical) return false
-  for (const project of guard.drops === undefined ? guard.projects : [...guard.projects, guard.drops]) {
-    const root = await realpath(project).catch(() => null)
-    if (root && (canonical === root || canonical.startsWith(root + sep))) return true
-  }
+  return canonicalPath(resolve(guard.cwd, expanded))
+}
+
+async function insideProjects(guard: ToolGuard, canonical: string, config: string | null): Promise<boolean> {
+  const drops = guard.drops === undefined ? null : await realpath(guard.drops).catch(() => null)
+  if (within(canonical, drops)) return true
+  if (within(canonical, config)) return false
+  return inAnyProject(guard.projects, canonical)
+}
+
+async function inAnyProject(projects: readonly string[], canonical: string): Promise<boolean> {
+  for (const project of projects) if (within(canonical, await realpath(project).catch(() => null))) return true
   return false
 }
 

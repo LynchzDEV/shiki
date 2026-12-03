@@ -1,5 +1,6 @@
-import { afterEach, describe, expect, test } from 'bun:test'
-import { readFile } from 'node:fs/promises'
+import { afterEach, describe, expect, spyOn, test } from 'bun:test'
+import { mkdtemp, readFile } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
 import { auditDirOf, SETTINGS_AUDIT } from '../server/audit-log'
@@ -8,11 +9,14 @@ import { Elysia } from 'elysia'
 
 import type { PluginCaller } from '../server/connectors/clickup'
 import { createRunAction, fakeConnectors, FencedError, toolErrorText } from '../server/connectors/run'
-import { readConnectorTokens, writeConnector, type DriveRecord } from '../server/connectors/token-store'
+import { markFailure, readConnectorTokens, writeConnector, type DriveRecord } from '../server/connectors/token-store'
+import * as tokenStore from '../server/connectors/token-store'
+import { personalRecord, readPeople, writePersonal } from '../server/connectors/people-store'
 import { loopbackPageAllowed } from '../server/gate'
 import { readPolicy } from '../server/tool-policy'
 import { connectorsRoutes } from '../server/routes/connectors'
 import { APPS_PEOPLE_ONLY, turnToken } from '../server/turn-tokens'
+import { SERVER } from '../server/connectors/actor'
 import { closeTeamApps, teamApp, type TeamApp } from './support/team-app'
 
 afterEach(async () => {
@@ -79,6 +83,16 @@ describe('the connector list', () => {
     ] })
   })
 
+  test('a token echoed in the account, the summary or the failure never shows in the list', async () => {
+    const team = await teamApp({ fetch: fakeFetch().fetch })
+    const token = 'github_pat_shared-echo-token-1'
+    await writeConnector('github', { token, as: token, what: `kumo-co · ${token}`, by: 'u-1', connectedAt: 1 })
+    await markFailure('github', `GitHub refused ${token}`)
+    const text = await (await team.call('GET', '/api/connectors', { cookie: await admin(team) })).text()
+    expect(text).not.toContain(token)
+    expect(text).toContain('[REDACTED]')
+  })
+
   test('the admin list names the bots that have a connector switched on', async () => {
     const team = await teamApp({ fetch: fakeFetch().fetch })
     const bot = (id: string, apps: string[]) => ({
@@ -113,7 +127,7 @@ describe('the connector list', () => {
     const text = await (await team.call('GET', '/api/connectors', { cookie: mai })).text()
     for (const absent of ['"po"', '"dev"', '"bots"', '"as"', '"rows"', '"failure"', '@shikidan']) expect(text).not.toContain(absent)
     const { connectors } = JSON.parse(text) as { connectors: Array<Record<string, unknown>> }
-    expect(connectors[0]).toEqual({ id: 'slack', name: 'Slack', mono: 'S', tone: 'sakura', status: 'connected', what: 'kumo.slack.com', access: { 'slack-read': 'allowed', 'slack-post': 'off' } })
+    expect(connectors[0]).toEqual({ id: 'slack', name: 'Slack', mono: 'S', tone: 'sakura', personal: true, status: 'connected', what: 'kumo.slack.com', access: { 'slack-read': 'allowed', 'slack-post': 'off' } })
     expect(connectors[3]).toMatchObject({ id: 'github', access: { github: 'off' } })
     expect((await team.call('GET', '/api/mcp', { cookie: mai })).status).toBe(403)
     expect((await team.call('GET', '/api/connectors/slack/manifest', { cookie: mai })).status).toBe(403)
@@ -171,17 +185,17 @@ describe('connecting', () => {
   test('connecting Slack sets the picked roles and audits without the token', async () => {
     const fake = fakeFetch(SLACK_OK)
     const team = await teamApp({ fetch: fake.fetch })
-    const response = await team.call('POST', '/api/connectors/slack', { cookie: await admin(team), body: { token: 'xoxb-t', roles: ['biz'] } })
+    const response = await team.call('POST', '/api/connectors/slack', { cookie: await admin(team), body: { token: 'xoxb-test-1', roles: ['biz'] } })
     expect(response.status).toBe(200)
-    expect(await response.text()).not.toContain('xoxb-t')
-    expect(fake.seen.map(request => request.authorization)).toEqual(['Bearer xoxb-t'])
+    expect(await response.text()).not.toContain('xoxb-test-1')
+    expect(fake.seen.map(request => request.authorization)).toEqual(['Bearer xoxb-test-1'])
     const policy = await readPolicy()
     expect(policy.biz.apps).toEqual({ 'slack-read': 'allowed', 'slack-post': 'ask' })
     expect(policy.po.apps).toEqual({})
     const audit = await lastAudit()
     expect(audit).toContain('Slack')
-    expect(audit).not.toContain('xoxb-t')
-    expect((await readConnectorTokens()).slack).toMatchObject({ token: 'xoxb-t', as: '@shikidan', by: 'u-1' })
+    expect(audit).not.toContain('xoxb-test-1')
+    expect((await readConnectorTokens()).slack).toMatchObject({ token: 'xoxb-test-1', as: '@shikidan', by: 'u-1' })
   })
 
   test("a token Slack refuses isn't saved and the reason shows", async () => {
@@ -190,9 +204,37 @@ describe('connecting', () => {
     const refused = await team.call('POST', '/api/connectors/slack', { cookie: aiko, body: { token: 'xoxb-bad', roles: [] } })
     expect(refused.status).toBe(400)
     expect(await refused.json()).toEqual({ error: 'Sign-in failed: Slack said invalid_auth.' })
-    const prefix = await team.call('POST', '/api/connectors/slack', { cookie: aiko, body: { token: 'xoxp-1', roles: [] } })
+    const prefix = await team.call('POST', '/api/connectors/slack', { cookie: aiko, body: { token: 'xoxp-user-1', roles: [] } })
     expect(await prefix.json()).toEqual({ error: 'Sign-in failed: this isn’t a Slack bot token (it starts with xoxb-).' })
     expect(await readConnectorTokens()).toEqual({})
+  })
+
+  test('a pasted Slack or GitHub token shorter than 8 characters is refused before the provider sees it', async () => {
+    const fake = fakeFetch(SLACK_OK)
+    const team = await teamApp({ fetch: fake.fetch })
+    const aiko = await admin(team)
+    for (const id of ['slack', 'github']) {
+      const refused = await team.call('POST', `/api/connectors/${id}`, { cookie: aiko, body: { token: 'xoxb-12', roles: [] } })
+      expect(refused.status).toBe(400)
+      expect(await refused.json()).toEqual({ error: 'That token is too short to be real.' })
+    }
+    expect(fake.seen).toEqual([])
+    expect(await readConnectorTokens()).toEqual({})
+    expect((await readPeople()).retired).not.toContain('xoxb-12')
+  })
+
+  test('a Slack or GitHub refusal that echoes the candidate token comes back redacted', async () => {
+    const team = await teamApp({ fetch: fakeFetch({
+      'https://slack.com/api/auth.test': Response.json({ ok: false, error: 'bad_token_xoxb-echo-candidate-0001' }),
+      'https://api.github.com/user': Response.json({ message: 'Bad credentials github_pat_echo-candidate-0001' }, { status: 401 }),
+    }).fetch })
+    const aiko = await admin(team)
+    const slack = await (await team.call('POST', '/api/connectors/slack', { cookie: aiko, body: { token: 'xoxb-echo-candidate-0001', roles: [] } })).text()
+    const github = await (await team.call('POST', '/api/connectors/github', { cookie: aiko, body: { token: 'github_pat_echo-candidate-0001', roles: [] } })).text()
+    expect(slack).not.toContain('xoxb-echo-candidate-0001')
+    expect(github).not.toContain('github_pat_echo-candidate-0001')
+    expect(slack).toContain('[REDACTED]')
+    expect(github).toContain('[REDACTED]')
   })
 
   test('connecting GitHub names the org and keeps roles of roles not picked', async () => {
@@ -278,6 +320,31 @@ describe('Google Drive sign-in', () => {
     }
   }
 
+  test('a shared Drive client secret is on disk for redaction before it reaches Google, so a refused sign-in keeps it hidden after a restart', async () => {
+    const clientSecret = `client-secret-refused-${crypto.randomUUID()}`
+    let retiredAtGoogle: string[] = []
+    const team = await teamApp({ fetch: (async (url: string | URL | Request) => {
+      if (String(url).startsWith('https://oauth2.googleapis.com/token')) {
+        retiredAtGoogle = (await readPeople()).retired
+        return Response.json({ error: 'invalid_client' }, { status: 401 })
+      }
+      return new Response('{}', { status: 404 })
+    }) as typeof fetch })
+    process.env.SKD_PORT = String(PORT)
+    const aiko = await admin(team)
+    const start = await team.call('POST', '/api/connectors/drive/start', { cookie: aiko, headers: { host: `localhost:${PORT}` }, body: { clientId: 'client-1', clientSecret, roles: [] } })
+    const state = new URL((await bodyOf(start)).url as string).searchParams.get('state')!
+    const server = await listening(team)
+    try {
+      expect((await server.get(`code=c&state=${state}`)).status).toBe(400)
+      expect(retiredAtGoogle).toContain(clientSecret)
+      expect((await readConnectorTokens()).drive).toBeUndefined()
+      expect((await readPeople()).retired).toContain(clientSecret)
+    } finally {
+      await server.stop()
+    }
+  })
+
   test('drive start refuses a request through Tailscale or on another port', async () => {
     const team = await teamApp({ fetch: fakeFetch().fetch })
     process.env.SKD_PORT = String(PORT)
@@ -316,6 +383,196 @@ describe('Google Drive sign-in', () => {
     expect(url.searchParams.get('code_challenge_method')).toBe('S256')
     expect(url.searchParams.get('client_id')).toBe('client-1')
     expect(url.toString()).not.toContain('client-secret-0001')
+  })
+
+  test('tokens Google issued before the drive listing failed are retired, not saved', async () => {
+    const fake = fakeFetch({ ...GOOGLE_OK, 'https://www.googleapis.com/drive/v3/drives': new Response('{}', { status: 500 }) })
+    const team = await teamApp({ fetch: fake.fetch })
+    process.env.SKD_PORT = String(PORT)
+    const state = (await started(team, await admin(team))).searchParams.get('state')!
+    const server = await listening(team)
+    try {
+      expect((await server.get(`code=c&state=${state}`)).status).toBe(400)
+      expect((await readConnectorTokens()).drive).toBeUndefined()
+      expect((await readPeople()).retired).toEqual(expect.arrayContaining(['rt-google-0001', 'at-google-0001']))
+    } finally {
+      await server.stop()
+    }
+  })
+
+  test('a turn token on the callback is refused before the sign-in state is touched', async () => {
+    const fake = fakeFetch(GOOGLE_OK)
+    const team = await teamApp({ fetch: fake.fetch })
+    process.env.SKD_PORT = String(PORT)
+    const state = (await started(team, await admin(team))).searchParams.get('state')!
+    const server = await listening(team)
+    try {
+      const refused = await server.get(`code=c&state=${state}`, { authorization: `Bearer ${turnToken('turn-1', team.bearer)}` })
+      expect(refused.status).toBe(403)
+      expect(fake.seen).toEqual([])
+      expect((await readConnectorTokens()).drive).toBeUndefined()
+      expect((await server.get(`code=c&state=${state}`)).status).toBe(200)
+    } finally {
+      await server.stop()
+    }
+  })
+
+  test('a sign-in that finishes while a disconnect is revoking is refused and nothing is saved', async () => {
+    let releaseRevoke = () => {}
+    const revoking = new Promise<void>(resolve => { releaseRevoke = resolve })
+    const fake = fakeFetch({ ...GOOGLE_OK, 'https://oauth2.googleapis.com/revoke': (async () => { await revoking; return Response.json({}) }) as unknown as () => Response })
+    const team = await teamApp({ fetch: fake.fetch })
+    process.env.SKD_PORT = String(PORT)
+    await writeConnector('drive', driveRecord({ refreshToken: 'rt-old-0001' }))
+    const aiko = await admin(team)
+    const state = (await started(team, aiko)).searchParams.get('state')!
+    const server = await listening(team)
+    try {
+      const disconnecting = team.call('DELETE', '/api/connectors/drive', { cookie: aiko, headers: { host: `localhost:${PORT}` } })
+      const deadline = Date.now() + 5000
+      while (!fake.seen.some(entry => entry.url.includes('/revoke'))) {
+        if (Date.now() > deadline) throw new Error('the disconnect never reached its revoke')
+        await Bun.sleep(2)
+      }
+      const finishing = server.get(`code=c&state=${state}`)
+      const exchanged = Date.now() + 5000
+      while (!fake.seen.some(entry => entry.url.includes('/drive/v3/drives'))) {
+        if (Date.now() > exchanged) throw new Error('the sign-in never reached its drive listing')
+        await Bun.sleep(2)
+      }
+      await Bun.sleep(20)
+      releaseRevoke()
+      expect((await disconnecting).status).toBe(200)
+      expect((await finishing).status).toBe(409)
+      expect((await readConnectorTokens()).drive).toBeUndefined()
+      expect((await readPeople()).retired).toEqual(expect.arrayContaining(['rt-google-0001', 'at-google-0001']))
+    } finally {
+      releaseRevoke()
+      await server.stop()
+    }
+  })
+
+  function heldRevoke() {
+    let release = () => {}
+    const revoking = new Promise<void>(resolve => { release = resolve })
+    const fake = fakeFetch({ ...GOOGLE_OK, 'https://oauth2.googleapis.com/revoke': (async () => { await revoking; return Response.json({}) }) as unknown as () => Response })
+    const reached = async (fragment: string) => {
+      const deadline = Date.now() + 5000
+      while (!fake.seen.some(entry => entry.url.includes(fragment))) {
+        if (Date.now() > deadline) throw new Error(`nothing reached ${fragment}`)
+        await Bun.sleep(2)
+      }
+    }
+    return { fake, release: () => release(), reached }
+  }
+
+  test('a shared disconnect during a personal sign-in that gets the same refresh token refuses it, and nothing is saved', async () => {
+    const held = heldRevoke()
+    const team = await teamApp({ fetch: held.fake.fetch })
+    process.env.SKD_PORT = String(PORT)
+    await writeConnector('drive', driveRecord({ refreshToken: 'rt-google-0001', accessToken: 'at-shared-0001' }))
+    const aiko = await admin(team)
+    const mai = await team.signIn('mai@kumo.co', 'long-password-2')
+    const host = { host: `127.0.0.1:${PORT}` }
+    const startedMine = await team.call('POST', '/api/connectors/mine/drive/start', { cookie: mai, headers: host })
+    expect(startedMine.status).toBe(200)
+    const state = new URL((await bodyOf(startedMine)).url as string).searchParams.get('state')!
+    await team.call('GET', `/connect/drive/callback?code=c&state=${state}`, { headers: host })
+    try {
+      const disconnecting = team.call('DELETE', '/api/connectors/drive', { cookie: aiko, headers: { host: `localhost:${PORT}` } })
+      await held.reached('/revoke')
+      const finishing = team.call('GET', `/connect/drive/finish?state=${state}`, { cookie: mai, headers: host })
+      await held.reached('/drive/v3/drives')
+      await Bun.sleep(20)
+      held.release()
+      expect((await disconnecting).status).toBe(200)
+      expect((await finishing).status).toBe(409)
+      expect(await personalRecord('u-2', 'drive')).toBeUndefined()
+      expect((await readConnectorTokens()).drive).toBeUndefined()
+      expect((await readPeople()).retired).toEqual(expect.arrayContaining(['rt-google-0001', 'at-google-0001']))
+    } finally {
+      held.release()
+    }
+  })
+
+  test('a shared disconnect that removes the Google client before a personal finish answers 409, saves nothing and uses up the sign-in', async () => {
+    const fake = fakeFetch(GOOGLE_OK)
+    const team = await teamApp({ fetch: fake.fetch })
+    process.env.SKD_PORT = String(PORT)
+    await writeConnector('drive', driveRecord({ refreshToken: 'rt-shared-0001', accessToken: 'at-shared-0001' }))
+    const aiko = await admin(team)
+    const mai = await team.signIn('mai@kumo.co', 'long-password-2')
+    const host = { host: `127.0.0.1:${PORT}` }
+    const startedMine = await team.call('POST', '/api/connectors/mine/drive/start', { cookie: mai, headers: host })
+    const state = new URL((await bodyOf(startedMine)).url as string).searchParams.get('state')!
+    await team.call('GET', `/connect/drive/callback?code=c&state=${state}`, { headers: host })
+    expect((await team.call('DELETE', '/api/connectors/drive', { cookie: aiko, headers: { host: `localhost:${PORT}` } })).status).toBe(200)
+    expect((await readConnectorTokens()).drive).toBeUndefined()
+    const finished = await team.call('GET', `/connect/drive/finish?state=${state}`, { cookie: mai, headers: host })
+    expect(finished.status).toBe(409)
+    expect(await finished.text()).toContain('A disconnect or another sign-in happened meanwhile. Sign in again.')
+    expect(fake.seen.filter(entry => entry.url.startsWith('https://oauth2.googleapis.com/token'))).toEqual([])
+    expect(await personalRecord('u-2', 'drive')).toBeUndefined()
+    expect((await team.call('GET', `/connect/drive/finish?state=${state}`, { cookie: mai, headers: host })).status).toBe(400)
+  })
+
+  test('a shared disconnect that lands after the personal finish checked for disconnects and before it looked up the Google client answers 409 and exchanges nothing', async () => {
+    const fake = fakeFetch(GOOGLE_OK)
+    const team = await teamApp({ fetch: fake.fetch })
+    process.env.SKD_PORT = String(PORT)
+    await writeConnector('drive', driveRecord({ refreshToken: 'rt-shared-0001', accessToken: 'at-shared-0001' }))
+    const aiko = await admin(team)
+    const mai = await team.signIn('mai@kumo.co', 'long-password-2')
+    const host = { host: `127.0.0.1:${PORT}` }
+    const startedMine = await team.call('POST', '/api/connectors/mine/drive/start', { cookie: mai, headers: host })
+    const state = new URL((await bodyOf(startedMine)).url as string).searchParams.get('state')!
+    await team.call('GET', `/connect/drive/callback?code=c&state=${state}`, { headers: host })
+    const lookup = tokenStore.readConnectorTokens
+    let disconnected: Response | undefined
+    const spy = spyOn(tokenStore, 'readConnectorTokens').mockImplementation((async (...args: Parameters<typeof lookup>) => {
+      if (disconnected === undefined) {
+        spy.mockImplementation(lookup)
+        disconnected = await team.call('DELETE', '/api/connectors/drive', { cookie: aiko, headers: { host: `localhost:${PORT}` } })
+      }
+      return lookup(...args)
+    }) as typeof lookup)
+    try {
+      const finished = await team.call('GET', `/connect/drive/finish?state=${state}`, { cookie: mai, headers: host })
+      expect(disconnected?.status).toBe(200)
+      expect(finished.status).toBe(409)
+      expect(await finished.text()).toContain('A disconnect or another sign-in happened meanwhile. Sign in again.')
+      expect(fake.seen.filter(entry => entry.url.startsWith('https://oauth2.googleapis.com/token'))).toEqual([])
+      expect(await personalRecord('u-2', 'drive')).toBeUndefined()
+    } finally {
+      spy.mockRestore()
+    }
+  })
+
+  test('a personal disconnect during a shared sign-in that gets the same refresh token refuses it, and nothing is saved', async () => {
+    const held = heldRevoke()
+    const team = await teamApp({ fetch: held.fake.fetch })
+    process.env.SKD_PORT = String(PORT)
+    await writePersonal('u-2', 'drive', driveRecord({ refreshToken: 'rt-google-0001', accessToken: 'at-mai-0001', by: 'u-2' }))
+    const aiko = await admin(team)
+    const mai = await team.signIn('mai@kumo.co', 'long-password-2')
+    const state = (await started(team, aiko)).searchParams.get('state')!
+    const server = await listening(team)
+    try {
+      const disconnecting = team.call('DELETE', '/api/connectors/mine/drive', { cookie: mai })
+      await held.reached('/revoke')
+      const finishing = server.get(`code=c&state=${state}`)
+      await held.reached('/drive/v3/drives')
+      await Bun.sleep(20)
+      held.release()
+      expect((await disconnecting).status).toBe(200)
+      expect((await finishing).status).toBe(409)
+      expect((await readConnectorTokens()).drive).toBeUndefined()
+      expect(await personalRecord('u-2', 'drive')).toBeUndefined()
+      expect((await readPeople()).retired).toEqual(expect.arrayContaining(['rt-google-0001', 'at-google-0001']))
+    } finally {
+      held.release()
+      await server.stop()
+    }
   })
 
   test('the callback completes once and refuses a replay', async () => {
@@ -473,6 +730,12 @@ describe('no route returns a token or a secret', () => {
       ['PUT', '/api/mcp/army-db', { name: 'Army' }], ['PUT', '/api/mcp/army-db', { line: 'definitely-not-a-command-xyz' }],
       ['PUT', '/api/mcp/army-db/secrets/OTHER', { kind: 'env', value: 'other-value-0001' }], ['PUT', '/api/mcp/army-db/secrets/bad name', { kind: 'env', value: 'x' }],
       ['DELETE', '/api/mcp/army-db/secrets/OTHER'], ['POST', '/api/mcp', { name: 'army-db', line: fixture }],
+      ['GET', '/api/connectors/slack/app'], ['PUT', '/api/connectors/slack/app', { clientId: 'cid', clientSecret: 'client-secret-new' }], ['PUT', '/api/connectors/slack/app', {}],
+      ['GET', '/api/connectors/mine'], ['POST', '/api/connectors/mine/github', { token: 'github_pat_new' }], ['POST', '/api/connectors/mine/github', { token: 'ghp_wrong' }],
+      ['POST', '/api/connectors/mine/clickup', { token: 'pk_wrong_token_1' }], ['POST', '/api/connectors/mine/clickup/claim'],
+      ['POST', '/api/connectors/mine/slack/start'], ['POST', '/api/connectors/mine/drive/start'], ['DELETE', '/api/connectors/mine/github'],
+      ['GET', '/connect/slack/finish?state=bad'], ['GET', '/connect/drive/finish?state=bad'], ['GET', '/connect/slack/callback?state=bad'],
+      ['GET', '/api/connectors/address'], ['PUT', '/api/connectors/address', { address: 'https://shiki.example.com' }], ['PUT', '/api/connectors/address', { address: 'http://bad' }],
       ['DELETE', '/api/connectors/clickup'], ['DELETE', '/api/connectors/github'], ['DELETE', '/api/connectors/slack'], ['DELETE', '/api/mcp/sentry'],
       ['GET', '/connect/drive/callback?state=bad'],
     ]
@@ -482,7 +745,7 @@ describe('no route returns a token or a secret', () => {
       const response = await team.call(method, path, { cookie: aiko, headers: { host: `127.0.0.1:${PORT}` }, ...(body === undefined ? {} : { body }) })
       seen.add(`${method} ${path.replace(/\?.*$/, '')}`)
       const text = `${[...response.headers].map(([key, value]) => `${key}: ${value}`).join('\n')}\n${await response.text()}`
-      for (const sentinel of [...sentinels, 'client-secret-new', 'other-value-0001', 'github_pat_new', 'xoxp-wrong', 'ghp_wrong']) if (text.includes(sentinel)) leaks.push(`${method} ${path} → ${sentinel}`)
+      for (const sentinel of [...sentinels, 'client-secret-new', 'other-value-0001', 'github_pat_new', 'xoxp-wrong', 'ghp_wrong', 'pk_wrong_token_1']) if (text.includes(sentinel)) leaks.push(`${method} ${path} → ${sentinel}`)
     }
     const audit = await readFile(join(auditDirOf(), `${SETTINGS_AUDIT}.jsonl`), 'utf8')
     for (const sentinel of [...sentinels, 'github_pat_new', 'client-secret-new', 'other-value-0001']) if (audit.includes(sentinel)) leaks.push(`audit → ${sentinel}`)
@@ -494,6 +757,39 @@ describe('no route returns a token or a secret', () => {
     })
     const routes = team.app.routes.filter(route => /^\/(api\/connectors|api\/mcp|connect\/)/.test(route.path))
     expect(routes.filter(route => !covered(route.path, route.method)).map(route => `${route.method} ${route.path}`)).toEqual([])
+  })
+})
+
+describe('the Slack app and the Shikidan address', () => {
+  test('the manifest asks for user scopes and lists the callback on the Shikidan address, or on this computer without one', async () => {
+    const team = await teamApp()
+    process.env.SKD_PORT = String(PORT)
+    const aiko = await admin(team)
+    const manifest = async () => JSON.parse(await (await team.call('GET', '/api/connectors/slack/manifest', { cookie: aiko })).text()) as { oauth_config: { redirect_urls: string[]; scopes: { bot: string[]; user: string[] } } }
+    const local = await manifest()
+    expect(local.oauth_config.scopes.user).toEqual(['channels:read', 'channels:history', 'groups:read', 'groups:history', 'chat:write', 'users:read'])
+    expect(local.oauth_config.redirect_urls).toEqual([`http://127.0.0.1:${PORT}/connect/slack/callback`])
+    expect((await team.call('PUT', '/api/connectors/address', { cookie: aiko, body: { address: 'https://shiki.example.com' } })).status).toBe(200)
+    expect((await manifest()).oauth_config.redirect_urls).toEqual(['https://shiki.example.com/connect/slack/callback'])
+    expect((await team.call('PUT', '/api/connectors/slack/app', { cookie: aiko, body: { clientId: 'slack-client-1', clientSecret: 'slack-secret-0001' } })).status).toBe(200)
+    expect((await team.call('PUT', '/api/connectors/address', { cookie: aiko, body: { address: null } })).status).toBe(200)
+    const started = await team.call('POST', '/api/connectors/mine/slack/start', { cookie: aiko, headers: { host: `127.0.0.1:${PORT}` } })
+    const url = new URL((await bodyOf(started)).url as string)
+    expect(url.searchParams.get('user_scope')).toBe(local.oauth_config.scopes.user.join(','))
+    expect(url.searchParams.has('scope')).toBe(false)
+    expect(url.searchParams.get('redirect_uri')).toBe(local.oauth_config.redirect_urls[0])
+  })
+
+  test('the address must be a bare https origin; anything else is refused and nothing is saved', async () => {
+    const team = await teamApp()
+    const aiko = await admin(team)
+    for (const address of ['http://shiki.example.com', 'https://shiki.example.com/path', 'https://shiki.example.com/?q=1', 'https://shiki.example.com/#x', 'https://user@shiki.example.com', 'not a url']) {
+      expect({ address, status: (await team.call('PUT', '/api/connectors/address', { cookie: aiko, body: { address } })).status }).toEqual({ address, status: 400 })
+    }
+    expect((await bodyOf(await team.call('GET', '/api/connectors/address', { cookie: aiko }))).address).toBeNull()
+    const saved = await team.call('PUT', '/api/connectors/address', { cookie: aiko, body: { address: 'https://shiki.example.com/' } })
+    expect(await bodyOf(saved)).toEqual({ address: 'https://shiki.example.com' })
+    expect((await bodyOf(await team.call('PUT', '/api/connectors/address', { cookie: aiko, body: { address: null } }))).address).toBeNull()
   })
 })
 
@@ -537,12 +833,55 @@ describe('bots and fakes', () => {
         expect(fake.seen).toEqual([])
         expect((await readConnectorTokens()).drive?.drives).toHaveLength(2)
         expect((await readPolicy()).biz.apps).toEqual({})
-        expect((await team.call('GET', '/api/connectors', { bearer })).status).toBe(200)
+        for (const path of ['/api/connectors', '/api/connectors/drive', '/api/connectors/mine', '/api/connectors/slack/manifest']) expect((await team.call('GET', path, { bearer })).status).toBe(403)
+        for (const [method, path] of [['POST', '/api/connectors/mine/github'], ['POST', '/api/connectors/mine/clickup'], ['POST', '/api/connectors/mine/clickup/claim'], ['POST', '/api/connectors/mine/slack/start'], ['POST', '/api/connectors/mine/drive/start'], ['DELETE', '/api/connectors/mine/github']] as const) {
+          expect((await team.call(method, path, { bearer, headers: { host: `127.0.0.1:${PORT}` }, body: { token: 'github_pat_turn' } })).status).toBe(403)
+        }
       } finally {
         await team.call('POST', `/api/jobs/${chat.id}/kill`, { bearer: team.bearer })
         await closeTeamApps()
       }
     }
+  })
+
+  test('turn tokens from an admin’s and a member’s chat get 403 on the sign-in pages, the Slack app and the address, team off and on', async () => {
+    for (const on of [false, true]) {
+      const team = await teamApp({ on, fetch: fakeFetch(SLACK_OK).fetch })
+      process.env.SKD_PORT = String(PORT)
+      const people = on ? [await admin(team), await team.signIn('mai@kumo.co', 'long-password-2')] : [undefined]
+      const chats: string[] = []
+      try {
+        for (const cookie of people) {
+          const chat = await (await team.call('POST', '/api/jobs', { ...(cookie === undefined ? {} : { cookie }), body: { purpose: 'chat', engine: 'claude', cwd: team.home, prompt: 'fixture:slow' } })).json() as { id: string }
+          chats.push(chat.id)
+          const bearer = turnToken(chat.id, team.bearer)
+          const attempts: Array<[string, string, unknown]> = [
+            ['GET', '/connect/slack/callback?code=c&state=s', undefined], ['GET', '/connect/slack/finish?state=s', undefined], ['GET', '/connect/drive/finish?state=s', undefined],
+            ['GET', '/api/connectors/slack/app', undefined], ['PUT', '/api/connectors/slack/app', { clientId: 'turn-client', clientSecret: 'turn-secret-0001' }],
+            ['GET', '/api/connectors/address', undefined], ['PUT', '/api/connectors/address', { address: 'https://turn.example.com' }],
+          ]
+          for (const [method, path, body] of attempts) expect({ path, status: (await team.call(method, path, { bearer, headers: { host: `127.0.0.1:${PORT}` }, ...(body === undefined ? {} : { body }) })).status }).toEqual({ path, status: 403 })
+        }
+        expect((await readConnectorTokens()).slackApp).toBeUndefined()
+        expect((await bodyOf(await team.call('GET', '/api/connectors/address', { bearer: team.bearer }))).address).toBeNull()
+      } finally {
+        for (const id of chats) await team.call('POST', `/api/jobs/${id}/kill`, { bearer: team.bearer })
+        await closeTeamApps()
+      }
+    }
+  })
+
+  test('with fake connectors on, a person with no login of their own still gets Connect first, never the fake line', async () => {
+    process.env.SKD_FAKE_CONNECTORS = '1'
+    process.env.SKD_FAKE_ENGINES = '1'
+    const fake = fakeFetch()
+    const dir = await mkdtemp(join(tmpdir(), 'skd-fake-connectors-'))
+    const run = createRunAction({ fetch: fake.fetch, plugins: async () => { throw new Error('no plugins in this test') }, dir, mode: () => ({ on: true, firstAdmin: 'u-1' }) })
+    const mai = { kind: 'person', id: 'u-2' } as const
+    await expect(run('slack', 'slack_read_channel', { channel: '#sales' }, mai)).rejects.toThrow('Connect Slack first')
+    await writePersonal('u-2', 'slack', { ...slackRecord('xoxp-mai-user-token-1'), by: 'u-2' }, dir)
+    expect(await run('slack', 'slack_read_channel', { channel: '#sales' }, mai)).toContain('Lena Park: Renewal is Friday')
+    expect(fake.seen).toEqual([])
   })
 
   test('fake connectors need fake engines', async () => {
@@ -560,7 +899,7 @@ describe('bots and fakes', () => {
     expect(connected.status).toBe(200)
     expect(fake.seen).toHaveLength(1)
     const run = createRunAction({ fetch: fake.fetch, plugins: async () => { throw new Error('no plugins in this test') } })
-    const text = await run('slack', 'slack_read_channel', { channel: '#sales' })
+    const text = await run('slack', 'slack_read_channel', { channel: '#sales' }, SERVER)
     expect(text).toStartWith('<external source="slack" where="#sales">')
     expect(text).toContain('[2025-11-28 08:00 UTC] Lena Park: Renewal is Friday')
     expect(fake.seen).toHaveLength(1)
@@ -570,8 +909,8 @@ describe('bots and fakes', () => {
     const seen: string[] = []
     const pool = { call: async (id: string, tool: string) => { seen.push(`${id} ${tool}`); return tool === 'boom' ? { text: '<external>broke</external>', isError: true } : { text: '<external>ok</external>', isError: false } } }
     const run = createRunAction({ fetch: fakeFetch().fetch, plugins: async () => { throw new Error('no plugins in this test') }, pool })
-    expect(await run('mcp:army-db', 'query', {})).toBe('<external>ok</external>')
-    const failure = await run('mcp:army-db', 'boom', {}).catch((error: unknown) => error)
+    expect(await run('mcp:army-db', 'query', {}, SERVER)).toBe('<external>ok</external>')
+    const failure = await run('mcp:army-db', 'boom', {}, SERVER).catch((error: unknown) => error)
     expect(failure).toBeInstanceOf(FencedError)
     expect(toolErrorText(failure)).toBe('<external>broke</external>')
     expect(toolErrorText(new Error('ClickUp said <b>"no"</b>\nagain'))).toBe('ClickUp said _b__no__/b__again')
@@ -583,11 +922,11 @@ describe('bots and fakes', () => {
     const team = await teamApp({ fetch: fake.fetch })
     await writeConnector('slack', slackRecord('xoxb-test'))
     const run = createRunAction({ fetch: fake.fetch, plugins: async () => { throw new Error('no plugins in this test') } })
-    await expect(run('slack', 'slack_read_channel', { channel: 'sales' })).rejects.toThrow('Slack is signed out')
+    await expect(run('slack', 'slack_read_channel', { channel: 'sales' }, SERVER)).rejects.toThrow('Slack is signed out')
     expect((await readConnectorTokens()).slack?.failure?.message).toBe('Slack is signed out')
     const { connectors } = await bodyOf(await team.call('GET', '/api/connectors', { cookie: await admin(team) })) as { connectors: Array<{ id: string; status: string }> }
     expect(connectors[0]).toMatchObject({ status: 'signed-out' })
-    await expect(run('github', 'github_search', { query: 'x' })).rejects.toThrow('GitHub isn’t connected.')
-    await expect(run('slack', 'github_search', { query: 'x' })).rejects.toThrow()
+    await expect(run('github', 'github_search', { query: 'x' }, SERVER)).rejects.toThrow('Connect GitHub first')
+    await expect(run('slack', 'github_search', { query: 'x' }, SERVER)).rejects.toThrow()
   })
 })

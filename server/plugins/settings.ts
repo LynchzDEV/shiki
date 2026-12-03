@@ -1,9 +1,11 @@
 import { mkdir } from 'node:fs/promises'
 import { join } from 'node:path'
 
+import { retireSecrets } from '../connectors/people-store'
+import { rememberSecrets } from '../remembered-secrets'
 import { DIR_MODE, configDir, readJsonFile, writeJsonFile } from '../secrets'
 import { PluginBusyError, withPluginLock } from './locks'
-import { getInstalled } from './store'
+import { getInstalled, type InstalledPlugin } from './store'
 import type { SettingField } from './manifest'
 
 export const SETTINGS_DIR = 'plugin-settings'
@@ -31,6 +33,11 @@ function copySettings(values: SettingValues): SettingValues {
 
 export function settingsFile(id: string): string {
   return join(SETTINGS_DIR, `${id}.json`)
+}
+
+async function retireReplacedClickupToken(id: string, key: string, replaced: string | undefined, value: string | null): Promise<void> {
+  if (id !== 'clickup-board' || key !== 'token' || replaced === undefined || replaced === value) return
+  await retireSecrets([replaced])
 }
 
 async function readSettings(id: string): Promise<SettingValues> {
@@ -77,6 +84,7 @@ export async function setSetting(id: string, key: string, value: string | null):
       const next = copySettings(current)
       if (value === null) delete next[key]
       else next[key] = value
+      await retireReplacedClickupToken(id, key, current[key], value)
       await writeSettings(id, next)
       return { ok: true as const, value: viewOf(installed.settingsFields ?? [], next) }
     })
@@ -90,6 +98,12 @@ export async function getSetting(id: string, key: string): Promise<string | null
   return (await readSettings(id))[key] ?? null
 }
 
+export async function readPluginSetting(installed: InstalledPlugin, key: string): Promise<string | null> {
+  const value = await getSetting(installed.id, key)
+  if ((installed.settingsFields ?? []).some(field => field.key === key && field.type === 'secret')) rememberSecrets(configDir(), [value])
+  return value
+}
+
 export async function setServerSetting(id: string, key: string, value: string | null): Promise<void> {
   if (!SERVER_KEY_PATTERN.test(key)) throw new Error(`Invalid setting key: ${key}`)
   if (value !== null && Buffer.byteLength(value) > MAX_SETTING_BYTES) throw new Error('That setting is too large')
@@ -98,6 +112,7 @@ export async function setServerSetting(id: string, key: string, value: string | 
     const next = copySettings(current)
     if (value === null) delete next[key]
     else next[key] = value
+    await retireReplacedClickupToken(id, key, current[key], value)
     await writeSettings(id, next)
   })
 }

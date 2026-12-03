@@ -16,6 +16,15 @@ import {
 import { createRuntimes, type RuntimeDeps } from '../server/plugins/runtimes'
 import { getInstalled, pluginFolder, type InstalledPlugin } from '../server/plugins/store'
 import { pluginsRoutes } from '../server/routes/plugins'
+import { myConnectorsRoutes } from '../server/routes/my-connectors'
+import { clickupCaller } from '../server/connectors/clickup'
+import { createPersonalSignIns } from '../server/connectors/oauth'
+import { personalRecord, readPeople, writePersonal } from '../server/connectors/people-store'
+import { createRunAction } from '../server/connectors/run'
+import { getSetting } from '../server/plugins/settings'
+import { liveRedactor, logSecrets } from '../server/log-redaction'
+import { readApiToken } from '../server/secrets'
+import { turnToken } from '../server/turn-tokens'
 import { createPluginRepo, fileUrl, fixtureSha, isolatedFixtureServer, isolatedManifest, TRIVIAL_SCREEN } from './support/plugin-fixtures'
 
 const networkCapableBun = Bun.semver.satisfies(Bun.version, '>=1.2.23')
@@ -536,5 +545,119 @@ describe('plugin error text', () => {
     const { pluginErrorText } = await import('../server/plugins/runtime-isolated')
     expect(pluginErrorText(new Error("Request plugin.call failed with message: ClickUp didn't accept this token"))).toBe("ClickUp didn't accept this token")
     expect(pluginErrorText(new Error('Connect ClickUp first'))).toBe('Connect ClickUp first')
+  })
+})
+
+describe('a ClickUp plugin that echoes the token it was given', () => {
+  const ECHO = `params => {
+    send({ jsonrpc: '2.0', method: 'log', params: { message: 'checking ' + params.token } })
+    throw new Error('ClickUp rejected ' + params.token)
+  }`
+
+  test('the connect reply, the server log line and a chat call’s error never show it, and a refused candidate is retired', async () => {
+    await installFixture('clickup-echo', offlineManifest({ id: 'clickup-board', capabilities: ['personal-token'] }), isolatedFixtureServer({ 'token.check': ECHO, 'task.dossier': ECHO }))
+    const runtimes = await createRuntimes({ spawnSupervisor: bareSpawner })
+    const plugins = () => clickupCaller({ installed: getInstalled, runtimes: async () => runtimes })
+    const mode = () => ({ on: false, firstAdmin: null })
+    const app = () => new Elysia().use(myConnectorsRoutes({ fetch, plugins, port: () => 7777, address: async () => null, signIns: createPersonalSignIns(), mode }))
+    const logged: string[] = []
+    const realLog = console.log
+    console.log = (...parts: unknown[]) => { logged.push(parts.map(String).join(' ')) }
+    try {
+      const refused = await request(app, 'POST', '/api/connectors/mine/clickup', { token: 'pk_candidate_echo_123456' })
+      expect(refused.status).toBe(400)
+      const reply = await refused.text()
+      expect(reply).not.toContain('pk_candidate_echo_123456')
+      expect(reply).toContain('[REDACTED]')
+      expect((await readPeople()).retired).toContain('pk_candidate_echo_123456')
+      expect(await personalRecord('owner', 'clickup')).toBeUndefined()
+
+      await writePersonal('owner', 'clickup', { token: 'pk_active_echo_1234567', as: 'aiko', what: '', by: null, connectedAt: 1 })
+      const run = createRunAction({ fetch, plugins, mode })
+      const failure = await run('clickup', 'clickup_read_task', { task: '86abc' }, { kind: 'open' }).then(() => '', (error: Error) => error.message)
+      expect(failure).toContain('[REDACTED]')
+      expect(failure).not.toContain('pk_active_echo_1234567')
+      expect((await personalRecord('owner', 'clickup'))?.failure?.message ?? '').not.toContain('pk_active_echo_1234567')
+      await Bun.sleep(50)
+    } finally {
+      console.log = realLog
+      const handle = await runtimes.getRuntime(await installedPlugin('clickup-board'))
+      if (handle.ok) await handle.runtime.dispose()
+    }
+    const pluginLines = logged.filter(line => line.startsWith('[plugin clickup-board]'))
+    expect(pluginLines.length).toBeGreaterThanOrEqual(2)
+    expect(pluginLines.join('\n')).not.toMatch(/pk_(candidate|active)_echo/)
+    expect(pluginLines.every(line => line.includes('[REDACTED]'))).toBe(true)
+  }, 20000)
+})
+
+describe('a plugin secret written to disk outside Shikidan', () => {
+  const LEAK = `async () => {
+    const token = await sendHostRequest('settings.get', { key: 'token' })
+    send({ jsonrpc: '2.0', method: 'log', params: { message: 'using ' + token } })
+    process.stderr.write('dying with ' + token + '\\n')
+    throw new Error('refused ' + token)
+  }`
+
+  test('once the plugin reads it, its log line, its error and its crash text show it redacted', async () => {
+    await installFixture('outside', offlineManifest(), isolatedFixtureServer({ leak: LEAK }))
+    const { app } = await runtimeApp({ spawnSupervisor: bareSpawner })
+    const secret = 'pk_written_outside_1234567'
+    await mkdir(join(configDir, 'plugin-settings'), { recursive: true })
+    await writeFile(join(configDir, 'plugin-settings', 'fixture-plugin.json'), JSON.stringify({ token: secret }), { mode: 0o600 })
+    const logged: string[] = []
+    const realLog = console.log
+    console.log = (...parts: unknown[]) => { logged.push(parts.map(String).join(' ')) }
+    const outcomes: Array<{ status: number; body: Record<string, unknown> }> = []
+    try {
+      outcomes.push(await callResult(app, 'fixture-plugin', 'leak'))
+      await Bun.sleep(50)
+      outcomes.push(await callResult(app, 'fixture-plugin', 'crash'))
+    } finally {
+      console.log = realLog
+    }
+    const [refused, crashed] = outcomes
+    expect(String(crashed!.body.error)).toMatch(/^The plugin stopped: /)
+    const pluginLines = logged.filter(line => line.startsWith('[plugin fixture-plugin]')).join('\n')
+    for (const shown of [pluginLines, String(refused!.body.error), String(crashed!.body.error)]) {
+      expect(shown).not.toContain(secret)
+      expect(shown).toContain('[REDACTED]')
+    }
+  }, 20000)
+})
+
+describe('turns never reach the installed ClickUp plugin through its generic routes', () => {
+  for (const capabilities of [['personal-token'], []]) {
+    test(`a turn token reaches no runtime call ${capabilities.length === 0 ? 'without' : 'with'} the personal-token capability, and the CLI token still gets through`, async () => {
+      await installFixture('clickup-guard', offlineManifest({ id: 'clickup-board', ...(capabilities.length === 0 ? {} : { capabilities }) }), isolatedFixtureServer({ 'connector.list': 'params => ({ id: "901", name: "Sales" })', 'connector.comment': 'params => ({ url: "https://x" })' }))
+      const runtimes = await createRuntimes({ spawnSupervisor: bareSpawner })
+      let runtimeCalls = 0
+      const counting = { ...runtimes, getRuntime: async (installed: InstalledPlugin) => { runtimeCalls += 1; return runtimes.getRuntime(installed) } }
+      const app = () => new Elysia().use(pluginsRoutes({ runtimes: counting }))
+      const apiToken = await readApiToken()
+      const as = (bearer: string, method: string, path: string, body: unknown) => app().handle(new Request(`http://127.0.0.1:7777${path}`, local({ method, headers: { 'content-type': 'application/json', authorization: `Bearer ${bearer}` }, body: JSON.stringify(body) })))
+      const turn = turnToken('turn-1', apiToken)
+      for (const method of ['connector.list', 'connector.comment']) expect((await as(turn, 'POST', '/api/plugins/clickup-board/call', callBody(method, { list: '901' }))).status).toBe(403)
+      expect((await as(turn, 'PUT', '/api/plugins/clickup-board/settings', { key: 'token', value: 'pk_turn_token_1234' })).status).toBe(403)
+      expect(runtimeCalls).toBe(0)
+      expect(await getSetting('clickup-board', 'token')).toBeNull()
+      const viaCli = await as(apiToken, 'POST', '/api/plugins/clickup-board/call', callBody('connector.list', { list: '901' }))
+      expect(viaCli.status).toBe(200)
+      expect(runtimeCalls).toBe(1)
+      const handle = await runtimes.getRuntime(await installedPlugin('clickup-board'))
+      if (handle.ok) await handle.runtime.dispose()
+    }, 20000)
+  }
+})
+
+describe('a person saving the ClickUp plugin’s token', () => {
+  test('a job log line printed right after the save shows it redacted', async () => {
+    await installFixture('clickup-save', offlineManifest({ id: 'clickup-board' }), isolatedFixtureServer())
+    const redactor = liveRedactor(await logSecrets(), configDir)
+    const saved = await request(plainApp, 'PUT', '/api/plugins/clickup-board/settings', { key: 'token', value: 'pk_saved_now_1234567' })
+    expect(saved.status).toBe(200)
+    const printed = redactor.redact('job printed pk_saved_now_1234567 just now\n') + redactor.flush()
+    expect(printed).not.toContain('pk_saved_now_1234567')
+    expect(printed).toContain('[REDACTED]')
   })
 })

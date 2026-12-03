@@ -405,6 +405,36 @@ describe('createChatFlusher', () => {
     await settled(manager, turn!.id)
   })
 
+  test('queued messages from a signed-in member and from an open-mode request run with no actor, and open-mode ones alone stay open', async () => {
+    const manager = createJobManager({ home: homedir() })
+    const root = await settled(manager, (await chatRoot(manager)).id)
+    const queue = createChatQueue(queueFile())
+    const flusher = flusherFor(manager, {}, queue)
+    await queue.add(root.id, 'renew the contract', 'u-2')
+    await queue.add(root.id, 'and the renewals', null)
+    await flusher.kick(root.id)
+    const mixed = chatTurnsAfterRoot(manager, root.id)[0]
+    expect(mixed?.prompt).toContain('and the renewals')
+    expect(mixed?.actor).toEqual({ kind: 'none' })
+    await settled(manager, mixed!.id)
+    await queue.add(root.id, 'one more', null)
+    await flusher.kick(root.id)
+    const open = chatTurnsAfterRoot(manager, root.id).find(job => job.id !== mixed!.id)
+    expect(open?.actor).toEqual({ kind: 'open' })
+    await settled(manager, open!.id)
+  })
+
+  test('an agent report turn in a member’s chat acts as the chat owner, never open-mode', async () => {
+    const manager = createJobManager({ home: homedir() })
+    const root = await settled(manager, (await chatRoot(manager)).id)
+    await manager.updateJob(root.id, { owner: 'u-2' })
+    const worker = await agent(manager, root.id, 'All tests pass.')
+    await flusherFor(manager).onAgentSettled(worker)
+    const turn = agentTurns(manager)[0]
+    expect(turn?.actor).toEqual({ kind: 'person', id: 'u-2' })
+    await settled(manager, turn!.id)
+  })
+
   test('queued messages become the next turn in order when the running turn settles, with a settled agent after them', async () => {
     const manager = createJobManager({ home: homedir() })
     const root = await chatRoot(manager, runningSessionResolver)

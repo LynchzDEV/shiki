@@ -62,6 +62,7 @@ export type AppConfig = {
   pickKeepPhrases: string[]
   cardLimits: Record<string, number>
   doctorAuto: DoctorAuto
+  address: string | null
 }
 
 export const DOCTOR_AUTO_INTENTS = ['pick', 'reject', 'keep'] as const
@@ -240,6 +241,16 @@ const readDoctorAuto = (raw: unknown): DoctorAuto => {
 }
 const readQueueParallel = (raw: unknown): number => wholeIn(raw, MAX_QUEUE_PARALLEL, 1)
 
+export function readAddress(raw: unknown): string | null {
+  if (typeof raw !== 'string') return null
+  try {
+    const url = new URL(raw)
+    return url.protocol === 'https:' && (url.pathname === '/' || url.pathname === '') && url.search === '' && url.hash === '' && url.username === '' ? url.origin : null
+  } catch {
+    return null
+  }
+}
+
 export async function readConfig(): Promise<AppConfig> {
   const raw = await readJsonFile(CONFIG_FILE)
   return {
@@ -258,6 +269,7 @@ export async function readConfig(): Promise<AppConfig> {
     pickKeepPhrases: readNonePhrases(raw.pickKeepPhrases),
     cardLimits: readCardLimits(raw.cardLimits),
     doctorAuto: readDoctorAuto(raw.doctorAuto),
+    address: readAddress(raw.address),
   }
 }
 

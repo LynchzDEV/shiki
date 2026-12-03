@@ -6,6 +6,14 @@ import type { GuardContext } from '../auth'
 import { SIGN_IN_UNAVAILABLE } from '../auth-plugin'
 import { currentTeam, gate, principalOf } from '../gate'
 import { NO_PLUGIN_CALLS } from './users'
+import { CLICKUP_PLUGIN } from '../connectors/clickup'
+import { TOKEN_TOO_SHORT, redactProviderText, tooShortToRedact } from '../log-redaction'
+import { rememberSecrets } from '../remembered-secrets'
+import { configDir } from '../secrets'
+import { sentTurnToken } from '../turn-tokens'
+
+const CLICKUP_TOOLS_ONLY = 'Bots reach ClickUp only through the ClickUp tools.'
+const CLICKUP_SETTINGS_PEOPLE_ONLY = "Bots can't change the ClickUp plugin's settings."
 import { peerAddress, trustedHostRequest } from '../local-access'
 import { validateWorkspaceCwd } from '../workspace'
 import { ContextTooLarge, writeContextFile } from '../plugins/context-files'
@@ -31,6 +39,7 @@ function successBody<T extends { ok: true }>(result: T): Record<string, unknown>
 
 const text = (value: unknown): string => (typeof value === 'string' ? value : '')
 const optionalText = (value: unknown): string | undefined => (typeof value === 'string' && value !== '' ? value : undefined)
+const isSecretSetting = async (id: string, key: string): Promise<boolean> => (await getInstalled(id))?.settingsFields?.some(field => field.key === key && field.type === 'secret') === true
 
 const CONSENT_ACTIONS: RequirementConsent['action'][] = ['install', 'update', 'enable']
 
@@ -156,10 +165,13 @@ export function pluginsRoutes(deps: { installer?: Installer; runtimes?: Runtimes
       if (!result.ok) { set.status = result.status; return { error: result.error } }
       return result.value
     })
-    .put('/api/plugins/:id/settings', async ({ params, body, set }) => {
+    .put('/api/plugins/:id/settings', async ({ params, body, request, set }) => {
+      if (params.id === CLICKUP_PLUGIN && sentTurnToken(request)) { set.status = 403; return { error: CLICKUP_SETTINGS_PEOPLE_ONLY } }
       const parsed = (body ?? {}) as Record<string, unknown>
       if (typeof parsed.key !== 'string' || parsed.key === '') { set.status = 400; return { error: 'key is required' } }
       if (parsed.value !== null && typeof parsed.value !== 'string') { set.status = 400; return { error: 'value must be a string or null' } }
+      if (typeof parsed.value === 'string' && parsed.value !== '' && tooShortToRedact(parsed.value) && await isSecretSetting(params.id, parsed.key)) { set.status = 400; return { error: TOKEN_TOO_SHORT } }
+      if (typeof parsed.value === 'string') rememberSecrets(configDir(), [parsed.value])
       const result = await setSetting(params.id, parsed.key, parsed.value)
       if (!result.ok) { set.status = result.status; return { error: result.error } }
       deps.onChanged?.(params.id)
@@ -186,6 +198,7 @@ export function pluginsRoutes(deps: { installer?: Installer; runtimes?: Runtimes
       }
     })
     .post('/api/plugins/:id/call', async ({ params, body, request, set }) => {
+      if (params.id === CLICKUP_PLUGIN && sentTurnToken(request)) { set.status = 403; return { error: CLICKUP_TOOLS_ONLY } }
       const mode = currentTeam()?.mode()
       if (mode?.broken === true && principalOf(request).via !== 'token') { set.status = 503; return { error: SIGN_IN_UNAVAILABLE } }
       if (mode !== undefined && params.id === mode.plugin) { set.status = 403; return { error: NO_PLUGIN_CALLS } }
@@ -198,7 +211,7 @@ export function pluginsRoutes(deps: { installer?: Installer; runtimes?: Runtimes
       const runtime = await pool.getRuntime(installed)
       if (!runtime.ok) { set.status = runtime.status; return { error: runtime.error } }
       const outcome = await runtime.runtime.call(parsed.method, parsed.params)
-      if (!outcome.ok) { set.status = outcome.status; return { error: outcome.error } }
+      if (!outcome.ok) { set.status = outcome.status; return { error: redactProviderText(outcome.error) } }
       return { result: outcome.result }
     })
     .get('/api/plugins/:id/icon', async ({ params, set }) => {

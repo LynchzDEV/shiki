@@ -1,5 +1,6 @@
 import { icon, tag } from './bot-picker'
 import { openChangePassword } from './change-password'
+import { openMyConnections } from './my-connections'
 import { isDarkTheme, setDarkTheme } from './theme'
 import { openUpdate } from './update-dialog'
 import { viewer } from './viewer'
@@ -27,10 +28,14 @@ export function accountEntries(): Entry[] {
     ? [
         { label: 'Users', icon: 'users-icon', refocus: false, run: show('users') },
         { label: 'Tools and access', icon: 'key-icon', refocus: false, run: show('tools-access') },
+        { label: 'My connections', icon: 'link-icon', refocus: false, run: () => void openMyConnections() },
         { label: 'Settings', icon: 'settings-icon', refocus: true, run: () => (document.getElementById('settings') as HTMLDialogElement).showModal() },
         { label: 'Update Shikidan', icon: 'down-icon', refocus: false, run: openUpdate },
       ]
-    : [{ label: 'Dark theme', icon: 'moon-icon', switch: isDarkTheme, flip: () => setDarkTheme(!isDarkTheme()) }]
+    : [
+        { label: 'Dark theme', icon: 'moon-icon', switch: isDarkTheme, flip: () => setDarkTheme(!isDarkTheme()) },
+        { label: 'My connections', icon: 'link-icon', refocus: false, run: () => void openMyConnections() },
+      ]
   if (user === null) return settings
   return [
     ...settings,

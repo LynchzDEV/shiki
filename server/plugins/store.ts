@@ -23,6 +23,7 @@ export type InstalledPlugin = {
   contributes?: PluginContributions
   contributedPaths?: string[]
   requires?: PluginRequirement[]
+  capabilities?: string[]
   enabled: boolean
   restartRequired?: boolean
   installedAt: string

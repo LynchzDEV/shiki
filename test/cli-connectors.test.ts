@@ -5,6 +5,9 @@ import { join } from 'node:path'
 
 import { main, type MainDeps } from '../cli/shiki'
 import { externalText } from '../server/connectors/catalog'
+import { markPersonalFailure, readPeople, writePersonal } from '../server/connectors/people-store'
+import { writeConnector } from '../server/connectors/token-store'
+import { closeTeamApps, teamApp } from './support/team-app'
 
 let configDir: string
 
@@ -52,15 +55,59 @@ function harness(reply: (call: Call) => Response | undefined = () => undefined, 
 const cards = (...connectors: unknown[]) => Response.json({ connectors })
 
 describe('shiki connectors', () => {
-  test('shiki connectors shows status lines', async () => {
-    const h = harness(() => cards(SLACK, DRIVE, CLICKUP, GITHUB))
+  test('shiki connectors shows my connections, then the shared ones', async () => {
+    const mine = [{ ...SLACK, rows: undefined, bots: undefined, personal: true, status: 'not-connected', as: null, what: '' }, { ...GITHUB, personal: true, status: 'connected', as: 'aiko-k', what: 'kumo-co org · 3 repos' }]
+    const h = harness((call) => call.path === '/api/connectors/mine' ? Response.json({ connectors: mine, address: null }) : cards(SLACK, DRIVE, CLICKUP, GITHUB))
     expect(await main(['connectors'], h.deps)).toBe(0)
     const lines = h.out().trimEnd().split('\n')
-    expect(lines[0]).toMatch(/^NAME\s+STATUS\s+WHERE\s+ALLOWED FOR$/)
-    expect(lines[1]).toMatch(/^Slack\s+Connected as @shikidan\s+kumo\.slack\.com\s+Biz, PO, Dev$/)
-    expect(lines[2]).toMatch(/^Google Drive\s+Not connected\s+Not connected\s+none$/)
-    expect(lines[3]).toMatch(/^ClickUp\s+Needs signing in again\s+Plugin needs its token\s+Biz$/)
-    expect(h.calls).toEqual([{ method: 'GET', path: '/api/connectors', body: undefined }])
+    expect(lines[0]).toBe('Mine')
+    expect(lines[1]).toMatch(/^NAME\s+STATUS\s+WHERE$/)
+    expect(lines[2]).toMatch(/^Slack\s+Not connected\s+-$/)
+    expect(lines[3]).toMatch(/^GitHub\s+Connected as aiko-k\s+kumo-co org · 3 repos$/)
+    expect(lines).toContain('Sign-in for Slack and Google Drive works only on the computer running Shikidan until an admin sets the Shikidan address.')
+    const shared = lines.indexOf('Shared (server use and team mode off)')
+    expect(lines[shared + 1]).toMatch(/^NAME\s+STATUS\s+WHERE\s+ALLOWED FOR$/)
+    expect(lines[shared + 2]).toMatch(/^Slack\s+Connected as @shikidan\s+kumo\.slack\.com\s+Biz, PO, Dev$/)
+    expect(lines[shared + 4]).toMatch(/^ClickUp\s+Needs signing in again\s+Plugin needs its token\s+Biz$/)
+    expect(h.calls.map(call => call.path)).toEqual(['/api/connectors/mine', '/api/connectors'])
+  })
+
+  test('shiki connectors mine connect github sends the token from stdin to my slot', async () => {
+    const h = harness(() => Response.json({ connector: { id: 'github', as: 'aiko-k' } }), 'github_pat_mine\n')
+    expect(await main(['connectors', 'mine', 'connect', 'github', '-'], h.deps)).toBe(0)
+    expect(h.calls).toEqual([{ method: 'POST', path: '/api/connectors/mine/github', body: { token: 'github_pat_mine' } }])
+    expect(h.out()).toBe('GitHub is connected as aiko-k.\n')
+  })
+
+  test('shiki connectors mine connect slack prints the sign-in link and waits', async () => {
+    let polls = 0
+    const h = harness((call) => {
+      if (call.path === '/api/connectors/mine/slack/start') return Response.json({ url: 'https://slack.com/oauth/v2/authorize?state=s' })
+      polls += 1
+      return Response.json({ connectors: [{ id: 'slack', status: polls > 1 ? 'connected' : 'not-connected', as: '@aiko' }] })
+    })
+    expect(await main(['connectors', 'mine', 'connect', 'slack'], h.deps)).toBe(0)
+    expect(h.out()).toBe('Open this in a browser signed in to Shikidan: https://slack.com/oauth/v2/authorize?state=s\nSlack is connected as @aiko.\n')
+  })
+
+  test('shiki connectors mine disconnect and claim', async () => {
+    const h = harness(() => Response.json({ ok: true, connector: { id: 'clickup', as: 'aiko@kumo.co' } }))
+    expect(await main(['connectors', 'mine', 'disconnect', 'github'], h.deps)).toBe(1)
+    expect(await main(['connectors', 'mine', 'disconnect', 'github', '--yes'], h.deps)).toBe(0)
+    expect(await main(['connectors', 'mine', 'claim', 'clickup'], h.deps)).toBe(0)
+    expect(h.calls).toEqual([{ method: 'DELETE', path: '/api/connectors/mine/github', body: undefined }, { method: 'POST', path: '/api/connectors/mine/clickup/claim', body: undefined }])
+  })
+
+  test('shiki connectors slack-app and address', async () => {
+    const h = harness((call) => Response.json(call.path.endsWith('/address') ? { address: (call.body as { address: string | null }).address } : { clientId: 'slack-client-1' }), 'slack-secret\n')
+    expect(await main(['connectors', 'slack-app', 'slack-client-1', '-'], h.deps)).toBe(0)
+    expect(await main(['connectors', 'address', 'https://shiki.example.com'], h.deps)).toBe(0)
+    expect(await main(['connectors', 'address', 'clear'], h.deps)).toBe(0)
+    expect(h.calls).toEqual([
+      { method: 'PUT', path: '/api/connectors/slack/app', body: { clientId: 'slack-client-1', clientSecret: 'slack-secret' } },
+      { method: 'PUT', path: '/api/connectors/address', body: { address: 'https://shiki.example.com' } },
+      { method: 'PUT', path: '/api/connectors/address', body: { address: null } },
+    ])
   })
 
   test('shiki connectors show <id>', async () => {
@@ -155,6 +202,65 @@ describe('shiki connectors', () => {
     const github = harness()
     expect(await main(['connectors', 'disconnect', 'github', '--yes'], github.deps)).toBe(0)
     expect(github.out()).toBe('Disconnected GitHub. Also delete the token on GitHub.\n')
+  })
+})
+
+describe('shiki connectors against a real server', () => {
+  afterEach(closeTeamApps)
+
+  test('a token echoed in an account, summary or failure never reaches the output', async () => {
+    const team = await teamApp()
+    const mine = 'github_pat_owner-echo-token-1'
+    const shared = 'xoxb-shared-echo-token-1'
+    await writePersonal('owner', 'github', { token: mine, as: mine, what: `kumo-co · ${mine}`, by: 'u-1', connectedAt: 1 })
+    await markPersonalFailure('owner', 'github', `GitHub refused ${mine}`)
+    await writeConnector('slack', { token: shared, team: 'Kumo', url: `kumo.slack.com ${shared}`, as: shared, by: 'u-1', connectedAt: 1 })
+    const h = harness()
+    const deps: MainDeps = { ...h.deps, fetch: async (request) => {
+      const url = new URL(request.url)
+      const text = await request.text()
+      return team.call(request.method, url.pathname + url.search, { bearer: team.bearer, ...(text === '' ? {} : { body: JSON.parse(text) as unknown }) })
+    } }
+    expect(await main(['connectors'], deps)).toBe(0)
+    expect(h.out()).toContain('[REDACTED]')
+    expect(h.out()).not.toContain(mine)
+    expect(h.out()).not.toContain(shared)
+  })
+
+  test('with team mode off, mine disconnect turns off the owner’s shared Drive fallback and the list then shows it not connected', async () => {
+    const team = await teamApp({ on: false })
+    await writeConnector('drive', { clientId: 'client-1', clientSecret: 'client-secret-0001', refreshToken: 'rt-shared-0001', accessToken: 'at-shared-0001', expiresAt: Date.now() + 3_600_000, as: 'aiko@kumo.co', drives: [], by: null, connectedAt: 1 })
+    const listed = harness()
+    const viaTeam = (h: ReturnType<typeof harness>): MainDeps => ({ ...h.deps, fetch: async (request) => {
+      const url = new URL(request.url)
+      const text = await request.text()
+      return team.call(request.method, url.pathname + url.search, { bearer: team.bearer, ...(text === '' ? {} : { body: JSON.parse(text) as unknown }) })
+    } })
+    expect(await main(['connectors'], viaTeam(listed))).toBe(0)
+    expect(listed.out().split('Shared')[0]).toMatch(/Google Drive +Using the shared login/)
+    expect(await main(['connectors', 'mine', 'disconnect', 'drive', '--yes'], viaTeam(harness()))).toBe(0)
+    expect((await readPeople()).people.owner?.fallbackOff).toEqual(['drive'])
+    const after = harness()
+    expect(await main(['connectors'], viaTeam(after))).toBe(0)
+    expect(after.out().split('Shared')[0]).toMatch(/Google Drive +Not connected/)
+  })
+
+  test('a Slack reconnect keeps waiting while my card is the old connection, and reports the new one once it is saved', async () => {
+    const team = await teamApp()
+    const slack = (as: string, connectedAt: number) => ({ token: `xoxp-${as}-token-1`, team: 'Kumo', url: 'kumo.slack.com', as, by: 'u-1', connectedAt })
+    expect((await team.call('PUT', '/api/connectors/slack/app', { bearer: team.bearer, body: { clientId: 'slack-client-1', clientSecret: 'slack-secret-0001' } })).status).toBe(200)
+    await writePersonal('owner', 'slack', slack('@aiko-old', 1))
+    let polls = 0
+    const h = harness()
+    const deps: MainDeps = { ...h.deps, fetch: async (request) => {
+      const url = new URL(request.url)
+      const text = await request.text()
+      if (url.pathname === '/api/connectors/mine' && ++polls === 4) await writePersonal('owner', 'slack', slack('@aiko-new', 2))
+      return team.call(request.method, url.pathname + url.search, { bearer: team.bearer, ...(text === '' ? {} : { body: JSON.parse(text) as unknown }) })
+    } }
+    expect(await main(['connectors', 'mine', 'connect', 'slack'], deps)).toBe(0)
+    expect(h.out()).toEndWith('Slack is connected as @aiko-new.\n')
+    expect(polls).toBe(4)
   })
 })
 

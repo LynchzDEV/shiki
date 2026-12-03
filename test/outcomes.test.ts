@@ -35,6 +35,26 @@ afterEach(async () => {
 })
 
 describe('outcome ledger', () => {
+  test('a known token in a job label is redacted before the outcome is saved', async () => {
+    sources = { files: [], records: [{ at: 5, ok: true, kind: 'job', tool: 'Job', target: 'deploy', result: 'done', detail: '', actor: { by: 'spawned', label: 'Job · sk-secret-token-123', engine: 'claude' }, key: 'job:j2' }] }
+    await drain(ledger(), 'terminal:t1')
+    const saved = await readFile(join(root, 'outcomes', `${sessionFileStem('terminal:t1')}.jsonl`), 'utf8')
+    expect(saved).toContain('Job · [REDACTED]')
+    expect(saved).not.toContain('sk-secret-token-123')
+  })
+
+  test('an outcome saved before its token was connected is served with the token redacted', async () => {
+    const connected: string[] = []
+    const store = ledger({ secrets: async () => connected })
+    sources = { files: sources!.files, records: [{ at: 5, ok: true, kind: 'job', tool: 'Job', target: 'post with xoxp-connected-later-1', result: 'done', detail: 'used xoxp-connected-later-1', actor: { by: 'spawned', label: 'Job · xoxp-connected-later-1', engine: 'claude' }, key: 'job:j1' }] }
+    await appendFile(transcript, bash('a', 'curl -H "Authorization: Bearer xoxp-connected-later-1"') + done('a', 'ok xoxp-connected-later-1'))
+    expect(JSON.stringify((await drain(store, 'terminal:t1'))?.items)).toContain('xoxp-connected-later-1')
+    connected.push('xoxp-connected-later-1')
+    const served = JSON.stringify((await store.read('terminal:t1', 0, 50))?.items)
+    expect(served).not.toContain('xoxp-connected-later-1')
+    expect(served).toContain('[REDACTED]')
+  })
+
   test('appends new outcomes with increasing seq and survives a reload', async () => {
     await appendFile(transcript, bash('a', 'bin/ci') + done('a', 'ok') + bash('b', 'git push') + done('b', 'Exit code 1\nrejected', true))
     const first = await ledger().read('terminal:t1', 0, 50)

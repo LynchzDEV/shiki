@@ -937,18 +937,36 @@ reads the message from stdin.
 .BI "shiki groups say " "chat message"
 Queue a message in a group chat. With no mention, the bot that spoke last answers; if it has gone asleep, the lead does, or the next awake bot in cast order after the lead.
 .SS Connectors and MCP servers
-An admin connects Slack, Google Drive, ClickUp and GitHub, and adds MCP servers. Tokens and secret values are read from stdin, never from the command line, and no command prints them back. On a terminal each value gets its own prompt and what you type isn\(aqt shown.
+Each person connects their own Slack, Google Drive, ClickUp and GitHub, and a bot turn uses the connection of the person it acts for: the chat owner, in a group the person whose message started the turn, and for a bot asking another bot the person whose turn asked (in a group, the sender), or the chat owner when the ask is started from the browser. Nobody's turn ever uses someone else's login; a person who hasn't connected a service gets \(lqConnect \fIservice\fR first\(rq. An admin also keeps the shared server connection the build queue and team\-mode\-off chats use, adds MCP servers, and decides in Tools and access which roles and bots may use a connector at all. Tokens and secret values are read from stdin, never from the command line, and no command prints them back. On a terminal each value gets its own prompt and what you type isn\(aqt shown. The CLI acts as the owner, so \(lqmine\(rq is the owner's own connections.
 .TP
 .BR "shiki connectors" ", " "shiki connectors show \fIid\fR"
-Lists connectors with their status, account and roles; show adds how many bots use it and why it stopped working, if it did.
+Lists my connections, then the shared ones with their status, account and roles; show adds how many bots use a shared connector and why it stopped working, if it did.
+.TP
+.BI "shiki connectors mine connect " "github|clickup " "\fR[\fItoken\fR|\fB\-\fR]"
+Connects my own GitHub (a fine\-grained token) or ClickUp (a ClickUp API token, checked through the ClickUp plugin, which must be 1.12.0 or newer). With no token or \fB\-\fR it reads stdin.
+.TP
+.BI "shiki connectors mine connect " slack|drive
+Prints a sign\-in link and waits up to 10 minutes. Open it in a browser signed in to Shikidan as yourself. Slack signs in through the Slack app an admin saved with \fBslack\-app\fR; Drive through the Google client of the shared Drive connection. Until an admin sets the Shikidan address, sign\-in works only on the computer running Shikidan.
+.TP
+.BI "shiki connectors mine disconnect " id " \-\-yes"
+Forgets my own connection. With team mode off, the owner's chats then stop falling back to the shared connection for that service until the owner connects again.
+.TP
+.B "shiki connectors mine claim clickup"
+Owner only: copies the ClickUp plugin's token into the owner's own ClickUp after checking it.
+.TP
+.BI "shiki connectors slack\-app " "client\-id secret"
+Saves the Slack app people sign in through. \fIsecret\fR \fB\-\fR reads stdin. Update the app from \fBshiki connectors slack\-manifest\fR, which lists the user scopes and the sign\-in return address.
+.TP
+.BI "shiki connectors address " "https://name" "\fR|\fBclear"
+Sets the address Slack and Google sign\-in pages return to, so people can connect from other devices. It must be the address behind your sign\-in gate (see remote access).
 .TP
 .BI "shiki connectors connect slack" " \fR[\fB\-\-roles\fR \fIbiz,po,dev\fR]"
-Reads a Slack bot token from stdin. The roles you list get Slack reading Allowed and posting Asks first.
+Shared connection: reads a Slack bot token from stdin. The roles you list get Slack reading Allowed and posting Asks first.
 .B "shiki connectors slack\-manifest"
 prints the app manifest to create the Slack app from.
 .TP
 .BI "shiki connectors connect github" " \fR[\fB\-\-roles\fR \fIbiz,po,dev\fR]"
-Reads a fine\-grained GitHub token from stdin.
+Shared connection: reads a fine\-grained GitHub token from stdin.
 .TP
 .BI "shiki connectors connect drive \-\-client\-id" " id " "\fR[\fB\-\-roles\fR \fIbiz,po,dev\fR]"
 Reads the client secret from stdin, prints the Google sign\-in URL, and waits up to 10 minutes for the sign\-in. Open the URL in a browser on the computer running Shikidan; through Tailscale it is refused.
@@ -957,7 +975,7 @@ Reads the client secret from stdin, prints the Google sign\-in URL, and waits up
 Limits Drive to these shared drives.
 .TP
 .BI "shiki connectors disconnect " id " \-\-yes"
-Revokes a connector's token at Slack and Google, then forgets it. For GitHub, also delete the token on GitHub. ClickUp connects through its plugin, so its token is removed in the plugin's Settings.
+Revokes the shared connection's token at Slack and Google, unless a person's connection still holds the same token, then forgets it. For GitHub, also delete the token on GitHub. ClickUp connects through its plugin, so its token is removed in the plugin's Settings.
 .TP
 .BI "shiki apps show " id ", shiki apps approve " id " \fR[\fB\-\-edit\fR [\fB\-\-field\fR \fIname\fR]]" ", shiki apps skip " id
 Answers a connector write that waits for an OK. The id is the last part of the \fBapproval:\fIjob\fB:\fIid\fR key that \fBshiki attention\fR shows. \fBshow\fR prints every field the write will publish, such as a GitHub issue's repo, title and body. \fBapprove\fR posts it once and prints what was sent, or, when the app doesn't answer within a minute, says it may have been posted and exits 1 (it never retries); \fB\-\-edit\fR opens the main text in \fB$VISUAL\fR or \fB$EDITOR\fR first, and \fB\-\-field\fR picks another text field to edit, such as \fBtitle\fR (where a write goes, like a channel, repo or list, can't be edited). \fBskip\fR sends nothing. The CLI acts as the first admin, so it answers that admin's requests and requests with no single approver; a group request goes to the person whose message the bot answered.

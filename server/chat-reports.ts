@@ -3,6 +3,8 @@ import { SHIKIDAN_BOT_ID } from './bots'
 import type { ChatQueue, ChatQueueItem } from './chat-queue'
 import { mostGuardedMode } from './chat-bridge-core'
 import { createBotStore } from './bots'
+import { queuedTextActor, type Actor } from './connectors/actor'
+import { OWNER_SLOT } from './connectors/people-store'
 import { flushGroup, type GroupFlushDeps } from './group-flush'
 import { createGroupStore } from './groups'
 import { hiddenThread, type JobManager, type JobRecord } from './jobs'
@@ -296,6 +298,8 @@ export function createChatFlusher(manager: JobManager, resolver: EngineResolver,
     const users = await opts.queue.take(chatId)
     if (users.length === 0 && agentRoundsSinceUser(chain) >= AGENT_ROUNDS_MAX) return holdForUser(root, agents)
     const sentMode = mostGuardedMode(users.map(item => item.mode))
+    const chatOwner = ownerOf(root, firstAdmin) ?? OWNER_SLOT
+    const actor: Actor | undefined = users.length === 0 ? { kind: 'person', id: chatOwner } : queuedTextActor(users.map(item => item.by), chatOwner)
     const created = await manager.createJob({
       engine: root.engine,
       cwd: root.cwd,
@@ -313,6 +317,7 @@ export function createChatFlusher(manager: JobManager, resolver: EngineResolver,
       ...(last.model === null || last.model === undefined ? {} : { model: last.model }),
       ...(last.permissionMode === null || last.permissionMode === undefined ? {} : { permissionMode: last.permissionMode }),
       ...(sentMode === undefined ? {} : { askedMode: sentMode }),
+      ...(actor === undefined ? {} : { actor }),
     }, resolver)
     if (!created.ok) {
       await opts.queue.restore(chatId, users)

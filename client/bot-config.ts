@@ -23,6 +23,7 @@ const CONNECTOR_COPY: Record<string, [string, string]> = {
 const WRITING_CONNECTORS = ['slack', 'clickup', 'github']
 const MCP_TONES = ['sky', 'peach', 'lilac', 'mint', 'sakura']
 const SIGNED_OUT = 'Signed out. Bots can’t use it until an admin signs in again.'
+const PERSONAL_LOGIN = 'Each person uses their own login.'
 const UNDO_MS = 8000
 const SAVE_FAILED = 'Couldn’t save. Your changes are kept.'
 
@@ -123,9 +124,11 @@ const appOff = (role: string, app: App): boolean => policy[role] !== undefined &
 const appBlockedBy = (app: App): string[] => sharedRoles().filter(role => appOff(role, app))
 
 function readApps(connectors: JsonRecord[], servers: JsonRecord[]): App[] {
-  const fromConnectors = connectors.filter(card => card.status === 'connected' || card.status === 'signed-out').map((card): App => {
+  const fromConnectors = connectors.filter(card => card.personal === true || card.status === 'connected' || card.status === 'signed-out').map((card): App => {
     const appId = text(card.id)
-    return { id: appId, name: text(card.name), short: text(card.name).replace(/^Google /, ''), mono: text(card.mono), tone: text(card.tone) || 'paper', rows: appId === 'slack' ? ['slack-read', 'slack-post'] : [appId], writes: WRITING_CONNECTORS.includes(appId), copy: CONNECTOR_COPY[appId] ?? null, why: card.status === 'signed-out' ? SIGNED_OUT : '' }
+    const known = CONNECTOR_COPY[appId]
+    const copy = known === undefined || card.personal !== true ? known ?? null : [`${known[0]} ${PERSONAL_LOGIN}`, `${known[1]} ${PERSONAL_LOGIN}`] as [string, string]
+    return { id: appId, name: text(card.name), short: text(card.name).replace(/^Google /, ''), mono: text(card.mono), tone: text(card.tone) || 'paper', rows: appId === 'slack' ? ['slack-read', 'slack-post'] : [appId], writes: WRITING_CONNECTORS.includes(appId), copy, why: card.personal !== true && card.status === 'signed-out' ? SIGNED_OUT : '' }
   })
   const fromServers = servers.map((server, index): App => {
     const tools = readArray(server.tools)

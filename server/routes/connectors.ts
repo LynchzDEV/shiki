@@ -5,18 +5,24 @@ import { auditSettings } from '../audit-log'
 import { createBotStore, resolveBot, type Bot } from '../bots'
 import { CATALOG, ROW_LABELS, type ConnectorId } from '../connectors/catalog'
 import { clickupQuickStatus, createClickupStatusCache, type ClickUpStatusCache, type PluginCaller } from '../connectors/clickup'
-import { driveSignInUrl, finishDriveSignIn, revokeDrive } from '../connectors/drive'
+import { driveSignInUrl, finishDriveSignIn } from '../connectors/drive'
+import { disconnectShared, revokeDriveIfUnheld, serviceDisconnectEpoch, sharedDisconnectEpoch } from '../connectors/disconnect'
 import { connectGitHub } from '../connectors/github'
-import { createPendingSignIns, pkcePair, type PendingSignIn } from '../connectors/oauth'
+import { createPendingSignIns, pkcePair, type PendingSignIn, type PersonalSignIns } from '../connectors/oauth'
+import { retireSecrets } from '../connectors/people-store'
 import { fakeConnectors, fakeGitHubRecord, fakeSlackRecord } from '../connectors/run'
 import { disconnectRefusal } from '../connectors/disconnect-rule'
-import { connectSlack, revokeSlack, SLACK_MANIFEST } from '../connectors/slack'
-import { clearConnector, connectorViews, readConnectorTokens, updateConnector, writeConnector, type ConnectorView } from '../connectors/token-store'
+import { connectSlack, slackManifest } from '../connectors/slack'
+import { connectorViews, readConnectorTokens, updateConnector, withCredentialLock, writeConnector, writeConnectorUnlocked, type ConnectorTokens, type ConnectorView } from '../connectors/token-store'
+import { TOKEN_TOO_SHORT, redactProviderText, tooShortToRedact } from '../log-redaction'
+import { rememberSecrets } from '../remembered-secrets'
+import { configDir, readAddress, readConfig, writeConfig } from '../secrets'
+import { personalCallback, redirectFor } from './connector-sign-in'
 import { gate, loopbackPageAllowed, principalOf, type Principal } from '../gate'
 import type { JobRecord } from '../jobs'
 import { proxied } from '../local-access'
 import { readPolicy, setAccess, type Access } from '../tool-policy'
-import { APPS_PEOPLE_ONLY, turnPrincipal } from '../turn-tokens'
+import { APPS_PEOPLE_ONLY, sentTurnToken } from '../turn-tokens'
 import { withSettingsLock } from '../settings-lock'
 
 export type ConnectorDeps = {
@@ -25,6 +31,7 @@ export type ConnectorDeps = {
   clickup?: ClickUpStatusCache
   port: () => number
   getJob: (id: string) => JobRecord | undefined
+  signIns: PersonalSignIns
 }
 
 type MemberRole = 'biz' | 'po' | 'dev'
@@ -54,6 +61,9 @@ const roles = z.array(z.enum(['biz', 'po', 'dev'])).max(3).default([])
 const tokenBody = z.object({ token: z.string().trim().min(1).max(500), roles })
 const driveBody = z.object({ clientId: z.string().trim().min(1).max(500), clientSecret: z.string().trim().min(1).max(500), roles })
 const namesBody = z.object({ names: z.array(z.string().min(1).max(200)).min(1).max(100) })
+const slackAppBody = z.object({ clientId: z.string().trim().min(1).max(200), clientSecret: z.string().trim().min(1).max(500) })
+const addressBody = z.object({ address: z.string().max(500).nullable() })
+const ADDRESS_SHAPE = 'Send the Shikidan address as https://name with no path, or null to clear it.'
 
 const entryOf = (id: ConnectorId) => CATALOG.find(entry => entry.id === id)!
 
@@ -81,6 +91,8 @@ const failed = (set: Status, status: number, error: string) => {
   return { error }
 }
 
+export const shikidanAddress = async (): Promise<string | null> => (await readConfig()).address
+
 export function connectorsRoutes(deps: ConnectorDeps) {
   const pending = createPendingSignIns()
   const clickup = deps.clickup ?? createClickupStatusCache()
@@ -105,13 +117,16 @@ export function connectorsRoutes(deps: ConnectorDeps) {
     const parsed = tokenBody.safeParse(body)
     if (!parsed.success) return failed(set, 400, TOKEN_SHAPE)
     const by = principalOf(request).userId
+    const token = parsed.data.token
+    if (tooShortToRedact(token)) return failed(set, 400, TOKEN_TOO_SHORT)
+    await retireSecrets([token])
     if (id === 'slack') {
-      const linked = fakeConnectors() ? fakeSlackRecord(parsed.data.token) : await connectSlack(parsed.data.token, deps)
-      if ('error' in linked) return failed(set, 400, linked.error)
+      const linked = fakeConnectors() ? fakeSlackRecord(token) : await connectSlack(token, deps)
+      if ('error' in linked) return failed(set, 400, redactProviderText(linked.error, [token]))
       await writeConnector('slack', { ...linked, by })
     } else {
-      const linked = fakeConnectors() ? fakeGitHubRecord(parsed.data.token) : await connectGitHub(parsed.data.token, deps)
-      if ('error' in linked) return failed(set, 400, linked.error)
+      const linked = fakeConnectors() ? fakeGitHubRecord(token) : await connectGitHub(token, deps)
+      if ('error' in linked) return failed(set, 400, redactProviderText(linked.error, [token]))
       await writeConnector('github', { ...linked, by })
     }
     await pickRoles(id, parsed.data.roles)
@@ -121,21 +136,19 @@ export function connectorsRoutes(deps: ConnectorDeps) {
 
   const api = new Elysia()
     .onBeforeHandle(gate)
-    .onBeforeHandle(async ({ request, set }) => {
-      if (request.method === 'GET' || (await turnPrincipal(request, deps.getJob)) === null) return
-      return failed(set, 403, APPS_PEOPLE_ONLY)
-    })
+    .onBeforeHandle(({ request, set }) => sentTurnToken(request) ? failed(set, 403, APPS_PEOPLE_ONLY) : undefined)
     .get('/api/connectors', async ({ request }) => {
       const principal = principalOf(request)
       const [policy, cards] = await Promise.all([readPolicy(), views()])
       if (principal.role !== 'admin') {
         const role = principal.role
-        return { connectors: cards.map(({ id, name, mono, tone, status, what }) => ({ id, name, mono, tone, status, what, access: Object.fromEntries(entryOf(id).rows.map(row => [row, policy[role].apps[row] ?? 'off'])) })) }
+        return { connectors: cards.map(({ id, name, mono, tone, status, what }) => ({ id, name, mono, tone, status, what, personal: true, access: Object.fromEntries(entryOf(id).rows.map(row => [row, policy[role].apps[row] ?? 'off'])) })) }
       }
       const byApp = await users()
       return {
         connectors: cards.map(card => ({
           ...card,
+          personal: true,
           rows: entryOf(card.id).rows.map(row => ({ row, ...ROW_LABELS[row], access: Object.fromEntries(MEMBER_ROLES.map(role => [role, policy[role].apps[row] ?? 'off'])) as Record<MemberRole, Access> })),
           bots: byApp.get(card.id) ?? [],
         })),
@@ -146,16 +159,35 @@ export function connectorsRoutes(deps: ConnectorDeps) {
       if (entry === undefined) return failed(set, 404, `There’s no connector called ${params.id}.`)
       return { connector: await viewOf(entry.id) }
     })
-    .get('/api/connectors/slack/manifest', () => new Response(SLACK_MANIFEST, { headers: { 'content-type': 'text/plain; charset=utf-8' } }))
+    .get('/api/connectors/slack/manifest', async () => new Response(slackManifest([await redirectFor('slack', { port: deps.port, address: shikidanAddress })]), { headers: { 'content-type': 'text/plain; charset=utf-8' } }))
+    .get('/api/connectors/slack/app', async () => ({ clientId: (await readConnectorTokens()).slackApp?.clientId ?? null }))
+    .put('/api/connectors/slack/app', async ({ body, request, set }) => {
+      const parsed = slackAppBody.safeParse(body)
+      if (!parsed.success) return failed(set, 400, 'Send the Slack app’s Client ID and Client secret.')
+      rememberSecrets(configDir(), [parsed.data.clientSecret])
+      await writeConnector('slackApp', parsed.data)
+      await audit(principalOf(request), 'connector-slack-app', { connector: 'Slack' })
+      return { clientId: parsed.data.clientId }
+    })
+    .get('/api/connectors/address', async () => ({ address: await shikidanAddress() }))
+    .put('/api/connectors/address', async ({ body, request, set }) => {
+      const parsed = addressBody.safeParse(body)
+      const address = parsed.success && parsed.data.address !== null ? readAddress(parsed.data.address) : null
+      if (!parsed.success || (parsed.data.address !== null && address === null)) return failed(set, 400, ADDRESS_SHAPE)
+      await writeConfig({ address })
+      await audit(principalOf(request), 'connector-address', { address })
+      return { address }
+    })
     .post('/api/connectors/slack', connect('slack'))
     .post('/api/connectors/github', connect('github'))
-    .post('/api/connectors/drive/start', ({ body, request, set }) => {
+    .post('/api/connectors/drive/start', async ({ body, request, set }) => {
       if (proxied(request) || !onLocalHost(request, deps.port())) return failed(set, 409, DRIVE_HERE)
       const parsed = driveBody.safeParse(body)
       if (!parsed.success) return failed(set, 400, DRIVE_SHAPE)
+      await retireSecrets([parsed.data.clientSecret])
       const { verifier, challenge } = pkcePair()
       const { userId, via } = principalOf(request)
-      const state = pending.put({ verifier, clientId: parsed.data.clientId, clientSecret: parsed.data.clientSecret, by: userId, via, roles: parsed.data.roles })
+      const state = pending.put({ verifier, clientId: parsed.data.clientId, clientSecret: parsed.data.clientSecret, by: userId, via, roles: parsed.data.roles, epoch: sharedDisconnectEpoch('drive'), serviceEpoch: serviceDisconnectEpoch('drive') })
       return { url: driveSignInUrl({ clientId: parsed.data.clientId, port: deps.port(), state, challenge }) }
     })
     .put('/api/connectors/drive/drives', async ({ body, request, set }) => {
@@ -174,18 +206,24 @@ export function connectorsRoutes(deps: ConnectorDeps) {
       if (refusal !== null) return failed(set, 409, refusal)
       const entry = CATALOG.find(candidate => candidate.id === params.id)
       if (entry === undefined) return failed(set, 404, `There’s no connector called ${params.id}.`)
-      const tokens = await readConnectorTokens()
-      if (!fakeConnectors() && entry.id === 'slack' && tokens.slack !== undefined) await revokeSlack(tokens.slack, deps)
-      if (!fakeConnectors() && entry.id === 'drive' && tokens.drive !== undefined) await revokeDrive(tokens.drive, deps)
-      await clearConnector(entry.id)
+      await disconnectShared(entry.id as Exclude<ConnectorId, 'clickup'>, deps)
       await audit(principalOf(request), 'connector-disconnect', { connector: entry.name })
       return { ok: true }
     })
 
+  const saveUnlessDisconnected = (record: NonNullable<ConnectorTokens['drive']>, entry: PendingSignIn): Promise<boolean> => withCredentialLock(async () => {
+    if (sharedDisconnectEpoch('drive') !== entry.epoch || serviceDisconnectEpoch('drive') !== entry.serviceEpoch) return false
+    await writeConnectorUnlocked('drive', record)
+    return true
+  })
+
   const callback = new Elysia().get('/connect/drive/callback', async ({ request, server }) => {
-    if (!loopbackPageAllowed(request, server)) return new Response('local access only', { status: 403, headers: PAGE_HEADERS })
+    if (sentTurnToken(request)) return new Response(APPS_PEOPLE_ONLY, { status: 403, headers: PAGE_HEADERS })
     const query = new URL(request.url).searchParams
     const state = query.get('state')
+    const shared = state !== null && state !== '' && pending.has(state)
+    if (!shared && request.method === 'GET' && deps.signIns.peek(state ?? '') !== null) return personalCallback(deps.signIns, 'drive', request)
+    if (!loopbackPageAllowed(request, server)) return new Response('local access only', { status: 403, headers: PAGE_HEADERS })
     const entry: PendingSignIn | null = state === null || state === '' ? null : pending.take(state)
     if (entry === null) return callbackPage(400, PAGES.stale)
     const error = query.get('error')
@@ -193,8 +231,18 @@ export function connectorsRoutes(deps: ConnectorDeps) {
     const code = query.get('code')
     if (error !== null || code === null || code === '') return callbackPage(400, PAGES.refused)
     const record = await finishDriveSignIn({ code, pending: entry, port: deps.port() }, deps)
-    if ('error' in record) return callbackPage(400, PAGES.refused)
-    await writeConnector('drive', record)
+    if ('error' in record) {
+      if (record.tokens !== undefined) {
+        await retireSecrets([record.tokens.accessToken, record.tokens.refreshToken])
+        await revokeDriveIfUnheld(record.tokens.refreshToken, { ...entry, ...record.tokens, expiresAt: 0, as: '', drives: [], connectedAt: 0 }, deps)
+      }
+      return callbackPage(400, PAGES.refused)
+    }
+    if (!(await saveUnlessDisconnected(record, entry))) {
+      await retireSecrets([record.accessToken, record.refreshToken])
+      await revokeDriveIfUnheld(record.refreshToken, record, deps)
+      return callbackPage(409, 'A disconnect or another sign-in happened meanwhile. Sign in again.')
+    }
     await pickRoles('drive', entry.roles)
     await audit({ userId: entry.by, via: entry.via }, 'connector-connect', { connector: 'Google Drive', roles: entry.roles, drives: record.drives.map(drive => drive.name) })
     return callbackPage(200, PAGES.connected)

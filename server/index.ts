@@ -30,7 +30,7 @@ import { attentionEvents } from './attention-events'
 import { createChatFlusher } from './chat-reports'
 import { chatQueuePath, createChatQueue } from './chat-queue'
 import { groupRootOf, threadRootOf } from './threads'
-import { readRedactedLog, redactedTailReader } from './log-redaction'
+import { logSecrets, readRedactedLog, redactedTailReader } from './log-redaction'
 import { createTerminalRegistry } from './terminals'
 import { createTerminalLog } from './terminal-log'
 import { realEngineResolver, type EngineResolver } from './jobs-engine-iface'
@@ -109,15 +109,20 @@ import { createBotStore } from './bots'
 import type { GroupFlushDeps } from './group-flush'
 import { firstNameOf, ownerOf, pingsServerOwner, recentsKey, useSourceLinks } from './ownership'
 import { revokeTerminal } from './live-connections'
-import { CLICKUP_PLUGIN, clickupCaller, clickupQuickStatus, createClickupStatusCache } from './connectors/clickup'
-import { connectorViews } from './connectors/token-store'
+import { CLICKUP_PLUGIN, clickupCaller, createClickupStatusCache } from './connectors/clickup'
 import { createMcpPool } from './mcp-pool'
 import { createMcpStore } from './mcp-store'
-import { connectorsRoutes } from './routes/connectors'
+import { connectorsRoutes, shikidanAddress } from './routes/connectors'
+import { myConnectorsRoutes } from './routes/my-connectors'
+import { createPersonalSignIns } from './connectors/oauth'
 import { mcpRoutes } from './routes/mcp'
 import { appsRoutes } from './routes/apps'
 import { createApprovals } from './app-approvals'
-import { createConnected, createPreCheck, createRunAction, type PreCheck, type RunAction } from './connectors/run'
+import { createConnected, createPreCheck, createRunAction, type Connected, type PreCheck, type RunAction } from './connectors/run'
+import { actorSlot, callerFor, turnActor, type Actor } from './connectors/actor'
+import { personalViews } from './connectors/personal-views'
+import { migrateConnectors } from './connectors/migrations'
+import { OWNER_SLOT } from './connectors/people-store'
 import { deadlineFetch } from './connectors/catalog'
 
 const ROOT = resolve(import.meta.dir, '..')
@@ -236,7 +241,7 @@ function healthApi() {
   return new Elysia().get('/api/health', () => ({ ok: true }))
 }
 
-export type AppsOverrides = { run?: RunAction; preCheck?: PreCheck; connected?: (app: string) => Promise<boolean>; clock?: () => number }
+export type AppsOverrides = { run?: RunAction; preCheck?: PreCheck; connected?: Connected; clock?: () => number }
 export type AppOptions = { team?: { plugin?: AuthPluginDeps; clock?: () => number }; resolver?: EngineResolver; attention?: AttentionStore; fetch?: typeof fetch; apps?: AppsOverrides }
 
 export async function createApp(options: AppOptions = {}): Promise<Elysia> {
@@ -267,7 +272,8 @@ export async function createApp(options: AppOptions = {}): Promise<Elysia> {
   }
   const team = await createTeam({ ...options.team, getJob: id => jobManager.getJob(id), listJobs: () => jobManager.listJobs(), groupRoleOf })
   useTeam(team)
-  const ownerRole: OwnerRole = team.ownerRole
+  await migrateConnectors(team.mode().firstAdmin).catch((error: unknown) => console.error(`connectors: migration failed: ${error instanceof Error ? error.message : String(error)}`))
+  const ownerRole: OwnerRole = owner => team.ownerRole(owner)
   const resolver = options.resolver ?? realEngineResolver
   let asks: BotAsks | undefined
   const mcpStore = createMcpStore()
@@ -278,12 +284,25 @@ export async function createApp(options: AppOptions = {}): Promise<Elysia> {
   const resetLinks = createResetLinks(team.clock)
   const plugins = () => clickupCaller({ installed: getInstalled, runtimes: defaultRuntimes })
   const clickupStatusCache = createClickupStatusCache()
-  const appsAvailable = async () => ({ connectors: await connectorViews(undefined, await clickupQuickStatus(await plugins())), mcp: await mcpStore.list() })
-  const runDeps = { fetch: deadlineFetch(connectorFetch), plugins, pool: mcpPool }
+  const personalSignIns = createPersonalSignIns()
+  const appsAvailable = async (actor: Actor | undefined) => {
+    const runtime = await plugins()
+    const mode = team.mode()
+    const who = actorSlot(actor, mode)
+    const connectors = await personalViews(who, mode, runtime)
+    const personId = who?.kind !== 'person' ? null : who.slot === OWNER_SLOT ? mode.firstAdmin : who.slot
+    return { connectors, mcp: await mcpStore.list(), person: personId === null || !mode.on ? null : await firstNameOf(personId) }
+  }
+  const runDeps = { fetch: deadlineFetch(connectorFetch), plugins, pool: mcpPool, mode: () => team.mode() }
   const runApp = options.apps?.run ?? createRunAction(runDeps)
   const approvals = createApprovals({
     run: runApp,
     connected: options.apps?.connected ?? createConnected(runDeps),
+    whose: approval => {
+      const mode = team.mode()
+      const job = jobManager.getJob(approval.jobId)
+      return callerFor(approval.app, approval.actor ?? (job === undefined ? undefined : turnActor(job, jobManager.getJob, mode.firstAdmin)), mode)
+    },
     ...(options.apps?.clock === undefined ? {} : { clock: options.apps.clock }),
     onLeave: approval => { void attention.resolve(attentionKey.approval(approval.jobId, approval.id)).catch(error => console.error('Attention resolve failed', error)) },
   })
@@ -592,9 +611,10 @@ export async function createApp(options: AppOptions = {}): Promise<Elysia> {
     .use(pluginsRoutes({ onChanged: id => { if (id === CLICKUP_PLUGIN) clickupStatusCache.forget() } }))
     .use(humanSettingsRoutes())
     .use(queueRoutes(queueStore, queueEngine, () => queueTree(queueStore.list()), { get: id => workflowRunner.get(id), subscribe: runEvents.subscribe }, settings => sweepRepliesEvery(settings.replyPollMinutes), toolbox, doctor))
-    .use(connectorsRoutes({ fetch: connectorFetch, plugins, clickup: clickupStatusCache, port: shikidanPort, getJob: jobManager.getJob }))
+    .use(connectorsRoutes({ fetch: connectorFetch, plugins, clickup: clickupStatusCache, port: shikidanPort, getJob: jobManager.getJob, signIns: personalSignIns }))
+    .use(myConnectorsRoutes({ fetch: connectorFetch, plugins, port: shikidanPort, address: shikidanAddress, signIns: personalSignIns, mode: () => team.mode() }))
     .use(mcpRoutes({ store: mcpStore, pool: mcpPool, port: shikidanPort, getJob: jobManager.getJob }))
-    .use(appsRoutes({ manager: jobManager, approvals, run: runApp, preCheck: options.apps?.preCheck ?? createPreCheck(runDeps), attention, groups, teamOn: () => team.mode().on }))
+    .use(appsRoutes({ manager: jobManager, approvals, run: runApp, preCheck: options.apps?.preCheck ?? createPreCheck(runDeps), attention, groups, mode: () => team.mode() }))
     .onStop(() => mcpPool.stopAll())
 
   await defaultRuntimes()
@@ -622,7 +642,9 @@ if (import.meta.main) {
     process.exit(1)
   }
   process.on('exit', lock.release)
+  await logSecrets()
   const app = await createApp()
+  await logSecrets()
   app.listen({ hostname: target.hostname, port: target.port, reusePort: false })
   console.log(`shiki listening on http://${target.hostname}:${target.port}`)
 }

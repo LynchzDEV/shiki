@@ -221,7 +221,7 @@ export function createOutcomeLedger(deps: LedgerDeps): OutcomeLedger {
     const added = fresh.sort((a, b) => a.at - b.at).map((item): Outcome => {
       session.last += 1
       const origin = originOf(item.key)
-      return { ...item, target: redactAll(item.target, known), detail: redactAll(item.detail, known), seq: session.last, ...(origin === null ? {} : { origin }) }
+      return { ...item, target: redactAll(item.target, known), detail: redactAll(item.detail, known), actor: { ...item.actor, label: redactAll(item.actor.label, known) }, seq: session.last, ...(origin === null ? {} : { origin }) }
     })
     for (const item of added) {
       session.keys.add(item.key)
@@ -252,6 +252,12 @@ export function createOutcomeLedger(deps: LedgerDeps): OutcomeLedger {
     return session.known
   }
 
+  async function redactedNow(items: Outcome[]): Promise<Outcome[]> {
+    if (items.length === 0) return items
+    const current = await secrets()
+    return items.map(item => ({ ...item, target: redactAll(item.target, current), detail: redactAll(item.detail, current), actor: { ...item.actor, label: redactAll(item.actor.label, current) } }))
+  }
+
   async function olderThanRecent(session: Session, after: number, limit: number): Promise<Outcome[]> {
     const stored = parseJsonl<Outcome>(await readFile(session.file, 'utf8').catch(() => ''))
     return stored.filter((item) => item.seq > after).slice(0, limit)
@@ -265,7 +271,7 @@ export function createOutcomeLedger(deps: LedgerDeps): OutcomeLedger {
       if (visible !== undefined) return visiblePage(parseJsonl<Outcome>(await readFile(session.file, 'utf8').catch(() => '')), after, limit, visible)
       const first = session.recent[0]?.seq ?? 1
       const items = after <= 0 ? session.recent.slice(-limit) : after >= first - 1 ? session.recent.filter((item) => item.seq > after).slice(0, limit) : await olderThanRecent(session, after, limit)
-      return { items, totals: { passed: session.passed, failed: session.failed }, last: session.last }
+      return { items: await redactedNow(items), totals: { passed: session.passed, failed: session.failed }, last: session.last }
     },
     async prune(maxAgeMs) {
       let names: string[]

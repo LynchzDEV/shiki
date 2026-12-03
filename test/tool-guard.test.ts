@@ -320,3 +320,58 @@ describe('toolGuardFor', () => {
     expect(result?.tools.edit).toBe('off')
   })
 })
+
+describe('the config folder', () => {
+  test('a guarded read never opens the connector files, even when a project covers the config folder', async () => {
+    const saved = process.env.SKD_CONFIG_DIR
+    const config = join(sandbox, 'home', '.config', 'shikidan')
+    await mkdir(join(config, 'drops', 'owner'), { recursive: true })
+    for (const file of ['connector-people.json', 'connector-tokens.json']) await writeFile(join(config, file), '{}')
+    await writeFile(join(config, 'drops', 'owner', 'note.txt'), 'dropped')
+    process.env.SKD_CONFIG_DIR = config
+    try {
+      const wide = guard({}, { projects: [join(sandbox, 'home')], cwd: join(sandbox, 'home'), drops: join(config, 'drops', 'owner') })
+      for (const file of ['connector-people.json', 'connector-tokens.json']) expect((await decideTool(wide, 'Read', { file_path: join(config, file) })).decision).toBe('deny')
+      expect((await decideTool(wide, 'Grep', { pattern: 'token', path: config })).decision).toBe('deny')
+      expect((await decideTool(wide, 'Read', { file_path: join(config, 'drops', 'owner', 'note.txt') })).decision).toBe('allow')
+    } finally {
+      if (saved === undefined) delete process.env.SKD_CONFIG_DIR
+      else process.env.SKD_CONFIG_DIR = saved
+    }
+  })
+})
+
+describe('a search rooted above the config folder', () => {
+  const root = () => join(sandbox, 'wide')
+  const wide = () => guard({}, { projects: [root()], cwd: root() })
+  let saved: string | undefined
+
+  beforeAll(async () => {
+    saved = process.env.SKD_CONFIG_DIR
+    await mkdir(join(root(), '.config', 'shikidan'), { recursive: true })
+    await mkdir(join(root(), 'src'), { recursive: true })
+    await writeFile(join(root(), '.config', 'shikidan', 'connector-people.json'), '{}')
+    await writeFile(join(root(), 'src', 'app.ts'), 'export {}')
+    process.env.SKD_CONFIG_DIR = join(root(), '.config', 'shikidan')
+  })
+  afterAll(() => {
+    if (saved === undefined) delete process.env.SKD_CONFIG_DIR
+    else process.env.SKD_CONFIG_DIR = saved
+  })
+
+  test('Grep with the project root as its path is refused', async () => {
+    expect((await decideTool(wide(), 'Grep', { pattern: 'token', path: root() })).decision).toBe('deny')
+  })
+
+  test('Grep with no path from the project root is refused', async () => {
+    expect((await decideTool(wide(), 'Grep', { pattern: 'token' })).decision).toBe('deny')
+  })
+
+  test('Glob of every file from the project root is refused', async () => {
+    expect((await decideTool(wide(), 'Glob', { pattern: '**/*' })).decision).toBe('deny')
+  })
+
+  test('Grep in a sibling folder of the same project is allowed', async () => {
+    expect((await decideTool(wide(), 'Grep', { pattern: 'token', path: join(root(), 'src') })).decision).toBe('allow')
+  })
+})

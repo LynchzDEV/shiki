@@ -27,6 +27,12 @@ describe('parseManifest', () => {
     expect(parseManifest(CLICKUP_MANIFEST)).toEqual({ ok: true, manifest: CLICKUP_MANIFEST })
   })
 
+  test('capabilities are optional, kept as given, and must be an array of strings', () => {
+    expect(parseManifest({ ...CLICKUP_MANIFEST, capabilities: ['personal-token', 'someday'] })).toEqual({ ok: true, manifest: { ...CLICKUP_MANIFEST, capabilities: ['personal-token', 'someday'] } })
+    expect(parseManifest(CLICKUP_MANIFEST)).toEqual({ ok: true, manifest: CLICKUP_MANIFEST })
+    expect(parseManifest({ ...CLICKUP_MANIFEST, capabilities: 'personal-token' }).ok).toBe(false)
+  })
+
   test('queueSource is optional and must be a boolean', () => {
     expect(parseManifest({ ...CLICKUP_MANIFEST, queueSource: true })).toEqual({ ok: true, manifest: { ...CLICKUP_MANIFEST, queueSource: true } })
     expect(parseManifest({ ...CLICKUP_MANIFEST, queueSource: false })).toEqual({ ok: true, manifest: { ...CLICKUP_MANIFEST, queueSource: false } })

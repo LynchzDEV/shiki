@@ -7,8 +7,11 @@ import type { GroupStore } from '../groups'
 import { GROUP_PEOPLE_ONLY, canWriteChat, firstAdminNow, groupLookup, onlyOwnerCanReply, ownerOf, readsJob } from '../ownership'
 import { groupRootOf } from '../threads'
 import { turnPrincipal } from '../turn-tokens'
+import { actorSlot, admittedActor, turnActor, type AdmittedActor } from '../connectors/actor'
+import { modeNow } from '../connectors/run'
 
 const TURN_CANT_ASK = "This turn can't ask other bots."
+const WHOSE_LOGINS = 'Ask again so Shikidan knows whose logins to use.'
 const ASK_NOT_FOUND = 'ask not found'
 
 export function botAsksRoutes(manager: JobManager, asks: BotAsks, groups?: Pick<GroupStore, 'getAny' | 'listAny'>): Elysia {
@@ -37,12 +40,17 @@ export function botAsksRoutes(manager: JobManager, asks: BotAsks, groups?: Pick<
       const principal = await turnPrincipal(request, manager.getJob)
       let chatId: string
       let askTurn: string | null = null
+      let admitted: Partial<AdmittedActor>
       if (principal !== null) {
         const turn = principal === 'invalid' ? undefined : manager.getJob(principal.turn)
         const chat = principal === 'invalid' ? undefined : manager.getJob(principal.chatId)
         if (principal === 'invalid' || turn?.purpose !== 'chat' || turn.askChat !== undefined || chat === undefined || hiddenThread(chat)) { set.status = 403; return { error: TURN_CANT_ASK } }
         chatId = principal.chatId
         askTurn = principal.turn
+        const mode = modeNow()
+        const actor = turnActor(turn, manager.getJob, mode.firstAdmin)
+        if (actorSlot(actor, mode) === null) { set.status = 403; return { error: WHOSE_LOGINS } }
+        admitted = actor === undefined ? {} : { actor }
       } else {
         if (typeof payload.chat !== 'string' || payload.chat === '') { set.status = 400; return { error: 'Send chat with the chat id.' } }
         const root = headOf(payload.chat)
@@ -50,8 +58,9 @@ export function botAsksRoutes(manager: JobManager, asks: BotAsks, groups?: Pick<
         const principalHere = principalOf(request)
         if (!openNow(principalHere) && (root === undefined || !(await reads(principalHere, root)))) { set.status = 404; return { error: 'job not found' } }
         if (root !== undefined && !canWriteChat(principalOf(request), root, await groupOf(root))) { set.status = 403; return { error: root.group === undefined ? await onlyOwnerCanReply(ownerOf(root, firstAdminNow())) : GROUP_PEOPLE_ONLY } }
+        admitted = admittedActor(principalOf(request).via !== 'open', headOf(chatId)?.owner, firstAdminNow())
       }
-      const result = await asks.startAsk({ chatId, askTurn, targetId: payload.bot, question: payload.question })
+      const result = await asks.startAsk({ chatId, askTurn, targetId: payload.bot, question: payload.question, ...admitted })
       if (!result.ok) { set.status = result.status; return { error: result.error } }
       if (staleOpen(request)) { set.status = 404; return { error: 'job not found' } }
       return { thread: result.thread, turn: result.turn }

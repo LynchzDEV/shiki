@@ -353,6 +353,15 @@ describe('update', () => {
     expect(await readFile(join(pluginFolder('fixture-plugin'), 'mc-plugin.json'), 'utf8')).toContain('2.0.0')
   })
 
+  test('the installed record keeps the manifest capabilities, and an update without them clears them', async () => {
+    const source = await repo('capable', isolatedManifest({ capabilities: ['personal-token'] }), { 'src/screen.ts': TRIVIAL_SCREEN })
+    expect((await installOk(fileUrl(source), await fixtureSha(source))).capabilities).toEqual(['personal-token'])
+    await commitFixture(source, { 'mc-plugin.json': `${JSON.stringify(isolatedManifest({ version: '2.0.0' }), null, 2)}\n` }, { tag: 'v2.0.0' })
+    const landed = await installer().update('fixture-plugin', { ref: 'v2.0.0', commit: await fixtureSha(source), accept: true })
+    expect(landed.ok).toBe(true)
+    expect('capabilities' in (await getInstalled('fixture-plugin'))!).toBe(false)
+  })
+
   test('an update may not change the plugin id', async () => {
     const source = await repo('change-id', isolatedManifest(), { 'src/screen.ts': TRIVIAL_SCREEN })
     await installOk(fileUrl(source), await fixtureSha(source))

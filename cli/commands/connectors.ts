@@ -4,7 +4,7 @@ import { join } from 'node:path'
 
 import { showHiddenChars } from '../../server/hidden-chars'
 import { segment } from '../client'
-import { arg, emit, flag, oneOf, records, stringOpt, UsageError, type Command, type Context, type OptionSpec } from '../command'
+import { arg, emit, flag, oneOf, records, stringOpt, textArg, UsageError, type Command, type Context, type OptionSpec } from '../command'
 import { cell, table } from '../format'
 
 type Json = Record<string, unknown>
@@ -40,6 +40,83 @@ const cardsText = (value: unknown): string => table(records(value, 'connectors')
   { header: 'WHERE', value: (card) => cell(card.what) },
   { header: 'ALLOWED FOR', value: allowedFor },
 ])
+
+const SIGN_IN_HERE = 'Sign-in for Slack and Google Drive works only on the computer running Shikidan until an admin sets the Shikidan address.'
+const SHARED = 'Shared (server use and team mode off)'
+
+function mineText(value: unknown): string {
+  const rows = table(records(value, 'connectors'), [
+    { header: 'NAME', value: (card) => cell(card.name) },
+    { header: 'STATUS', value: (card) => card.source === 'shared-fallback' ? 'Using the shared login' : statusText(card) },
+    { header: 'WHERE', value: (card) => cell(card.what) },
+  ])
+  const address = isRecord(value) && typeof value.address === 'string' ? '' : `${SIGN_IN_HERE}\n`
+  return `Mine\n${rows}${address}`
+}
+
+async function list(ctx: Context): Promise<void> {
+  const mine = await ctx.client.get('/api/connectors/mine')
+  const shared = await ctx.client.get('/api/connectors')
+  emit(ctx, { mine, shared }, () => `${mineText(mine)}\n${SHARED}\n${cardsText(shared)}`)
+}
+
+const PERSONAL_TOKEN_APPS = ['github', 'clickup'] as const
+const PERSONAL_SIGN_IN_APPS = ['slack', 'drive'] as const
+const PERSONAL_APPS = [...PERSONAL_TOKEN_APPS, ...PERSONAL_SIGN_IN_APPS] as const
+
+const myCard = async (ctx: Context, id: string): Promise<Json> => records(await ctx.client.get('/api/connectors/mine'), 'connectors').find((entry) => entry.id === id) ?? {}
+const connectedAsMine = (card: Json): boolean => card.status === 'connected' && card.source !== 'shared-fallback'
+const newlySaved = (card: Json, before: Json): boolean => connectedAsMine(card) && (before.connectedAt === undefined || card.connectedAt !== before.connectedAt)
+
+async function mySignIn(ctx: Context, id: string): Promise<void> {
+  const before = await myCard(ctx, id)
+  const started = await ctx.client.post(`/api/connectors/mine/${id}/start`, {})
+  ctx.out(`Open this in a browser signed in to Shikidan: ${String(isRecord(started) ? started.url : '')}\n`)
+  const deadline = Date.now() + SIGN_IN_MS
+  while (Date.now() < deadline) {
+    await Bun.sleep(ctx.pollMs)
+    const card = await myCard(ctx, id)
+    if (newlySaved(card, before)) {
+      ctx.out(`${nameOf(id)} is connected as ${cell(card.as)}.\n`)
+      return
+    }
+  }
+  throw new Error('The sign-in link expired after 10 minutes. Run the command again.')
+}
+
+async function myConnect(ctx: Context): Promise<void> {
+  const id = oneOf(arg(ctx, 'id'), PERSONAL_APPS, '<id>')
+  if (id === 'slack' || id === 'drive') return mySignIn(ctx, id)
+  const sent = ctx.args.token
+  const token = sent === undefined || sent === '-' ? await secretLine(ctx, `${nameOf(id)} token: `, 'Paste the token on stdin.') : sent
+  const saved = await ctx.client.post(`/api/connectors/mine/${id}`, { token })
+  emit(ctx, saved, () => `${nameOf(id)} is connected as ${cell(connectorOf(saved).as)}.\n`)
+}
+
+async function myDisconnect(ctx: Context): Promise<void> {
+  const id = oneOf(arg(ctx, 'id'), PERSONAL_APPS, '<id>')
+  if (!flag(ctx, 'yes')) throw new Error(`Add --yes to disconnect your ${nameOf(id)}.`)
+  emit(ctx, await ctx.client.del(`/api/connectors/mine/${id}`), () => `Disconnected your ${nameOf(id)}.\n`)
+}
+
+async function myClaim(ctx: Context): Promise<void> {
+  oneOf(arg(ctx, 'id'), ['clickup'] as const, '<id>')
+  const claimed = await ctx.client.post('/api/connectors/mine/clickup/claim')
+  emit(ctx, claimed, () => `Your ClickUp now uses the plugin’s token, as ${cell(connectorOf(claimed).as)}.\n`)
+}
+
+async function slackApp(ctx: Context): Promise<void> {
+  const clientId = arg(ctx, 'client-id')
+  const clientSecret = (await textArg(ctx, 'secret')).trim()
+  if (clientSecret === '') throw new UsageError('the client secret is empty')
+  emit(ctx, await ctx.client.put('/api/connectors/slack/app', { clientId, clientSecret }), () => `Saved the Slack app ${clientId}. People can now connect their own Slack.\n`)
+}
+
+async function address(ctx: Context): Promise<void> {
+  const sent = arg(ctx, 'url')
+  const saved = await ctx.client.put('/api/connectors/address', { address: sent === 'clear' ? null : sent })
+  emit(ctx, saved, () => sent === 'clear' ? `Cleared the Shikidan address. ${SIGN_IN_HERE}\n` : `Sign-in pages now return to ${sent}.\n`)
+}
 
 function cardText(card: Json): string {
   const problem = typeof card.failure === 'string' ? `Problem: ${card.failure}\n` : ''
@@ -196,7 +273,12 @@ async function skip(ctx: Context): Promise<void> {
 const ROLES_OPTION: Record<string, OptionSpec> = { roles: { type: 'string', description: 'roles that get the connector: biz,po,dev (default: none)', placeholder: 'LIST' } }
 
 export const connectorCommands: Command[] = [
-  { path: ['connectors'], summary: 'List connectors with their status, account and roles', run: async (ctx) => emit(ctx, await ctx.client.get('/api/connectors'), cardsText) },
+  { path: ['connectors'], summary: 'List my connections, then the shared ones with their status, account and roles', run: list },
+  { path: ['connectors', 'mine', 'connect'], args: ['id', 'token?'], summary: 'Connect my own github or clickup (token, or - for stdin), or slack or drive (prints a sign-in link)', run: myConnect },
+  { path: ['connectors', 'mine', 'disconnect'], args: ['id'], summary: 'Disconnect my own connection (needs --yes)', options: { yes: { type: 'boolean', description: 'confirm' } }, run: myDisconnect },
+  { path: ['connectors', 'mine', 'claim'], args: ['id'], summary: 'Owner only: use the ClickUp plugin’s token as my own ClickUp', run: myClaim },
+  { path: ['connectors', 'slack-app'], args: ['client-id', 'secret'], summary: 'Save the Slack app people sign in through (secret - reads stdin)', run: slackApp },
+  { path: ['connectors', 'address'], args: ['url'], summary: 'Set the https address sign-in pages return to, or clear it', run: address },
   { path: ['connectors', 'show'], args: ['id'], summary: 'Show one connector', run: async (ctx) => { const card = await cardOf(ctx, arg(ctx, 'id')); emit(ctx, card, () => cardText(card)) } },
   {
     path: ['connectors', 'connect'], args: ['id'], summary: 'Connect slack or github (token on stdin), or drive (client secret on stdin, then sign in)',
