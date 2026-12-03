@@ -5,7 +5,7 @@ import { PHONE_QUERY, copyButton, enterIntent, errorText, getJson, openChatHome,
 import { type LaunchProvider } from './shell-launch'
 import { POWER, botCardParts, readFeed, type BotAsk, type BotLook, type BotsFeed, type PickerBot } from './bot-picker'
 import { createOutcomeStrip } from './outcome-strip'
-import { BOT_GONE, SHIKIDAN_BOT_ID, chatBot, foldLine, toolFold, turnStatus, type ChatBot, chatModeChoice, chatSignal, costText, filterSlashCommands, groupMentions, headStatus, historyAction, historyDay, historyLabel, historyOpen, botMentions, liveStep, mentionMarks, mentionToken, parseAgentReport, runningLabel, WAITING_FOR_OK, slashQuery, teamRows, titleFrom, turnTime, turnsFrom, type AgentJob, type ChatCommand, type HistoryItem, type PermissionView, type TeamRow, type ThreadMessage, type Turn, type TurnJob } from './chat-view'
+import { BOT_GONE, SHIKIDAN_BOT_ID, chatBot, foldLine, toolFold, turnStatus, type ChatBot, chatModeChoice, chatSignal, costText, filterSlashCommands, groupMentions, headStatus, historyAction, historyDay, historyLabel, historyOpen, botMentions, liveStep, mentionMarks, mentionToken, parseAgentReport, runningLabel, WAITING_FOR_OK, slashQuery, teamRows, titleFrom, turnTime, turnsFrom, type AgentJob, type ChatCommand, type HistoryItem, type PermissionView, type TeamRow, type Turn, type TurnJob } from './chat-view'
 import { ansiHtml, capOutput, type ToolCard, type ToolCardKind } from './tool-cards'
 import { collectRowStates, followList, listStateOf, rowScrollOf, setListState, setRowScroll, trackListScroll, trackRowScroll, type ListState, type RowState } from './tool-row-scroll'
 import { createLiveFeed, steadyLiveText, type LiveFeed } from './live-text'
@@ -20,6 +20,7 @@ import { UNKNOWN_PERSON, me, people, seesEveryone, type Me, type Person } from '
 import { shownDropName } from '../server/drop-name'
 import { castElement, castSubline, type CastBot } from './group-cast'
 import { NEW_CHAT_DRAFT, chatDrafts, groupDraftKey, type Draft } from './chat-drafts'
+import { haveParam, takeThread, type HeldThread } from './thread-held'
 import { headOfChoice, newestAnswer, readGroupChoices, readGroupHead, senderOf, skippedRow, speakerState, writesInGroup, type GroupChoice, type GroupHead } from './group-chat'
 
 const $ = (id: string): HTMLElement => document.getElementById(id) as HTMLElement
@@ -77,6 +78,7 @@ let providers: LaunchProvider[] = []
 let wasRunning = false
 let agents: AgentJob[] = []
 let shownTurns: Turn[] = []
+let held: HeldThread | null = null
 let asks: AskTurnView[] = []
 let askedBy: { id: string; name: string } | null = null
 let askedIn: { id: string; title: string } | null = null
@@ -1435,13 +1437,21 @@ async function refresh(): Promise<void> {
   if (!root) return
   const mine = ++generation
   const storedLeaf = stored(`skd.chat.leaf.${root}`)
-  const [thread, jobs, queue] = await Promise.all([getJson(`/api/jobs/${encodeURIComponent(root)}/thread${storedLeaf ? `?leaf=${encodeURIComponent(storedLeaf)}` : ''}`), getJson(`/api/jobs?chat=${encodeURIComponent(root)}`), getJson(`/api/jobs/${encodeURIComponent(root)}/queue`)])
+  const params = new URLSearchParams()
+  if (storedLeaf) params.set('leaf', storedLeaf)
+  const have = haveParam(held, root)
+  if (have !== null) params.set('have', have)
+  const query = params.toString()
+  const [thread, jobs, queue] = await Promise.all([getJson(`/api/jobs/${encodeURIComponent(root)}/thread${query ? `?${query}` : ''}`), getJson(`/api/jobs?chat=${encodeURIComponent(root)}`), getJson(`/api/jobs/${encodeURIComponent(root)}/queue`)])
   if (mine !== generation || !root) return
   stopLoader()
   if (!thread.ok) {
     if (thread.status === 404) { if (revealTurn !== null) dispatchEvent(new CustomEvent('quiet:toast', { detail: 'This chat was deleted.' })); revealTurn = null; dispatchEvent(new Event('quiet:new-chat')); showInBackground('welcome'); return }
     chatError(`Could not reach the chat: ${errorText(thread)}. Retrying…`); schedule(); return
   }
+  const taken = takeThread(held, root, { messages: thread.data.messages, turns: thread.data.turns, from: thread.data.from })
+  if (taken === null) { held = null; return void refresh() }
+  held = taken.held
   clearChatError()
   const all = readArray(jobs.ok ? jobs.data.jobs : []) as unknown as Array<AgentJob & TurnJob & { threadRoot?: string; purpose?: string; label?: string; project?: string | null; cwd?: string | null; bot?: string; owner?: string }>
   const turnsJobs = all.filter(job => job.threadRoot === root)
@@ -1460,7 +1470,7 @@ async function refresh(): Promise<void> {
   askedBy = (thread.data.askedBy ?? null) as typeof askedBy
   askedIn = (thread.data.askedIn ?? null) as typeof askedIn
   threadGroup = readGroupHead(thread.data.group)
-  paint(withSettingsCards(turnsFrom(readArray(thread.data.messages) as unknown as ThreadMessage[], turnsJobs, threadGroup?.speakers ?? {}), readArray(thread.data.settingsApprovals) as unknown as SettingsCardView[]), project)
+  paint(withSettingsCards(turnsFrom(taken.messages, turnsJobs, threadGroup?.speakers ?? {}), readArray(thread.data.settingsApprovals) as unknown as SettingsCardView[]), project)
   paintHead()
   revealOpenedTurn()
   const nowRunning = thread.data.running === true
@@ -1914,6 +1924,7 @@ export function openChat(id: string, turn: string | null = null): void {
   else document.body.dataset.chatBot = historyBot
   agents = []
   shownTurns = []
+  held = null
   asks = []
   askedBy = null
   askedIn = null
@@ -2354,7 +2365,7 @@ message.addEventListener('keydown', event => {
 })
 
 addEventListener('quiet:chat-agents', (event) => outcomes.setSource(`chat=${encodeURIComponent((event as CustomEvent<string>).detail)}`))
-addEventListener('quiet:new-chat', () => { navigation += 1; keepRefusedDraft(); drafts.switchTo(NEW_CHAT_DRAFT); clearEasterEgg(); stopLoader(); outcomes.setSource(null); liveShown.clear(); liveRendered = new WeakMap(); root = null; openGroup = null; threadGroup = null; rootBot = undefined; rootOwner = undefined; refusedChat = null; refusedDraft = null; closeDetail(false); paintHead(); agents = []; shownTurns = []; asks = []; askedBy = null; askedIn = null; threadVersions = {}; branchPoints = []; pendingFrom = null; paintComposerBanner(); closeLiveText(); messages.replaceChildren(...unsentRows()); paintQueue([]); setRunning(false); stopPolling(); setUrl(null); delete document.body.dataset.chat; delete document.body.dataset.chatEngine; delete document.body.dataset.chatBot; dispatchEvent(new CustomEvent('quiet:activity-scope', { detail: null })) })
+addEventListener('quiet:new-chat', () => { navigation += 1; keepRefusedDraft(); drafts.switchTo(NEW_CHAT_DRAFT); clearEasterEgg(); stopLoader(); outcomes.setSource(null); liveShown.clear(); liveRendered = new WeakMap(); root = null; openGroup = null; threadGroup = null; rootBot = undefined; rootOwner = undefined; refusedChat = null; refusedDraft = null; closeDetail(false); paintHead(); agents = []; shownTurns = []; held = null; asks = []; askedBy = null; askedIn = null; threadVersions = {}; branchPoints = []; pendingFrom = null; paintComposerBanner(); closeLiveText(); messages.replaceChildren(...unsentRows()); paintQueue([]); setRunning(false); stopPolling(); setUrl(null); delete document.body.dataset.chat; delete document.body.dataset.chatEngine; delete document.body.dataset.chatBot; dispatchEvent(new CustomEvent('quiet:activity-scope', { detail: null })) })
 addEventListener('quiet:open-chat', (event) => openChat((event as CustomEvent<string>).detail))
 addEventListener('quiet:open-turn', (event) => { const { chat, turn } = (event as CustomEvent<{ chat: string; turn: string }>).detail; openChat(chat, turn) })
 addEventListener('quiet:open-group', (event) => openGroupChat((event as CustomEvent<string>).detail))

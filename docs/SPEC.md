@@ -716,7 +716,7 @@ confirmed.
 | GET | `/api/jobs/:id/activity` | — | `{status, currentActivity, events: ActivityEvent[]}` (redacted, max 50) |
 | GET | `/api/jobs/:id/log` | — | full redacted log, `text/plain` |
 | GET | `/api/jobs/:id/stream` | — | SSE tail + live updates, 15s heartbeat, redacted |
-| GET | `/api/jobs/:id/thread` | — | `{rootId, engine, running, sessionId, canReply, messages}` |
+| GET | `/api/jobs/:id/thread` | query `leaf?`, `have?` | `{rootId, engine, running, sessionId, canReply, messages, turns, from}`; `turns` is `{id, rev, settled}[]` in chain order, each `rev` covering that turn and every turn before it. With `have=<count>.<rev of turn count>` matching, `from` is that count and `messages` holds only later turns; otherwise `from` is 0 and `messages` is the whole chat |
 | POST | `/api/jobs/:id/reply` | `{message}` | new `JobRecord`; chat thread already replying → `202 {queued:true, item}`; or `400/404/409` (see **The chat**) |
 | GET | `/api/jobs/:id/queue` | — | `{items: ChatQueueItem[]}` for that thread's root, or `404` |
 | DELETE | `/api/jobs/:id/queue/:itemId` | — | `{ok:true}` or `404` |

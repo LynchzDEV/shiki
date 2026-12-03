@@ -16,13 +16,16 @@ import {
   assembleThread,
   endedNormally,
   eventToMessage,
+  heldTurnCount,
   indexable,
   jobMessages,
+  messagesFrom,
   previewStrict,
   replySessionId,
   threadChain,
   threadIsRunning,
   threadRootOf,
+  threadTurns,
   turnText,
 } from '../server/threads'
 
@@ -495,5 +498,49 @@ describe('endedNormally', () => {
     expect(endedNormally({ status: 'done', stoppedAt: 5 })).toBe(false)
     expect(endedNormally({ status: 'failed' })).toBe(false)
     expect(endedNormally({ status: 'running' })).toBe(false)
+  })
+})
+
+describe('thread turns', () => {
+  const said = (text: string) => JSON.stringify({ type: 'assistant', message: { role: 'assistant', content: [{ type: 'text', text }] } })
+  const chain = [
+    job({ id: 'a', startedAt: 100, prompt: 'first' }),
+    job({ id: 'b', startedAt: 200, parentJobId: 'a', prompt: 'second' }),
+    job({ id: 'c', startedAt: 300, parentJobId: 'b', prompt: 'third' }),
+  ]
+  const messages = chain.flatMap((turn) => jobMessages(turn, said(`answer ${turn.id}`)))
+
+  test("a turn's rev changes when it or an earlier turn changes, not a later one", () => {
+    const changed = messages.map((message) => message.jobId === 'b' && message.kind === 'text' ? { ...message, text: 'edited' } : message)
+    const before = threadTurns(chain, messages)
+    const after = threadTurns(chain, changed)
+    expect(after.map((turn) => turn.id)).toEqual(['a', 'b', 'c'])
+    expect(after[0]?.rev).toBe(before[0]!.rev)
+    expect(after[1]?.rev).not.toBe(before[1]!.rev)
+    expect(after[2]?.rev).not.toBe(before[2]!.rev)
+  })
+
+  test('a running turn is unsettled', () => {
+    const turns = threadTurns([chain[0]!, { ...chain[1]!, status: 'running' }], messages)
+    expect(turns.map((turn) => turn.settled)).toEqual([true, false])
+  })
+
+  test('heldTurnCount takes a matching prefix', () => {
+    const turns = threadTurns(chain, messages)
+    expect(heldTurnCount('2.' + turns[1]!.rev, turns)).toBe(2)
+  })
+
+  test('heldTurnCount refuses a stale rev, a count past the chain, a malformed value and none', () => {
+    const turns = threadTurns(chain, messages)
+    expect(heldTurnCount('2.zz', turns)).toBe(0)
+    expect(heldTurnCount('9.' + turns[1]!.rev, turns)).toBe(0)
+    expect(heldTurnCount('x', turns)).toBe(0)
+    expect(heldTurnCount(undefined, turns)).toBe(0)
+  })
+
+  test('messagesFrom keeps only the turns after from', () => {
+    const turns = threadTurns(chain, messages)
+    expect(messagesFrom(messages, turns, 2)).toEqual(messages.filter((message) => message.jobId === 'c'))
+    expect(messagesFrom(messages, turns, 0)).toEqual(messages)
   })
 })

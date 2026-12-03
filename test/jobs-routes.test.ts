@@ -627,6 +627,35 @@ describe('GET /api/jobs/:id/thread', () => {
     expect(thread.sessionId).toBeNull()
     expect(thread.messages).toHaveLength(1)
   })
+
+  test('sends only the turns after the ones the caller holds', async () => {
+    const app = buildApp(createJobManager(), sessionResolver)
+    const root = await dispatch(app, { engine: 'claude', cwd: repo, prompt: 'reply with the word alpha', label: 'l' })
+    await pollUntilDone(app, root.id)
+    const child = (await (await app.handle(post(`/api/jobs/${root.id}/reply`, { message: 'what word did you say?' }))).json()) as { id: string }
+    await pollUntilDone(app, child.id)
+    type Thread = { from: number; turns: Array<{ id: string; rev: string; settled: boolean }>; messages: Array<{ jobId: string }> }
+    const thread = async (query = '') => (await (await app.handle(get(`/api/jobs/${root.id}/thread${query}`))).json()) as Thread
+    const turnIds = (body: Thread) => [...new Set(body.messages.map((message) => message.jobId))]
+
+    const full = await thread()
+    expect(full.from).toBe(0)
+    expect(full.turns.map((turn) => turn.id)).toEqual([root.id, child.id])
+    expect(turnIds(full)).toEqual([root.id, child.id])
+
+    const afterFirst = await thread(`?have=1.${full.turns[0]!.rev}`)
+    expect(afterFirst.from).toBe(1)
+    expect(turnIds(afterFirst)).toEqual([child.id])
+    expect(afterFirst.messages).toEqual(full.messages.filter((message) => message.jobId === child.id))
+
+    const all = await thread(`?have=2.${full.turns[1]!.rev}`)
+    expect(all.from).toBe(2)
+    expect(all.messages).toEqual([])
+
+    const bogus = await thread('?have=1.bogus')
+    expect(bogus.from).toBe(0)
+    expect(turnIds(bogus)).toEqual([root.id, child.id])
+  })
 })
 
 describe('safeEnqueue', () => {

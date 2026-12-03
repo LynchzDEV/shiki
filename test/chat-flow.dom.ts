@@ -10,7 +10,7 @@ virtualConsole.on('jsdomError', () => {})
 const { window } = new JSDOM(`<body>${page.slice(page.indexOf('<body>') + 6, page.indexOf('</body>'))}</body>`, { url: 'http://127.0.0.1:7777/', pretendToBeVisual: true, virtualConsole })
 const doc = window.document
 
-type Chat = { thread: unknown[]; jobs: unknown[]; running?: boolean; live?: { jobId: string; offset: number; partial: boolean }; queue?: unknown[] }
+type Chat = { thread: unknown[]; jobs: unknown[]; running?: boolean; live?: { jobId: string; offset: number; partial: boolean }; queue?: unknown[]; answer?: (url: string) => Record<string, unknown> }
 type Deferred = { promise: Promise<Response>; resolve: (response: Response) => void }
 
 const feed = { bots: [{ id: 'shikidan', name: 'Shiki', description: '', kind: 'general', presetId: null, look: { kind: 'mochi', palette: 'lilac' }, engine: 'claude', model: null, projects: [], canAsk: [], instructions: '', tools: { read: true, edit: true, web: true }, power: 'full', usable: true, unavailable: null }], recent: [], lastBotId: 'shikidan', removed: [] }
@@ -107,6 +107,7 @@ beforeAll(async () => {
       if (threadFails.has(thread)) return Response.json({ error: 'the server is restarting' }, { status: 500 })
       const entry = chats[thread]
       if (entry === undefined) return Response.json({ error: 'not found' }, { status: 404 })
+      if (entry.answer !== undefined) return Response.json(entry.answer(url))
       return Response.json({ messages: entry.thread, versions: {}, branchPoints: [], running: entry.running === true, live: entry.live ?? null })
     }
     const shot = /^\/api\/jobs\/c-shots\/images\/(\d)$/.exec(url)?.[1]
@@ -540,4 +541,41 @@ test('the × of a queued message sits beside its Queued line and removes only th
     globalThis.fetch = realFetch
     chats['c-idle']!.queue = []
   }
+})
+
+test('an open chat asks only for the turns after the finished ones it holds, and still draws them all', async () => {
+  const said = (jobId: string, text: string) => ({ role: 'assistant', kind: 'text', jobId, text })
+  chats['c-delta'] = {
+    thread: [],
+    jobs: [job('d1', 'c-delta', 'done'), job('d2', 'c-delta', 'running')],
+    answer: url => url.includes('have=')
+      ? { messages: [prompt('d2', 'Second'), said('d2', 'Two.')], turns: [{ id: 'd1', rev: 'r1', settled: true }, { id: 'd2', rev: 'r2b', settled: true }], from: 1, running: false, versions: {}, branchPoints: [] }
+      : { messages: [prompt('d1', 'First'), said('d1', 'One.'), prompt('d2', 'Second')], turns: [{ id: 'd1', rev: 'r1', settled: true }, { id: 'd2', rev: 'r2', settled: false }], from: 0, running: true, versions: {}, branchPoints: [] },
+  }
+  threadUrls.length = 0
+  await openChat('c-delta')
+  expect(promptOf('d2')).toBe('Second')
+  chats['c-delta']!.jobs = [job('d1', 'c-delta', 'done'), job('d2', 'c-delta', 'done')]
+  await sleep(900)
+  await flush()
+  expect(threadUrls.slice(0, 2)).toEqual(['/api/jobs/c-delta/thread', '/api/jobs/c-delta/thread?have=1.r1'])
+  expect([promptOf('d1'), promptOf('d2')]).toEqual(['First', 'Second'])
+  expect(doc.querySelector('#messages [data-turn="d1"][data-part="reply"] .md')?.textContent).toContain('One.')
+  expect(doc.querySelector('#messages [data-turn="d2"][data-part="reply"] .md')?.textContent).toContain('Two.')
+})
+
+test('an answer that starts past what the chat holds is fetched again in full', async () => {
+  chats['c-refetch'] = {
+    thread: [],
+    jobs: [job('e1', 'c-refetch', 'running')],
+    answer: url => url.includes('have=')
+      ? { messages: [], turns: [{ id: 'e1', rev: 'r1', settled: true }], from: 5, running: false, versions: {}, branchPoints: [] }
+      : { messages: [prompt('e1', 'Only')], turns: [{ id: 'e1', rev: 'r1', settled: true }], from: 0, running: true, versions: {}, branchPoints: [] },
+  }
+  threadUrls.length = 0
+  await openChat('c-refetch')
+  await sleep(900)
+  await flush()
+  expect(threadUrls.slice(0, 3)).toEqual(['/api/jobs/c-refetch/thread', '/api/jobs/c-refetch/thread?have=1.r1', '/api/jobs/c-refetch/thread'])
+  expect(promptOf('e1')).toBe('Only')
 })

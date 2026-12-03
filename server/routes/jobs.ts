@@ -44,7 +44,7 @@ import { BOT_UNAVAILABLE } from '../bot-turn'
 import { NOT_SHARED_ROLE, isFailure as botInputFailed, testRoleOf, validateBotInput } from '../bot-validation'
 import { NO_CHAT_HOME, botStartFolder } from '../tool-policy'
 import { chatHome, realHome } from '../chat-home'
-import { groupAsker, groupRootOf, previewStrict, replySessionId, threadChain, threadIsRunning, threadRootOf } from '../threads'
+import { groupAsker, groupRootOf, heldTurnCount, messagesFrom, previewStrict, replySessionId, threadChain, threadIsRunning, threadRootOf, threadTurns } from '../threads'
 import { assembleCachedThread } from '../thread-cache'
 import { buildTurnTree, forkPointUuid, nearestSessionId, newestLeaf, type TurnTree } from '../thread-tree'
 import { chatUsageOf, type ChatUsage } from '../chat-usage'
@@ -922,6 +922,8 @@ export function jobsRoutes(manager: JobManager, resolver: EngineResolver, option
       const approverNames = new Map(await Promise.all(approvers.map(async id => [id, await firstNameOf(id) ?? 'the person who asked'] as const)))
       const named = assembled.map(message => message.kind === 'approval' && message.approver !== null ? { ...message, approverName: approverNames.get(message.approver)! } : message)
       const messages = isChat ? named.map(message => message.role === 'assistant' ? { ...message, strictPreview: strictPreview(message.jobId) } : message) : named
+      const turns = threadTurns(chain, messages)
+      const from = heldTurnCount(typeof query.have === 'string' ? query.have : undefined, turns)
       const group = isChat ? await threadGroup(threadHead, chain, { groups, bots, jobs: manager.listJobs(), people: groupPeople, name: async id => await firstNameOf(id) ?? id }) : null
       const pathSession = tree !== null && leaf !== null ? nearestSessionId(tree, leaf) : replySessionId(chain)
       return {
@@ -930,7 +932,9 @@ export function jobsRoutes(manager: JobManager, resolver: EngineResolver, option
         running: threadIsRunning(chain),
         sessionId: pathSession,
         canReply: threadHead?.group !== undefined ? await groups.get(threadHead.group) !== null : !job.workflowRunId && !toolOnlyPurpose(job.purpose) && threadHead?.askChat === undefined && (job.resumeSupported ?? engineSupportsResume(job.engine)) && pathSession !== null,
-        messages,
+        messages: messagesFrom(messages, turns, from),
+        turns,
+        from,
         logSize,
         ...(tree !== null ? { versions: tree.versions, branchPoints: tree.branchPoints, leaf: leaf === null ? null : leaf } : {}),
         ...(isChat && chatUsesBridge(job.engine, 'chat') ? { live: snapshots.at(-1)?.live ?? null, lives: snapshots.map((snapshot) => snapshot.live) } : {}),

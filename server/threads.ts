@@ -182,3 +182,32 @@ export function replySessionId(chain: readonly JobRecord[]): string | null {
   }
   return null
 }
+
+export type ThreadTurn = { id: string; rev: string; settled: boolean }
+
+export function threadTurns(chain: readonly JobRecord[], messages: readonly ThreadMessage[]): ThreadTurn[] {
+  const byTurn = new Map<string, ThreadMessage[]>()
+  for (const message of messages) {
+    const turn = byTurn.get(message.jobId)
+    if (turn === undefined) byTurn.set(message.jobId, [message])
+    else turn.push(message)
+  }
+  let rev = ''
+  return chain.map((job) => {
+    rev = Bun.hash(rev + JSON.stringify(byTurn.get(job.id) ?? [])).toString(36)
+    return { id: job.id, rev, settled: job.status !== 'running' }
+  })
+}
+
+export function heldTurnCount(have: string | undefined, turns: readonly ThreadTurn[]): number {
+  const match = /^(\d+)\.([0-9a-z]+)$/.exec(have ?? '')
+  if (match === null) return 0
+  const count = Number(match[1])
+  return count >= 1 && count <= turns.length && turns[count - 1]!.rev === match[2] ? count : 0
+}
+
+export function messagesFrom(messages: readonly ThreadMessage[], turns: readonly ThreadTurn[], from: number): ThreadMessage[] {
+  if (from === 0) return [...messages]
+  const wanted = new Set(turns.slice(from).map((turn) => turn.id))
+  return messages.filter((message) => wanted.has(message.jobId))
+}
