@@ -623,6 +623,7 @@ body[data-live="true"] #agents > .activity-empty, body[data-live="true"] #agents
 @keyframes pending { 50% { opacity: .45; } }
 .chat .msg.pending .u-actions { display: none; }
 .chat-loading { margin: 48px 0 0; text-align: center; font-size: 14px; color: var(--muted); animation: pending 1.4s ease-in-out infinite; }
+.chat-earlier { height: 1px; overflow-anchor: none; }
 .chat .msg.assistant { display: grid; grid-template-columns: 36px minmax(0, 1fr); gap: 16px; align-items: start; }
 .avatar { display: grid; place-items: center; width: 34px; height: 34px; border-radius: var(--r-md); corner-shape: var(--corner); color: var(--accent); box-shadow: var(--raised); }
 .avatar svg { width: 17px; height: 17px; }

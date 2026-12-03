@@ -17,6 +17,7 @@ const feed = { bots: [{ id: 'shikidan', name: 'Shiki', description: '', kind: 'g
 const prompt = (jobId: string, text: string, web?: boolean) => ({ role: 'user', kind: 'prompt', jobId, ts: 1000, text, ...(web === undefined ? {} : { web }) })
 const chart = (jobId: string) => ({ role: 'assistant', kind: 'text', jobId, text: 'Here:\n\n```html\n<!doctype html><h1>Sales</h1>\n```' })
 const job = (id: string, root: string, status: string) => ({ id, threadRoot: root, purpose: 'chat', engine: 'claude', cwd: '/work', label: id, status, startedAt: 1000, endedAt: status === 'running' ? null : 2000 })
+const longTurns = Array.from({ length: 30 }, (_, index) => index + 1)
 const chats: Record<string, Chat> = {
   'c-live': { thread: [prompt('c-live', 'Write a long story')], jobs: [job('c-live', 'c-live', 'running')], running: true, live: { jobId: 'c-live', offset: 0, partial: false } },
   'c-idle': { thread: [prompt('c-idle', 'Plan the release'), { role: 'assistant', kind: 'text', jobId: 'c-idle', text: 'Here is the plan.' }], jobs: [job('c-idle', 'c-idle', 'done')] },
@@ -29,6 +30,7 @@ const chats: Record<string, Chat> = {
   'c-two': { thread: [prompt('t1', 'First'), { role: 'assistant', kind: 'text', jobId: 't1', text: 'One.' }, prompt('t2', 'Second'), { role: 'assistant', kind: 'text', jobId: 't2', text: 'Two.' }], jobs: [job('c-two', 'c-two', 'done'), job('t1', 'c-two', 'done'), job('t2', 'c-two', 'done')] },
   'c-shots': { thread: [{ ...prompt('c-shots', 'Look'), images: ['/var/cfg/drops/u-2/0a1b2c3d-gone.png', 'busy.png'] }], jobs: [job('c-shots', 'c-shots', 'done')] },
   'c-tool-done': { thread: [prompt('c-tool-done', 'Run it'), { role: 'assistant', kind: 'tool', jobId: 'c-tool-done', title: 'Bash', detail: 'echo hello', input: '{"command":"echo hello"}', result: 'hello', resultIsError: false, toolUseId: 'tu1' }, { role: 'assistant', kind: 'text', jobId: 'c-tool-done', text: 'Done.' }], jobs: [job('c-tool-done', 'c-tool-done', 'done')] },
+  'c-long': { thread: longTurns.flatMap(n => [prompt(`t${n}`, `Question ${n}`), { role: 'assistant', kind: 'text', jobId: `t${n}`, text: `Answer ${n}` }]), jobs: [job('c-long', 'c-long', 'done'), ...longTurns.map(n => job(`t${n}`, 'c-long', 'done'))] },
 }
 const deferred = (): Deferred => { let resolve: (response: Response) => void = () => {}; const promise = new Promise<Response>(done => { resolve = done }); return { promise, resolve } }
 let answerReply: () => Promise<Response> = async () => Response.json({ ok: true, id: 'turn-2' })
@@ -498,6 +500,38 @@ test('a plain open still asks for no leaf and does not scroll to a reply', async
   await openChat('c-idle')
   expect(threadUrls[0]).toBe('/api/jobs/c-idle/thread')
   expect(scrolled).toHaveLength(0)
+})
+
+const promptRows = (): HTMLElement[] => [...doc.querySelectorAll<HTMLElement>('#messages [data-part="prompt"]')]
+
+test('a long chat draws only its newest 20 turns at first', async () => {
+  await openChat('c-long')
+  expect(promptRows()).toHaveLength(20)
+  expect(promptRows()[0]!.textContent).toContain('Question 11')
+  expect(doc.querySelectorAll('#messages .chat-earlier')).toHaveLength(1)
+  expect(messages().firstElementChild?.classList.contains('chat-earlier')).toBe(true)
+})
+
+test('a long chat repainted while it loads still draws only its newest 20 turns', async () => {
+  const open = gate('c-long')
+  dispatchEvent(new window.CustomEvent('quiet:open-chat', { detail: 'c-long' }))
+  await flush()
+  dispatchEvent(new window.CustomEvent('quiet:bots', { detail: { ...feed, recent: ['shikidan', 'long-chat-repaint'] } }))
+  await flush()
+  open()
+  await flush(20)
+  expect(promptRows()).toHaveLength(20)
+  expect(promptRows()[0]!.dataset.turn).toBe('t11')
+})
+
+test('opening a long chat at an old turn draws back to it', async () => {
+  scrolled.length = 0
+  dispatchEvent(new window.CustomEvent('quiet:open-turn', { detail: { chat: 'c-long', turn: 't3' } }))
+  await flush(16)
+  expect(promptOf('t3')).toBe('Question 3')
+  expect(promptRows()[0]!.dataset.turn).toBe('t3')
+  expect(promptRows()[0]!.textContent).toContain('Question 3')
+  expect(scrolled.map(node => [node.dataset.turn, node.dataset.part])).toEqual([['t3', 'reply']])
 })
 
 test('Full screen in a chat card carries the chat title', async () => {

@@ -158,6 +158,15 @@ export function turnsFrom(thread: readonly ThreadMessage[], jobs: readonly TurnJ
   return turns
 }
 
+export const RECENT_TURNS = 20
+export const EARLIER_STEP = 20
+
+export function drawnStart(turnCount: number, current: number | null, revealIndex: number): number {
+  const newest = Math.max(0, turnCount - RECENT_TURNS)
+  const start = current === null ? newest : Math.min(current, newest)
+  return revealIndex >= 0 ? Math.min(start, revealIndex) : start
+}
+
 function duration(ms: number): string {
   const seconds = Math.max(0, Math.round(ms / 1000))
   return seconds < 60 ? `${seconds}s` : `${Math.floor(seconds / 60)}m ${seconds % 60}s`

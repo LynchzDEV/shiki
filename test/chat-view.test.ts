@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'bun:test'
 import { join } from 'node:path'
 import { askGroups } from '../client/ask-groups'
-import { TOOLS_SHOWN_INLINE, liveStep, chatBot, chatModeChoice, chatSignal, costText, foldLine, settledLine, toolFold, turnStatus, filterSlashCommands, botMentions, groupMentions, headStatus, historyAction, historyDay, historyLabel, historyOpen, mentionMarks, mentionToken, parseAgentReport, runningLabel, slashQuery, stepText, teamRows, titleFrom, turnTime, turnsFrom } from '../client/chat-view'
+import { TOOLS_SHOWN_INLINE, liveStep, chatBot, chatModeChoice, chatSignal, costText, drawnStart, foldLine, settledLine, toolFold, turnStatus, filterSlashCommands, botMentions, groupMentions, headStatus, historyAction, historyDay, historyLabel, historyOpen, mentionMarks, mentionToken, parseAgentReport, runningLabel, slashQuery, stepText, teamRows, titleFrom, turnTime, turnsFrom } from '../client/chat-view'
 
 // Own process: client/shell.ts and chat.ts bind to the shell markup when they load, so they need their own DOM and module cache.
 test('bot header, tool cards, Blocked card and the unavailable notice in an open chat (own process)', () => {
@@ -632,6 +632,27 @@ describe('costText', () => {
   })
   test('is empty when there is no cost', () => {
     expect(costText(42, null)).toBe('')
+  })
+})
+
+describe('drawnStart', () => {
+  test('draws the newest 20 turns of a long chat', () => {
+    expect(drawnStart(25, null, -1)).toBe(5)
+  })
+  test('draws a short chat whole', () => {
+    expect(drawnStart(10, null, -1)).toBe(0)
+  })
+  test('does not slide when a new turn arrives', () => {
+    expect(drawnStart(26, 5, -1)).toBe(5)
+  })
+  test('reaches back to a revealed turn', () => {
+    expect(drawnStart(50, null, 3)).toBe(3)
+  })
+  test('keeps the newest 20 when the revealed turn is recent', () => {
+    expect(drawnStart(50, null, 45)).toBe(30)
+  })
+  test('draws the newest 20 again when the chat shrinks', () => {
+    expect(drawnStart(12, 30, -1)).toBe(0)
   })
 })
 

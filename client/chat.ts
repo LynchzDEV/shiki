@@ -5,7 +5,7 @@ import { PHONE_QUERY, copyButton, enterIntent, errorText, getJson, openChatHome,
 import { type LaunchProvider } from './shell-launch'
 import { POWER, botCardParts, readFeed, type BotAsk, type BotLook, type BotsFeed, type PickerBot } from './bot-picker'
 import { createOutcomeStrip } from './outcome-strip'
-import { BOT_GONE, SHIKIDAN_BOT_ID, chatBot, foldLine, toolFold, turnStatus, type ChatBot, chatModeChoice, chatSignal, costText, filterSlashCommands, groupMentions, headStatus, historyAction, historyDay, historyLabel, historyOpen, botMentions, liveStep, mentionMarks, mentionToken, parseAgentReport, runningLabel, WAITING_FOR_OK, slashQuery, teamRows, titleFrom, turnTime, turnsFrom, type AgentJob, type ChatCommand, type HistoryItem, type PermissionView, type TeamRow, type Turn, type TurnJob } from './chat-view'
+import { BOT_GONE, EARLIER_STEP, SHIKIDAN_BOT_ID, chatBot, drawnStart, foldLine, toolFold, turnStatus, type ChatBot, chatModeChoice, chatSignal, costText, filterSlashCommands, groupMentions, headStatus, historyAction, historyDay, historyLabel, historyOpen, botMentions, liveStep, mentionMarks, mentionToken, parseAgentReport, runningLabel, WAITING_FOR_OK, slashQuery, teamRows, titleFrom, turnTime, turnsFrom, type AgentJob, type ChatCommand, type HistoryItem, type PermissionView, type TeamRow, type Turn, type TurnJob } from './chat-view'
 import { ansiHtml, capOutput, type ToolCard, type ToolCardKind } from './tool-cards'
 import { collectRowStates, followList, listStateOf, rowScrollOf, setListState, setRowScroll, trackListScroll, trackRowScroll, type ListState, type RowState } from './tool-row-scroll'
 import { createLiveFeed, steadyLiveText, type LiveFeed } from './live-text'
@@ -79,6 +79,8 @@ let wasRunning = false
 let agents: AgentJob[] = []
 let shownTurns: Turn[] = []
 let held: HeldThread | null = null
+let drawnFrom: number | null = null
+let paintedFrom: number | null = null
 let asks: AskTurnView[] = []
 let askedBy: { id: string; name: string } | null = null
 let askedIn: { id: string; title: string } | null = null
@@ -1342,18 +1344,37 @@ function signature(turn: Turn, rows: TeamRow[], botKey: string): string {
   return JSON.stringify([botKey, askSignature(turn), askingName(turn), turn.running ? 0 : turn.tools, turn.running, turn.edits.length, turn.failed, turn.stopped, turn.error, turn.permissions.map(permission => [permission.requestId, permission.state]), turn.approvals.map(approval => [approval.approvalId, approval.state, approval.text]), (turn.settings ?? []).map(change => [change.approvalId, change.state]), rows.map(row => [row.id, row.state, row.activity])])
 }
 
+const earlier = Object.assign(document.createElement('div'), { className: 'chat-earlier' })
+earlier.setAttribute('aria-hidden', 'true')
+const earlierWatch = 'IntersectionObserver' in window ? new IntersectionObserver(entries => { if (entries.some(entry => entry.isIntersecting)) drawEarlier() }, { root: stage, rootMargin: '800px 0px 0px 0px' }) : null
+earlierWatch?.observe(earlier)
+
+function drawEarlier(): void {
+  if (!earlier.isConnected || drawnFrom === null || drawnFrom <= 0) return
+  drawnFrom = Math.max(0, drawnFrom - EARLIER_STEP)
+  paint(shownTurns, shownProject)
+  earlierWatch?.unobserve(earlier)
+  earlierWatch?.observe(earlier)
+}
+
 function paint(turns: Turn[], project: string | null): void {
   const existing = new Map([...messages.querySelectorAll<HTMLElement>('[data-turn]')].map(node => [`${node.dataset.turn}:${node.dataset.part}`, node]))
   const firstPaint = messages.childElementCount === 0
   const ordered: HTMLElement[] = []
   const rebuilt: { reply: HTMLElement; rowStates: Map<string, RowState>; listState: ListState | null }[] = []
   let grew = false
+  const reveal = revealTurn === null ? -1 : turns.findIndex(turn => turn.id === revealTurn)
+  drawnFrom = turns.length === 0 ? null : drawnStart(turns.length, drawnFrom, reveal)
+  const start = drawnFrom ?? 0
+  const addedAbove = !firstPaint && paintedFrom !== null && start < paintedFrom
+  paintedFrom = start
   shownTurns = turns
   shownProject = project
   settleAnswered(turns)
   const group = shownGroup()
   const botKey = JSON.stringify([shownBot(), phone.matches, othersChat()?.name ?? null, group?.bots ?? null, newestAnswer(turns)?.id ?? null])
-  for (const turn of turns) {
+  if (start > 0) ordered.push(earlier)
+  for (const turn of turns.slice(start)) {
     const rows = teamRows(agents, turn.id)
     if (turn.branchFrom !== null) ordered.push(existing.get(`${turn.id}:branch`) ?? branchDivider(turn))
     const vsig = JSON.stringify([threadVersions[turn.id] ?? null, readOnly(), askedBy, askedBy === null ? null : askCardBot(feed, askedBy.id), phone.matches, group === null ? null : [group.id, senderOf(turn.by, group, viewer.userId)]])
@@ -1396,7 +1417,12 @@ function paint(turns: Turn[], project: string | null): void {
   ordered.push(...unanswered(turns.map(turn => ({ id: turn.id, text: turn.prompt }))))
   ordered.push(...unsentRows())
   const reordered = ordered.some((node, index) => messages.children[index] !== node) || messages.children.length !== ordered.length
-  if (reordered) placeRows(ordered)
+  if (reordered && addedAbove) {
+    const fromEnd = stage.scrollHeight - stage.scrollTop
+    placeRows(ordered)
+    stage.scrollTop = stage.scrollHeight - fromEnd
+    lastTop = stage.scrollTop
+  } else if (reordered) placeRows(ordered)
   if (detail !== null && !detail.link.isConnected) closeDetail(false)
   if (rebuilt.length > 0) {
     requestAnimationFrame(() => {
@@ -1410,7 +1436,7 @@ function paint(turns: Turn[], project: string | null): void {
     })
   }
   if (firstPaint) readerUntil = 0
-  if (following() && (reordered || grew)) toBottom(firstPaint ? 'auto' : 'smooth')
+  if (following() && !addedAbove && (reordered || grew)) toBottom(firstPaint ? 'auto' : 'smooth')
 }
 
 function placeRows(ordered: HTMLElement[]): void {
@@ -1935,6 +1961,8 @@ export function openChat(id: string, turn: string | null = null): void {
   else document.body.dataset.chatBot = historyBot
   agents = []
   shownTurns = []
+  drawnFrom = null
+  paintedFrom = null
   held = null
   asks = []
   askedBy = null
@@ -2376,7 +2404,7 @@ message.addEventListener('keydown', event => {
 })
 
 addEventListener('quiet:chat-agents', (event) => outcomes.setSource(`chat=${encodeURIComponent((event as CustomEvent<string>).detail)}`))
-addEventListener('quiet:new-chat', () => { navigation += 1; keepRefusedDraft(); drafts.switchTo(NEW_CHAT_DRAFT); clearEasterEgg(); stopLoader(); outcomes.setSource(null); liveShown.clear(); liveRendered = new WeakMap(); root = null; openGroup = null; threadGroup = null; rootBot = undefined; rootOwner = undefined; refusedChat = null; refusedDraft = null; closeDetail(false); paintHead(); agents = []; shownTurns = []; held = null; asks = []; askedBy = null; askedIn = null; threadVersions = {}; branchPoints = []; pendingFrom = null; paintComposerBanner(); closeLiveText(); messages.replaceChildren(...unsentRows()); paintQueue([]); setRunning(false); stopPolling(); setUrl(null); delete document.body.dataset.chat; delete document.body.dataset.chatEngine; delete document.body.dataset.chatBot; dispatchEvent(new CustomEvent('quiet:activity-scope', { detail: null })) })
+addEventListener('quiet:new-chat', () => { navigation += 1; keepRefusedDraft(); drafts.switchTo(NEW_CHAT_DRAFT); clearEasterEgg(); stopLoader(); outcomes.setSource(null); liveShown.clear(); liveRendered = new WeakMap(); root = null; openGroup = null; threadGroup = null; rootBot = undefined; rootOwner = undefined; refusedChat = null; refusedDraft = null; closeDetail(false); paintHead(); agents = []; shownTurns = []; drawnFrom = null; paintedFrom = null; held = null; asks = []; askedBy = null; askedIn = null; threadVersions = {}; branchPoints = []; pendingFrom = null; paintComposerBanner(); closeLiveText(); messages.replaceChildren(...unsentRows()); paintQueue([]); setRunning(false); stopPolling(); setUrl(null); delete document.body.dataset.chat; delete document.body.dataset.chatEngine; delete document.body.dataset.chatBot; dispatchEvent(new CustomEvent('quiet:activity-scope', { detail: null })) })
 addEventListener('quiet:open-chat', (event) => openChat((event as CustomEvent<string>).detail))
 addEventListener('quiet:open-turn', (event) => { const { chat, turn } = (event as CustomEvent<{ chat: string; turn: string }>).detail; openChat(chat, turn) })
 addEventListener('quiet:open-group', (event) => openGroupChat((event as CustomEvent<string>).detail))

@@ -817,4 +817,74 @@ describe('the chat follows a fast stream only while the reader stays at the bott
       await page.close()
     }
   }, 20_000)
+
+  describe('a long chat draws older turns as the reader scrolls up (real Chromium)', () => {
+    const LONG = 'm1'
+    const STEP = 600
+    const reply = [sentence.repeat(2), sentence.repeat(2), sentence.repeat(2)].join('\n\n')
+    const numbers = Array.from({ length: 60 }, (_, index) => index + 1)
+    const thread = { messages: numbers.flatMap(n => [{ role: 'user', kind: 'prompt', jobId: `m${n}`, ts: 1000 + n, text: `Question ${n}` }, { role: 'assistant', kind: 'text', jobId: `m${n}`, text: reply }]), versions: {}, branchPoints: [], running: false, live: null }
+    const jobs = { jobs: numbers.map(n => ({ id: `m${n}`, threadRoot: LONG, purpose: 'chat', engine: 'claude', cwd: '/tmp', label: `m${n}`, status: 'done', startedAt: 1000 + n, endedAt: 1050 + n })) }
+    const prompts = (page: Page): Promise<number> => page.evaluate(() => document.querySelectorAll('#messages [data-part="prompt"]').length)
+    const firstPrompt = (page: Page): Promise<string> => page.evaluate(() => document.querySelector<HTMLElement>('#messages [data-part="prompt"]')!.dataset.turn!)
+    const rowTop = (page: Page, turn: string): Promise<number> => page.evaluate(id => document.querySelector(`#messages [data-turn="${id}"][data-part="prompt"]`)!.getBoundingClientRect().top, turn)
+    const openLong = async (): Promise<Page> => {
+      const page = await browser!.newPage({ viewport: { width: 1000, height: 600 } })
+      await page.route(`**/api/jobs/${LONG}/thread*`, route => route.fulfill({ json: thread }))
+      await page.route(`**/api/jobs?chat=${LONG}`, route => route.fulfill({ json: jobs }))
+      await page.route(`**/api/jobs/${LONG}/queue`, route => route.fulfill({ json: { items: [] } }))
+      await page.goto(`${base}/?chat=${LONG}`)
+      await page.waitForFunction(() => document.querySelectorAll('#messages [data-part="prompt"]').length === 20)
+      await sleep(400)
+      return page
+    }
+
+    test.skipIf(chromiumPath === undefined)('scrolling to the top draws earlier turns without moving what the reader sees', async () => {
+      const page = await openLong()
+      try {
+        const tracked = await firstPrompt(page)
+        expect(tracked).toBe('m41')
+        await page.mouse.move(500, 300)
+        let before = 0
+        let shownBefore = false
+        for (let step = 0; step < 40 && await prompts(page) === 20; step++) {
+          before = await rowTop(page, tracked)
+          shownBefore = await jumpShown(page)
+          await page.mouse.wheel(0, -STEP)
+          await sleep(400)
+        }
+        expect(await prompts(page)).toBeGreaterThan(20)
+        expect(shownBefore).toBe(true)
+        expect(Math.abs(await rowTop(page, tracked) - (before + STEP))).toBeLessThanOrEqual(2)
+        expect(await jumpShown(page)).toBe(true)
+        for (let flick = 0; flick < 10 && await page.locator('#messages [data-turn="m1"][data-part="prompt"]').count() === 0; flick++) {
+          const first = await firstPrompt(page)
+          const was = { top: await rowTop(page, first), scrolled: await top(page) }
+          await page.mouse.wheel(0, -100_000)
+          await sleep(600)
+          expect(Math.abs(await rowTop(page, first) - (was.top + was.scrolled))).toBeLessThanOrEqual(2)
+        }
+        expect(await page.locator('#messages [data-turn="m1"][data-part="prompt"]').innerText()).toContain('Question 1')
+        expect(await prompts(page)).toBe(60)
+        expect(await page.locator('#messages .chat-earlier').count()).toBe(0)
+      } finally {
+        await page.close()
+      }
+    }, 40_000)
+
+    test.skipIf(chromiumPath === undefined)('a long chat moved near the top by something other than the reader stays there while earlier turns draw', async () => {
+      const page = await openLong()
+      try {
+        const tracked = await firstPrompt(page)
+        await page.evaluate(id => document.querySelector(`#messages [data-turn="${id}"][data-part="prompt"]`)!.scrollIntoView(), tracked)
+        await page.waitForFunction(() => document.querySelectorAll('#messages [data-part="prompt"]').length > 20)
+        const drawn = await rowTop(page, tracked)
+        await sleep(1500)
+        expect(await gap(page)).toBeGreaterThan(1000)
+        expect(Math.abs(await rowTop(page, tracked) - drawn)).toBeLessThanOrEqual(2)
+      } finally {
+        await page.close()
+      }
+    }, 20_000)
+  })
 })
