@@ -287,6 +287,13 @@ export function resolvePermissionEvent(events: ActivityEvent[], raw: Record<stri
   }
 }
 
+function withoutBase64(block: Record<string, unknown>): Record<string, unknown> {
+  const { source } = block
+  if (!isRecord(source) || typeof source.data !== 'string') return block
+  const { data: _data, ...rest } = source
+  return { ...block, source: rest }
+}
+
 function toolResultText(content: unknown): string {
   if (typeof content === 'string') return content
   if (!Array.isArray(content)) return ''
@@ -298,7 +305,7 @@ function toolResultText(content: unknown): string {
     }
     if (!isRecord(block)) continue
     const text = asString(block.text)
-    parts.push(text === '' ? (formatToolInput(block) || '') : text)
+    parts.push(text === '' ? (formatToolInput(withoutBase64(block)) || '') : text)
   }
   return parts.join('\n')
 }

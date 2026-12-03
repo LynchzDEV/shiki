@@ -15,6 +15,11 @@ describe('toolCard kinds and summaries', () => {
     expect(card).toMatchObject({ summary: 'image', output: '' })
   })
 
+  test('Read of an image marker without data still says image', () => {
+    const marker = '{\n  "type": "image",\n  "source": {\n    "type": "base64",\n    "media_type": "image/png"\n  }\n}'
+    expect(toolCard(call({ title: 'Read', result: marker }), false, 0)).toMatchObject({ summary: 'image', output: '' })
+  })
+
   test('Grep counts matches and reads zero for no matches', () => {
     expect(toolCard(call({ title: 'Grep', result: 'a.ts:1\nb.ts:4' }), false, 0).summary).toBe('2 matches')
     expect(toolCard(call({ title: 'Grep', result: 'No matches found' }), false, 0).summary).toBe('0 matches')

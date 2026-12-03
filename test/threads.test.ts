@@ -184,6 +184,24 @@ describe('tool rows in thread mode', () => {
 
     expect((parseThread(log)[0] as ActivityEvent).result).toBe('first\nsecond')
   })
+
+  test('keeps an image tool_result as a marker without its base64 data', () => {
+    const log = [
+      '{"type":"assistant","message":{"content":[{"type":"tool_use","id":"t1","name":"Read","input":{"file_path":"/tmp/shot.png"}}]}}',
+      '{"type":"user","message":{"content":[{"tool_use_id":"t1","type":"tool_result","content":[{"type":"image","source":{"type":"base64","media_type":"image/png","data":"iVBORw0KGgoAAAANSUhEUg=="}}]}]}}',
+    ].join('\n')
+
+    expect((parseThread(log)[0] as ActivityEvent).result).toBe('{\n  "type": "image",\n  "source": {\n    "type": "base64",\n    "media_type": "image/png"\n  }\n}')
+  })
+
+  test('keeps the text next to an image and drops only the base64', () => {
+    const log = [
+      '{"type":"assistant","message":{"content":[{"type":"tool_use","id":"t1","name":"Read","input":{"file_path":"/tmp/shot.jpg"}}]}}',
+      '{"type":"user","message":{"content":[{"tool_use_id":"t1","type":"tool_result","content":[{"type":"text","text":"Screenshot taken"},{"type":"image","source":{"type":"base64","media_type":"image/jpeg","data":"/9j/4AAQ"}}]}]}}',
+    ].join('\n')
+
+    expect((parseThread(log)[0] as ActivityEvent).result).toBe('Screenshot taken\n{\n  "type": "image",\n  "source": {\n    "type": "base64",\n    "media_type": "image/jpeg"\n  }\n}')
+  })
 })
 
 describe('codex stream shapes', () => {
