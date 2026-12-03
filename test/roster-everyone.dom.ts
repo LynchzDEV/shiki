@@ -230,6 +230,9 @@ if (VIEWER !== 'admin') {
       expect(card.querySelector('.chat-perm-note')!.textContent).toBe('Nothing runs until Mai chooses')
       expect(byId('queued').querySelector('.queued-row')).not.toBeNull()
       expect(byId('queued').querySelector('.queued-x')).toBeNull()
+      const edit = doc.querySelector<HTMLDetailsElement>('.tool-row[data-kind="edit"]')!
+      edit.open = true
+      edit.dispatchEvent(new window.Event('toggle'))
       expect(doc.querySelector('.diff-undo')).toBeNull()
       expect(doc.querySelector('.diff-open')).not.toBeNull()
     })

@@ -911,7 +911,17 @@ function toolDetail(card: ToolCard, turn: Turn): HTMLElement | null {
   return detail.childElementCount === 0 ? null : detail
 }
 
-const rowSignature = (card: ToolCard): string => JSON.stringify([card.status, card.summary, card.errorLine, card.exitCode, card.command, card.output, card.undone, card.blocked])
+const rowSignature = (card: ToolCard): string => JSON.stringify([card.status, card.summary, card.errorLine, card.exitCode, card.command, card.output.length, card.undone, card.blocked])
+
+const rowCards = new WeakMap<HTMLDetailsElement, { card: ToolCard; turn: Turn }>()
+
+function ensureToolDetail(row: HTMLDetailsElement): void {
+  const stored = rowCards.get(row)
+  if (row.querySelector(':scope > .tool-detail') !== null || stored === undefined) return
+  const detail = toolDetail(stored.card, stored.turn)
+  if (detail !== null) row.append(detail)
+  trackRowScroll(row)
+}
 
 function blockedCard(card: ToolCard): HTMLElement {
   const blocked = card.blocked!
@@ -1064,8 +1074,8 @@ function toolRow(card: ToolCard, turn: Turn): HTMLElement {
   row.dataset.status = card.status
   row.dataset.sig = rowSignature(card)
   row.append(toolSummary(card))
-  const detail = toolDetail(card, turn)
-  if (detail !== null) row.append(detail)
+  rowCards.set(row, { card, turn })
+  row.addEventListener('toggle', () => { if (row.open) ensureToolDetail(row) })
   trackRowScroll(row)
   return row
 }
@@ -1086,9 +1096,9 @@ function paintToolList(list: HTMLElement, cards: ToolCard[], turn: Turn): void {
     row.dataset.status = card.status
     row.dataset.sig = sig
     row.replaceChildren(toolSummary(card))
-    const detail = toolDetail(card, turn)
-    if (detail !== null) row.append(detail)
-    trackRowScroll(row)
+    rowCards.set(row, { card, turn })
+    if (!row.open) continue
+    ensureToolDetail(row)
     setRowScroll(row, saved)
   }
   for (const row of rows.values()) row.remove()
@@ -1375,6 +1385,7 @@ function paint(turns: Turn[], project: string | null): void {
       if (fold) fold.open = foldOpen
       for (const row of reply.querySelectorAll<HTMLDetailsElement>('.tool-row')) {
         const state = rowStates.get(row.dataset.key ?? '')
+        if (state?.open === true) ensureToolDetail(row)
         if (state) row.open = state.open
       }
       rebuilt.push({ reply, rowStates, listState })

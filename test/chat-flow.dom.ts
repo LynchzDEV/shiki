@@ -28,6 +28,7 @@ const chats: Record<string, Chat> = {
   'c-steps': { thread: [prompt('c-steps', 'Check the tests'), { role: 'assistant', kind: 'text', jobId: 'c-steps', text: 'Looking now.' }, { role: 'assistant', kind: 'tool', jobId: 'c-steps', title: 'Bash', detail: 'bun test', input: '{"command":"bun test"}', result: '' }], jobs: [job('c-steps', 'c-steps', 'running')], running: true },
   'c-two': { thread: [prompt('t1', 'First'), { role: 'assistant', kind: 'text', jobId: 't1', text: 'One.' }, prompt('t2', 'Second'), { role: 'assistant', kind: 'text', jobId: 't2', text: 'Two.' }], jobs: [job('c-two', 'c-two', 'done'), job('t1', 'c-two', 'done'), job('t2', 'c-two', 'done')] },
   'c-shots': { thread: [{ ...prompt('c-shots', 'Look'), images: ['/var/cfg/drops/u-2/0a1b2c3d-gone.png', 'busy.png'] }], jobs: [job('c-shots', 'c-shots', 'done')] },
+  'c-tool-done': { thread: [prompt('c-tool-done', 'Run it'), { role: 'assistant', kind: 'tool', jobId: 'c-tool-done', title: 'Bash', detail: 'echo hello', input: '{"command":"echo hello"}', result: 'hello', resultIsError: false, toolUseId: 'tu1' }, { role: 'assistant', kind: 'text', jobId: 'c-tool-done', text: 'Done.' }], jobs: [job('c-tool-done', 'c-tool-done', 'done')] },
 }
 const deferred = (): Deferred => { let resolve: (response: Response) => void = () => {}; const promise = new Promise<Response>(done => { resolve = done }); return { promise, resolve } }
 let answerReply: () => Promise<Response> = async () => Response.json({ ok: true, id: 'turn-2' })
@@ -66,7 +67,7 @@ const readerScrolls = (top: number): void => { stage.dispatchEvent(new window.Wh
 
 beforeAll(async () => {
   Object.assign(globalThis, {
-    window, document: doc, customElements: window.customElements, Element: window.Element, HTMLElement: window.HTMLElement, Node: window.Node, Event: window.Event, CustomEvent: window.CustomEvent, KeyboardEvent: window.KeyboardEvent,
+    window, document: doc, customElements: window.customElements, Element: window.Element, HTMLElement: window.HTMLElement, HTMLDetailsElement: window.HTMLDetailsElement, Node: window.Node, Event: window.Event, CustomEvent: window.CustomEvent, KeyboardEvent: window.KeyboardEvent,
     localStorage: window.localStorage, location: window.location, history: window.history, getComputedStyle: window.getComputedStyle,
     matchMedia: (query: string) => ({ matches: query === '(prefers-reduced-motion: reduce)', media: query, addEventListener() {}, removeEventListener() {} }),
     requestAnimationFrame: (run: () => void) => setTimeout(run, 0),
@@ -578,4 +579,51 @@ test('an answer that starts past what the chat holds is fetched again in full', 
   await flush()
   expect(threadUrls.slice(0, 3)).toEqual(['/api/jobs/c-refetch/thread', '/api/jobs/c-refetch/thread?have=1.r1', '/api/jobs/c-refetch/thread'])
   expect(promptOf('e1')).toBe('Only')
+})
+
+const toolRow = (): HTMLDetailsElement => doc.querySelector<HTMLDetailsElement>('#messages .tool-row')!
+const openToolRow = (): void => { toolRow().open = true; toolRow().dispatchEvent(new window.Event('toggle')) }
+
+test('a closed tool row has no output until it opens', async () => {
+  await openChat('c-tool-done')
+  expect(toolRow().querySelector('.tool-detail')).toBeNull()
+  openToolRow()
+  expect(doc.querySelector('#messages .tool-row .tool-detail .term-out')?.textContent).toContain('hello')
+})
+
+test('an open tool row keeps its output across a refresh', async () => {
+  const tool = chats['c-tool-done']!.thread[1] as { result: string }
+  await openChat('c-tool-done')
+  openToolRow()
+  tool.result = 'hello again'
+  try {
+    await sleep(5100)
+    await flush()
+    expect(toolRow().open).toBe(true)
+    expect(toolRow().querySelector('.term-out')?.textContent).toContain('hello')
+  } finally {
+    tool.result = 'hello'
+  }
+}, 10000)
+
+test('a rebuilt reply gives a reopened tool row its inner scroll back and an open one its output at once', async () => {
+  await openChat('c-tool-done')
+  openToolRow()
+  const out = toolRow().querySelector<HTMLElement>('.term-out')!
+  out.scrollTop = 150
+  out.dispatchEvent(new window.Event('scroll'))
+  toolRow().open = false
+  dispatchEvent(new window.CustomEvent('quiet:bots', { detail: { ...feed, bots: [{ ...feed.bots[0]!, name: 'Shiki renamed' }] } }))
+  await flush()
+  try {
+    expect(toolRow().querySelector('.tool-detail')).toBeNull()
+    toolRow().open = true
+    await flush()
+    expect(toolRow().querySelector<HTMLElement>('.term-out')!.scrollTop).toBe(150)
+  } finally {
+    dispatchEvent(new window.CustomEvent('quiet:bots', { detail: feed }))
+  }
+  expect(toolRow().open).toBe(true)
+  expect(toolRow().querySelector('.term-out')?.textContent).toContain('hello')
+  await flush()
 })
