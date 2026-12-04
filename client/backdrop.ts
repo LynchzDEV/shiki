@@ -13,6 +13,8 @@ const PAUSED_KEY = 'skd.motion.paused'
 const INTERACTIVE = 'button, a, input, textarea, select, pre, .session-card, dialog, nav, header, .term-host, .composer, .skd-panes, .md'
 const isDark = (): boolean => document.documentElement.dataset.theme === 'dark'
 export const dotColor = (mix: number, dark: boolean): string => dark ? `rgb(${59 + mix * 106}, ${64 + mix * 75}, ${76 + mix * 150})` : `rgb(${207 - mix * 79}, ${213 - mix * 115}, ${227 - mix * 38})`
+const COLOR_LEVELS = 32
+export const dotPalette = (dark: boolean): string[] => Array.from({ length: COLOR_LEVELS }, (_, level) => dotColor(level / (COLOR_LEVELS - 1), dark))
 
 type Dot = { x: number; y: number; phase: number; speed: number; near: number }
 type Ripple = { x: number; y: number; start: number }
@@ -49,6 +51,8 @@ if (canvas && motion && context && !isTouchLayout() && !isPane()) {
   })
   let drawing = false
   let settledFrames = 0
+  let paletteDark: boolean | null = null
+  let palette: string[] = []
   const draw = (time: number): void => {
     drawing = true
     context.clearRect(0, 0, canvas.width, canvas.height)
@@ -56,6 +60,8 @@ if (canvas && motion && context && !isTouchLayout() && !isPane()) {
     while (ripples.length && time - ripples[0].start > RIPPLE_LIFE) ripples.shift()
     context.globalAlpha = DOT_ALPHA
     const dark = isDark()
+    if (dark !== paletteDark) { palette = dotPalette(dark); paletteDark = dark }
+    const shades: Array<Path2D | undefined> = []
     for (const dot of dots) {
       let wave = 0
       for (const ripple of ripples) {
@@ -69,11 +75,14 @@ if (canvas && motion && context && !isTouchLayout() && !isPane()) {
       const push = dot.near * 4 + wave * 5
       const angle = Math.atan2(dot.y - lens.y, dot.x - lens.x)
       const mix = Math.min(1, twinkle * 0.35 + dot.near * 0.35 + wave * 0.8)
-      context.fillStyle = dotColor(mix, dark)
-      context.beginPath()
-      context.arc(dot.x + Math.cos(angle) * push, dot.y + Math.sin(angle) * push, 1.4 + twinkle * 0.8 + dot.near * 0.9 + wave * 1.6, 0, Math.PI * 2)
-      context.fill()
+      const x = dot.x + Math.cos(angle) * push
+      const y = dot.y + Math.sin(angle) * push
+      const radius = 1.4 + twinkle * 0.8 + dot.near * 0.9 + wave * 1.6
+      const shade = (shades[Math.round(mix * (COLOR_LEVELS - 1))] ??= new Path2D())
+      shade.moveTo(x + radius, y)
+      shade.arc(x, y, radius, 0, Math.PI * 2)
     }
+    shades.forEach((shade, level) => { if (shade !== undefined) { context.fillStyle = palette[level]!; context.fill(shade) } })
     settledFrames = paused && ripples.length === 0 ? settledFrames + 1 : 0
     if (settledFrames > 90) { drawing = false; return }
     requestAnimationFrame(draw)
