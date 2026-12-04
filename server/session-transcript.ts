@@ -191,6 +191,24 @@ function dayDirs(since: number): string[] {
   return [...new Set(dirs)]
 }
 
+const SESSION_META_MAX_BYTES = 1024 * 1024
+
+async function readFirstLine(path: string): Promise<string | null> {
+  let handle
+  try {
+    handle = await open(path, 'r')
+    const buffer = Buffer.alloc(SESSION_META_MAX_BYTES)
+    const { bytesRead } = await handle.read(buffer, 0, buffer.length, 0)
+    const text = buffer.subarray(0, bytesRead).toString('utf-8')
+    const end = text.indexOf('\n')
+    return end === -1 ? null : text.slice(0, end)
+  } catch {
+    return null
+  } finally {
+    await handle?.close()
+  }
+}
+
 export type CodexTerminal = { id: string; engine: string; cwd: string; createdAt: number; owner?: string }
 
 const START_SKEW_MS = 1_000
@@ -227,8 +245,8 @@ export async function findCodexRollout(cwd: string, self: CodexTerminal, peers: 
   }
   const owned: Array<{ path: string; startedAt: number }> = []
   for (const path of candidates) {
-    const head = await readTranscriptTail(path, 64 * 1024)
-    const meta = head === null ? null : parseLines(head).find((line) => line.type === 'session_meta')
+    const first = await readFirstLine(path)
+    const meta = first === null ? null : parseLines(first).find((line) => line.type === 'session_meta')
     const payload = meta && isRecord(meta.payload) ? meta.payload : null
     const startedAt = payload ? Date.parse(str(payload.timestamp)) : NaN
     if (!payload || str(payload.cwd) !== cwd || !(startedAt >= since - START_SKEW_MS && startedAt <= since + SESSION_START_WINDOW_MS)) continue

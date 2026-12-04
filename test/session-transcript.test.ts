@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test'
-import { mkdtemp, mkdir, rm, writeFile } from 'node:fs/promises'
+import { appendFile, mkdtemp, mkdir, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
@@ -113,6 +113,13 @@ describe('transcript files', () => {
       const second = terminal('b', '10:00:20', 'u-1')
       expect(await findCodexRollout('/repo', first, [second], root)).toBeNull()
       expect(await findCodexRollout('/repo', second, [first], root)).toBe(path('second'))
+    }))
+
+    test('finds a session whose file has grown far past its first line, as real Codex sessions do after one reply', () => withRollouts([
+      ['long', '/repo', '10:00:03'],
+    ], async (root, path) => {
+      await appendFile(path('long'), `${line({ type: 'response_item', payload: { type: 'message', role: 'assistant', content: [{ type: 'output_text', text: 'x'.repeat(300 * 1024) }] } })}\n`)
+      expect(await findCodexRollout('/repo', terminal('a', '10:00:00'), [], root)).toBe(path('long'))
     }))
 
     test('a session that starts more than a minute after the terminal is not its own', () => withRollouts([
