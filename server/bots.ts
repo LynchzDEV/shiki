@@ -6,6 +6,7 @@ import { configDir } from './secrets'
 import { resolveProjects, type Project } from './projects'
 import { MAX_TERMINAL_PINS, TERMINAL_PIN_KEY } from './terminal-pin-key'
 import { bridgedEngine } from './jobs-engine-iface'
+import { engineAccount } from './claude-account-name'
 import { settingsWrite } from './settings-lock'
 import { CUSTOM_KIND, shapeKind, shapeSchema } from './look-shape'
 
@@ -203,8 +204,12 @@ async function readJson(path: string): Promise<unknown> {
 
 export const personalModel = (model: string | null, preset: Bot): string | null => model !== null && preset.allowedModels.includes(model) ? model : null
 
+export const madeFromBlank = (bot: Pick<Bot, 'kind' | 'presetId'>): boolean => bot.kind === 'personal' && bot.presetId === null
+
+export const memberMayRun = (engine: string): boolean => bridgedEngine(engine) && engineAccount(engine) === null
+
 export async function resolveDraftBot(store: ReturnType<typeof createBotStore>, bot: Bot): Promise<ResolvedBot | { unavailable: string }> {
-  if (bot.kind !== 'personal') return engineTools({ ...bot, preset: null, projectDetails: await resolveProjects(bot.projects, store.base) })
+  if (bot.kind !== 'personal' || madeFromBlank(bot)) return engineTools({ ...bot, preset: null, projectDetails: await resolveProjects(bot.projects, store.base) })
   const preset = bot.presetId ? await store.get(bot.presetId) : null
   if (!preset || preset.kind !== 'preset') return { unavailable: MISSING_BOT }
   const instructions = bot.instructions.trim() === '' ? preset.instructions : bot.instructions
@@ -224,6 +229,7 @@ export function takesBotQuestions(bot: Pick<Bot, 'kind' | 'botsCanAsk'>): boolea
 
 export function botUsableBy(bot: ResolvedBot, role: Role): boolean {
   if (role === 'admin') return true
+  if (madeFromBlank(bot)) return memberMayRun(bot.engine)
   if (bot.kind === 'personal') return bot.preset !== null && bot.preset.roles.includes(role)
   return bot.roles.includes(role)
 }

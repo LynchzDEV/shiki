@@ -264,10 +264,10 @@ describe('resolveBot', () => {
     expect(await resolveBot(store, 'mine')).toEqual(UNAVAILABLE)
   })
 
-  test('a personal bot without a preset is unavailable', async () => {
+  test('a personal bot made from Blank resolves to its own settings', async () => {
     const store = createBotStore()
-    await store.save(bot({ id: 'mine', kind: 'personal', presetId: null }))
-    expect(await resolveBot(store, 'mine')).toEqual(UNAVAILABLE)
+    await store.save(bot({ id: 'mine', kind: 'personal', presetId: null, model: 'opus', instructions: 'Mine.' }))
+    expect(await resolveBot(store, 'mine')).toMatchObject({ id: 'mine', preset: null, model: 'opus', instructions: 'Mine.' })
   })
 
   test('a preset resolves to itself and the built-in bot resolves', async () => {

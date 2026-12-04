@@ -1,4 +1,4 @@
-import { SHIKIDAN_BOT_ID, createBotStore, type Bot } from './bots'
+import { SHIKIDAN_BOT_ID, createBotStore, madeFromBlank, type Bot } from './bots'
 import { createProjectStore } from './projects'
 import { readPolicy, setReadProjects, type Policy } from './tool-policy'
 
@@ -13,7 +13,7 @@ export function projectUsers(id: string, bots: readonly Bot[], policy: Policy): 
   const stored = bots.filter(bot => bot.id !== SHIKIDAN_BOT_ID)
   const direct = stored.filter(bot => bot.kind !== 'personal' && bot.projects.includes(id)).sort(byName)
   const presets = new Set(direct.filter(bot => bot.kind === 'preset').map(bot => bot.id))
-  const personal = stored.filter(bot => bot.kind === 'personal' && bot.presetId !== null && presets.has(bot.presetId)).sort(byName)
+  const personal = stored.filter(bot => madeFromBlank(bot) ? bot.projects.includes(id) : bot.kind === 'personal' && bot.presetId !== null && presets.has(bot.presetId)).sort(byName)
   return { bots: [...direct, ...personal].map(named), roles: MEMBER_ROLES.filter(role => policy[role].readProjects.includes(id)) }
 }
 

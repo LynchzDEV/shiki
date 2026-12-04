@@ -3,7 +3,7 @@ import { homedir } from 'node:os'
 import { Elysia } from 'elysia'
 import { gate, principalOf } from '../gate'
 import { isMember, seesBot } from '../ownership'
-import { SHIKIDAN_BOT_ID, createBotStore, type Bot } from '../bots'
+import { SHIKIDAN_BOT_ID, createBotStore, madeFromBlank, type Bot } from '../bots'
 import { chatHome } from '../chat-home'
 import type { JobRecord } from '../jobs'
 import { PROJECT_DESCRIPTION_MAX, PROJECT_NAME_MAX, PROJECT_REPOS_MAX, checkRepo, createProjectStore, missingRepos, newProjectId, safeRepoPath, type Project } from '../projects'
@@ -98,7 +98,8 @@ export function projectsRoutes(deps: ProjectsDeps): Elysia {
       const principal = principalOf(request)
       if (isMember(principal)) {
         const presets = new Map(bots.map(bot => [bot.id, bot]))
-        const used = new Set(bots.filter(bot => seesBot(principal, bot)).flatMap(bot => bot.kind === 'personal' ? presets.get(bot.presetId ?? '')?.projects ?? [] : bot.projects))
+        const readable = principal.role === 'admin' ? [] : policy[principal.role].readProjects
+        const used = new Set([...readable, ...bots.filter(bot => seesBot(principal, bot)).flatMap(bot => bot.kind === 'personal' && !madeFromBlank(bot) ? presets.get(bot.presetId ?? '')?.projects ?? [] : bot.projects)])
         return { projects: projects.filter(project => used.has(project.id)).map(({ id, name, description }) => ({ id, name, description })) }
       }
       const stored = bots.filter(bot => bot.id !== SHIKIDAN_BOT_ID)

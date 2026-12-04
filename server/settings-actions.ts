@@ -3,7 +3,7 @@ import { CUSTOM_KIND } from './look-shape'
 
 import { duplicateName } from './bot-validation'
 import { showHiddenChars } from './hidden-chars'
-import { BOT_TOOLS, ROLE_NAMES, SHIKIDAN_BOT_ID, resolveDraftBot, takesBotQuestions, type Bot, type ResolvedBot, type createBotStore } from './bots'
+import { BOT_TOOLS, ROLE_NAMES, SHIKIDAN_BOT_ID, madeFromBlank, resolveDraftBot, takesBotQuestions, type Bot, type ResolvedBot, type createBotStore } from './bots'
 import { editCheckInput, mergeGroup, type Group, type GroupCheck, type GroupPatch, type GroupStore } from './groups'
 import { groupPeople } from './ownership'
 import { droppedReposLines, newReposLines, projectUsers, removeProjectEverywhere, removedProjectLines } from './project-access'
@@ -75,7 +75,7 @@ function describeBot(bot: ResolvedBot, names: Names, ownerName = bot.ownerId): R
   return {
     Name: bot.name,
     Kind: KIND_LABEL[bot.kind],
-    ...(bot.kind === 'personal' ? { 'Made from': names.bots.get(bot.presetId ?? '') ?? 'a removed preset' } : {}),
+    ...(bot.kind === 'personal' ? { 'Made from': madeFromBlank(bot) ? 'Blank' : names.bots.get(bot.presetId ?? '') ?? 'a removed preset' } : {}),
     AI: `${engineLabel(bot.engine)} ${bot.model ?? 'default model'}`,
     ...(bot.kind === 'preset' || bot.allowedModels.length > 0 ? { 'Models people can pick': listed(bot.allowedModels) } : {}),
     Tools: `${POWER_LABEL[powerTag(tools)]}${tools.web === 'off' ? ', no web search' : ', web search'}`,

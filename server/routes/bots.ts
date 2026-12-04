@@ -6,7 +6,7 @@ import { botOwnerOf, firstAdminNow, isMember, ownsBot, recentsKeyOf, requestRead
 import { BOT_UNAVAILABLE } from '../bot-turn'
 import { admittedActor } from '../connectors/actor'
 import { NOT_SHARED_ROLE, type ShapeLookup, duplicateName, engineStatus, failureBody, isFailure, testRoleOf, toolNotInPreset, usableNow, validateBotInput, type EngineStatus } from '../bot-validation'
-import { DEFAULT_LIMITS, RECENT_BOTS_MAX, SHIKIDAN_BOT, createBotStore, readBotRecents, readRemovedBots, readRoster, recordRecentBot, resolveBot, resolveDraftBot, takesBotQuestions, updateRoster, toolSwitches, engineTools, type Bot, type Role, type Roster } from '../bots'
+import { DEFAULT_LIMITS, RECENT_BOTS_MAX, SHIKIDAN_BOT, createBotStore, readBotRecents, readRemovedBots, readRoster, recordRecentBot, resolveBot, resolveDraftBot, takesBotQuestions, updateRoster, toolSwitches, engineTools, madeFromBlank, type Bot, type Role, type Roster } from '../bots'
 import { hiddenThread, type JobManager } from '../jobs'
 import { askableAmong, type BotAsks } from '../bot-asks'
 import { engineSupportsResume, type EngineResolver } from '../jobs-engine-iface'
@@ -82,8 +82,10 @@ export async function personalBotRefusal(principal: Principal, draft: unknown, s
 
 export const myShapes = (request: Request): ShapeLookup => kind => createLooksStore().shapeOf(recentsKeyOf(request), kind)
 
+const fromPresetSwitches = (stored: Bot): Partial<Bot> => stored.kind === 'personal' && !madeFromBlank(stored) ? { tools: toolSwitches(stored), apps: undefined } : {}
+
 export async function editMerge(stored: Bot, body: unknown, store: ReturnType<typeof createBotStore>): Promise<{ merged: Record<string, unknown>; kind: Bot['kind'] } | { status: number; error: string }> {
-  const merged: Record<string, unknown> = { ...stored, ...(stored.kind === 'personal' ? { tools: toolSwitches(stored), apps: undefined } : {}), ...(typeof body === 'object' && body !== null ? body : {}) }
+  const merged: Record<string, unknown> = { ...stored, ...fromPresetSwitches(stored), ...(typeof body === 'object' && body !== null ? body : {}), ...(madeFromBlank(stored) ? { presetId: null } : {}) }
   const kind = stored.kind !== 'personal' && (merged.kind === 'preset' || merged.kind === 'general') ? merged.kind : stored.kind
   if (stored.kind === 'preset' && kind === 'general' && (await store.list()).some(other => other.kind === 'personal' && other.presetId === stored.id)) return { status: 400, error: STAYS_PRESET }
   return { merged, kind }
@@ -115,7 +117,7 @@ export function botsRoutes(manager: JobManager, resolver: EngineResolver, knownD
     return bot !== null && seesBot(principalOf(request), bot) ? bot : null
   }
   const editedFrom = async (stored: Bot, role: Role): Promise<Bot> => {
-    const baseline = await validateBotInput({ ...stored, ...(stored.kind === 'personal' ? { tools: toolSwitches(stored), apps: undefined } : {}) }, { id: stored.id, kind: stored.kind, ownerId: stored.ownerId, role }, store())
+    const baseline = await validateBotInput({ ...stored, ...fromPresetSwitches(stored) }, { id: stored.id, kind: stored.kind, ownerId: stored.ownerId, role }, store())
     return isFailure(baseline) ? stored : baseline
   }
   return new Elysia()

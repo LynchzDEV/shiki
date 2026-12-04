@@ -1,5 +1,8 @@
 import { createConnectionStore } from './agent-connections'
-import { APP_ID, BOT_TOOLS, SHIKIDAN_BOT_ID, botSchema, botUsableBy, createBotStore, engineTools, personalModel, resolveDraftBot, toolsWithout, type Bot, type BotTool, type ResolvedBot, type Role } from './bots'
+import { APP_ID, BOT_TOOLS, DEFAULT_LIMITS, ROLE_NAMES, SHIKIDAN_BOT_ID, botSchema, botUsableBy, createBotStore, engineTools, madeFromBlank, personalModel, resolveDraftBot, toolsWithout, type Bot, type BotTool, type ResolvedBot, type Role } from './bots'
+import { memberAccess } from './app-grant'
+import { CATALOG } from './connectors/catalog'
+import { readPolicy } from './tool-policy'
 import { engineSignedIn } from './engine-availability'
 import { bridgedEngine } from './jobs-engine-iface'
 import { createProjectStore } from './projects'
@@ -56,7 +59,12 @@ export async function validateBotInput(input: unknown, identity: BotIdentity, st
   if (bot.id === SHIKIDAN_BOT_ID) return bad('Shiki is built in.')
   if (bot.name.length > NAME_MAX) return { ...bad(`Names can be up to ${NAME_MAX} characters.`), field: 'name' }
   const known = new Set((await createProjectStore(store.base).list()).map(project => project.id))
-  if (bot.kind === 'personal') {
+  if (madeFromBlank(bot)) {
+    const refused = role === 'admin' ? null : await pastRole(bot, role, store.base)
+    if (refused) return refused
+    const { toolsOff: _toolsOff, appsOff: _appsOff, ...own } = bot
+    bot = { ...own, allowedModels: [], roles: [], ...(role === 'admin' ? {} : { limits: DEFAULT_LIMITS }) }
+  } else if (bot.kind === 'personal') {
     const preset = bot.presetId && bot.presetId !== SHIKIDAN_BOT_ID ? await store.get(bot.presetId) : null
     if (!preset || preset.kind !== 'preset') return bad('Pick a preset to make this bot from.')
     if (!botUsableBy({ ...preset, preset: null, projectDetails: [] }, role)) return bad("This preset isn't shared with your role.")
@@ -82,6 +90,21 @@ export async function validateBotInput(input: unknown, identity: BotIdentity, st
 export const isFailure = (value: Bot | Failure): value is Failure => 'error' in value
 
 const TOOL_LABELS: Record<BotTool, string> = { read: 'Read projects', edit: 'Edit projects and run commands', web: 'Web search and pages' }
+
+async function pastRole(bot: Bot, role: Exclude<Role, 'admin'>, base: string): Promise<Failure | null> {
+  const policy = (await readPolicy(base))[role]
+  const roleName = ROLE_NAMES[role]
+  if (engineAccount(bot.engine) !== null) return bad('Named Claude accounts are for admins.')
+  if (!bridgedEngine(bot.engine)) return bad(`${(await engineStatus())(bot.engine).name} bots always edit projects and run commands, which is for admins.`)
+  if (bot.tools.edit) return bad(`${TOOL_LABELS.edit} is for admins.`)
+  const offTool = (['read', 'web'] as const).find(tool => bot.tools[tool] && policy[tool] === 'off')
+  if (offTool) return bad(`${TOOL_LABELS[offTool]} is off for ${roleName} in Tools and access.`)
+  const unreadable = bot.projects.find(id => !policy.readProjects.includes(id))
+  if (unreadable !== undefined) return bad(`${roleName} can't read ${(await createProjectStore(base).list()).find(project => project.id === unreadable)?.name ?? unreadable}.`)
+  const offApp = bot.apps.find(id => { const access = memberAccess(id, policy.apps); return access.read === 'off' && access.write === 'off' })
+  if (offApp !== undefined) return bad(`${CATALOG.find(entry => entry.id === offApp)?.name ?? offApp} is off for ${roleName} in Tools and access.`)
+  return null
+}
 
 export function toolNotInPreset(body: unknown, preset: Bot): Failure | null {
   const asked = typeof body === 'object' && body !== null && 'tools' in body && typeof body.tools === 'object' && body.tools !== null ? body.tools as Record<string, unknown> : {}

@@ -6,7 +6,7 @@ import { CHANGE_UNCONFIRMED, ChangeUnconfirmed, ENTER_A_NAME, PluginDown, Refuse
 import type { BotAsks } from '../bot-asks'
 import type { ChatQueue } from '../chat-queue'
 import type { GroupStore } from '../groups'
-import { ROLE_NAMES, ROLES, botUsableBy, createBotStore, type Bot, type Role } from '../bots'
+import { ROLE_NAMES, ROLES, botUsableBy, createBotStore, madeFromBlank, type Bot, type Role } from '../bots'
 import { gate, principalOf } from '../gate'
 import type { JobManager, JobRecord } from '../jobs'
 import { appLink, type Mailer } from '../mail'
@@ -255,6 +255,7 @@ export function usersRoutes(team: Team, deps: UsersDeps) {
       const bots = await store().list()
       const presets = new Map(bots.map(bot => [bot.id, bot]))
       const stops = (await personalBotsOf(params.id)).flatMap(bot => {
+        if (madeFromBlank(bot)) return botUsableBy({ ...bot, preset: null, projectDetails: [] }, role) ? [] : [{ id: bot.id, name: bot.name, preset: null }]
         const preset = presets.get(bot.presetId ?? '') ?? null
         return preset !== null && botUsableBy({ ...preset, preset: null, projectDetails: [] }, role) ? [] : [{ id: bot.id, name: bot.name, preset: preset?.name ?? null }]
       })

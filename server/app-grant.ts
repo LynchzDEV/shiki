@@ -57,7 +57,7 @@ export type GrantInput = { bot: ResolvedBot; role: Role; policy: Policy; connect
 const OFF: AppAccess = { read: 'off', write: 'off' }
 const asks = (row: Access): Access => row === 'off' ? 'off' : 'ask'
 
-function memberAccess(id: string, rows: Policy['biz']['apps']): AppAccess {
+export function memberAccess(id: string, rows: Policy['biz']['apps']): AppAccess {
   const row = (name: AppRow): Access => rows[name] ?? 'off'
   if (id === 'slack') return { read: row('slack-read'), write: asks(row('slack-post')) }
   if (id === 'drive') return { read: row('drive'), write: 'off' }
