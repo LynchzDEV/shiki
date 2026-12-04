@@ -387,7 +387,7 @@ export async function createApp(options: AppOptions = {}): Promise<Elysia> {
   useSourceLinks({
     getJob: id => jobManager.getJob(id),
     groups,
-    runOf: id => workflowRunner.get(id),
+    runOf: id => workflowRunner.link(id),
     terminalOf: id => terminalRegistry.get(id) ?? terminalRegistry.ended().find(terminal => terminal.id === id),
     terminalOfSession: sessionId => terminalRegistry.list().find(terminal => terminal.sessionId === sessionId) ?? terminalRegistry.ended().findLast(terminal => terminal.sessionId === sessionId),
     liveTerminals: () => terminalRegistry.list(),

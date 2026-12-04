@@ -15,6 +15,7 @@ import { logSecrets, readRedactedLog, redactAll } from './log-redaction'
 import type { EngineResolver } from './jobs-engine-iface'
 import type { TerminalRegistry } from './terminals'
 import { threadRootOf } from './threads'
+import type { RunLink } from './ownership'
 import { configDir, mcUrl, readConfig, readSecrets } from './secrets'
 import { commitRepoPath, joinRepoPath, shapeRepoNames, shapeRepoProblems, shapeRulesFor, snapshotRepos, workspaceFolder } from './repo-paths'
 import { MAX_QUEUE_REPOS } from './repo-names'
@@ -1400,6 +1401,6 @@ export function createWorkflowRunner(deps: { manager: JobManager; resolver: Engi
       await persist(run)
     })
   }
-  return { start, stop, retry, resumeAt, dismiss, recover, approve, reject, propose, pause, resume, onJobSettled, report, waitingStep, remind, markSessionNotified, markReported, get: (id: string) => { const run = runs.get(id); return run ? structuredClone(run) : undefined }, list: () => { followResumedTerminals([...runs.values()]); return [...runs.values()].map(run => structuredClone(run)).sort((a, b) => b.createdAt - a.createdAt) } }
+  return { start, stop, retry, resumeAt, dismiss, recover, approve, reject, propose, pause, resume, onJobSettled, report, waitingStep, remind, markSessionNotified, markReported, get: (id: string) => { const run = runs.get(id); return run ? structuredClone(run) : undefined }, link: (id: string): RunLink | undefined => { const run = runs.get(id); return run && { chatId: run.chatId, terminalId: run.terminalId, sourceChat: run.sourceChat } }, list: () => { followResumedTerminals([...runs.values()]); return [...runs.values()].map(run => structuredClone(run)).sort((a, b) => b.createdAt - a.createdAt) } }
 }
 export type WorkflowRunner = ReturnType<typeof createWorkflowRunner>

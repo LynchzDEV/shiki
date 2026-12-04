@@ -183,6 +183,14 @@ test('a running workflow reserves its workspace against other workflows and ordi
   await runner.stop(run.id)
 })
 
+test('a run link names only where the run came from, and an unknown run has no link', async () => {
+  await build(resolver, true)
+  const run = await runner.start({ cwd: repo, request: 'Inspect', label: 'owner' }, { startedByUser: false, sourceChat: 'machine' })
+  expect(runner.link(run.id)).toEqual({ sourceChat: 'machine' })
+  expect(runner.link('no-such-run')).toBeUndefined()
+  await runner.stop(run.id)
+})
+
 test('a job that settles after its run stopped frees the workspace without saving the run again', async () => {
   await build(() => ({ cmd: '/bin/sleep', args: ['2'], env: {} }))
   const run = await runner.start({ cwd: repo, request: 'Inspect', label: 'owner' })
