@@ -212,7 +212,7 @@ async function readFirstLine(path: string): Promise<string | null> {
 export type CodexTerminal = { id: string; engine: string; cwd: string; createdAt: number; owner?: string }
 
 const START_SKEW_MS = 1_000
-const SESSION_START_WINDOW_MS = 60_000
+const SESSION_START_WINDOW_MS = 10 * 60_000
 
 const claimant = (startedAt: number, terminals: readonly CodexTerminal[]): CodexTerminal | undefined =>
   terminals.filter(terminal => terminal.createdAt - START_SKEW_MS <= startedAt).sort((a, b) => b.createdAt - a.createdAt)[0]

@@ -122,10 +122,11 @@ describe('transcript files', () => {
       expect(await findCodexRollout('/repo', terminal('a', '10:00:00'), [], root)).toBe(path('long'))
     }))
 
-    test('a session that starts more than a minute after the terminal is not its own', () => withRollouts([
-      ['too-late', '/repo', '10:01:30'],
-    ], async (root) => {
-      expect(await findCodexRollout('/repo', terminal('a', '10:00:00'), [], root)).toBeNull()
+    test('a session that starts minutes after the terminal, as when someone sits on Codex’s sign-in or trust screen, is still its own; one past ten minutes is not', () => withRollouts([
+      ['slow-start', '/repo', '10:05:00'], ['too-late', '/elsewhere', '10:10:30'],
+    ], async (root, path) => {
+      expect(await findCodexRollout('/repo', terminal('a', '10:00:00'), [], root)).toBe(path('slow-start'))
+      expect(await findCodexRollout('/elsewhere', { ...terminal('b', '10:00:00'), cwd: '/elsewhere' }, [], root)).toBeNull()
     }))
 
     test('only Codex terminals claim a session', () => withRollouts([
