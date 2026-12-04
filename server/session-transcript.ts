@@ -211,7 +211,7 @@ async function readFirstLine(path: string): Promise<string | null> {
 
 export type CodexTerminal = { id: string; engine: string; cwd: string; createdAt: number; owner?: string }
 
-const QUICK_START_MS = 60_000
+const QUICK_START_MS = 15_000
 const SESSION_START_WINDOW_MS = 10 * 60_000
 
 const claimant = (startedAt: number, terminals: readonly CodexTerminal[]): CodexTerminal | undefined =>

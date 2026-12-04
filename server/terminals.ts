@@ -286,12 +286,14 @@ export function createTerminalRegistry(options: TerminalRegistryOptions = {}): T
     const instructions = terminalInstructions({ id, workflow, mcUrl, cwd: cwdCheck.path })
     const sessionId = connection || engine === 'codex' ? null : (params.resumeSessionId ?? crypto.randomUUID())
     let pty: IPty
+    let createdAt = 0
     let firstMessageDropped = false
     try {
       const command = connection ? resolveBinary(connection.command) : terminalCommand(engine as EngineName)
       const fromConnection = connection ? connectionTerminalArgs(connection.terminalArgs!, { model: params.model, instructions, prompt: params.initialPrompt }) : null
       firstMessageDropped = Boolean(params.initialPrompt) && fromConnection !== null && !fromConnection.promptUsed
       const args = fromConnection ? fromConnection.args : fakeEnginesEnabled() ? [] : terminalArgs(engine as EngineName, params.model, params.resumeSessionId, sessionId ?? undefined, instructions, params.initialPrompt)
+      createdAt = Date.now()
       pty = spawn(command, args, {
         name: 'xterm-256color',
         cols,
@@ -307,7 +309,7 @@ export function createTerminalRegistry(options: TerminalRegistryOptions = {}): T
       engine,
       cwd: cwdCheck.path,
       pid: pty.pid,
-      createdAt: Date.now(),
+      createdAt,
       title: normalizeTitle(params.title) ?? `${engine.toUpperCase()} · ${basename(cwdCheck.path)}`,
       ...(normalizeTitle(params.title) === null ? { autoTitle: true as const } : {}),
       sessionId,

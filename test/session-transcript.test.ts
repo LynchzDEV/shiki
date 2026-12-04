@@ -138,10 +138,12 @@ describe('transcript files', () => {
       expect(await findCodexRollout('/repo', second, [first], root)).toBeNull()
     }))
 
-    test('after its first minute a Codex terminal yields later sessions to any terminal the same person opened in the folder since, so a slow start never shows a shell’s Codex', () => withRollouts([
-      ['shell-codex', '/repo', '10:05:30'],
+    test('after its first seconds a Codex terminal yields later sessions to any terminal the same person opened in the folder since, so a slow start never shows a shell’s Codex', () => withRollouts([
+      ['shell-codex-soon', '/repo', '10:00:30'], ['shell-codex-later', '/elsewhere', '10:05:30'],
     ], async (root) => {
-      expect(await findCodexRollout('/repo', terminal('a', '10:00:00', 'u-1'), [terminal('s', '10:05:00', 'u-1', 'shell')], root)).toBeNull()
+      expect(await findCodexRollout('/repo', terminal('a', '10:00:00', 'u-1'), [terminal('s', '10:00:20', 'u-1', 'shell')], root)).toBeNull()
+      const elsewhere = (id: string, time: string, engine = 'codex') => ({ ...terminal(id, time, 'u-1', engine), cwd: '/elsewhere' })
+      expect(await findCodexRollout('/elsewhere', elsewhere('b', '10:00:00'), [elsewhere('t', '10:05:00', 'shell')], root)).toBeNull()
     }))
 
     test('only Codex terminals claim a session', () => withRollouts([
