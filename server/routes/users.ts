@@ -265,9 +265,10 @@ export function usersRoutes(team: Team, deps: UsersDeps) {
     })
     .post('/api/users/:id/stop-turns', async ({ params }) => {
       const { jobs, runs } = runningWorkOf(params.id)
-      const killed = await Promise.all(jobs.map(job => deps.manager.killJob(job.id)))
+      const terminals = endTerminalsOf(params.id)
+      const killed = await Promise.all(jobs.map(job => deps.manager.killJob(job.id).then(result => result.ok, () => false)))
       const stopped = await Promise.all(runs.map(run => deps.runs!.stop(run.id).then(() => true, () => false)))
-      return { stopped: killed.filter(result => result.ok).length + stopped.filter(Boolean).length + endTerminalsOf(params.id) }
+      return { stopped: killed.filter(Boolean).length + stopped.filter(Boolean).length + terminals }
     })
     .put('/api/users/:id/role', ({ params, body, set, request }) => guarded(set, async () => {
       const role = typeof body === 'object' && body !== null ? (body as Record<string, unknown>).role : undefined

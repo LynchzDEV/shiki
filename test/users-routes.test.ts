@@ -1,9 +1,9 @@
 import { readPeople, writePersonal } from '../server/connectors/people-store'
 import { afterEach, describe, expect, test } from 'bun:test'
-import { mkdir, readFile, stat, writeFile } from 'node:fs/promises'
+import { chmod, mkdir, readFile, stat, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 
-import { KILL_ESCALATION_MS, type JobRecord } from '../server/jobs'
+import { JOBS_FILE, KILL_ESCALATION_MS, type JobRecord } from '../server/jobs'
 import { recordRemovedUser } from '../server/removed-users'
 import { CLOSE_SIGNED_OUT } from '../server/routes/terminals'
 import { turnToken } from '../server/turn-tokens'
@@ -401,6 +401,22 @@ describe('removal and role changes end live access', () => {
       listening.stop(true)
     }
   })
+
+  test('Stop still ends a person’s terminals when stopping one of their turns fails', async () => {
+    const team = await teamApp()
+    const { listening, ravi, terminal, socket } = await raviWithTerminal(team)
+    const jobsFile = join(team.dir, JOBS_FILE)
+    try {
+      await startChat(team, { cookie: ravi }, 'fixture:hold')
+      await chmod(jobsFile, 0o400)
+      expect((await team.call('POST', '/api/users/u-3/stop-turns', { bearer: team.bearer })).status).toBe(200)
+      await socket.closed
+      expect(await terminalIds(team)).not.toContain(terminal)
+    } finally {
+      await chmod(jobsFile, 0o600)
+      void listening.stop(true)
+    }
+  }, 10_000)
 
   test('removing a person ends their stream, socket, terminals and turns', async () => {
     const team = await teamApp()
