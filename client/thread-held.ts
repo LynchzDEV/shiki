@@ -28,3 +28,16 @@ export function takeThread(held: HeldThread | null, root: string, data: { messag
   const next: HeldThread = { root, turns, messages: [...kept, ...grouped] }
   return { held: next, messages: next.messages.flat() }
 }
+
+export function heldChats(limit: number): { get: (root: string) => HeldThread | null; keep: (held: HeldThread) => void; drop: (root: string) => void } {
+  const kept = new Map<string, HeldThread>()
+  return {
+    get: root => kept.get(root) ?? null,
+    keep: held => {
+      kept.delete(held.root)
+      kept.set(held.root, held)
+      if (kept.size > limit) kept.delete(kept.keys().next().value!)
+    },
+    drop: root => { kept.delete(root) },
+  }
+}

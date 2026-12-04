@@ -599,6 +599,23 @@ test('an open chat asks only for the turns after the finished ones it holds, and
   expect(doc.querySelector('#messages [data-turn="d2"][data-part="reply"] .md')?.textContent).toContain('Two.')
 })
 
+test('going back to a chat after another asks only for the turns after the finished ones it held', async () => {
+  chats['c-back'] = {
+    thread: [],
+    jobs: [job('b1', 'c-back', 'done')],
+    answer: url => url.includes('have=')
+      ? { messages: [], turns: [{ id: 'b1', rev: 'rb1', settled: true }], from: 1, running: false, versions: {}, branchPoints: [] }
+      : { messages: [prompt('b1', 'Long ago'), { role: 'assistant', kind: 'text', jobId: 'b1', text: 'Kept.' }], turns: [{ id: 'b1', rev: 'rb1', settled: true }], from: 0, running: false, versions: {}, branchPoints: [] },
+  }
+  threadUrls.length = 0
+  await openChat('c-back')
+  await openChat('c-idle')
+  await openChat('c-back')
+  expect(threadUrls.filter(url => url.startsWith('/api/jobs/c-back/'))).toEqual(['/api/jobs/c-back/thread', '/api/jobs/c-back/thread?have=1.rb1'])
+  expect(promptOf('b1')).toBe('Long ago')
+  expect(doc.querySelector('#messages [data-turn="b1"][data-part="reply"] .md')?.textContent).toContain('Kept.')
+})
+
 test('an answer that starts past what the chat holds is fetched again in full', async () => {
   chats['c-refetch'] = {
     thread: [],

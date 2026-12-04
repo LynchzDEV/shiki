@@ -19,7 +19,7 @@ import { me, type Me } from './people'
 import { shownDropName } from '../server/drop-name'
 import { castElement, castSubline, type CastBot } from './group-cast'
 import { NEW_CHAT_DRAFT, chatDrafts, groupDraftKey, type Draft } from './chat-drafts'
-import { haveParam, takeThread, type HeldThread } from './thread-held'
+import { haveParam, heldChats, takeThread, type HeldThread } from './thread-held'
 import { headOfChoice, newestAnswer, readGroupChoices, readGroupHead, senderOf, skippedRow, speakerState, writesInGroup, type GroupChoice, type GroupHead } from './group-chat'
 
 const $ = (id: string): HTMLElement => document.getElementById(id) as HTMLElement
@@ -77,6 +77,7 @@ let wasRunning = false
 let agents: AgentJob[] = []
 let shownTurns: Turn[] = []
 let held: HeldThread | null = null
+const recentThreads = heldChats(4)
 let drawnFrom: number | null = null
 let paintedFrom: number | null = null
 let asks: AskTurnView[] = []
@@ -1463,8 +1464,9 @@ async function refresh(): Promise<void> {
     chatError(`Could not reach the chat: ${errorText(thread)}. Retrying…`); schedule(); return
   }
   const taken = takeThread(held, root, { messages: thread.data.messages, turns: thread.data.turns, from: thread.data.from })
-  if (taken === null) { held = null; return void refresh() }
+  if (taken === null) { held = null; recentThreads.drop(root); return void refresh() }
   held = taken.held
+  if (held !== null) recentThreads.keep(held)
   clearChatError()
   const all = readArray(jobs.ok ? jobs.data.jobs : []) as unknown as Array<AgentJob & TurnJob & { threadRoot?: string; purpose?: string; label?: string; project?: string | null; cwd?: string | null; bot?: string; owner?: string }>
   const turnsJobs = all.filter(job => job.threadRoot === root)
@@ -1939,7 +1941,7 @@ export function openChat(id: string, turn: string | null = null): void {
   shownTurns = []
   drawnFrom = null
   paintedFrom = null
-  held = null
+  held = recentThreads.get(id)
   asks = []
   askedBy = null
   askedIn = null

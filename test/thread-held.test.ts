@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'bun:test'
 
 import type { ThreadMessage } from '../client/chat-view'
-import { haveParam, takeThread, type HeldThread, type ThreadTurn } from '../client/thread-held'
+import { haveParam, heldChats, takeThread, type HeldThread, type ThreadTurn } from '../client/thread-held'
 
 const prompt = (jobId: string, text = `ask ${jobId}`): ThreadMessage => ({ role: 'user', kind: 'prompt', jobId, ts: 1, text })
 const said = (jobId: string, text = `answer ${jobId}`): ThreadMessage => ({ role: 'assistant', kind: 'text', jobId, text })
@@ -52,5 +52,25 @@ describe('thread held between refreshes', () => {
     expect(takeThread(held, 'c1', { messages: [], turns: [turn('t1'), turn('t2'), turn('t3')], from: 3 })).toBeNull()
     expect(takeThread(held, 'c2', { messages: [], turns: [turn('t1')], from: 1 })).toBeNull()
     expect(takeThread(null, 'c1', { messages: [], turns: [turn('t1')], from: 1 })).toBeNull()
+  })
+})
+
+describe('threads held for recent chats', () => {
+  const heldFor = (root: string): HeldThread => ({ root, turns: [turn(`${root}-t1`)], messages: [[prompt(`${root}-t1`)]] })
+
+  test('the least recently opened chat is let go past the limit, and keeping a chat again makes it recent', () => {
+    const recent = heldChats(2)
+    recent.keep(heldFor('a'))
+    recent.keep(heldFor('b'))
+    recent.keep(heldFor('a'))
+    recent.keep(heldFor('c'))
+    expect([recent.get('a')?.root, recent.get('b'), recent.get('c')?.root]).toEqual(['a', null, 'c'])
+  })
+
+  test('a dropped chat holds nothing', () => {
+    const recent = heldChats(2)
+    recent.keep(heldFor('a'))
+    recent.drop('a')
+    expect(recent.get('a')).toBeNull()
   })
 })
