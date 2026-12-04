@@ -17,7 +17,7 @@ import { personalBotRefusal } from './bots'
 import { liveSignal } from '../live-connections'
 import { oneLine, parseActivity, parseThread } from '../activity'
 import { GROUP_REMOVED, type ChatJobPatch, type CreateJobParams, type JobManager, type JobRecord } from '../jobs'
-import { hiddenThread, toolOnlyPurpose, readLogFile, completeLinesPrefix, readCompleteLinesSince, lineStartBefore, readLogSince, readCompleteTailLines } from '../jobs'
+import { hiddenThread, toolOnlyPurpose, completeLinesPrefix, readCompleteLinesSince, lineStartBefore, readLogSince, readCompleteTailLines } from '../jobs'
 import { configDir, readConfig } from '../secrets'
 import { activityRedactor, holdsSecret, logSecrets, messageRedactor, parsedLogRedactor, readRedactedLog, redactAll, redactedHead, redactedTailReader, redactLogText, refreshSecretsIfChanged, replayLogBefore, streamRedactor, type StreamRedactor } from '../log-redaction'
 import { projectMemory } from '../chat-reports'
@@ -75,9 +75,9 @@ function withStrictPreview(message: ThreadMessage, strict: boolean): ThreadMessa
 type SlashCommand = { name: string; description: string; argumentHint: string }
 
 async function newestCommandsOfTurn(path: string, ended: boolean): Promise<SlashCommand[] | null> {
-  const raw = await readLogFile(path)
-  if (!mentionsLogEvent(raw, 'commands')) return null
-  const lines = redactLogText(raw, await logSecrets(), { ended }).split('\n')
+  const log = await readRedactedLog(path, { ended })
+  if (!mentionsLogEvent(log, 'commands')) return null
+  const lines = log.split('\n')
   for (let index = lines.length - 1; index >= 0; index -= 1) {
     if (!mentionsLogEvent(lines[index]!, 'commands')) continue
     try {
