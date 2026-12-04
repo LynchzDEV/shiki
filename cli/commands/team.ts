@@ -159,5 +159,5 @@ export const teamCommands: Command[] = [
   { path: ['users', 'impact'], args: ['user', 'role'], summary: "Show which of a person's bots stop working if their role changes", run: roleImpact },
   { path: ['users', 'reset'], args: ['user'], summary: 'Give a person a new password and sign them out everywhere', options: PASSWORD_STDIN, run: resetPassword },
   { path: ['users', 'remove'], args: ['user'], summary: 'Remove a person; their own bots go, their chats stay on disk', options: YES('remove the person'), run: removeUser },
-  { path: ['users', 'stop'], args: ['user'], summary: "Stop every running chat turn, chat-started agent and flow run of that person; shows a count, never the chats", run: stopWork },
+  { path: ['users', 'stop'], args: ['user'], summary: "Stop every running chat turn, chat-started agent and flow run of that person and end their open terminals; shows a count, never the chats", run: stopWork },
 ]

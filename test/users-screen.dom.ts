@@ -154,8 +154,13 @@ describe('Users list', () => {
     expect(row('Mai Tanaka').querySelector('.users-sub')!.textContent).toBe('Biz · mai@kumo.co · 2 min ago')
   })
 
-  test('Stop ends someone’s running work and says how many, never which chats', async () => {
-    row('Mai Tanaka').querySelector<HTMLButtonElement>('.users-stop')!.click()
+  test('Stop asks for a second click, then ends someone’s running work and says how many, never which chats', async () => {
+    const stop = row('Mai Tanaka').querySelector<HTMLButtonElement>('.users-stop')!
+    stop.click()
+    await flush()
+    expect(sent).toEqual([])
+    expect({ armed: stop.dataset.armed, label: stop.getAttribute('aria-label') }).toEqual({ armed: 'true', label: 'Stop all of Mai’s running work and terminals: click again to confirm' })
+    stop.click()
     await flush()
     expect(sent).toEqual([{ method: 'POST', url: '/api/users/u-2/stop-turns', body: {} }])
     expect(toasts).toEqual(['Stopped 2.'])

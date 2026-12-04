@@ -386,6 +386,22 @@ describe('removal and role changes end live access', () => {
 
   const terminalIds = async (team: TeamApp) => ((await (await team.call('GET', '/api/terminals', { bearer: team.bearer })).json()) as { sessions: Array<{ id: string }> }).sessions.map(item => item.id)
 
+  test('Stop on a person also ends their open terminals and counts them, and keeps them signed in', async () => {
+    const team = await teamApp()
+    const { listening, ravi, terminal, socket } = await raviWithTerminal(team)
+    try {
+      expect((await usersOf(team)).users.find(user => user.id === 'u-3')!.running).toBe(1)
+      const stopped = await team.call('POST', '/api/users/u-3/stop-turns', { bearer: team.bearer })
+      expect({ status: stopped.status, body: await stopped.json() }).toEqual({ status: 200, body: { stopped: 1 } })
+      await socket.closed
+      expect(await terminalIds(team)).not.toContain(terminal)
+      expect((await usersOf(team)).users.find(user => user.id === 'u-3')!.running).toBe(0)
+      expect((await team.call('GET', '/api/auth/me', { cookie: ravi })).status).toBe(200)
+    } finally {
+      listening.stop(true)
+    }
+  })
+
   test('removing a person ends their stream, socket, terminals and turns', async () => {
     const team = await teamApp()
     const { listening, ravi, terminal, socket } = await raviWithTerminal(team)

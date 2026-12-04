@@ -65,12 +65,14 @@ export function usersRoutes(team: Team, deps: UsersDeps) {
   const personalBotsOf = async (userId: string): Promise<Bot[]> =>
     (await store().list()).filter(bot => bot.kind === 'personal' && botOwnerOf(bot, firstAdmin()) === userId)
 
-  function endTerminalsOf(userId: string): void {
-    for (const terminal of deps.registry.list()) {
-      if (ownerOf(terminal, firstAdmin()) !== userId) continue
+  const terminalsOf = (userId: string) => deps.registry.list().filter(terminal => ownerOf(terminal, firstAdmin()) === userId)
+
+  function endTerminalsOf(userId: string): number {
+    const ended = terminalsOf(userId).filter(terminal => {
       revokeTerminal(terminal.id)
-      deps.registry.remove(terminal.id)
-    }
+      return deps.registry.remove(terminal.id)
+    })
+    return ended.length
   }
 
   function answersTo(job: JobRecord, userId: string): boolean {
@@ -79,10 +81,10 @@ export function usersRoutes(team: Team, deps: UsersDeps) {
     return chatOwnersOf(jobSource(job, deps.manager.getJob), firstAdmin()).includes(userId)
   }
 
-  function runningWorkOf(userId: string): { jobs: JobRecord[]; runs: StoppableRun[] } {
+  function runningWorkOf(userId: string): { jobs: JobRecord[]; runs: StoppableRun[]; terminals: number } {
     const jobs = deps.manager.listJobs().filter(job => job.status === 'running' && answersTo(job, userId))
     const runs = deps.runs?.matching(run => STOPPABLE_RUNS.has(run.status) && chatOwnersOf(runSource(run, deps.manager.getJob), firstAdmin()).includes(userId)) ?? []
-    return { jobs, runs }
+    return { jobs, runs, terminals: terminalsOf(userId).length }
   }
 
   async function endTurnsOf(userId: string): Promise<void> {
@@ -225,7 +227,7 @@ export function usersRoutes(team: Team, deps: UsersDeps) {
       const listed = new Set(users.map(user => user.id))
       const row = (user: PublicUser) => ({
         ...user,
-        running: (({ jobs, runs }) => jobs.length + runs.length)(runningWorkOf(user.id)),
+        running: (({ jobs, runs, terminals }) => jobs.length + runs.length + terminals)(runningWorkOf(user.id)),
         lastActive: active[user.id] ?? null,
         ...(removed[user.id]?.unconfirmed === true ? { removalUnconfirmed: true } : {}),
         ...(resets.has(user.id) ? { resetUnconfirmed: true } : {}),
@@ -265,7 +267,7 @@ export function usersRoutes(team: Team, deps: UsersDeps) {
       const { jobs, runs } = runningWorkOf(params.id)
       const killed = await Promise.all(jobs.map(job => deps.manager.killJob(job.id)))
       const stopped = await Promise.all(runs.map(run => deps.runs!.stop(run.id).then(() => true, () => false)))
-      return { stopped: killed.filter(result => result.ok).length + stopped.filter(Boolean).length }
+      return { stopped: killed.filter(result => result.ok).length + stopped.filter(Boolean).length + endTerminalsOf(params.id) }
     })
     .put('/api/users/:id/role', ({ params, body, set, request }) => guarded(set, async () => {
       const role = typeof body === 'object' && body !== null ? (body as Record<string, unknown>).role : undefined

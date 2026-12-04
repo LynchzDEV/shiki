@@ -4,6 +4,7 @@ import { ROLES, forgetPeople, me, type Me } from './people'
 import { ROLE_LABELS, readViewer, type Role } from './viewer'
 import { getJson, postJson, putJson, readArray, readRecord, type ApiResult, type JsonRecord } from './shared'
 import { createUndoToast, type UndoToast } from './undo-toast'
+import { confirmButton } from './confirm-button'
 
 type User = { id: string; name: string; email: string; role: Role; tempPassword: boolean; running: number; lastActive: number | null; pending: string | null }
 type Status = { on: boolean; pluginState: string; admins: number | null; firstAdmin: string | null }
@@ -448,8 +449,8 @@ function runningCell(user: User): HTMLElement {
   const stop = tag('button', 'text-button users-stop', 'Stop')
   stop.type = 'button'
   stop.setAttribute('aria-label', `Stop ${firstName(user.name)}’s ${user.running} running`)
-  stop.onclick = () => void stopTurns(user)
   cell.append(`${user.running} running · `, stop)
+  confirmButton(stop, `Stop all of ${firstName(user.name)}’s running work and terminals`, () => void stopTurns(user))
   return cell
 }
 
