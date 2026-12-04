@@ -1,7 +1,7 @@
 import { readFile, stat } from 'node:fs/promises'
 
 import type { JobRecord } from './jobs'
-import { logSecrets, redactLogText } from './log-redaction'
+import { logSecrets, redactLogText, sameSecrets } from './log-redaction'
 import { logMessages, turnMessages, type ThreadMessage } from './threads'
 
 export const TURN_CACHE_MAX_CHARS = 32 * 1024 * 1024
@@ -13,8 +13,6 @@ export type TurnCache = { assemble(chain: readonly JobRecord[], source: ThreadLo
 type Secrets = ReadonlyArray<string | null>
 
 type KeptTurn = { size: number; mtimeMs: number; ended: boolean; secrets: Secrets; messages: readonly ThreadMessage[]; chars: number }
-
-const sameSecrets = (kept: Secrets, current: Secrets): boolean => kept === current || (kept.length === current.length && kept.every((value, index) => value === current[index]))
 
 export function createTurnCache(maxChars = TURN_CACHE_MAX_CHARS): TurnCache {
   const kept = new Map<string, KeptTurn>()

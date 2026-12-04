@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
 import { clearConnector, updateConnector, writeConnector } from '../server/connectors/token-store'
-import { createSecretsRedactor, logSecrets, redactAll, redactedHead, redactedTailReader, redactLine, redactProviderText, refreshSecretsIfChanged, shortSecretWarning, streamRedactor } from '../server/log-redaction'
+import { createSecretsRedactor, logSecrets, messageRedactor, redactAll, redactedHead, redactedTailReader, redactLine, redactProviderText, refreshSecretsIfChanged, shortSecretWarning, streamRedactor } from '../server/log-redaction'
 import { chatCredential } from '../server/connectors/actor'
 import { clearPersonal, writePersonal } from '../server/connectors/people-store'
 import { setServerSetting } from '../server/plugins/settings'
@@ -164,6 +164,23 @@ describe('logSecrets', () => {
     await writeConnector('drive', { clientId: 'c', clientSecret: 'drive-client-secret', refreshToken: 'drive-refresh', accessToken: 'drive-access-old', expiresAt: 1, as: 'a@b.c', drives: [], by: 'u-1', connectedAt: 1 }, dir)
     await updateConnector('drive', record => ({ ...record, accessToken: 'drive-access-new' }), dir)
     expect(await logSecrets()).toEqual(expect.arrayContaining(['mcp-old-value', 'mcp-new-value', 'ghp_old_token', 'drive-access-old', 'drive-access-new']))
+    await rm(dir, { recursive: true, force: true })
+  })
+})
+
+describe('messages cleaned once per set of secrets', () => {
+  afterEach(() => { delete process.env.SKD_CONFIG_DIR })
+
+  test('the same message is cleaned once, and a secret added later is cleaned out of it too', async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'mc-messageredactor-'))
+    process.env.SKD_CONFIG_DIR = dir
+    await Bun.write(join(dir, 'secrets.json'), JSON.stringify({ notifyWebhookKey: 'whk-first-secret' }))
+    const message = { role: 'assistant', kind: 'tool', jobId: 'j-1', input: '{"key":"whk-first-secret"}', result: 'later mcp-added-later-value' }
+    const first = (await messageRedactor())(message)
+    expect(first).toEqual({ ...message, input: '{"key":"[REDACTED]"}' })
+    expect((await messageRedactor())(message)).toBe(first)
+    await createMcpStore(dir).add({ name: 'Sentry', line: 'sentry-mcp', tools: [], by: 'u-1', secrets: [{ kind: 'env', name: 'TOKEN', value: 'mcp-added-later-value' }] })
+    expect((await messageRedactor())(message)).toEqual({ ...message, input: '{"key":"[REDACTED]"}', result: 'later [REDACTED]' })
     await rm(dir, { recursive: true, force: true })
   })
 })

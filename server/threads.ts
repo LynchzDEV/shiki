@@ -185,6 +185,17 @@ export function replySessionId(chain: readonly JobRecord[]): string | null {
 
 export type ThreadTurn = { id: string; rev: string; settled: boolean }
 
+const serialized = new WeakMap<ThreadMessage, string>()
+
+function messageJson(message: ThreadMessage): string {
+  let json = serialized.get(message)
+  if (json === undefined) {
+    json = JSON.stringify(message)
+    serialized.set(message, json)
+  }
+  return json
+}
+
 export function threadTurns(chain: readonly JobRecord[], messages: readonly ThreadMessage[]): ThreadTurn[] {
   const byTurn = new Map<string, ThreadMessage[]>()
   for (const message of messages) {
@@ -194,7 +205,7 @@ export function threadTurns(chain: readonly JobRecord[], messages: readonly Thre
   }
   let rev = ''
   return chain.map((job) => {
-    rev = Bun.hash(rev + JSON.stringify(byTurn.get(job.id) ?? [])).toString(36)
+    rev = Bun.hash(`${rev}[${(byTurn.get(job.id) ?? []).map(messageJson).join(',')}]`).toString(36)
     return { id: job.id, rev, settled: job.status !== 'running' }
   })
 }

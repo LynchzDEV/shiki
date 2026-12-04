@@ -209,6 +209,24 @@ export async function parsedLogRedactor(): Promise<<T>(value: T) => T> {
   return deepRedactor(await logSecrets())
 }
 
+export const sameSecrets = (kept: ReadonlyArray<string | null>, current: ReadonlyArray<string | null>): boolean => kept === current || (kept.length === current.length && kept.every((value, index) => value === current[index]))
+
+let cleanedMessages: { secrets: ReadonlyArray<string | null>; clean: WeakMap<object, object> } = { secrets: [], clean: new WeakMap() }
+
+export async function messageRedactor(): Promise<<T extends object>(message: T) => T> {
+  const secrets = await logSecrets()
+  if (!sameSecrets(cleanedMessages.secrets, secrets)) cleanedMessages = { secrets, clean: new WeakMap() }
+  const { clean } = cleanedMessages
+  const redactDeep = deepRedactor(secrets)
+  return <T extends object>(message: T): T => {
+    const kept = clean.get(message) as T | undefined
+    if (kept !== undefined) return kept
+    const cleaned = redactDeep(message)
+    clean.set(message, cleaned)
+    return cleaned
+  }
+}
+
 export function deepRedactor(secrets: ReadonlyArray<string | null>): <T>(value: T) => T {
   const redactDeep = <T>(value: T): T => {
     if (typeof value === 'string') return redactLine(value, secrets) as T

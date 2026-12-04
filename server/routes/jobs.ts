@@ -19,7 +19,7 @@ import { oneLine, parseActivity, parseThread } from '../activity'
 import { GROUP_REMOVED, type ChatJobPatch, type CreateJobParams, type JobManager, type JobRecord } from '../jobs'
 import { hiddenThread, toolOnlyPurpose, readLogFile, completeLinesPrefix, readCompleteLinesSince, lineStartBefore, readLogSince, readCompleteTailLines } from '../jobs'
 import { configDir, readConfig } from '../secrets'
-import { activityRedactor, holdsSecret, logSecrets, parsedLogRedactor, readRedactedLog, redactAll, redactedHead, redactedTailReader, redactLogText, refreshSecretsIfChanged, replayLogBefore, streamRedactor, type StreamRedactor } from '../log-redaction'
+import { activityRedactor, holdsSecret, logSecrets, messageRedactor, parsedLogRedactor, readRedactedLog, redactAll, redactedHead, redactedTailReader, redactLogText, refreshSecretsIfChanged, replayLogBefore, streamRedactor, type StreamRedactor } from '../log-redaction'
 import { projectMemory } from '../chat-reports'
 import type { ChatQueue } from '../chat-queue'
 import { chatQueuePath, createChatQueue } from '../chat-queue'
@@ -45,7 +45,7 @@ import { BOT_UNAVAILABLE } from '../bot-turn'
 import { NOT_SHARED_ROLE, isFailure as botInputFailed, testRoleOf, validateBotInput } from '../bot-validation'
 import { NO_CHAT_HOME, botStartFolder } from '../tool-policy'
 import { chatHome, realHome } from '../chat-home'
-import { groupAsker, groupRootOf, heldTurnCount, messagesFrom, previewStrict, replySessionId, threadChain, threadIsRunning, threadRootOf, threadTurns } from '../threads'
+import { groupAsker, groupRootOf, heldTurnCount, messagesFrom, previewStrict, replySessionId, threadChain, threadIsRunning, threadRootOf, threadTurns, type ThreadMessage } from '../threads'
 import { assembleCachedThread } from '../thread-cache'
 import { buildTurnTree, forkPointUuid, nearestSessionId, newestLeaf, type TurnTree } from '../thread-tree'
 import { chatUsageOf, type ChatUsage } from '../chat-usage'
@@ -61,6 +61,16 @@ export const CHAT_TITLE_MAX = 60
 export const SPAWN_REASON_MAX = 200
 export const IMAGE_MAX_BYTES = 3_932_160
 export const IMAGE_MAX_COUNT = 8
+
+const previewed = new WeakMap<object, { strict: boolean; message: ThreadMessage }>()
+
+function withStrictPreview(message: ThreadMessage, strict: boolean): ThreadMessage {
+  const kept = previewed.get(message)
+  if (kept?.strict === strict) return kept.message
+  const next = { ...message, strictPreview: strict }
+  previewed.set(message, { strict, message: next })
+  return next
+}
 
 type SlashCommand = { name: string; description: string; argumentHint: string }
 
@@ -1071,8 +1081,11 @@ export function jobsRoutes(manager: JobManager, resolver: EngineResolver, option
       const approvers = [...new Set(assembled.flatMap(message => message.kind === 'approval' && message.approver !== null ? [message.approver] : []))]
       const approverNames = new Map(await Promise.all(approvers.map(async id => [id, await firstNameOf(id) ?? 'the person who asked'] as const)))
       const named = assembled.map(message => message.kind === 'approval' && message.approver !== null ? { ...message, approverName: approverNames.get(message.approver)! } : message)
-      const redactParsed = await parsedLogRedactor()
-      const messages = redactParsed(isChat ? named.map(message => message.role === 'assistant' ? { ...message, strictPreview: strictPreview(message.jobId) } : message) : named)
+      const redactMessage = await messageRedactor()
+      const messages = named.map(message => {
+        const clean = redactMessage(message)
+        return isChat && clean.role === 'assistant' ? withStrictPreview(clean, strictPreview(clean.jobId)) : clean
+      })
       const turns = threadTurns(chain, messages)
       const from = heldTurnCount(typeof query.have === 'string' ? query.have : undefined, turns)
       const group = isChat ? await threadGroup(threadHead, chain, { groups, bots, jobs: manager.listJobs(), people: groupPeople, name: async id => await firstNameOf(id) ?? id }) : null
