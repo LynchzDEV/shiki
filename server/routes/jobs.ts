@@ -17,7 +17,7 @@ import { personalBotRefusal } from './bots'
 import { liveSignal } from '../live-connections'
 import { oneLine, parseActivity, parseThread } from '../activity'
 import { GROUP_REMOVED, type ChatJobPatch, type CreateJobParams, type JobManager, type JobRecord } from '../jobs'
-import { hiddenThread, toolOnlyPurpose, completeLinesPrefix, readCompleteLinesSince, lineStartBefore, readLogSince, readCompleteTailLines } from '../jobs'
+import { hiddenThread, toolOnlyPurpose, readLogFile, completeLinesPrefix, readCompleteLinesSince, lineStartBefore, readLogSince, readCompleteTailLines } from '../jobs'
 import { configDir, readConfig } from '../secrets'
 import { activityRedactor, holdsSecret, logSecrets, parsedLogRedactor, readRedactedLog, redactAll, redactedHead, redactedTailReader, redactLogText, refreshSecretsIfChanged, replayLogBefore, streamRedactor, type StreamRedactor } from '../log-redaction'
 import { projectMemory } from '../chat-reports'
@@ -61,6 +61,29 @@ export const CHAT_TITLE_MAX = 60
 export const SPAWN_REASON_MAX = 200
 export const IMAGE_MAX_BYTES = 3_932_160
 export const IMAGE_MAX_COUNT = 8
+
+type SlashCommand = { name: string; description: string; argumentHint: string }
+
+async function newestCommandsOfTurn(path: string, ended: boolean): Promise<SlashCommand[] | null> {
+  const raw = await readLogFile(path)
+  if (!mentionsLogEvent(raw, 'commands')) return null
+  const lines = redactLogText(raw, await logSecrets(), { ended }).split('\n')
+  for (let index = lines.length - 1; index >= 0; index -= 1) {
+    if (!mentionsLogEvent(lines[index]!, 'commands')) continue
+    try {
+      const parsed = JSON.parse(lines[index]!) as { type?: string; commands?: unknown }
+      if (isLogEvent(parsed.type, 'commands') && Array.isArray(parsed.commands)) {
+        return parsed.commands.filter((command): command is SlashCommand => {
+          const candidate = command as { name?: unknown; description?: unknown; argumentHint?: unknown }
+          return typeof candidate.name === 'string' && candidate.name !== '' && typeof candidate.description === 'string' && typeof candidate.argumentHint === 'string'
+        })
+      }
+    } catch {
+      // a torn line mid-write is skipped
+    }
+  }
+  return null
+}
 
 export function imageMediaType(bytes: Uint8Array): BridgeImageMedia | null {
   const at = (index: number): number => bytes[index] ?? 0
@@ -1297,25 +1320,11 @@ export function jobsRoutes(manager: JobManager, resolver: EngineResolver, option
         set.status = 404
         return { error: 'job not found' }
       }
-      let commands: Array<{ name: string; description: string; argumentHint: string }> = []
-      for (const turn of threadChain(manager.listJobs(), threadRootOf(job))) {
-        const log = await readRedactedLog(manager.logPath(turn.id), { ended: turn.status !== 'running' })
-        for (const line of log.split('\n')) {
-          if (!mentionsLogEvent(line, 'commands')) continue
-          try {
-            const parsed = JSON.parse(line) as { type?: string; commands?: unknown }
-            if (isLogEvent(parsed.type, 'commands') && Array.isArray(parsed.commands)) {
-              commands = parsed.commands.filter((command): command is { name: string; description: string; argumentHint: string } => {
-                const candidate = command as { name?: unknown; description?: unknown; argumentHint?: unknown }
-                return typeof candidate.name === 'string' && candidate.name !== '' && typeof candidate.description === 'string' && typeof candidate.argumentHint === 'string'
-              })
-            }
-          } catch {
-            // a torn line mid-write is skipped
-          }
-        }
+      for (const turn of threadChain(manager.listJobs(), threadRootOf(job)).reverse()) {
+        const commands = await newestCommandsOfTurn(manager.logPath(turn.id), turn.status !== 'running')
+        if (commands !== null) return { commands }
       }
-      return { commands }
+      return { commands: [] }
     })
     .get('/api/jobs/:id/export.md', async ({ params, query, set }) => {
       const root = manager.getJob(params.id)

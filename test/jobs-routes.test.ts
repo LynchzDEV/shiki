@@ -1590,6 +1590,21 @@ describe('GET /api/jobs/:id/commands', () => {
     await pollUntilDone(app, bareId)
     expect(await (await plainApp.handle(get(`/api/jobs/${bareId}/commands`))).json()).toEqual({ commands: [] })
   })
+
+  test('a later turn that lists commands replaces the earlier list, and a turn that lists none keeps it', async () => {
+    const manager = createJobManager()
+    const commandsLine = (name: string) => JSON.stringify({ type: 'skd_commands', skd: true, commands: [{ name, description: `Run ${name}`, argumentHint: '' }] })
+    const turnResolver: EngineResolver = ({ prompt }) => ({ cmd: '/bin/sh', args: ['-c', `echo '{"type":"system","subtype":"init","session_id":"sess-turns"}'; ${prompt === 'quiet' ? '' : `echo '${commandsLine(prompt)}';`} echo '${commandsLine('broken')}' | cut -c1-20; echo done`], env: {} })
+    const app = buildApp(manager, turnResolver)
+    const created = await app.handle(post('/api/jobs', { engine: 'claude', cwd: repo, prompt: 'first', label: 'turns-chat', purpose: 'chat' }))
+    const { id } = (await created.json()) as { id: string }
+    await pollUntilDone(app, id)
+    const second = (await (await app.handle(post(`/api/jobs/${id}/reply`, { message: 'second' }))).json()) as { id: string }
+    await pollUntilDone(app, second.id)
+    const quiet = (await (await app.handle(post(`/api/jobs/${second.id}/reply`, { message: 'quiet' }))).json()) as { id: string }
+    await pollUntilDone(app, quiet.id)
+    expect(await (await app.handle(get(`/api/jobs/${id}/commands`))).json()).toEqual({ commands: [{ name: 'second', description: 'Run second', argumentHint: '' }] })
+  })
 })
 
 describe('live thread and stream offsets', () => {
