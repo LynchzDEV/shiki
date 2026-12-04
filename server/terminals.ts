@@ -274,7 +274,7 @@ export function createTerminalRegistry(options: TerminalRegistryOptions = {}): T
     if (params.codexPerson !== undefined) {
       const codexHome = await ensurePersonCodexHome(params.codexPerson).catch(() => null)
       if (codexHome === null) return { ok: false, status: 500, error: CODEX_FOLDER_FAILED }
-      env = { ...env, CODEX_HOME: codexHome }
+      env = { ...env, CODEX_HOME: codexHome, CODEX_SQLITE_HOME: codexHome }
     }
 
     const cols = clampDimension(params.cols, DEFAULT_COLS)

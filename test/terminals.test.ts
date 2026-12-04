@@ -380,6 +380,22 @@ describe('ring buffer byte-exact trimming', () => {
   })
 })
 
+test("a person's terminal keeps Codex's folder and its session database in their own folder, even when the server sets a shared database folder", async () => {
+  const shared = process.env.CODEX_SQLITE_HOME
+  process.env.CODEX_SQLITE_HOME = join(configDir, 'shared-codex-db')
+  try {
+    const started = await registry.createTerminal({ engine: 'claude', cwd: plain, owner: 'u-3', codexPerson: 'u-3' })
+    if (!started.ok) throw new Error(started.error)
+    const home = join(configDir, 'codex-people', 'u-3')
+    registry.write(started.terminal.id, 'echo "codex=$CODEX_HOME db=$CODEX_SQLITE_HOME"\n')
+    await waitFor(() => registry.replay(started.terminal.id).includes(`codex=${home} db=${home}`))
+    registry.kill(started.terminal.id)
+  } finally {
+    if (shared === undefined) delete process.env.CODEX_SQLITE_HOME
+    else process.env.CODEX_SQLITE_HOME = shared
+  }
+})
+
 test('terminal cwd does not require a git repository', async () => {
   const { mkdtemp, mkdir, rm } = await import('node:fs/promises')
   const { tmpdir } = await import('node:os')
