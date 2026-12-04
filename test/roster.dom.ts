@@ -36,7 +36,7 @@ const bots = [
   bot('churn', 'Churn analyst', 'personal', ['kumo', 'mint'], true),
   bot('dev-only', 'Dev helper', 'preset', ['ofuda', 'peach'], false, false),
 ]
-let historyReply: () => Response = () => Response.json({ items: history })
+let historyReply: () => Response | Promise<Response> = () => Response.json({ items: history })
 let workerMessage: (event: { data: unknown }) => void = () => {}
 let botsReply: () => Response = () => Response.json({ bots, recent: [], lastBotId: null })
 let rosterReply: () => Response = () => Response.json({ pinned: [] })
@@ -203,6 +203,23 @@ test('the open chat selects its bot row, even an older chat of that bot', async 
   expect(row('bot:release').classList.contains('sel')).toBe(true)
   expect(row('bot:release').getAttribute('aria-current')).toBe('page')
   expect(list().querySelectorAll('.sb-row.sel')).toHaveLength(1)
+})
+
+test('chats opened while the roster is loading share that load, and one more load follows', async () => {
+  const historyLoads = (): number => requests.filter(request => request === 'GET /api/history').length
+  await flush()
+  const before = historyLoads()
+  const reply = historyReply
+  let release: () => void = () => {}
+  const held = new Promise<void>(done => { release = done })
+  historyReply = async () => { await held; return reply() }
+  for (const chat of ['c-rel-old', 'c-rel-new', 'c-rel-old']) dispatchEvent(new window.CustomEvent('quiet:chat-open', { detail: chat }))
+  await flush()
+  expect(historyLoads() - before).toBe(1)
+  historyReply = reply
+  release()
+  await flush(12)
+  expect(historyLoads() - before).toBe(2)
 })
 
 test('a failed bots refresh keeps the last known names', async () => {

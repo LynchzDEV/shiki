@@ -661,7 +661,25 @@ const personNames = (): Record<string, string> => Object.fromEntries([...names].
 const readStrings = (value: unknown): string[] | null => Array.isArray(value) ? value.filter((id): id is string => typeof id === 'string') : null
 
 let timer = 0
-async function poll(): Promise<void> {
+let polling: Promise<void> | null = null
+let pollAgain = false
+
+function poll(): Promise<void> {
+  if (polling !== null) {
+    pollAgain = true
+    return polling
+  }
+  polling = pollOnce().finally(() => {
+    polling = null
+    if (pollAgain) {
+      pollAgain = false
+      void poll()
+    }
+  })
+  return polling
+}
+
+async function pollOnce(): Promise<void> {
   clearTimeout(timer)
   if (document.visibilityState === 'visible') {
     const seen = pinVersion
