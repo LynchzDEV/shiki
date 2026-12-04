@@ -39,7 +39,7 @@ export type UsersDeps = {
   queue?: Pick<ChatQueue, 'list' | 'remove'>
   groups?: Pick<GroupStore, 'get'>
   mail?: { mailer: Mailer; links: ResetLinks }
-  runs?: { list(): StoppableRun[]; stop(id: string): Promise<unknown> }
+  runs?: { matching(match: (run: StoppableRun) => boolean): StoppableRun[]; stop(id: string): Promise<unknown> }
 }
 
 type StoppableRun = RunLink & { id: string; status: string }
@@ -81,7 +81,7 @@ export function usersRoutes(team: Team, deps: UsersDeps) {
 
   function runningWorkOf(userId: string): { jobs: JobRecord[]; runs: StoppableRun[] } {
     const jobs = deps.manager.listJobs().filter(job => job.status === 'running' && answersTo(job, userId))
-    const runs = (deps.runs?.list() ?? []).filter(run => STOPPABLE_RUNS.has(run.status) && chatOwnersOf(runSource(run, deps.manager.getJob), firstAdmin()).includes(userId))
+    const runs = deps.runs?.matching(run => STOPPABLE_RUNS.has(run.status) && chatOwnersOf(runSource(run, deps.manager.getJob), firstAdmin()).includes(userId)) ?? []
     return { jobs, runs }
   }
 

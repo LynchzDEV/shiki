@@ -248,7 +248,7 @@ test('a settled job diff stat and a check output are redacted before their lengt
   const resolve = createSessionResolver({
     terminals: { get: () => undefined, transcriptPath: async () => null },
     jobs: { listJobs: () => [turn, agent], logPath: id => join(root, `${id}.log`) },
-    runs: { list: () => [{ id: 'r1', label: 'Flow', chatId: 'root', attempts: [{ number: 1, endedAt: 6, checks: [check] }] }] },
+    runs: { matching: match => [{ id: 'r1', label: 'Flow', chatId: 'root', attempts: [{ number: 1, endedAt: 6, checks: [check] }] }].filter(match) },
     reported: async () => null,
   })
   const found = await withAccountCode(code, () => resolve('chat:root'))

@@ -13,7 +13,7 @@ function resolver(jobs: JobRecord[], runs: OutcomeRun[] = [], engine = 'claude')
   return createSessionResolver({
     terminals: { get: (id) => (id === 't1' ? { engine } : undefined), transcriptPath: async (id) => (id === 't1' ? '/tmp/t1.jsonl' : null) },
     jobs: { listJobs: () => jobs, logPath: (id) => `/logs/${id}.log` },
-    runs: { list: () => runs },
+    runs: { matching: match => runs.filter(match) },
     reported: async () => null,
   })
 }

@@ -11,7 +11,7 @@ export type OutcomeRun = { id: string; label: string; terminalId?: string; chatI
 export type OutcomeSessionDeps = {
   terminals: { get(id: string): { engine: string } | undefined; transcriptPath(id: string): Promise<string | null> }
   jobs: { listJobs(): JobRecord[]; logPath(id: string): string }
-  runs: { list(): OutcomeRun[] }
+  runs: { matching(match: (run: OutcomeRun) => boolean): OutcomeRun[] }
   reported?: (logPath: string) => Promise<'done' | 'failed' | null>
 }
 
@@ -58,7 +58,7 @@ export function createSessionResolver(deps: OutcomeSessionDeps): SourceResolver 
   async function terminal(id: string): Promise<SessionSources | null> {
     const record = deps.terminals.get(id)
     if (record === undefined) return null
-    const runs = deps.runs.list().filter((run) => run.terminalId === id)
+    const runs = deps.runs.matching((run) => run.terminalId === id)
     const runIds = new Set(runs.map((run) => run.id))
     const jobs = deps.jobs.listJobs().filter((job) => job.terminalId === id || (job.workflowRunId !== undefined && runIds.has(job.workflowRunId)))
     const children = await spawned(jobs, runs)
@@ -72,7 +72,7 @@ export function createSessionResolver(deps: OutcomeSessionDeps): SourceResolver 
     const isTurn = (job: JobRecord): boolean => job.purpose === 'chat' && job.threadRoot === rootId
     if (!all.some((job) => job.id === rootId && isTurn(job))) return null
     const turns = all.filter(isTurn)
-    const runs = deps.runs.list().filter((run) => run.chatId === rootId)
+    const runs = deps.runs.matching((run) => run.chatId === rootId)
     const runIds = new Set(runs.map((run) => run.id))
     const others = all.filter((job) => !isTurn(job) && (job.chatId === rootId || job.threadRoot === rootId || (job.workflowRunId !== undefined && runIds.has(job.workflowRunId))))
     const children = await spawned(others, runs)

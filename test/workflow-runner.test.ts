@@ -191,6 +191,23 @@ test('a run link names only where the run came from, and an unknown run has no l
   await runner.stop(run.id)
 })
 
+test('matching hands back copies of only the runs it picks, newest first', async () => {
+  await build(resolver, true)
+  const startStopped = async (label: string, sourceChat?: string) => {
+    const run = await runner.start({ cwd: repo, request: 'Inspect', label }, { startedByUser: false, ...(sourceChat === undefined ? {} : { sourceChat }) })
+    await runner.stop(run.id)
+    await Bun.sleep(5)
+    return run
+  }
+  const older = await startStopped('older', 'machine')
+  const newer = await startStopped('newer', 'machine')
+  await startStopped('other')
+  const picked = runner.matching(run => run.sourceChat === 'machine')
+  expect(picked.map(run => run.id)).toEqual([newer.id, older.id])
+  picked[0]!.label = 'changed by the caller'
+  expect(runner.get(newer.id)?.label).toBe('newer')
+})
+
 test('a job that settles after its run stopped frees the workspace without saving the run again', async () => {
   await build(() => ({ cmd: '/bin/sleep', args: ['2'], env: {} }))
   const run = await runner.start({ cwd: repo, request: 'Inspect', label: 'owner' })

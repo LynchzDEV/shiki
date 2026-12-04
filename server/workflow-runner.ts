@@ -1401,6 +1401,10 @@ export function createWorkflowRunner(deps: { manager: JobManager; resolver: Engi
       await persist(run)
     })
   }
-  return { start, stop, retry, resumeAt, dismiss, recover, approve, reject, propose, pause, resume, onJobSettled, report, waitingStep, remind, markSessionNotified, markReported, get: (id: string) => { const run = runs.get(id); return run ? structuredClone(run) : undefined }, link: (id: string): RunLink | undefined => { const run = runs.get(id); return run && { chatId: run.chatId, terminalId: run.terminalId, sourceChat: run.sourceChat } }, list: () => { followResumedTerminals([...runs.values()]); return [...runs.values()].map(run => structuredClone(run)).sort((a, b) => b.createdAt - a.createdAt) } }
+  function matching(match: (run: Readonly<WorkflowRun>) => boolean): WorkflowRun[] {
+    followResumedTerminals([...runs.values()])
+    return [...runs.values()].filter(match).map(run => structuredClone(run)).sort((a, b) => b.createdAt - a.createdAt)
+  }
+  return { start, stop, retry, resumeAt, dismiss, recover, approve, reject, propose, pause, resume, onJobSettled, report, waitingStep, remind, markSessionNotified, markReported, get: (id: string) => { const run = runs.get(id); return run ? structuredClone(run) : undefined }, link: (id: string): RunLink | undefined => { const run = runs.get(id); return run && { chatId: run.chatId, terminalId: run.terminalId, sourceChat: run.sourceChat } }, list: () => matching(() => true), matching }
 }
 export type WorkflowRunner = ReturnType<typeof createWorkflowRunner>
