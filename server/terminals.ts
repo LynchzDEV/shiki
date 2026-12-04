@@ -1,7 +1,9 @@
-import { basename } from 'node:path'
+import { homedir } from 'node:os'
+import { basename, join } from 'node:path'
 
 import { spawn, type IPty } from 'bun-pty'
 
+import { ensurePersonCodexHome } from './codex-person-home'
 import { claudeTranscriptPath, findCodexRollout, transcriptPeers } from './session-transcript'
 import { transcriptTitle } from './transcripts'
 
@@ -66,11 +68,13 @@ export type CreateTerminalParams = {
   revision?: string
   design?: boolean
   owner?: string
+  codexPerson?: string
   sourceChat?: string
   claimant?: string
 }
 
 export const OPEN_ELSEWHERE = 'This chat is already open in another person’s terminal.'
+export const CODEX_FOLDER_FAILED = 'Your Codex folder couldn’t be set up. Try again.'
 
 export type CreateTerminalResult =
   | { ok: true; terminal: TerminalRecord }
@@ -105,6 +109,7 @@ type Session = {
   buffer: RingBuffer
   listeners: Set<Subscriber>
   transcript: string | null
+  codexSessions: string
 }
 
 function isEngineName(value: string): value is EngineName {
@@ -194,7 +199,6 @@ export function createTerminalRegistry(options: TerminalRegistryOptions = {}): T
   const sessions = new Map<string, Session>()
   const home = options.home
   const log = options.log
-  const startedAt = Date.now()
   const remember = (record: TerminalRecord, endedAt: number | null): void => log?.record({ id: record.id, engine: record.engine, cwd: record.cwd, title: record.title, sessionId: record.sessionId, createdAt: record.createdAt, endedAt, ...(record.owner === undefined ? {} : { owner: record.owner }), ...(record.sourceChat === undefined ? {} : { sourceChat: record.sourceChat }) })
 
   function forget(id: string): void {
@@ -267,6 +271,11 @@ export function createTerminalRegistry(options: TerminalRegistryOptions = {}): T
     } catch {
       return { ok: false, status: 400, error: 'engine environment is not configured' }
     }
+    if (params.codexPerson !== undefined) {
+      const codexHome = await ensurePersonCodexHome(params.codexPerson).catch(() => null)
+      if (codexHome === null) return { ok: false, status: 500, error: CODEX_FOLDER_FAILED }
+      env = { ...env, CODEX_HOME: codexHome }
+    }
 
     const cols = clampDimension(params.cols, DEFAULT_COLS)
     const rows = clampDimension(params.rows, DEFAULT_ROWS)
@@ -308,7 +317,7 @@ export function createTerminalRegistry(options: TerminalRegistryOptions = {}): T
       ...(params.owner === undefined ? {} : { owner: params.owner }),
       ...(params.sourceChat === undefined ? {} : { sourceChat: params.sourceChat }),
     }
-    const session: Session = { record, pty, buffer: createRingBuffer(), listeners: new Set(), transcript: sessionId === null ? null : claudeTranscriptPath(env.CLAUDE_CONFIG_DIR, cwdCheck.path, sessionId) }
+    const session: Session = { record, pty, buffer: createRingBuffer(), listeners: new Set(), transcript: sessionId === null ? null : claudeTranscriptPath(env.CLAUDE_CONFIG_DIR, cwdCheck.path, sessionId), codexSessions: join(env.CODEX_HOME || join(env.HOME || homedir(), '.codex'), 'sessions') }
     sessions.set(id, session)
     remember(record, null)
 
@@ -395,7 +404,7 @@ export function createTerminalRegistry(options: TerminalRegistryOptions = {}): T
       if (session === undefined) return null
       if (session.transcript === null && session.record.engine === 'codex') {
         const self = session.record
-        session.transcript = await findCodexRollout(self.cwd, self, transcriptPeers(self, [...sessions.values()].map(other => other.record), log?.list() ?? [], startedAt))
+        session.transcript = await findCodexRollout(self.cwd, self, transcriptPeers(self, [...sessions.values()].map(other => other.record), log?.list() ?? []), session.codexSessions)
       }
       return session.transcript
     },

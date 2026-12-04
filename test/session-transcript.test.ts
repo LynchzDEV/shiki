@@ -106,22 +106,13 @@ describe('transcript files', () => {
       expect(await findCodexRollout('/nowhere', terminal('a', '10:00:00'), [], root)).toBeNull()
     }))
 
-    test('never hands a terminal the session of someone who opened a terminal in the same folder after it, and while both are open neither gets one', () => withRollouts([
-      ['theirs', '/repo', '10:00:21'],
+    test('a later Codex terminal of the same person in the folder claims the sessions started after it opened', () => withRollouts([
+      ['second', '/repo', '10:00:21'],
     ], async (root, path) => {
-      const mine = terminal('a', '10:00:00', 'u-1')
-      const theirs = terminal('b', '10:00:20', 'u-2')
-      expect(await findCodexRollout('/repo', mine, [theirs], root)).toBeNull()
-      expect(await findCodexRollout('/repo', theirs, [mine], root)).toBeNull()
-      expect(await findCodexRollout('/repo', theirs, [{ ...mine, endedAt: at('10:00:10') }], root)).toBe(path('theirs'))
-    }))
-
-    test('a session started while another person’s Codex terminal was open in the folder goes to nobody, even if theirs opened long before', () => withRollouts([
-      ['their-new-session', '/repo', '10:00:05'],
-    ], async (root) => {
-      const longOpen = { ...terminal('b', '09:00:00', 'u-2'), endedAt: null }
-      expect(await findCodexRollout('/repo', terminal('a', '10:00:00', 'u-1'), [longOpen], root)).toBeNull()
-      expect(await findCodexRollout('/repo', terminal('a', '10:00:00', 'u-1'), [{ ...longOpen, endedAt: at('09:30:00') }], root)).not.toBeNull()
+      const first = terminal('a', '10:00:00', 'u-1')
+      const second = terminal('b', '10:00:20', 'u-1')
+      expect(await findCodexRollout('/repo', first, [second], root)).toBeNull()
+      expect(await findCodexRollout('/repo', second, [first], root)).toBe(path('second'))
     }))
 
     test('a session that starts more than a minute after the terminal is not its own', () => withRollouts([
@@ -130,28 +121,17 @@ describe('transcript files', () => {
       expect(await findCodexRollout('/repo', terminal('a', '10:00:00'), [], root)).toBeNull()
     }))
 
-    test('another person’s terminal of any AI open in the folder keeps the session from everyone, and only Codex terminals can claim it', () => withRollouts([
+    test('only Codex terminals claim a session', () => withRollouts([
       ['session', '/repo', '10:00:05'],
     ], async (root, path) => {
-      const mine = terminal('a', '10:00:00', 'u-1')
-      expect(await findCodexRollout('/repo', mine, [{ ...terminal('b', '09:00:00', 'u-2', 'claude'), endedAt: null }], root)).toBeNull()
-      expect(await findCodexRollout('/repo', mine, [terminal('c', '10:00:02', 'u-1', 'claude')], root)).toBe(path('session'))
+      expect(await findCodexRollout('/repo', terminal('a', '10:00:00', 'u-1'), [terminal('c', '10:00:02', 'u-1', 'claude')], root)).toBe(path('session'))
     }))
 
-    test('the folder’s other terminals: live ones as they are, logged ones still marked open count as ended when the server started', () => {
+    test('its peers are the same person’s other terminals in the folder, live or logged; other people’s Codex keeps its sessions in their own folder', () => {
       const self = terminal('a', '10:00:00', 'u-1')
-      const live = [self, terminal('b', '10:00:01', 'u-2', 'claude'), { ...terminal('c', '10:00:01', 'u-2'), cwd: '/elsewhere' }]
-      const logged = [{ ...terminal('b', '10:00:01', 'u-2', 'claude'), endedAt: null }, { ...terminal('d', '08:00:00', 'u-2', 'shell'), endedAt: null }, { ...terminal('e', '08:00:00', 'u-2'), endedAt: at('08:30:00') }]
-      expect(transcriptPeers(self, live, logged, at('09:00:00'))).toEqual([live[1]!, { ...logged[1]!, endedAt: at('09:00:00') }, logged[2]!])
+      const live = [self, terminal('b', '10:00:01', 'u-1', 'claude'), terminal('c', '10:00:01', 'u-2'), { ...terminal('d', '10:00:01', 'u-1'), cwd: '/elsewhere' }]
+      const logged = [{ ...terminal('b', '10:00:01', 'u-1', 'claude'), endedAt: null }, { ...terminal('e', '08:00:00', 'u-1'), endedAt: at('08:30:00') }, { ...terminal('f', '08:00:00', 'u-2'), endedAt: null }]
+      expect(transcriptPeers(self, live, logged)).toEqual([live[1]!, logged[1]!])
     })
-
-    test('when two people open terminals in one folder seconds apart, neither gets a session on a guess', () => withRollouts([
-      ['first', '/repo', '10:00:02'], ['second', '/repo', '10:00:03'],
-    ], async (root) => {
-      const mine = terminal('a', '10:00:00', 'u-1')
-      const theirs = terminal('b', '10:00:01', 'u-2')
-      expect(await findCodexRollout('/repo', mine, [theirs], root)).toBeNull()
-      expect(await findCodexRollout('/repo', theirs, [mine], root)).toBeNull()
-    }))
   })
 })

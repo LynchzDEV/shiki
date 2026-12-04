@@ -182,10 +182,6 @@ export function claudeTranscriptPath(configDir: string | undefined, cwd: string,
   return join(projects, cwd.replace(/[^A-Za-z0-9-]/g, '-'), `${sessionId}.jsonl`)
 }
 
-export function defaultCodexSessionsDir(): string {
-  return join(homedir(), '.codex', 'sessions')
-}
-
 function dayDirs(since: number): string[] {
   const dirs: string[] = []
   for (let at = since - 24 * 60 * 60 * 1000; at <= Date.now() + 60_000; at += 24 * 60 * 60 * 1000) {
@@ -195,7 +191,7 @@ function dayDirs(since: number): string[] {
   return [...new Set(dirs)]
 }
 
-export type CodexTerminal = { id: string; engine: string; cwd: string; createdAt: number; owner?: string; endedAt?: number | null }
+export type CodexTerminal = { id: string; engine: string; cwd: string; createdAt: number; owner?: string }
 
 const START_SKEW_MS = 1_000
 const SESSION_START_WINDOW_MS = 60_000
@@ -203,16 +199,12 @@ const SESSION_START_WINDOW_MS = 60_000
 const claimant = (startedAt: number, terminals: readonly CodexTerminal[]): CodexTerminal | undefined =>
   terminals.filter(terminal => terminal.createdAt - START_SKEW_MS <= startedAt).sort((a, b) => b.createdAt - a.createdAt)[0]
 
-const someoneElseOpenAt = (startedAt: number, self: CodexTerminal, peers: readonly CodexTerminal[]): boolean =>
-  peers.some(peer => peer.owner !== self.owner && peer.createdAt - START_SKEW_MS <= startedAt && (peer.endedAt == null || peer.endedAt >= startedAt))
-
-export function transcriptPeers(self: CodexTerminal, live: readonly CodexTerminal[], logged: readonly CodexTerminal[], serverStartedAt: number): CodexTerminal[] {
+export function transcriptPeers(self: CodexTerminal, live: readonly CodexTerminal[], logged: readonly CodexTerminal[]): CodexTerminal[] {
   const liveIds = new Set(live.map(terminal => terminal.id))
-  const ended = logged.filter(entry => !liveIds.has(entry.id)).map(entry => ({ ...entry, endedAt: entry.endedAt ?? serverStartedAt }))
-  return [...live, ...ended].filter(other => other.id !== self.id && other.cwd === self.cwd)
+  return [...live, ...logged.filter(entry => !liveIds.has(entry.id))].filter(other => other.id !== self.id && other.cwd === self.cwd && other.owner === self.owner)
 }
 
-export async function findCodexRollout(cwd: string, self: CodexTerminal, peers: readonly CodexTerminal[], root: string = defaultCodexSessionsDir()): Promise<string | null> {
+export async function findCodexRollout(cwd: string, self: CodexTerminal, peers: readonly CodexTerminal[], root: string): Promise<string | null> {
   const since = self.createdAt
   const candidates: string[] = []
   for (const day of dayDirs(since)) {
@@ -240,7 +232,7 @@ export async function findCodexRollout(cwd: string, self: CodexTerminal, peers: 
     const payload = meta && isRecord(meta.payload) ? meta.payload : null
     const startedAt = payload ? Date.parse(str(payload.timestamp)) : NaN
     if (!payload || str(payload.cwd) !== cwd || !(startedAt >= since - START_SKEW_MS && startedAt <= since + SESSION_START_WINDOW_MS)) continue
-    if (claimant(startedAt, [self, ...peers.filter(peer => peer.engine === 'codex')]) !== self || someoneElseOpenAt(startedAt, self, peers)) continue
+    if (claimant(startedAt, [self, ...peers.filter(peer => peer.engine === 'codex')]) !== self) continue
     owned.push({ path, startedAt })
   }
   return owned.sort((a, b) => a.startedAt - b.startedAt)[0]?.path ?? null

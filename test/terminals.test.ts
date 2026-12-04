@@ -516,6 +516,32 @@ describe('a session follows the record it belongs to', () => {
     }
   })
 
+  test("a team member's Codex terminal keeps its sessions in their own Codex folder, and the owner's terminal in the same folder never shows them", async () => {
+    const team = await teamApp()
+    try {
+      await team.call('PUT', '/api/policy', { bearer: team.bearer, body: { role: 'dev', tool: 'terminal', access: 'allowed' } })
+      const ravi = await team.signIn('ravi@kumo.co', 'long-password-3')
+      const aiko = await team.signIn('aiko@kumo.co', 'long-password-1')
+      const open = async (cookie: string) => (await (await team.call('POST', '/api/terminals', { cookie, body: { engine: 'codex', cwd: team.home } })).json()) as { id: string; cwd: string; createdAt: number }
+      const own = await open(ravi)
+      const owners = await open(aiko)
+      const startedAt = new Date(own.createdAt + 1000)
+      const day = join(team.dir, 'codex-people', 'u-3', 'sessions', String(startedAt.getUTCFullYear()), String(startedAt.getUTCMonth() + 1).padStart(2, '0'), String(startedAt.getUTCDate()).padStart(2, '0'))
+      await mkdir(day, { recursive: true })
+      await writeFile(join(day, 'rollout-ravi.jsonl'), [
+        { type: 'session_meta', payload: { cwd: own.cwd, timestamp: startedAt.toISOString() } },
+        { type: 'response_item', payload: { type: 'message', role: 'user', content: [{ type: 'input_text', text: 'OKAPI ravi' }] } },
+      ].map(line => JSON.stringify(line)).join('\n') + '\n')
+      const thread = async (id: string, cookie: string) => { const response = await team.call('GET', `/api/terminals/${id}/thread`, { cookie }); const text = await response.text(); if (response.status !== 200) throw new Error(`${response.status} ${text}`); return (JSON.parse(text) as { messages: Array<{ text: string }> }).messages.map(message => message.text) }
+      expect(await thread(own.id, ravi)).toEqual(['OKAPI ravi'])
+      expect(await thread(owners.id, aiko)).toEqual([])
+    } finally {
+      const open = ((await (await team.call('GET', '/api/terminals', { bearer: team.bearer })).json()) as { sessions: Array<{ id: string }> }).sessions
+      for (const terminal of open) await team.call('DELETE', `/api/terminals/${terminal.id}`, { bearer: team.bearer })
+      await closeTeamApps()
+    }
+  })
+
   test("a dev's own terminal running an agent's session is private to them, even when the agent came from their own chat", async () => {
     const team = await teamApp()
     try {

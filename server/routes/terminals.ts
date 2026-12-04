@@ -7,6 +7,7 @@ const transcriptCache = new Map<string, { key: string; messages: TranscriptMessa
 
 import type { GuardContext } from '../auth'
 import { gate, gateSocket, openNow, principalOf, staleOpen } from '../gate'
+import { codexPersonFor } from '../codex-person-home'
 import { firstAdminNow, isMember, ownerOf, recentsKey, requestReader, sessionSource, sourceChatOf, type Reader } from '../ownership'
 import { onOpenClosed, onSessionClosed, onTerminalRevoked, onUserClosed } from '../live-connections'
 import { sameOrigin } from '../local-access'
@@ -160,6 +161,7 @@ function terminalApi(registry: TerminalRegistry, helpers: TerminalHelpers) {
         ...(initialPrompt === undefined ? {} : { initialPrompt }),
         ...(title === undefined ? {} : { title }),
         ...(principalOf(request).userId === null ? {} : { owner: principalOf(request).userId! }),
+        ...(codexPersonFor(principalOf(request).userId, firstAdminNow()) === null ? {} : { codexPerson: principalOf(request).userId! }),
         ...resumed,
       })
       if (!result.ok) {
