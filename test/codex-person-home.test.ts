@@ -1,9 +1,9 @@
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test'
 import { lstat, mkdir, mkdtemp, readlink, rm, stat, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { isAbsolute, join } from 'node:path'
 
-import { codexPersonFor, ensurePersonCodexHome } from '../server/codex-person-home'
+import { codexFolders, codexPersonFor, ensurePersonCodexHome } from '../server/codex-person-home'
 
 let dir: string
 let shared: string
@@ -50,5 +50,21 @@ describe('codexPersonFor', () => {
     expect(codexPersonFor('u-1', 'u-1')).toBeNull()
     expect(codexPersonFor(null, null)).toBeNull()
     expect(codexPersonFor(null, 'u-1')).toBeNull()
+  })
+})
+
+describe('codexFolders', () => {
+  test('are absolute even when the config folder or CODEX_HOME is given as a relative path, since terminals start in another folder', () => {
+    const before = { config: process.env.SKD_CONFIG_DIR, codex: process.env.CODEX_HOME }
+    Object.assign(process.env, { SKD_CONFIG_DIR: 'state', CODEX_HOME: 'codex' })
+    try {
+      const folders = codexFolders()
+      expect([isAbsolute(folders.people), isAbsolute(folders.shared)]).toEqual([true, true])
+    } finally {
+      for (const [key, value] of [['SKD_CONFIG_DIR', before.config], ['CODEX_HOME', before.codex]] as const) {
+        if (value === undefined) delete process.env[key]
+        else process.env[key] = value
+      }
+    }
   })
 })

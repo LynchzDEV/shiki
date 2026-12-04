@@ -1,6 +1,6 @@
 import { lstat, mkdir, symlink } from 'node:fs/promises'
 import { homedir } from 'node:os'
-import { join } from 'node:path'
+import { join, resolve } from 'node:path'
 
 import { configDir } from './secrets'
 
@@ -10,7 +10,7 @@ const SAFE_PERSON = /^[A-Za-z0-9_-]+$/
 export type CodexFolders = { shared: string; people: string }
 
 export function codexFolders(): CodexFolders {
-  return { shared: process.env.CODEX_HOME || join(process.env.HOME || homedir(), '.codex'), people: join(configDir(), 'codex-people') }
+  return { shared: resolve(process.env.CODEX_HOME || join(process.env.HOME || homedir(), '.codex')), people: resolve(configDir(), 'codex-people') }
 }
 
 export function codexPersonFor(userId: string | null, serverOwner: string | null): string | null {
