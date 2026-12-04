@@ -381,20 +381,20 @@ describe('ring buffer byte-exact trimming', () => {
 })
 
 test('terminal cwd does not require a git repository', async () => {
-  const { mkdtemp } = await import('node:fs/promises')
-  const { tmpdir, homedir } = await import('node:os')
+  const { mkdtemp, mkdir, rm } = await import('node:fs/promises')
+  const { tmpdir } = await import('node:os')
   const { join } = await import('node:path')
-  const { mkdir, rm } = await import('node:fs/promises')
-  const dir = join(homedir(), '.mc-term-nogit-test')
-  await mkdir(dir, { recursive: true })
+  const scratchHome = await mkdtemp(join(tmpdir(), 'mc-term-nogit-'))
+  const dir = join(scratchHome, 'plain')
+  await mkdir(dir)
   try {
     const { validateWorkspaceCwd } = await import('../server/workspace')
-    const res = await validateWorkspaceCwd(dir, homedir(), { requireGit: false })
+    const res = await validateWorkspaceCwd(dir, scratchHome, { requireGit: false })
     expect(res.ok).toBe(true)
-    const strict = await validateWorkspaceCwd(dir, homedir())
+    const strict = await validateWorkspaceCwd(dir, scratchHome)
     expect(strict.ok).toBe(false)
   } finally {
-    await rm(dir, { recursive: true, force: true })
+    await rm(scratchHome, { recursive: true, force: true })
   }
 })
 
