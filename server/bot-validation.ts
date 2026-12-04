@@ -100,7 +100,7 @@ async function pastRole(bot: Bot, role: Exclude<Role, 'admin'>, base: string): P
   const offTool = (['read', 'web'] as const).find(tool => bot.tools[tool] && policy[tool] === 'off')
   if (offTool) return bad(`${TOOL_LABELS[offTool]} is off for ${roleName} in Tools and access.`)
   const unreadable = bot.projects.find(id => !policy.readProjects.includes(id))
-  if (unreadable !== undefined) return bad(`${roleName} can't read ${(await createProjectStore(base).list()).find(project => project.id === unreadable)?.name ?? unreadable}.`)
+  if (unreadable !== undefined) return bad(`${roleName} can't read one of this bot's projects.`)
   const offApp = bot.apps.find(id => { const access = memberAccess(id, policy.apps); return access.read === 'off' && access.write === 'off' })
   if (offApp !== undefined) return bad(`${CATALOG.find(entry => entry.id === offApp)?.name ?? offApp} is off for ${roleName} in Tools and access.`)
   return null
