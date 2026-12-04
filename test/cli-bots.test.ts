@@ -122,11 +122,19 @@ describe('shiki bots', () => {
     expect(h.out()).toBe('Bot bot-9 added.\n')
   })
 
-  test('bots add personal needs --from', async () => {
-    const h = harness()
-    expect(await main(['bots', 'add', 'Mine', '--kind', 'personal'], h.deps)).toBe(2)
-    expect(h.err()).toContain('--from <presetId> is required for a personal bot')
-    expect(h.calls).toEqual([])
+  test('bots add personal without --from makes a bot from Blank with no tools unless asked', async () => {
+    const h = harness(() => Response.json({ bot: { ...BOT, id: 'bot-10' } }))
+    expect(await main(['bots', 'add', 'Mine', '--kind', 'personal'], h.deps)).toBe(0)
+    expect(h.calls.find(call => call.method === 'POST')?.body).toMatchObject({ kind: 'personal', presetId: null, tools: { read: false, edit: false, web: false } })
+    expect(await main(['bots', 'add', 'Copy', '--kind', 'personal', '--from', 'preset-one'], h.deps)).toBe(0)
+    expect(h.calls.filter(call => call.method === 'POST')[1]?.body).toMatchObject({ kind: 'personal', presetId: 'preset-one', tools: { read: true, edit: true, web: true } })
+  })
+
+  test('bots duplicate of a bot from Blank keeps its own settings', async () => {
+    const own = { ...BOT, id: 'bot-own', kind: 'personal', presetId: null, engine: 'glm', tools: { read: true, edit: false, web: false }, projects: ['proj-kt'], roles: [] }
+    const h = harness((call) => call.method === 'GET' ? Response.json({ bot: own }) : Response.json({ bot: { ...own, id: 'bot-11' } }))
+    expect(await main(['bots', 'duplicate', 'bot-own', 'Twin'], h.deps)).toBe(0)
+    expect(h.calls.find(call => call.method === 'POST')?.body).toMatchObject({ name: 'Twin', kind: 'personal', presetId: null, engine: 'glm', tools: { read: true, edit: false, web: false }, projects: ['proj-kt'] })
   })
 
   test('bots add rejects an unknown tool', async () => {

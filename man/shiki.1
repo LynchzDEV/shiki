@@ -720,11 +720,15 @@ shows the built\-in bot, Shiki, whose id is
 .TP
 .BI "shiki bots add " name " \fB\-\-kind\fR preset|general|personal \fR[\fB\-\-from\fR \fIpreset\fR] [\fB\-\-engine\fR \fIid\fR] [\fB\-\-model\fR \fImodel\fR] [\fB\-\-tools\fR \fIread,edit,web\fR] [\fB\-\-apps\fR \fIlist\fR] [\fB\-\-project\fR \fIname\fR]... [\fB\-\-role\fR \fIrole\fR]... [\fB\-\-instructions\fR \fItext\fR | \fB\-\-instructions\-file\fR \fIfile\fR] [\fB\-\-character\fR \fIkind\fR] [\fB\-\-colour\fR \fIcolour\fR] [\fB\-\-description\fR \fItext\fR] [\fB\-\-starter\fR \fItext\fR]... [\fB\-\-allowed\-model\fR \fImodel\fR]... [\fB\-\-can\-ask\fR \fIid\fR]... [\fB\-\-bots\fR | \fB\-\-no\-bots\fR] [\fB\-\-max\-minutes\fR \fIn\fR] [\fB\-\-answers\-per\-day\fR \fIn\fR] [\fB\-\-general\-asks\fR \fIn\fR]"
 Create a bot. It runs on claude and has no tools unless you say so.
-A personal bot needs
-.BR \-\-from ;
-it starts with every tool its preset allows, and
+A personal bot with
+.B \-\-from
+starts with every tool its preset allows, and
 .B \-\-tools
 keeps only the ones you list.
+A personal bot without
+.B \-\-from
+is made from Blank: only you see it, it has its own AI, tools, projects and apps, and for Biz, PO and Dev everything must fit the role in Tools and access.
+Edit, named Claude accounts and AIs that always edit (such as codex) are for admins; a project the role can't read or a connector that is off for the role is refused, and its limits stay at the defaults.
 For a codex bot,
 .B \-\-tools
 must include edit; the bot then runs with every tool on, since codex can't hold a switch off.
@@ -795,6 +799,7 @@ a model the preset doesn't allow is stored as none, and a preset with no allowed
 .BI "shiki bots duplicate " "id name"
 Make a new bot from a copy of a bot, as Duplicate on the Bots screen does.
 A copy of a personal bot keeps its preset, look, model, instructions and the bots it may ask, and starts with every tool its preset allows;
+a copy of a bot made from Blank keeps all its settings;
 a copy of a preset or general bot keeps all its settings.
 .TP
 .BI "shiki bots remove " id " \fB\-\-yes\fR"

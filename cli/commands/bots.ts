@@ -216,11 +216,10 @@ async function orderBots(ctx: Context): Promise<void> {
 async function addBot(ctx: Context): Promise<void> {
   const kind = oneOf(stringOpt(ctx, 'kind') ?? '', KINDS, '--kind')
   const from = stringOpt(ctx, 'from')
-  if (kind === 'personal' && from === undefined) throw new UsageError('--from <presetId> is required for a personal bot')
   const body = {
     name: arg(ctx, 'name'), description: '', kind, presetId: from ?? null, look: DEFAULT_LOOK,
     engine: 'claude', model: null, allowedModels: [], instructions: '', starters: [],
-    tools: Object.fromEntries(TOOLS.map((tool) => [tool, kind === 'personal'])), projects: [], roles: [], canAsk: [], limits: DEFAULT_LIMITS,
+    tools: Object.fromEntries(TOOLS.map((tool) => [tool, kind === 'personal' && from !== undefined])), projects: [], roles: [], canAsk: [], limits: DEFAULT_LIMITS,
     ...(await optionFields(ctx)),
   }
   const saved = await ctx.client.post('/api/bots', body)
@@ -244,7 +243,7 @@ async function editBot(ctx: Context): Promise<void> {
 }
 
 function copyOf(bot: Json, name: string): Json {
-  if (bot.kind !== 'personal') return { name, ...Object.fromEntries(SETTINGS_FIELDS.map((key) => [key, bot[key]])), presetId: null }
+  if (bot.kind !== 'personal' || bot.presetId === null) return { name, ...Object.fromEntries(SETTINGS_FIELDS.map((key) => [key, bot[key]])), presetId: null }
   return {
     name, description: '', kind: 'personal', presetId: bot.presetId, look: bot.look, engine: bot.engine, model: bot.model,
     allowedModels: [], instructions: bot.instructions, starters: [], tools: Object.fromEntries(TOOLS.map((tool) => [tool, true])), projects: [], roles: [], canAsk: bot.canAsk, limits: DEFAULT_LIMITS,
