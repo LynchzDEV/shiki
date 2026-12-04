@@ -211,11 +211,11 @@ async function readFirstLine(path: string): Promise<string | null> {
 
 export type CodexTerminal = { id: string; engine: string; cwd: string; createdAt: number; owner?: string }
 
-const START_SKEW_MS = 1_000
+const QUICK_START_MS = 60_000
 const SESSION_START_WINDOW_MS = 10 * 60_000
 
 const claimant = (startedAt: number, terminals: readonly CodexTerminal[]): CodexTerminal | undefined =>
-  terminals.filter(terminal => terminal.createdAt - START_SKEW_MS <= startedAt).sort((a, b) => b.createdAt - a.createdAt)[0]
+  terminals.filter(terminal => terminal.createdAt <= startedAt).sort((a, b) => b.createdAt - a.createdAt)[0]
 
 export function transcriptPeers(self: CodexTerminal, live: readonly CodexTerminal[], logged: readonly CodexTerminal[]): CodexTerminal[] {
   const liveIds = new Set(live.map(terminal => terminal.id))
@@ -249,8 +249,9 @@ export async function findCodexRollout(cwd: string, self: CodexTerminal, peers: 
     const meta = first === null ? null : parseLines(first).find((line) => line.type === 'session_meta')
     const payload = meta && isRecord(meta.payload) ? meta.payload : null
     const startedAt = payload ? Date.parse(str(payload.timestamp)) : NaN
-    if (!payload || str(payload.cwd) !== cwd || !(startedAt >= since - START_SKEW_MS && startedAt <= since + SESSION_START_WINDOW_MS)) continue
-    if (claimant(startedAt, [self, ...peers.filter(peer => peer.engine === 'codex')]) !== self) continue
+    if (!payload || str(payload.cwd) !== cwd || !(startedAt >= since && startedAt <= since + SESSION_START_WINDOW_MS)) continue
+    const rivals = startedAt - since <= QUICK_START_MS ? peers.filter(peer => peer.engine === 'codex') : peers
+    if (claimant(startedAt, [self, ...rivals]) !== self) continue
     owned.push({ path, startedAt })
   }
   return owned.sort((a, b) => a.startedAt - b.startedAt)[0]?.path ?? null

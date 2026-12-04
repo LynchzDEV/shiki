@@ -129,6 +129,21 @@ describe('transcript files', () => {
       expect(await findCodexRollout('/elsewhere', { ...terminal('b', '10:00:00'), cwd: '/elsewhere' }, [], root)).toBeNull()
     }))
 
+    test('a terminal opened just after another one’s Codex started never takes that session', () => withRollouts([
+      ['first', '/repo', '10:00:03'],
+    ], async (root, path) => {
+      const first = terminal('a', '10:00:00', 'u-1')
+      const second = { ...terminal('b', '10:00:03', 'u-1'), createdAt: at('10:00:03') + 700 }
+      expect(await findCodexRollout('/repo', first, [second], root)).toBe(path('first'))
+      expect(await findCodexRollout('/repo', second, [first], root)).toBeNull()
+    }))
+
+    test('after its first minute a Codex terminal yields later sessions to any terminal the same person opened in the folder since, so a slow start never shows a shell’s Codex', () => withRollouts([
+      ['shell-codex', '/repo', '10:05:30'],
+    ], async (root) => {
+      expect(await findCodexRollout('/repo', terminal('a', '10:00:00', 'u-1'), [terminal('s', '10:05:00', 'u-1', 'shell')], root)).toBeNull()
+    }))
+
     test('only Codex terminals claim a session', () => withRollouts([
       ['session', '/repo', '10:00:05'],
     ], async (root, path) => {
