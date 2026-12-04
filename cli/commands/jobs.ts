@@ -214,7 +214,7 @@ export const jobCommands: Command[] = [
       emit(ctx, await ctx.client.post(jobPath(ctx, '/permission'), { requestId, decision }), keyValue)
     },
   },
-  postVerb('kill', 'Stop a running job'),
+  postVerb('kill', 'Stop a running job, or mark a failed agent stopped'),
   postVerb('land', 'Land a job’s worktree changes on its branch'),
   postVerb('reviewed', 'Mark a job reviewed'),
   {

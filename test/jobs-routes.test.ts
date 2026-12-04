@@ -303,6 +303,26 @@ describe('POST /api/jobs/:id/kill', () => {
     expect(finished.stoppedAt).toBeNumber()
     expect(createJobManager().getJob(job.id)?.stoppedAt).toBeNumber()
   })
+
+  test('marks a failed agent stopped, so it no longer waits on anyone', async () => {
+    const app = buildApp(createJobManager(), () => ({ cmd: 'false', args: [], env: {} }))
+    const job = (await (await app.handle(post('/api/jobs', { engine: 'claude', cwd: repo, prompt: 'irrelevant', label: 'fail-me' }))).json()) as { id: string }
+    expect((await pollUntilDone(app, job.id)).status).toBe('failed')
+
+    const stopped = await app.handle(post(`/api/jobs/${job.id}/kill`, {}))
+    expect(stopped.status).toBe(200)
+    expect(createJobManager().getJob(job.id)?.stoppedAt).toBeNumber()
+  })
+
+  test('still answers not running for an agent that finished without failing', async () => {
+    const app = buildApp(createJobManager(), echoResolver)
+    const job = (await (await app.handle(post('/api/jobs', { engine: 'claude', cwd: repo, prompt: 'irrelevant', label: 'done-me' }))).json()) as { id: string }
+    expect((await pollUntilDone(app, job.id)).status).toBe('done')
+
+    const refused = await app.handle(post(`/api/jobs/${job.id}/kill`, {}))
+    expect(refused.status).toBe(404)
+    expect(createJobManager().getJob(job.id)?.stoppedAt).toBeUndefined()
+  })
 })
 
 describe('GET /api/jobs/:id/stream', () => {

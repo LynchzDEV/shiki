@@ -1512,6 +1512,10 @@ export function jobsRoutes(manager: JobManager, resolver: EngineResolver, option
         if (job?.status === 'running') await stopTurn(params.id)
         return { ok: true }
       }
+      if (job?.status === 'failed' && job.purpose !== 'chat' && job.stoppedAt === undefined) {
+        await manager.updateJob(job.id, { stoppedAt: Date.now() })
+        return { ok: true }
+      }
       const result = await stopTurn(params.id)
       if (!result.ok) {
         set.status = result.status

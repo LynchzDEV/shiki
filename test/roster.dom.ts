@@ -324,7 +324,7 @@ test('Needs your OK lights while the latest chat waits on a permission request, 
   await refresh()
 })
 
-test('Needs your OK follows the chat the row opens: an older waiting chat shows nothing, a waiting latest chat shows the badge', async () => {
+test('a failed agent in the chat the row opens shows Needs you until it is stopped; an older chat shows nothing', async () => {
   historyReply = () => Response.json({ items: history })
   await refresh()
   expect(row('bot:shikidan').querySelector('.sb-badge')).toBeNull()
@@ -332,11 +332,14 @@ test('Needs your OK follows the chat the row opens: an older waiting chat shows 
   historyReply = () => Response.json({ items: history.map(item => item.id === 'c-legacy' ? { ...item, agents: [failed] } : item) })
   await refresh()
   const shikidan = row('bot:shikidan')
-  expect(shikidan.querySelector('.sb-badge')?.textContent).toBe('Needs your OK')
+  expect(shikidan.querySelector('.sb-badge')?.textContent).toBe('Needs you')
   expect(shikidan.querySelector('.sb-badge')?.hasAttribute('data-needs')).toBe(true)
   expect(shikidan.querySelector('.sb-pv')?.textContent).toBe('Legacy chat')
   expect(row('bot:super-dev').querySelector('.sb-badge')?.textContent).toBe('General')
   expect(row('bot:release').querySelector('.sb-badge')).toBeNull()
+  historyReply = () => Response.json({ items: history.map(item => item.id === 'c-legacy' ? { ...item, agents: [{ ...failed, stoppedAt: NOW }] } : item) })
+  await refresh()
+  expect(row('bot:shikidan').querySelector('.sb-badge')).toBeNull()
   historyReply = () => Response.json({ items: history })
   await refresh()
 })

@@ -205,7 +205,7 @@ export function botRowElement(row: BotRow, now: number): HTMLAnchorElement {
   const element = rosterRow(rowLink(row), {
     key: row.key, kind: 'bot', name: row.name, ...(row.latest ? { time: shortTime(row.latest.updatedAt, now) } : {}), pinned: row.pinned,
     ...botSubtitle(row),
-    ...(row.unavailable ? {} : row.needs ? { badge: 'Needs your OK', needs: true } : row.general ? { badge: 'General' } : {}), off: row.unavailable, palette: row.look.palette, tile: spiritOf(row.look, row.state, 34),
+    ...(row.unavailable ? {} : row.needs ? { badge: row.latest?.waiting === true ? 'Needs your OK' : 'Needs you', needs: true } : row.general ? { badge: 'General' } : {}), off: row.unavailable, palette: row.look.palette, tile: spiritOf(row.look, row.state, 34),
   })
   if (asking !== null) element.title = `Waiting for ${asking}’s answer`
   return element

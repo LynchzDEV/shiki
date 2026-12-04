@@ -161,3 +161,20 @@ test('a failed agent nobody stopped still reads Needs you', async () => {
   expect(pill.textContent).toBe('Needs you')
   expect(pill.dataset.s).toBe('needs')
 })
+
+const buttonsIn = (item: any): string[] => [item, ...(item.children ?? [])].flatMap((child: any) => child === item ? [] : [...(child.className === 'confirm-morph' ? [child.getAttribute?.('aria-label') ?? child.ariaLabel ?? 'button'] : []), ...buttonsIn(child)])
+const openedRow = async (chat: string, job: Record<string, unknown>): Promise<any> => {
+  const item = await agentRow(chat, job)
+  item.onclick({ target: { closest: () => null } })
+  await Bun.sleep(5)
+  return item
+}
+
+test('a failed agent nobody stopped offers Stop, so its Needs you can be cleared', async () => {
+  expect(buttonsIn(await openedRow('c7', finished('failed')))).toHaveLength(1)
+})
+
+test('a stopped or finished agent offers no Stop', async () => {
+  expect(buttonsIn(await openedRow('c8', { ...finished('failed'), stoppedAt: 3 }))).toHaveLength(0)
+  expect(buttonsIn(await openedRow('c9', finished('done')))).toHaveLength(0)
+})

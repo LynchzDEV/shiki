@@ -253,7 +253,7 @@ function chatDetail(job: ChatAgent): HTMLElement {
   const body = node('div', '', 'ag-detail')
   body.append(node('p', `${providerName(job.engine)}${job.model ? ` · ${job.model}` : ''}${job.reason ? ` — ${job.reason}` : ''}`, 'ag-why'))
   const actions = node('div', '', 'ag-actions0')
-  if (job.status === 'running') {
+  if (job.status === 'running' || (job.status === 'failed' && job.stoppedAt == null)) {
     const stop = node('button', '', 'confirm-morph') as HTMLButtonElement
     stop.type = 'button'
     stop.setAttribute('aria-label', `Stop ${job.label}`)
