@@ -1,16 +1,15 @@
 import Sortable from 'sortablejs'
-import { getJson, isPhone, readArray } from './shared'
+import { getJson, readArray } from './shared'
 import { currentQueueItems, openQueueStream, QUEUE_KEY, queueGroup, queueRail } from './sidebar-queue'
 import { blendColor, fold, glide, settleIn, still } from './morph'
 import { historyDay, historyOpen, PRIVATE_TERMINAL, type HistoryItem } from './chat-view'
 import { renameValue, sessionSlot, type Session } from './terminal-state'
 import { confirmButton } from './confirm-button'
-import { botMiniElement, botOf, botRowElement, botSubtitle, droppedPinned, groupRowElement, groupRows, keepRowlessPins, presetBots, presetRowElement, railRows, readBots, readGroups, rosterRows, sectionHead, shortTime, terminalOrder, terminalPinKey, terminalRowElement, type BotRow, type GroupRow, type RosterBot, type RosterGroup, type TerminalItem } from './roster'
+import { botMiniElement, botOf, botRowElement, botSubtitle, droppedPinned, groupRowElement, groupRows, keepRowlessPins, presetBots, presetRowElement, privateTerminalRowElement, railRows, readBots, readGroups, rosterRows, sectionHead, shortTime, terminalOrder, terminalPinKey, terminalRowElement, type BotRow, type GroupRow, type RosterBot, type RosterGroup, type TerminalItem } from './roster'
 import { chatDragSource, type PaneSource } from './chat-split'
 import { panePointer, startPaneDrag } from './pane-drag'
 import { isAdmin, isPane } from './viewer'
 import { knowOwners, me, people, seesEveryone, type Me, type Person } from './people'
-import { entryElement, everyoneElements, everyoneGroups, groupSignature, isMine, openGroups, ownerOfItem, readScope, saveGroupOpen, saveScope, terminalEntry, type Scope } from './roster-everyone'
 
 type PinField = 'pinned' | 'terminals'
 type DragBox = PinField | 'groups'
@@ -24,6 +23,8 @@ const LONG_PRESS_MS = 400
 const DROP_CLICK_MS = 500
 const SAVE_FAILED = 'That change did not go through'
 const keyOf = (item: HistoryItem): string => `${item.kind}:${item.id}`
+const ownerOfItem = (item: HistoryItem): string | undefined => item.kind === 'claude-history' ? undefined : item.owner
+const isMine = (item: HistoryItem, viewer: Me): boolean => { const owner = ownerOfItem(item); return owner === undefined || owner === viewer.userId }
 const isLiveTerminal = (item: HistoryItem): boolean => item.kind === 'terminal' && item.live
 
 const isActive = (item: HistoryItem): boolean => isLiveTerminal(item) || (item.kind === 'chat' && item.running)
@@ -90,9 +91,6 @@ let finishPaneDrag: (() => boolean) | undefined
 let hidden: Record<string, number> = readHidden()
 let viewer: Me = { teamMode: false, role: 'admin', userId: null }
 let names: ReadonlyMap<string, Person> = new Map()
-let scope: Scope = 'mine'
-const expanded = new Set<string>()
-const rankedOpen = new Map<string, boolean>()
 
 type PluginLink = { id: string; name: string; icon?: string; queueSource?: true }
 let pluginRows: PluginLink[] = []
@@ -187,9 +185,8 @@ function selectedKey(): string | null {
   if (document.body.dataset.live === 'true') { const id = new URL(location.href).searchParams.get('terminal'); return id ? `terminal:${id}` : null }
   if (screen === 'queue' || screen === 'queue-review') return QUEUE_KEY
   const chat = historyItems.find(item => item.kind === 'chat' && item.id === currentChatId())
-  if (chat?.kind !== 'chat') return openGroupId === null || showingEveryone() ? null : `group:${openGroupId}`
-  if (chat.group !== undefined) return showingEveryone() ? `${ownerOfItem(chat) ?? ''}/group:${chat.group.id}` : `group:${chat.group.id}`
-  if (showingEveryone()) return `${ownerOfItem(chat) ?? ''}/bot:${botOf(chat)}`
+  if (chat?.kind !== 'chat') return openGroupId === null ? null : `group:${openGroupId}`
+  if (chat.group !== undefined) return `group:${chat.group.id}`
   return seesEveryone(viewer) && !isMine(chat, viewer) ? null : `bot:${botOf(chat)}`
 }
 
@@ -299,7 +296,7 @@ function moreButton(key: string, name: string): HTMLButtonElement {
 const unreadable = (item: TerminalItem): boolean => item.kind === 'terminal' && item.private === true
 
 function terminalRow(item: TerminalItem, now: number, pinned: boolean): HTMLElement {
-  if (unreadable(item)) return entryElement(terminalEntry(keyOf(item), item, now), groupActions)
+  if (unreadable(item)) return privateTerminalRowElement(item, now)
   const element = terminalRowElement(item, isLiveTerminal(item) ? `?terminal=${encodeURIComponent(item.id)}#terminal` : '#', now, pinned)
   element.onclick = (event) => { event.preventDefault(); open(item) }
   const wrap = document.createElement('div')
@@ -562,43 +559,18 @@ function markSelected(): void {
   if (to) lastSelected = to
 }
 
-const showingEveryone = (): boolean => seesEveryone(viewer) && scope === 'everyone'
-
-function setScope(next: Scope): void {
-  scope = next
-  saveScope(viewer, next)
-  repaint()
-}
-
-function paintScope(count: number): void {
-  const control = document.getElementById('sb-scope')
-  if (control === null) return
-  control.hidden = !seesEveryone(viewer)
-  for (const button of control.querySelectorAll<HTMLButtonElement>('[data-scope]')) button.setAttribute('aria-pressed', String(button.dataset.scope === scope))
-  control.querySelector('[data-scope="everyone"] span')!.textContent = String(count)
-}
-
-const groupActions = {
-  toggle: (id: string, open: boolean) => { saveGroupOpen(viewer, id, open); repaint() },
-  expand: (id: string) => { expanded.add(id); repaint() },
-  open,
-}
-
 function paint(items: HistoryItem[]): void {
   historyItems = items
   if (renaming || menuKey !== null || dragging || pressed) return
   const now = Date.now()
-  const everyoneOn = seesEveryone(viewer)
-  const own = everyoneOn ? items.filter(item => isMine(item, viewer)) : items
+  const mineOnly = seesEveryone(viewer)
+  const own = mineOnly ? items.filter(item => isMine(item, viewer)) : items
   const bots = knownBots === null ? [] : rosterRows(own, knownBots, pins.pinned)
   const presets = historyLoaded && bots.length === 0 && knownBots !== null ? presetBots(knownBots) : []
   const minis = railRows(bots)
   const everyTerminal = withLiveTerminals(items, liveTerminals, now).filter((item): item is TerminalItem => item.kind !== 'chat')
-  const allTerminals = everyoneOn ? everyTerminal.filter(item => isMine(item, viewer)) : everyTerminal
-  const groups = everyoneOn ? everyoneGroups(recentTerminals(everyTerminal, now), names, viewer, now) : []
+  const allTerminals = mineOnly ? everyTerminal.filter(item => isMine(item, viewer)) : everyTerminal
   const teams = knownGroups === null ? [] : groupRows(items, knownGroups, viewer.userId, personNames(), false, now)
-  const openChat = items.find(item => item.kind === 'chat' && item.id === openChatId)
-  const openIds = openGroups(groups, rankedOpen, viewer, openChat === undefined ? null : ownerOfItem(openChat) ?? null, isPhone())
   const order = terminalOrder(allTerminals, recentTerminals(visibleItems(allTerminals, hidden), now), pins.terminals)
   const terminals = [...order.pinned, ...order.rest]
   const clearable = clearableItems(order.rest)
@@ -617,18 +589,16 @@ function paint(items: HistoryItem[]): void {
     paneSources.set(row.key, { ...source, header: { ...source.header, ...(face ? { face } : {}) } })
   }
   for (const row of shownPins.terminals) if (row.liveId !== undefined) paneSources.set(row.key, { id: row.liveId })
-  const next = JSON.stringify([pluginRows.map(plugin => [plugin.id, plugin.name, plugin.icon ?? null, plugin.queueSource === true]), currentQueueItems().map(item => [item.source, item.id, item.title, item.state]), bots.map(row => [row.key, row.name, row.look, row.general, row.unavailable, row.needs, row.state, row.latest?.id ?? null, botSubtitle(row), row.pinned]), teams.map(row => [row.key, row.name, row.looks, row.state, row.latest?.id ?? null, row.preview, row.needs]), terminals.map(item => [item.kind, item.id, item.title, isLiveTerminal(item), order.pinned.includes(item)]), clearable.length, keys, presets.map(bot => [bot.id, bot.name, bot.look, bot.description]), reconnecting, everyoneOn, scope, groupSignature(groups, expanded, openIds)])
+  const next = JSON.stringify([pluginRows.map(plugin => [plugin.id, plugin.name, plugin.icon ?? null, plugin.queueSource === true]), currentQueueItems().map(item => [item.source, item.id, item.title, item.state]), bots.map(row => [row.key, row.name, row.look, row.general, row.unavailable, row.needs, row.state, row.latest?.id ?? null, botSubtitle(row), row.pinned]), teams.map(row => [row.key, row.name, row.looks, row.state, row.latest?.id ?? null, row.preview, row.needs]), terminals.map(item => [item.kind, item.id, item.title, isLiveTerminal(item), order.pinned.includes(item)]), clearable.length, keys, presets.map(bot => [bot.id, bot.name, bot.look, bot.description]), reconnecting])
   const list = document.getElementById('sidebar-list')!
   if (next === signature) { patchTimes(list, new Map([...[...bots, ...teams].flatMap(row => row.latest ? [[row.key, shortTime(row.latest.updatedAt, now)] as const] : []), ...terminals.map(item => [`${item.kind}:${item.id}`, shortTime(item.updatedAt, now)] as const)])); return }
   signature = next
-  paintScope(groups.length)
   const dots = dotColors()
   const box = sortableBox('pinned')
   box.replaceChildren(...bots.map(row => botItem(row, now)))
   const terminalBox = sortableBox('terminals')
   terminalBox.replaceChildren(...terminals.map(item => terminalRow(item, now, order.pinned.includes(item))))
-  if (showingEveryone()) list.replaceChildren(...(reconnecting ? [Object.assign(document.createElement('p'), { className: 'sb-reconnecting', textContent: 'Reconnecting…' })] : []), ...everyoneElements(groups, expanded, openIds, groupActions))
-  else list.replaceChildren(
+  list.replaceChildren(
     ...(pluginRows.length > 0 ? [Object.assign(document.createElement('p'), { className: 'sb-day', textContent: 'Plugins' })] : []),
     ...pluginRows.flatMap(plugin => [pluginRow(plugin, 'sb-row'), ...queueGroup(currentQueueItems().filter(item => item.source === plugin.id), plugin.queueSource === true, plugin.id)]),
     sectionHead('Bots', bots.length + presets.length),
@@ -684,7 +654,6 @@ async function pollOnce(): Promise<void> {
   if (document.visibilityState === 'visible') {
     const seen = pinVersion
     const [feed, botFeed, rosterFeed, groupFeed, who] = await Promise.all([getJson('/api/history'), getJson('/api/bots'), getJson('/api/roster'), getJson('/api/groups'), me()])
-    if (viewer.userId !== who.userId) scope = readScope(who)
     viewer = who
     if (seesEveryone(who)) {
       names = await people()
@@ -739,8 +708,4 @@ if (typeof document !== 'undefined') {
     addEventListener('quiet:plugins-changed', () => void loadPlugins())
   }
   addEventListener('quiet:people', () => void poll())
-  document.getElementById('sb-scope')?.addEventListener('click', (event) => {
-    const picked = (event.target as Element).closest<HTMLElement>('[data-scope]')?.dataset.scope
-    if (picked === 'mine' || picked === 'everyone') { setScope(picked); markSelected() }
-  })
 }

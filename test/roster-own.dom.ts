@@ -4,7 +4,7 @@ import Sortable from 'sortablejs'
 
 import { ShellPage } from '../server/views/shell'
 
-const VIEWER = process.env.EVERYONE_VIEWER ?? 'admin'
+const VIEWER = process.env.ROSTER_VIEWER ?? 'admin'
 const page = ShellPage({ workspaceDir: '/work' })
 const body = page.slice(page.indexOf('<body>') + 6, page.indexOf('</body>'))
 const virtualConsole = new VirtualConsole()
@@ -54,20 +54,10 @@ const opened: unknown[] = []
 const flush = async (times = 14): Promise<void> => { for (let index = 0; index < times; index++) await new Promise(resolve => setTimeout(resolve, 0)) }
 const byId = (id: string): HTMLElement => doc.getElementById(id) as HTMLElement
 const list = (): HTMLElement => byId('sidebar-list')
-const scope = (): HTMLElement => byId('sb-scope')
-const scopeButton = (name: 'mine' | 'everyone'): HTMLButtonElement => scope().querySelector<HTMLButtonElement>(`[data-scope="${name}"]`)!
-const groups = (): HTMLElement[] => [...list().querySelectorAll<HTMLElement>('.sb-person')]
-const group = (name: string): HTMLElement => groups().find(entry => entry.querySelector('.sb-person-name')?.textContent === name)!
-const groupHead = (name: string): HTMLButtonElement => group(name).querySelector<HTMLButtonElement>('.sb-person-head')!
-const groupRows = (name: string): HTMLElement[] => [...group(name).querySelectorAll<HTMLElement>('.sb-person-row')]
-const groupNames = (): string[] => groups().map(entry => entry.querySelector('.sb-person-name')!.textContent!)
-const openNames = (): string[] => groups().filter(entry => entry.querySelector('.sb-person-head')!.getAttribute('aria-expanded') === 'true').map(entry => entry.querySelector('.sb-person-name')!.textContent!)
-const rowNames = (name: string): string[] => groupRows(name).map(entry => entry.querySelector('.sb-person-row-name')!.textContent!)
 const mineBotKeys = (): string[] => [...list().querySelectorAll<HTMLElement>('.sb-row[data-kind="bot"]')].map(element => element.dataset.key!)
 const mineTerminalKeys = (): string[] => [...list().querySelectorAll<HTMLElement>('.sb-row[data-kind="terminal"]')].map(element => element.dataset.key!)
 const repoll = async (): Promise<void> => { doc.dispatchEvent(new window.Event('visibilitychange')); await flush() }
-const showEveryone = async (): Promise<void> => { scopeButton('everyone').click(); await flush() }
-const showMine = async (): Promise<void> => { scopeButton('mine').click(); await flush() }
+const keys = (): string[] => [...list().querySelectorAll<HTMLElement>('[data-key]')].map(element => element.dataset.key!)
 
 beforeAll(async () => {
   window.HTMLElement.prototype.scrollIntoView = () => {}
@@ -108,139 +98,19 @@ beforeAll(async () => {
   await flush(30)
 })
 
-if (VIEWER !== 'admin') {
-  test('the switch is hidden with team mode off and for members', async () => {
+test('the sidebar has no Mine or Everyone switch and no list of other people', async () => {
+  await repoll()
+  expect(doc.getElementById('sb-scope')).toBeNull()
+  expect(list().querySelector('.sb-person')).toBeNull()
+  expect(mineBotKeys().length).toBeGreaterThan(0)
+})
+
+if (VIEWER === 'admin') {
+  test('an admin’s sidebar lists only their own chats and terminals, never another person’s', async () => {
     await repoll()
-    expect(scope().hidden).toBe(true)
-    expect(groups()).toEqual([])
-    expect(mineBotKeys().length).toBeGreaterThan(0)
-  })
-} else {
-  describe('Mine and Everyone', () => {
-    const ended: unknown[] = []
-    window.addEventListener('quiet:terminal-end', (event) => ended.push((event as CustomEvent).detail))
-
-    test('Mine shows only the admin’s chats', () => {
-      expect(scope().hidden).toBe(false)
-      expect(scopeButton('mine').getAttribute('aria-pressed')).toBe('true')
-      expect(mineBotKeys()).toEqual(['bot:release', 'bot:shikidan'])
-      expect(mineTerminalKeys()).toEqual(['terminal:t-mine'])
-      expect(groups()).toEqual([])
-    })
-
-    test('Everyone lists people by their open terminals and never shows a chat', async () => {
-      await showEveryone()
-      expect(scopeButton('everyone').getAttribute('aria-pressed')).toBe('true')
-      expect(scopeButton('everyone').querySelector('span')!.textContent).toBe('4')
-      expect(groupNames()).toEqual(['Mai Tanaka', 'You', 'Ravi Patel', 'Lena Weber'])
-      expect(groups().map(entry => entry.querySelector('.sb-person-role')!.textContent)).toEqual(['Biz', 'Admin', 'Dev', 'Removed'])
-      expect(mineBotKeys()).toEqual([])
-      expect(localStorage.getItem('skd.roster.scope.u-1')).toBe('everyone')
-      expect(list().querySelector('a[href^="?chat="]')).toBeNull()
-      expect(list().querySelector('.sb-person-live')).toBeNull()
-      expect(rowNames('Mai Tanaka')).toEqual(['Private terminal'])
-      expect(groupRows('Mai Tanaka')[0]!.querySelector('.sb-person-row-preview')!.textContent).toBe('Terminal · 1m')
-    })
-
-    test('groups start as drawn: You closed, the next three people open', () => {
-      expect(openNames()).toEqual(['Mai Tanaka', 'Ravi Patel', 'Lena Weber'])
-      expect(groupRows('You')).toHaveLength(0)
-    })
-
-    test('a group shows 3 rows and Show N more', async () => {
-      expect(group('Ravi Patel').querySelector('.sb-person-count')!.textContent).toBe('5')
-      expect(groupRows('Ravi Patel')).toHaveLength(3)
-      const more = group('Ravi Patel').querySelector<HTMLButtonElement>('.sb-person-more')!
-      expect(more.textContent).toBe('Show 2 more')
-      more.click()
-      await flush()
-      expect(groupRows('Ravi Patel')).toHaveLength(5)
-      expect(rowNames('Ravi Patel')[0]).toBe('army')
-    })
-
-    test('a private live terminal offers Stop, and a terminal the admin can read does not', () => {
-      expect(groupRows('Mai Tanaka')[0]!.tagName).toBe('DIV')
-      expect(groupRows('Ravi Patel')[0]!.tagName).toBe('A')
-      const stop = groupRows('Mai Tanaka')[0]!.querySelector<HTMLButtonElement>('.sb-person-stop')!
-      expect(stop.textContent).toBe('Stop')
-      stop.click()
-      expect(ended.at(-1)).toBe('t-mai')
-      expect(opened).toEqual([])
-      expect(group('Ravi Patel').querySelector('.sb-person-stop')).toBeNull()
-      expect(group('Lena Weber').querySelector('.sb-person-stop')).toBeNull()
-    })
-
-    test('a group collapses and stays collapsed', async () => {
-      groupHead('Ravi Patel').click()
-      await flush()
-      expect(groupHead('Ravi Patel').getAttribute('aria-expanded')).toBe('false')
-      expect(localStorage.getItem('skd.roster.open.u-1.u-3')).toBe('0')
-      await repoll()
-      expect(groupRows('Ravi Patel')).toHaveLength(0)
-      groupHead('Ravi Patel').click()
-      await flush()
-      expect(groupRows('Ravi Patel')).toHaveLength(5)
-      expect(localStorage.getItem('skd.roster.open.u-1.u-3')).toBe('1')
-    })
-
-    test('a terminal named like markup renders as text in Everyone', () => {
-      expect(list().querySelector('img')).toBeNull()
-      expect(rowNames('Ravi Patel')).toContain(XSS)
-    })
-
-    test('Everyone with nobody else says chats are never shown', async () => {
-      history = HISTORY.filter(item => item.owner === 'u-1')
-      await repoll()
-      expect(groupNames()).toEqual(['You'])
-      expect(list().querySelector('.sb-person-empty')!.textContent).toBe('No one else has terminals open. Chats are only ever seen by the people in them.')
-      history = HISTORY
-      await repoll()
-    })
-
-    test('someone added elsewhere gets their name once their terminal shows up, and focus refetches people', async () => {
-      const asked = usersAsked
-      users = { ...USERS, users: [...USERS.users, person('u-9', 'Nora Lin', 'biz')] }
-      history = [...HISTORY, terminal('t-n1', 'First shell', 'u-9', NOW)]
-      await repoll()
-      await repoll()
-      await Bun.sleep(400)
-      await flush()
-      expect(groupNames()).toContain('Nora Lin')
-      expect(usersAsked).toBe(asked + 1)
-      users = { ...users, users: users.users.map(entry => entry.id === 'u-3' ? { ...entry, role: 'po' } : entry) }
-      window.dispatchEvent(new window.Event('focus'))
-      window.dispatchEvent(new window.Event('focus'))
-      await Bun.sleep(400)
-      await flush()
-      expect(usersAsked).toBe(asked + 2)
-      expect(group('Ravi Patel').querySelector('.sb-person-role')!.textContent).toBe('PO')
-      users = USERS
-      history = HISTORY
-      window.dispatchEvent(new window.Event('focus'))
-      await Bun.sleep(400)
-      await flush()
-    })
-
-    test('with storage blocked, Everyone stays on through the next polls', async () => {
-      const real = globalThis.localStorage
-      const blocked = () => { throw new Error('blocked') }
-      Object.assign(globalThis, { localStorage: { getItem: blocked, setItem: blocked, removeItem: blocked } })
-      try {
-        await showEveryone()
-        await repoll()
-        await repoll()
-        expect(scopeButton('everyone').getAttribute('aria-pressed')).toBe('true')
-        expect(groupNames().length).toBeGreaterThan(0)
-      } finally {
-        Object.assign(globalThis, { localStorage: real })
-      }
-    })
-
-    test('Mine comes back and is remembered', async () => {
-      await showMine()
-      expect(mineBotKeys()).toEqual(['bot:release', 'bot:shikidan'])
-      expect(localStorage.getItem('skd.roster.scope.u-1')).toBe('mine')
-    })
+    expect(mineBotKeys()).toEqual(['bot:release', 'bot:shikidan'])
+    expect(mineTerminalKeys()).toEqual(['terminal:t-mine'])
+    expect(keys().filter(key => /t-(mai|ravi|xss|r\d|lena)/.test(key))).toEqual([])
   })
 
   describe('People’s bots', () => {
@@ -290,7 +160,6 @@ if (VIEWER !== 'admin') {
       window.addEventListener('quiet:pane-drag', onDrag)
       history = [...HISTORY, privateTerminal('t-own', 'u-1', NOW - 30_000)]
       try {
-        await showMine()
         await repoll()
         await repoll()
         const row = list().querySelector<HTMLElement>('.sb-terms .sb-row[data-key="terminal:t-own"]')!
@@ -318,15 +187,15 @@ if (VIEWER !== 'admin') {
   })
 
   describe('the live terminal refresh', () => {
-    test('a private terminal listed by /api/terminals stays a stop-only row and never opens a socket', async () => {
-      terminalSessions = [{ id: 't-mai', owner: 'u-2', engine: 'claude', createdAt: NOW - MIN, private: true }]
+    test('another person’s private terminal from /api/terminals is never listed, and no terminal opens a socket', async () => {
+      terminalSessions = [{ id: 't-mai', owner: 'u-2', engine: 'claude', createdAt: NOW - MIN, private: true }, { id: 't-own-live', owner: 'u-1', engine: 'claude', createdAt: NOW - MIN, private: true }]
       await import('../client/terminals')
       await flush(30)
-      await showEveryone()
-      const row = groupRows('Mai Tanaka')[0]!
-      expect({ tag: row.tagName, private: row.dataset.private, stop: row.querySelector('.sb-person-stop')?.textContent }).toEqual({ tag: 'DIV', private: 'true', stop: 'Stop' })
-      expect(rowNames('Mai Tanaka')).toEqual(['Private terminal'])
-      expect(sockets.filter(url => url.includes('t-mai'))).toEqual([])
+      await repoll()
+      expect(keys().filter(key => key.includes('t-mai'))).toEqual([])
+      const own = list().querySelector<HTMLElement>('.sb-terms .sb-row[data-key="terminal:t-own-live"]')!
+      expect({ tag: own.tagName, private: own.dataset.private, stop: own.querySelector('.sb-person-stop')?.textContent }).toEqual({ tag: 'DIV', private: 'true', stop: 'Stop' })
+      expect(sockets.filter(url => url.includes('t-mai') || url.includes('t-own-live'))).toEqual([])
     })
   })
 }

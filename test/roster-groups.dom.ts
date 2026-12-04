@@ -195,15 +195,4 @@ describe(`the sidebar as ${VIEWER}`, () => {
     await repoll()
     expect(heads().some(head => head.startsWith('Groups'))).toBe(true)
   })
-
-  test.if(VIEWER === 'admin')('Everyone never lists group chats, only terminals', async () => {
-    doc.querySelector<HTMLElement>('#sb-scope [data-scope="everyone"]')!.click()
-    await flush()
-    for (const head of list().querySelectorAll<HTMLElement>('.sb-person-head[aria-expanded="false"]')) head.click()
-    await flush()
-    expect(list().querySelector('.sb-person-row[data-key*="/group:"]')).toBeNull()
-    expect(list().querySelector('a[href^="?chat="]')).toBeNull()
-    doc.querySelector<HTMLElement>('#sb-scope [data-scope="mine"]')!.click()
-    await flush()
-  })
 })

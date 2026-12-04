@@ -243,6 +243,25 @@ export function terminalRowElement(item: TerminalItem, href: string, now: number
   })
 }
 
+export function privateTerminalRowElement(item: TerminalItem, now: number): HTMLDivElement {
+  const row = tag('div', 'sb-row sb-person-row')
+  row.dataset.private = 'true'
+  row.dataset.key = `${item.kind}:${item.id}`
+  const tile = tag('span', 'sb-person-tile')
+  tile.innerHTML = '<svg aria-hidden="true"><use href="#terminal-icon"/></svg>'
+  const text = tag('span', 'sb-person-text')
+  text.append(tag('span', 'sb-person-row-name', PRIVATE_TERMINAL), tag('small', 'sb-person-row-preview', `Terminal · ${shortTime(item.updatedAt, now)}`))
+  row.append(tile, text)
+  if (item.kind === 'terminal' && item.live) {
+    const stop = tag('button', 'text-button sb-person-stop', 'Stop')
+    stop.type = 'button'
+    stop.setAttribute('aria-label', `Stop ${PRIVATE_TERMINAL.toLowerCase()}`)
+    stop.onclick = (event) => { event.preventDefault(); event.stopPropagation(); dispatchEvent(new CustomEvent('quiet:terminal-end', { detail: item.id })) }
+    row.append(stop)
+  }
+  return row
+}
+
 export function presetRowElement(bot: RosterBot): HTMLDivElement {
   const element = rosterRow(document.createElement('div'), { key: `preset:${bot.id}`, kind: 'preset', name: bot.name, preview: bot.description, palette: bot.look.palette, tile: spiritOf(bot.look, 'idle', 34) })
   element.title = `${bot.name}\n${bot.description}`
