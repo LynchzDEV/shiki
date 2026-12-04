@@ -87,16 +87,16 @@ test(`a ${AS} keeps Edit, Duplicate and Remove on their own bot`, () => {
   expect(menuItems()).toEqual(['Edit', 'Duplicate', 'Remove…'])
 })
 
-test(`New bot offers a ${AS} the presets but no Blank start`, () => {
+test(`New bot offers a ${AS} the presets and a Blank start`, () => {
   byId('bots-new').click()
   const starts = byId('bot-new').querySelector('.bot-new-starts')!
-  expect([...starts.querySelectorAll('button')].map(button => button.textContent)).toEqual(['Writer preset'])
+  expect([...starts.querySelectorAll('button')].map(button => button.textContent)).toEqual(['Writer preset', 'Blank'])
   byId<HTMLDialogElement>('bot-new').close()
 })
 
-test(`with no presets a ${AS} gets no New bot, and My bots says to chat with a bot below`, async () => {
+test(`with no presets a ${AS} still gets New bot, and My bots says to make one`, async () => {
   bots = BOTS.filter(entry => entry.kind !== 'preset' && entry.kind !== 'personal')
   await openBots()
-  expect(byId('bots-new').hidden).toBe(true)
-  expect(screen().querySelector('.bots-empty p')?.textContent).toBe('Start a chat with a bot below.')
+  expect(byId('bots-new').hidden).toBe(false)
+  expect(screen().querySelector('.bots-empty p')?.textContent).toBe('Make one with New bot, or start a chat with a bot below.')
 })

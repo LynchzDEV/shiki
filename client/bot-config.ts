@@ -7,7 +7,7 @@ import { openProjectsDialog, readProjectList, type ProjectInfo } from './project
 import { PHONE_QUERY, deleteJson, getJson, postJson, providerIcon, providerName, putJson, readArray, readRecord, type ApiResult, type JsonRecord } from './shared'
 import { baseEngine } from '../server/claude-account-name'
 import { createTestChat } from './test-chat'
-import { isAdmin } from './viewer'
+import { isAdmin, viewer } from './viewer'
 import { openLookMaker, type MadeLook } from './look-maker'
 import { readLook } from './spirit-shapes'
 
@@ -83,6 +83,7 @@ let goneProjects: string[] = []
 let savedAt: string | null = null
 let form: Fields = fieldsOf({})
 let personal = false
+let own = false
 let readOnly = false
 let myLooks: MadeLook[] = []
 let loadFailed = false
@@ -108,10 +109,10 @@ const provider = (engine: string): Provider => {
   const listed = providers.find(entry => entry.id === engine) ?? providers.find(entry => entry.id === baseEngine(engine))
   return listed === undefined ? { id: engine, name: providerName(engine), models: [], live: false } : { ...listed, id: engine, name: providerName(engine) }
 }
-const sharedRoles = (): string[] => personal ? (preset()?.roles ?? []).filter(role => role !== 'admin') : form.roles.filter(role => role !== 'admin')
+const sharedRoles = (): string[] => personal ? (preset()?.roles ?? []).filter(role => role !== 'admin') : own ? (isAdmin() ? [] : [viewer().role]) : form.roles.filter(role => role !== 'admin')
 const chatsOf = (botId: string): number => chats.get(botId) ?? 0
-const kindLabel = (): string => personal ? 'My bot' : form.kind === 'general' ? 'General bot' : 'Preset'
-const saveLabel = (): string => personal ? 'Save bot' : form.kind === 'preset' ? 'Save preset' : 'Save'
+const kindLabel = (): string => personal || own ? 'My bot' : form.kind === 'general' ? 'General bot' : 'Preset'
+const saveLabel = (): string => personal || own ? 'Save bot' : form.kind === 'preset' ? 'Save preset' : 'Save'
 const shown = (): boolean => !$('bot-config').hidden
 const changes = (): Array<keyof Fields> => changedKeys(saved, form)
 const dirty = (): boolean => changes().length > 0
@@ -168,7 +169,7 @@ function retiredModel(): string | null {
 }
 
 function rolesMissing(): boolean {
-  return !personal && !form.tools.edit && form.roles.every(role => role === 'admin') && !(form.kind === 'general' && form.botsCanAsk)
+  return !personal && !own && !form.tools.edit && form.roles.every(role => role === 'admin') && !(form.kind === 'general' && form.botsCanAsk)
 }
 
 function power(): keyof typeof POWER {
@@ -236,18 +237,18 @@ inputs.model.setAttribute('aria-describedby', 'cfg-model-error')
 function build(): void {
   const identity = card('identity', 'spark-icon', 'sakura', 'Identity', 'How it looks in the picker, the sidebar and every chat.',
     el('div', 'cfg-look', regions.preview, el('div', 'cfg-picks', el('div', 'cfg-pick', el('span', 'cfg-label', 'Character'), regions.characters), el('div', 'cfg-pick', el('span', 'cfg-label', 'My characters'), regions.mine), regions.colours)),
-    el('div', 'cfg-pair', el('label', 'cfg-field', el('span', 'cfg-label', 'Name'), inputs.name, nameErrorLine), personal
+    el('div', 'cfg-pair', el('label', 'cfg-field', el('span', 'cfg-label', 'Name'), inputs.name, nameErrorLine), personal || own
       ? el('div', 'cfg-field', el('span', 'cfg-label', 'Made from'), madeFromField)
       : el('div', 'cfg-field', el('span', 'cfg-label', 'Kind'), regions.kind)),
     el('label', 'cfg-field', el('span', 'cfg-label cfg-label-row', el('span', '', 'Description'), descCount), el('span', 'cfg-input cfg-desc-box', inputs.description), el('span', 'cfg-note', 'Shown under the name in the picker and on the Bots screen.')))
-  const instructions = card('instructions', 'pencil-icon', 'lilac', 'Instructions', personal ? `Started from ${preset()?.name ?? 'the preset'}. Yours to change.` : 'What the bot is told before every chat. Bots made from this preset start with this text.',
+  const instructions = card('instructions', 'pencil-icon', 'lilac', 'Instructions', personal ? `Started from ${preset()?.name ?? 'the preset'}. Yours to change.` : own ? 'What the bot is told before every chat.' : 'What the bot is told before every chat. Bots made from this preset start with this text.',
     el('div', 'cfg-field', inputs.instructions, el('span', 'cfg-note cfg-label-row', el('span', '', 'Plain sentences work best.'), instructionsCount)),
     el('div', 'cfg-field', el('span', 'cfg-starters-label', el('span', '', 'Starter prompts'), el('span', '', 'Shown on New chat when this bot is picked. Up to 4.')), regions.starters, starterError))
-  const ai = card('ai', 'settings-icon', 'sky', 'AI and model', personal ? 'The AI is set by the preset. You can pick a model it allows.' : 'The AI family is fixed for bots made from this preset. People can switch model within the list you allow.',
+  const ai = card('ai', 'settings-icon', 'sky', 'AI and model', personal ? 'The AI is set by the preset. You can pick a model it allows.' : own ? 'The AI and model this bot runs on.' : 'The AI family is fixed for bots made from this preset. People can switch model within the list you allow.',
     ...(personal ? [] : [regions.engines, notice]),
-    el('div', 'cfg-model-row', el('label', 'cfg-field', el('span', 'cfg-label', 'Model'), regions.modelField, modelError), personal ? aiNote : el('div', 'cfg-field', el('span', 'cfg-label', 'People can switch to'), regions.models)))
-  const toolsLink = button('cfg-link', personal ? 'Why some tools are off' : 'Manage tools for each role in Tools and access →', () => dispatchEvent(new CustomEvent('quiet:show', { detail: 'tools-access' })))
-  const tools = card('tools', 'key-icon', 'mint', 'Tools', personal ? `Your bot can use the tools the ${preset()?.name ?? 'preset'} allows. ${alwaysFull(form.engine) ? `${provider(form.engine).name} bots always have all of them on.` : 'You can turn any of them off.'}` : 'Turn on what this bot needs. Only tools that every ticked role is allowed in Tools and access can be on.', regions.tools, toolsLink)
+    el('div', 'cfg-model-row', el('label', 'cfg-field', el('span', 'cfg-label', 'Model'), regions.modelField, modelError), ...(own ? [] : [personal ? aiNote : el('div', 'cfg-field', el('span', 'cfg-label', 'People can switch to'), regions.models)])))
+  const toolsLink = button('cfg-link', personal || (own && !isAdmin()) ? 'Why some tools are off' : 'Manage tools for each role in Tools and access →', () => dispatchEvent(new CustomEvent('quiet:show', { detail: 'tools-access' })))
+  const tools = card('tools', 'key-icon', 'mint', 'Tools', personal ? `Your bot can use the tools the ${preset()?.name ?? 'preset'} allows. ${alwaysFull(form.engine) ? `${provider(form.engine).name} bots always have all of them on.` : 'You can turn any of them off.'}` : own ? 'Turn on what this bot needs. Only tools your role is allowed in Tools and access can be on.' : 'Turn on what this bot needs. Only tools that every ticked role is allowed in Tools and access can be on.', regions.tools, toolsLink)
   tools.querySelector('.cfg-card-head')!.append(regions.powerTag)
   const sharing = card('roles', 'users-icon', 'peach', 'Who can use it', 'Only these roles see it. Tools are limited to what every ticked role allows.', el('div', 'cfg-field', regions.roles, rolesError), regions.toggles)
   const ask = card('ask', 'mk-chat', 'lilac', 'Can ask', 'Bots it may ask mid-chat. They see only its questions, never this chat.', regions.generals)
@@ -256,7 +257,7 @@ function build(): void {
   const remove = el('div', 'cfg-remove', el('span', 'cfg-remove-text', el('span', 'cfg-remove-title', personal ? 'Remove bot' : form.kind === 'preset' ? 'Remove preset' : 'Remove bot'), el('span', 'cfg-hint', removeText())), button('', el('span', ''), () => void remove_()))
   const removeButton = remove.querySelector('button')!
   removeButton.replaceChildren(svg('trash-icon'), 'Remove…')
-  host.replaceChildren(identity, instructions, ai, tools, ...(personal ? [] : [sharing]), ask, ...(personal ? [] : [limits]), ...(isNew || readOnly ? [] : [remove]))
+  host.replaceChildren(identity, instructions, ai, tools, ...(personal || own ? [] : [sharing]), ask, ...(personal || own ? [] : [limits]), ...(isNew || readOnly ? [] : [remove]))
   regions.modelField.replaceChildren(Object.assign(tag('img', ''), { alt: '' }), inputs.model, svg('chevron-icon'))
   $('cfg-tabs').replaceChildren(...SECTIONS.filter(([section]) => host.querySelector(`[data-section="${section}"]`)).map(([section, label]) => {
     const tab = button('', label, () => jumpTo(section))
@@ -303,7 +304,7 @@ async function forget(kind: string): Promise<void> {
   paint()
 }
 
-const canMake = (): boolean => !readOnly && (id !== null || isAdmin())
+const canMake = (): boolean => !readOnly
 
 const madeFor = (session: number, botId: string | null) => (made: MadeLook, bot: JsonRecord | null): void => {
   myLooks = [made, ...myLooks.filter(entry => entry.kind !== made.kind)]
@@ -370,7 +371,7 @@ function paintLook(): void {
     return pick
   }))
   const from = preset()
-  madeFromField.replaceChildren(...(from ? [spirit(from.look, 22)] : []), el('span', 'cfg-made-from', from?.name ?? ''), svg('lock-icon'))
+  madeFromField.replaceChildren(...(from ? [spirit(from.look, 22)] : []), el('span', 'cfg-made-from', own ? 'Blank' : from?.name ?? ''), svg('lock-icon'))
 }
 
 function paintStarters(): void {
@@ -422,7 +423,7 @@ function undoCodex(): void {
 
 function paintAi(): void {
   const shared = form.roles.filter(role => role !== 'admin')
-  regions.engines.replaceChildren(...providers.map(entry => {
+  regions.engines.replaceChildren(...providers.filter(entry => !own || isAdmin() || !alwaysFull(entry.id)).map(entry => {
     const full = alwaysFull(entry.id)
     const option = button('cfg-engine', '', () => pickEngine(entry.id))
     option.dataset.engine = entry.id
@@ -503,7 +504,7 @@ function paintTools(): void {
     chip.title = blocked.length > 0 ? `${roleNames(blocked)} can’t read ${label}` : project?.description ?? ''
     return chip
   })
-  const actions = personal ? [] : [el('span', 'cfg-project-actions', button('cfg-link', 'New project', () => manageProjects({ view: 'form', project: null })), button('cfg-link', 'Manage projects', () => manageProjects({ view: 'list' })))]
+  const actions = personal || (own && !isAdmin()) ? [] : [el('span', 'cfg-project-actions', button('cfg-link', 'New project', () => manageProjects({ view: 'form', project: null })), button('cfg-link', 'Manage projects', () => manageProjects({ view: 'list' })))]
   const shown = reads() || goneTicked()
   const projectChips = shown ? chips : []
   const projectActions = shown ? actions : []
@@ -675,9 +676,9 @@ function paintHeader(): void {
   if (loadFailed) return
   $('bot-config').style.setProperty('--bot-tone', `var(--tone-${form.look.palette})`)
   paintOnce($('cfg-face'), [form.look, phone.matches], () => $('cfg-face').replaceChildren(spirit(form.look, phone.matches ? 34 : 44, { state: phone.matches ? 'idle' : 'listening', track: '1' })))
-  $('cfg-title').textContent = form.name.trim() || saved.name || (form.kind === 'general' ? 'New general bot' : 'New preset')
-  const shared = personal ? [] : form.roles.filter(role => role !== 'admin')
-  const roleChips = personal ? [] : shared.length > 0 ? shared : ['admin']
+  $('cfg-title').textContent = form.name.trim() || saved.name || (form.kind === 'general' ? 'New general bot' : own ? 'New bot' : 'New preset')
+  const shared = personal || own ? [] : form.roles.filter(role => role !== 'admin')
+  const roleChips = personal || own ? [] : shared.length > 0 ? shared : ['admin']
   $('cfg-chips').replaceChildren(el('span', 'cfg-chip', kindLabel()), ...roleChips.map(role => { const chip = el('span', 'cfg-chip', ROLE_NAMES[role]!); chip.dataset.role = role; return chip }))
   $('cfg-used').textContent = usedLine()
   const count = changes().length
@@ -696,12 +697,12 @@ function paintHeader(): void {
 
 function usedLine(): string {
   if (isNew) return ''
-  const own = id === null ? 0 : chatsOf(id)
-  if (personal) return [`From ${preset()?.name ?? 'a preset'}`, plural(own, 'chat'), 'Only you can see it'].join(' · ')
+  const chatCount = id === null ? 0 : chatsOf(id)
+  if (personal || own) return [personal ? `From ${preset()?.name ?? 'a preset'}` : 'Made from Blank', plural(chatCount, 'chat'), 'Only you can see it'].join(' · ')
   const made = madeFrom()
   const used = form.kind === 'general'
-    ? `Used by ${plural(bots().filter(bot => bot.canAsk.includes(id!)).length, 'bot')} and ${plural(own, 'chat')}`
-    : `Used by ${plural(made.length, 'bot')} and ${plural(own + made.reduce((sum, bot) => sum + chatsOf(bot.id), 0), 'chat')}`
+    ? `Used by ${plural(bots().filter(bot => bot.canAsk.includes(id!)).length, 'bot')} and ${plural(chatCount, 'chat')}`
+    : `Used by ${plural(made.length, 'bot')} and ${plural(chatCount + made.reduce((sum, bot) => sum + chatsOf(bot.id), 0), 'chat')}`
   const at = savedAt === null ? NaN : Date.parse(savedAt)
   return Number.isNaN(at) ? used : `${used} · Last saved by you, ${relativeTimeLong(at, Date.now())}`
 }
@@ -741,7 +742,7 @@ function refresh(): void {
   paintTabs()
   const changedTest = test.show({
     draft: draftForTest(), name: draftForTest().name as string, look: form.look, engineName: provider(form.engine).name, starters: form.starters,
-    roles: personal ? null : form.roles.filter(role => role !== 'admin'), dirty: dirty() || isNew, cwd: home,
+    roles: personal || own ? null : form.roles.filter(role => role !== 'admin'), dirty: dirty() || isNew, cwd: home,
     projects: projects.filter(project => form.projects.includes(project.id)).map(({ name, repos }) => ({ name, repos })),
     changes: (since) => sectionsOf(changedKeys(fieldsOf(since), fieldsOf(draftForTest()))).map(sectionLabel),
   })
@@ -754,7 +755,7 @@ function paint(): void {
   paintStarters()
   paintAi()
   paintTools()
-  if (!personal) { paintRoles(); paintLimits() }
+  if (!personal && !own) { paintRoles(); paintLimits() }
   paintGenerals()
   refresh()
 }
@@ -802,8 +803,11 @@ async function loadContext(): Promise<void> {
 }
 
 function blankFields(): Fields {
-  const engine = providers.some(entry => entry.id === 'claude') || providers.length === 0 ? 'claude' : providers[0]!.id
-  return { ...fieldsOf({}), engine, model: provider(engine).models[0] ?? null, ...(alwaysFull(engine) ? { tools: { read: true, edit: true, web: true } } : {}), roles: ['admin'], limits: { ...DEFAULT_LIMITS } }
+  const choices = isAdmin() ? providers : providers.filter(entry => !alwaysFull(entry.id))
+  const engine = choices.some(entry => entry.id === 'claude') || choices.length === 0 ? 'claude' : choices[0]!.id
+  const blank = { ...fieldsOf({}), engine, model: provider(engine).models[0] ?? null, limits: { ...DEFAULT_LIMITS } }
+  if (!isAdmin()) return { ...blank, kind: 'personal', roles: [], botsCanAsk: false }
+  return { ...blank, ...(alwaysFull(engine) ? { tools: { read: true, edit: true, web: true } } : {}), roles: ['admin'] }
 }
 
 async function load(request: BotConfigRequest): Promise<void> {
@@ -825,7 +829,8 @@ async function load(request: BotConfigRequest): Promise<void> {
   goneProjects = bot ? strings(bot.missingProjects) : []
   savedAt = 'id' in target && typeof bot?.updatedAt === 'string' ? bot.updatedAt : null
   if ('draftFrom' in target) saved = { ...saved, name: '' }
-  personal = saved.kind === 'personal'
+  personal = saved.kind === 'personal' && presetId !== null
+  own = saved.kind === 'personal' && presetId === null
   readOnly = id === SHIKIDAN_BOT_ID
   form = clone(saved)
   nameError = ''

@@ -258,7 +258,7 @@ function newBotDialog(onCreated: (id: string) => void) {
       blank.dataset.blank = ''
       blank.innerHTML = `${icon('plus-icon')}Blank`
       blank.onclick = () => { dialog.close(); openBotConfig({ blank: true }) }
-      start.querySelector('.bot-new-starts')!.replaceChildren(...pills, ...(isAdmin() ? [blank] : []))
+      start.querySelector('.bot-new-starts')!.replaceChildren(...pills, blank)
       start.hidden = false
       name.value = ''
       if (presets[0]) startFrom(presets[0])
@@ -365,7 +365,7 @@ export function initBotsScreen(): void {
   }
 
   function menuEntries(bot: PickerBot): MenuEntry[] {
-    const duplicate = { label: 'Duplicate', icon: 'duplicate-icon', run: () => { if (bot.kind !== 'personal') return openBotConfig({ draftFrom: bot.id }); remember(bot); dialog.duplicate(bot) } }
+    const duplicate = { label: 'Duplicate', icon: 'duplicate-icon', run: () => { if (bot.kind !== 'personal' || bot.presetId === null) return openBotConfig({ draftFrom: bot.id }); remember(bot); dialog.duplicate(bot) } }
     const remove = { label: 'Remove…', icon: 'trash-icon', danger: true, run: () => { remember(bot); void confirmRemoveBot(bot.id).then(returnFocus) } }
     if (bot.kind === 'personal') return [{ label: 'Edit', icon: 'pencil-icon', run: () => openBotConfig({ id: bot.id }) }, duplicate, 'divider', remove]
     if (!isAdmin()) return []
@@ -458,7 +458,7 @@ export function initBotsScreen(): void {
       const card = tag('div', 'bots-empty')
       const words = tag('span', '')
       const presets = bots.some(bot => bot.kind === 'preset')
-      words.append(tag('strong', '', 'No bots of your own yet'), tag('p', '', presets ? 'Pick a preset below and make it yours, or start a chat with one directly.' : isAdmin() ? 'Make one with New bot, or start a chat with a bot below.' : 'Start a chat with a bot below.'))
+      words.append(tag('strong', '', 'No bots of your own yet'), tag('p', '', presets ? 'Pick a preset below and make it yours, or start a chat with one directly.' : 'Make one with New bot, or start a chat with a bot below.'))
       const browse = button('', 'search-icon', 'Browse presets', () => {
         const presets = host.querySelector<HTMLElement>('.bots-section[data-kind="preset"]')
         presets?.scrollIntoView({ behavior: 'smooth', block: 'start' })
@@ -522,7 +522,6 @@ export function initBotsScreen(): void {
     screen.querySelector('.bots-count')!.textContent = `${plural(bots.length, 'bot')} · ${ROLES.length} roles`
     filters.hidden = !isAdmin()
     if (isAdmin()) paintFilter(bots)
-    newBot.hidden = !isAdmin() && copyable().length === 0
     const query = search.value.trim()
     const active = document.activeElement instanceof HTMLElement && host.contains(document.activeElement) ? document.activeElement : null
     const kept = active ? { bot: active.closest<HTMLElement>('.bots-row')?.dataset.bot ?? null, part: active.classList[0] } : null
