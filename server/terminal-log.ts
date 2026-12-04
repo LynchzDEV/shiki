@@ -4,7 +4,7 @@ import { dirname } from 'node:path'
 import { configPath } from './secrets'
 
 export type PastTerminal = { id: string; engine: string; cwd: string; title: string; sessionId: string | null; createdAt: number; endedAt: number | null; dismissedAt?: number; owner?: string; sourceChat?: string }
-export type TerminalLog = { record(entry: PastTerminal): void; dismiss(id: string, at: number): boolean; list(): PastTerminal[] }
+export type TerminalLog = { record(entry: PastTerminal): void; dismiss(id: string, at: number): boolean; list(): PastTerminal[]; get(id: string): PastTerminal | undefined }
 
 export function terminalLogPath(): string {
   return configPath('terminals.jsonl')
@@ -57,5 +57,6 @@ export function createTerminalLog(path: string = terminalLogPath()): TerminalLog
       return true
     },
     list: () => [...entries.values()],
+    get: id => entries.get(id),
   }
 }

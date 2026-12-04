@@ -83,6 +83,7 @@ export type TerminalRegistry = {
   createTerminal(params: CreateTerminalParams): Promise<CreateTerminalResult>
   list(): TerminalRecord[]
   ended(): PastTerminal[]
+  endedById(id: string): PastTerminal | undefined
   get(id: string): TerminalRecord | undefined
   write(id: string, data: string): boolean
   resize(id: string, cols: unknown, rows: unknown): boolean
@@ -372,6 +373,9 @@ export function createTerminalRegistry(options: TerminalRegistryOptions = {}): T
     },
     ended() {
       return (log?.list() ?? []).filter((entry) => !sessions.has(entry.id))
+    },
+    endedById(id) {
+      return sessions.has(id) ? undefined : log?.get(id)
     },
     write(id, data) {
       const session = sessions.get(id)

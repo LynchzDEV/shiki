@@ -87,4 +87,16 @@ describe('terminal registry with a log', () => {
     expect(createTerminalLog(file).list().map(item => item.id)).toEqual([id])
     registry.shutdown()
   })
+
+  test('an ended terminal is found by its id, and a live or unknown one is not', async () => {
+    const registry = createTerminalRegistry({ log: createTerminalLog(file) })
+    const created = await registry.createTerminal({ engine: 'claude', cwd: repo, title: 'live then gone' })
+    if (!created.ok) throw new Error(created.error)
+    const id = created.terminal.id
+    expect(registry.endedById(id)).toBeUndefined()
+    registry.kill(id)
+    expect(registry.endedById(id)).toEqual(registry.ended().find(terminal => terminal.id === id))
+    expect(registry.endedById('no-such-terminal')).toBeUndefined()
+    registry.shutdown()
+  })
 })
