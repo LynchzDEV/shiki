@@ -409,7 +409,8 @@ describe('removal and role changes end live access', () => {
     try {
       await startChat(team, { cookie: ravi }, 'fixture:hold')
       await chmod(jobsFile, 0o400)
-      expect((await team.call('POST', '/api/users/u-3/stop-turns', { bearer: team.bearer })).status).toBe(200)
+      const stopped = await team.call('POST', '/api/users/u-3/stop-turns', { bearer: team.bearer })
+      expect({ status: stopped.status, body: await stopped.json() }).toEqual({ status: 200, body: { stopped: 1 } })
       await socket.closed
       expect(await terminalIds(team)).not.toContain(terminal)
     } finally {
