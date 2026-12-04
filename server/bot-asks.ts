@@ -37,8 +37,7 @@ const MIN_RECHECK_MS = 1_000
 const fail = (status: number, error: string): StartAskResult => ({ ok: false, status, error })
 
 function refusal(asker: ResolvedBot, role: Role, target: Bot | null, targetId: string): string | null {
-  if (target === null) return `There's no bot called ${targetId}.`
-  if (target.kind === 'personal') return `${target.name} is a personal bot, so other bots can't ask it.`
+  if (target === null || target.kind === 'personal') return `There's no bot called ${targetId}.`
   if (!takesBotQuestions(target)) return `${target.name} doesn't take questions from other bots.`
   if (!bridgedEngine(target.engine) && (!target.tools.edit || role !== 'admin')) return `${target.name} runs on ${BUILTIN_NAMES[target.engine as EngineName] ?? target.engine}, which can't limit its tools, so other bots can't ask it.`
   if (!botUsableBy({ ...target, preset: null, projectDetails: [] }, role)) return `${target.name} is no longer shared with ${ROLE_NAMES[role]}.`

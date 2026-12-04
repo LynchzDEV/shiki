@@ -99,7 +99,7 @@ export function projectsRoutes(deps: ProjectsDeps): Elysia {
       if (isMember(principal)) {
         const presets = new Map(bots.map(bot => [bot.id, bot]))
         const readable = principal.role === 'admin' ? [] : policy[principal.role].readProjects
-        const used = new Set([...readable, ...bots.filter(bot => seesBot(principal, bot)).flatMap(bot => bot.kind === 'personal' && !madeFromBlank(bot) ? presets.get(bot.presetId ?? '')?.projects ?? [] : bot.projects)])
+        const used = new Set([...readable, ...bots.filter(bot => seesBot(principal, bot)).flatMap(bot => madeFromBlank(bot) ? [] : bot.kind === 'personal' ? presets.get(bot.presetId ?? '')?.projects ?? [] : bot.projects)])
         return { projects: projects.filter(project => used.has(project.id)).map(({ id, name, description }) => ({ id, name, description })) }
       }
       const stored = bots.filter(bot => bot.id !== SHIKIDAN_BOT_ID)

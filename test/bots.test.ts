@@ -4,7 +4,7 @@ import { homedir, tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { resolveBotTurn } from '../server/bot-turn'
 import { seedProject } from './support/projects'
-import { ROLES, SHIKIDAN_BOT, SHIKIDAN_BOT_ID, botSchema, botUsableBy, createBotStore, readBotRecents, readRemovedBots, readRoster, resolveBot, takesBotQuestions, updateRoster, type Bot } from '../server/bots'
+import { DEFAULT_LIMITS, ROLES, SHIKIDAN_BOT, SHIKIDAN_BOT_ID, botSchema, botUsableBy, createBotStore, readBotRecents, readRemovedBots, readRoster, resolveBot, takesBotQuestions, updateRoster, type Bot } from '../server/bots'
 
 let configDir: string
 beforeEach(async () => {
@@ -266,8 +266,8 @@ describe('resolveBot', () => {
 
   test('a personal bot made from Blank resolves to its own settings', async () => {
     const store = createBotStore()
-    await store.save(bot({ id: 'mine', kind: 'personal', presetId: null, model: 'opus', instructions: 'Mine.' }))
-    expect(await resolveBot(store, 'mine')).toMatchObject({ id: 'mine', preset: null, model: 'opus', instructions: 'Mine.' })
+    await store.save(bot({ id: 'mine', kind: 'personal', presetId: null, model: 'opus', instructions: 'Mine.', limits: { maxRunMinutes: 30, answersPerDay: 0, generalAsks: 10 } }))
+    expect(await resolveBot(store, 'mine')).toMatchObject({ id: 'mine', preset: null, model: 'opus', instructions: 'Mine.', limits: DEFAULT_LIMITS })
   })
 
   test('a preset resolves to itself and the built-in bot resolves', async () => {

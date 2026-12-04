@@ -119,6 +119,29 @@ describe('a member makes their own bot from Blank', () => {
     expect(launched.apps?.tools.map(tool => tool.name) ?? []).toEqual([])
   })
 
+  test('a bot from Blank always keeps the default limits, an admin’s too', async () => {
+    const team = await teamApp()
+    const response = await team.call('POST', '/api/bots', { bearer: team.bearer, body: blank({ limits: { maxRunMinutes: 30, answersPerDay: 0, generalAsks: 10 } }) })
+    expect(response.status).toBe(200)
+    expect(await createBotStore(team.dir).get(((await response.json()) as Saved).bot.id)).toMatchObject({ limits: DEFAULT_LIMITS })
+  })
+
+  test('a project the role lost is no longer listed for the owner of a bot from Blank', async () => {
+    const team = await teamApp()
+    const project = await seedProject(team.dir, { name: 'Shop', repos: [team.home] })
+    await createBotStore(team.dir).save({ ...blank({ tools: { read: true, edit: false, web: false }, projects: [project.id] }), id: 'bot-shop0001', ownerId: 'u-3', updatedAt: new Date().toISOString() } as Bot)
+    const projects = ((await (await asRavi(team, 'GET', '/api/projects')).json()) as { projects: Array<{ id: string }> }).projects
+    expect(projects).toEqual([])
+  })
+
+  test('a personal bot whose preset was removed can’t be turned into a bot from Blank', async () => {
+    const team = await teamApp()
+    await createBotStore(team.dir).save({ ...blank(), presetId: 'gone-preset', id: 'bot-orphan01', ownerId: 'u-3', updatedAt: new Date().toISOString() } as Bot)
+    const response = await asRavi(team, 'PUT', '/api/bots/bot-orphan01', { presetId: null, engine: 'claude', tools: { read: false, edit: false, web: false }, projects: [], apps: [] })
+    expect(response.status).not.toBe(200)
+    expect(await createBotStore(team.dir).get('bot-orphan01')).toMatchObject({ presetId: 'gone-preset' })
+  })
+
   test('a bot from Blank on an AI only admins may use does not run for a member', async () => {
     const team = await teamApp()
     await createBotStore(team.dir).save({ ...blank({ engine: 'codex', tools: { read: true, edit: true, web: true } }), id: 'bot-codex01', ownerId: 'u-3', updatedAt: new Date().toISOString() } as Bot)

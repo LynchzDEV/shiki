@@ -63,7 +63,7 @@ export async function validateBotInput(input: unknown, identity: BotIdentity, st
     const refused = role === 'admin' ? null : await pastRole(bot, role, store.base)
     if (refused) return refused
     const { toolsOff: _toolsOff, appsOff: _appsOff, ...own } = bot
-    bot = { ...own, allowedModels: [], roles: [], ...(role === 'admin' ? {} : { limits: DEFAULT_LIMITS }) }
+    bot = { ...own, allowedModels: [], roles: [], limits: DEFAULT_LIMITS }
   } else if (bot.kind === 'personal') {
     const preset = bot.presetId && bot.presetId !== SHIKIDAN_BOT_ID ? await store.get(bot.presetId) : null
     if (!preset || preset.kind !== 'preset') return bad('Pick a preset to make this bot from.')

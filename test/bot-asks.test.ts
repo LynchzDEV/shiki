@@ -158,7 +158,7 @@ describe('allowed and refused', () => {
   test("a personal bot can't be asked", async () => {
     const { manager, asks } = setup(answering())
     const root = await chatRoot(manager)
-    expect(await asks.startAsk({ chatId: root.id, askTurn: root.id, targetId: 'mo-mine', question: 'q' })).toEqual({ ok: false, status: 403, error: "Mo mine is a personal bot, so other bots can't ask it." })
+    expect(await asks.startAsk({ chatId: root.id, askTurn: root.id, targetId: 'mo-mine', question: 'q' })).toEqual({ ok: false, status: 403, error: "There's no bot called mo-mine." })
   })
 
   test("a Codex bot that isn't Full access can't be asked, because Codex can't limit its tools", async () => {

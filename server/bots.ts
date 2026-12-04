@@ -209,7 +209,8 @@ export const madeFromBlank = (bot: Pick<Bot, 'kind' | 'presetId'>): boolean => b
 export const memberMayRun = (engine: string): boolean => bridgedEngine(engine) && engineAccount(engine) === null
 
 export async function resolveDraftBot(store: ReturnType<typeof createBotStore>, bot: Bot): Promise<ResolvedBot | { unavailable: string }> {
-  if (bot.kind !== 'personal' || madeFromBlank(bot)) return engineTools({ ...bot, preset: null, projectDetails: await resolveProjects(bot.projects, store.base) })
+  if (madeFromBlank(bot)) return engineTools({ ...bot, limits: DEFAULT_LIMITS, preset: null, projectDetails: await resolveProjects(bot.projects, store.base) })
+  if (bot.kind !== 'personal') return engineTools({ ...bot, preset: null, projectDetails: await resolveProjects(bot.projects, store.base) })
   const preset = bot.presetId ? await store.get(bot.presetId) : null
   if (!preset || preset.kind !== 'preset') return { unavailable: MISSING_BOT }
   const instructions = bot.instructions.trim() === '' ? preset.instructions : bot.instructions

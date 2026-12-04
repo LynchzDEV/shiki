@@ -85,7 +85,8 @@ export const myShapes = (request: Request): ShapeLookup => kind => createLooksSt
 const fromPresetSwitches = (stored: Bot): Partial<Bot> => stored.kind === 'personal' && !madeFromBlank(stored) ? { tools: toolSwitches(stored), apps: undefined } : {}
 
 export async function editMerge(stored: Bot, body: unknown, store: ReturnType<typeof createBotStore>): Promise<{ merged: Record<string, unknown>; kind: Bot['kind'] } | { status: number; error: string }> {
-  const merged: Record<string, unknown> = { ...stored, ...fromPresetSwitches(stored), ...(typeof body === 'object' && body !== null ? body : {}), ...(madeFromBlank(stored) ? { presetId: null } : {}) }
+  const given: Record<string, unknown> = { ...stored, ...fromPresetSwitches(stored), ...(typeof body === 'object' && body !== null ? body : {}) }
+  const merged = madeFromBlank(stored) || given.presetId === null ? { ...given, presetId: stored.presetId } : given
   const kind = stored.kind !== 'personal' && (merged.kind === 'preset' || merged.kind === 'general') ? merged.kind : stored.kind
   if (stored.kind === 'preset' && kind === 'general' && (await store.list()).some(other => other.kind === 'personal' && other.presetId === stored.id)) return { status: 400, error: STAYS_PRESET }
   return { merged, kind }
