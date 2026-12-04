@@ -335,6 +335,19 @@ describe('job lifecycle', () => {
     expect(order(manager.listJobs())).toEqual([second.job.id, first.job.id])
     expect(order(createJobManager({ home, now: sameMillisecond }).listJobs())).toEqual([second.job.id, first.job.id])
   })
+
+  test('the job list follows each saved change, and editing a returned list changes nothing', async () => {
+    const repo = join(home, 'repo')
+    await initGitRepo(repo)
+    const manager = createJobManager({ home })
+    const result = await manager.createJob({ engine: 'claude', cwd: repo, prompt: 'one', label: 'first' }, echoResolver)
+    if (!result.ok) throw new Error('expected the job to be created')
+    manager.listJobs().length = 0
+
+    await waitForStatus(manager, result.job.id)
+
+    expect(manager.listJobs().find((job) => job.id === result.job.id)).toBe(manager.getJob(result.job.id))
+  })
 })
 
 describe('createLogRedactor', () => {

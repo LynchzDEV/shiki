@@ -378,6 +378,7 @@ export function createJobManager(options: JobManagerOptions = {}): JobManager {
   const persistedJobs = new Map(jobs)
   const creationOrder = new Map([...jobs.keys()].map((id, index) => [id, index]))
   const createdAs = (id: string): number => creationOrder.get(id) ?? -1
+  let newestFirst: JobRecord[] | null = null
   const home = options.home
   const activityIntervalMs = options.activityIntervalMs ?? ACTIVITY_THROTTLE_MS
   const clock = options.now ?? Date.now
@@ -522,6 +523,7 @@ export function createJobManager(options: JobManagerOptions = {}): JobManager {
   async function persist(record: JobRecord): Promise<void> {
     if (!creationOrder.has(record.id)) creationOrder.set(record.id, creationOrder.size)
     jobs.set(record.id, record)
+    newestFirst = null
     const write = persistence.then(async () => {
       await appendJsonl(jsonlPath, record)
       persistedJobs.set(record.id, record)
@@ -1192,7 +1194,8 @@ export function createJobManager(options: JobManagerOptions = {}): JobManager {
   }
 
   function listJobs(): JobRecord[] {
-    return [...jobs.values()].sort((a, b) => b.startedAt - a.startedAt || createdAs(b.id) - createdAs(a.id))
+    newestFirst ??= [...jobs.values()].sort((a, b) => b.startedAt - a.startedAt || createdAs(b.id) - createdAs(a.id))
+    return newestFirst.slice()
   }
 
   function getJob(id: string): JobRecord | undefined {
