@@ -195,7 +195,7 @@ function dayDirs(since: number): string[] {
   return [...new Set(dirs)]
 }
 
-export type CodexTerminal = { id: string; createdAt: number; owner?: string; endedAt?: number | null }
+export type CodexTerminal = { id: string; engine: string; cwd: string; createdAt: number; owner?: string; endedAt?: number | null }
 
 const START_SKEW_MS = 1_000
 const SESSION_START_WINDOW_MS = 60_000
@@ -205,6 +205,12 @@ const claimant = (startedAt: number, terminals: readonly CodexTerminal[]): Codex
 
 const someoneElseOpenAt = (startedAt: number, self: CodexTerminal, peers: readonly CodexTerminal[]): boolean =>
   peers.some(peer => peer.owner !== self.owner && peer.createdAt - START_SKEW_MS <= startedAt && (peer.endedAt == null || peer.endedAt >= startedAt))
+
+export function transcriptPeers(self: CodexTerminal, live: readonly CodexTerminal[], logged: readonly CodexTerminal[], serverStartedAt: number): CodexTerminal[] {
+  const liveIds = new Set(live.map(terminal => terminal.id))
+  const ended = logged.filter(entry => !liveIds.has(entry.id)).map(entry => ({ ...entry, endedAt: entry.endedAt ?? serverStartedAt }))
+  return [...live, ...ended].filter(other => other.id !== self.id && other.cwd === self.cwd)
+}
 
 export async function findCodexRollout(cwd: string, self: CodexTerminal, peers: readonly CodexTerminal[], root: string = defaultCodexSessionsDir()): Promise<string | null> {
   const since = self.createdAt
@@ -234,7 +240,7 @@ export async function findCodexRollout(cwd: string, self: CodexTerminal, peers: 
     const payload = meta && isRecord(meta.payload) ? meta.payload : null
     const startedAt = payload ? Date.parse(str(payload.timestamp)) : NaN
     if (!payload || str(payload.cwd) !== cwd || !(startedAt >= since - START_SKEW_MS && startedAt <= since + SESSION_START_WINDOW_MS)) continue
-    if (claimant(startedAt, [self, ...peers]) !== self || someoneElseOpenAt(startedAt, self, peers)) continue
+    if (claimant(startedAt, [self, ...peers.filter(peer => peer.engine === 'codex')]) !== self || someoneElseOpenAt(startedAt, self, peers)) continue
     owned.push({ path, startedAt })
   }
   return owned.sort((a, b) => a.startedAt - b.startedAt)[0]?.path ?? null

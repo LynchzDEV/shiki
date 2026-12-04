@@ -3,7 +3,7 @@ import { mkdtemp, mkdir, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
-import { claudeTranscriptPath, findCodexRollout, parseClaudeTranscript, parseCodexTranscript, readTranscriptTail } from '../server/session-transcript'
+import { claudeTranscriptPath, findCodexRollout, transcriptPeers, parseClaudeTranscript, parseCodexTranscript, readTranscriptTail } from '../server/session-transcript'
 
 const line = (value: unknown) => JSON.stringify(value)
 
@@ -86,7 +86,7 @@ describe('transcript files', () => {
 
   describe('findCodexRollout', () => {
     const at = (time: string) => Date.parse(`2026-09-01T${time}.000Z`)
-    const terminal = (id: string, time: string, owner?: string) => ({ id, createdAt: at(time), ...(owner === undefined ? {} : { owner }) })
+    const terminal = (id: string, time: string, owner?: string, engine = 'codex') => ({ id, engine, cwd: '/repo', createdAt: at(time), ...(owner === undefined ? {} : { owner }) })
     const withRollouts = async (rollouts: Array<[name: string, cwd: string, time: string]>, check: (root: string, path: (name: string) => string) => Promise<void>) => {
       const root = await mkdtemp(join(tmpdir(), 'mc-codex-'))
       const day = join(root, '2026', '09', '01')
@@ -129,6 +129,21 @@ describe('transcript files', () => {
     ], async (root) => {
       expect(await findCodexRollout('/repo', terminal('a', '10:00:00'), [], root)).toBeNull()
     }))
+
+    test('another person’s terminal of any AI open in the folder keeps the session from everyone, and only Codex terminals can claim it', () => withRollouts([
+      ['session', '/repo', '10:00:05'],
+    ], async (root, path) => {
+      const mine = terminal('a', '10:00:00', 'u-1')
+      expect(await findCodexRollout('/repo', mine, [{ ...terminal('b', '09:00:00', 'u-2', 'claude'), endedAt: null }], root)).toBeNull()
+      expect(await findCodexRollout('/repo', mine, [terminal('c', '10:00:02', 'u-1', 'claude')], root)).toBe(path('session'))
+    }))
+
+    test('the folder’s other terminals: live ones as they are, logged ones still marked open count as ended when the server started', () => {
+      const self = terminal('a', '10:00:00', 'u-1')
+      const live = [self, terminal('b', '10:00:01', 'u-2', 'claude'), { ...terminal('c', '10:00:01', 'u-2'), cwd: '/elsewhere' }]
+      const logged = [{ ...terminal('b', '10:00:01', 'u-2', 'claude'), endedAt: null }, { ...terminal('d', '08:00:00', 'u-2', 'shell'), endedAt: null }, { ...terminal('e', '08:00:00', 'u-2'), endedAt: at('08:30:00') }]
+      expect(transcriptPeers(self, live, logged, at('09:00:00'))).toEqual([live[1]!, { ...logged[1]!, endedAt: at('09:00:00') }, logged[2]!])
+    })
 
     test('when two people open terminals in one folder seconds apart, neither gets a session on a guess', () => withRollouts([
       ['first', '/repo', '10:00:02'], ['second', '/repo', '10:00:03'],

@@ -2,7 +2,7 @@ import { basename } from 'node:path'
 
 import { spawn, type IPty } from 'bun-pty'
 
-import { claudeTranscriptPath, findCodexRollout } from './session-transcript'
+import { claudeTranscriptPath, findCodexRollout, transcriptPeers } from './session-transcript'
 import { transcriptTitle } from './transcripts'
 
 import {
@@ -194,6 +194,7 @@ export function createTerminalRegistry(options: TerminalRegistryOptions = {}): T
   const sessions = new Map<string, Session>()
   const home = options.home
   const log = options.log
+  const startedAt = Date.now()
   const remember = (record: TerminalRecord, endedAt: number | null): void => log?.record({ id: record.id, engine: record.engine, cwd: record.cwd, title: record.title, sessionId: record.sessionId, createdAt: record.createdAt, endedAt, ...(record.owner === undefined ? {} : { owner: record.owner }), ...(record.sourceChat === undefined ? {} : { sourceChat: record.sourceChat }) })
 
   function forget(id: string): void {
@@ -394,8 +395,7 @@ export function createTerminalRegistry(options: TerminalRegistryOptions = {}): T
       if (session === undefined) return null
       if (session.transcript === null && session.record.engine === 'codex') {
         const self = session.record
-        const peers = [...[...sessions.values()].map(other => other.record), ...log?.list() ?? []].filter(other => other.id !== self.id && other.engine === 'codex' && other.cwd === self.cwd)
-        session.transcript = await findCodexRollout(self.cwd, self, peers)
+        session.transcript = await findCodexRollout(self.cwd, self, transcriptPeers(self, [...sessions.values()].map(other => other.record), log?.list() ?? [], startedAt))
       }
       return session.transcript
     },
