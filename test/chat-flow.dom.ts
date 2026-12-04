@@ -599,6 +599,19 @@ test('an open chat asks only for the turns after the finished ones it holds, and
   expect(doc.querySelector('#messages [data-turn="d2"][data-part="reply"] .md')?.textContent).toContain('Two.')
 })
 
+test('a chat whose thread takes longer than the idle poll is asked for once, and its answer is drawn', async () => {
+  chats['c-slow'] = { thread: [prompt('c-slow', 'Slow to load'), { role: 'assistant', kind: 'text', jobId: 'c-slow', text: 'Worth the wait.' }], jobs: [job('c-slow', 'c-slow', 'done')] }
+  const open = gate('c-slow')
+  threadUrls.length = 0
+  await openChat('c-slow')
+  await sleep(5300)
+  expect(threadUrls.filter(url => url.startsWith('/api/jobs/c-slow/'))).toEqual(['/api/jobs/c-slow/thread'])
+  open()
+  await flush()
+  delete threadGates['c-slow']
+  expect(doc.querySelector('#messages [data-turn="c-slow"][data-part="reply"] .md')?.textContent).toContain('Worth the wait.')
+}, 10_000)
+
 test('going back to a chat after another asks only for the turns after the finished ones it held', async () => {
   chats['c-back'] = {
     thread: [],

@@ -77,6 +77,7 @@ let wasRunning = false
 let agents: AgentJob[] = []
 let shownTurns: Turn[] = []
 let held: HeldThread | null = null
+let refreshing: number | null = null
 const recentThreads = heldChats(4)
 let drawnFrom: number | null = null
 let paintedFrom: number | null = null
@@ -1450,13 +1451,14 @@ function revealOpenedTurn(): void {
 async function refresh(): Promise<void> {
   if (!root) return
   const mine = ++generation
+  refreshing = mine
   const storedLeaf = stored(`skd.chat.leaf.${root}`)
   const params = new URLSearchParams()
   if (storedLeaf) params.set('leaf', storedLeaf)
   const have = haveParam(held, root)
   if (have !== null) params.set('have', have)
   const query = params.toString()
-  const [thread, jobs, queue] = await Promise.all([getJson(`/api/jobs/${encodeURIComponent(root)}/thread${query ? `?${query}` : ''}`), getJson(`/api/jobs?chat=${encodeURIComponent(root)}`), getJson(`/api/jobs/${encodeURIComponent(root)}/queue`)])
+  const [thread, jobs, queue] = await Promise.all([getJson(`/api/jobs/${encodeURIComponent(root)}/thread${query ? `?${query}` : ''}`), getJson(`/api/jobs?chat=${encodeURIComponent(root)}`), getJson(`/api/jobs/${encodeURIComponent(root)}/queue`)]).finally(() => { if (refreshing === mine) refreshing = null })
   if (mine !== generation || !root) return
   stopLoader()
   if (!thread.ok) {
@@ -1532,7 +1534,7 @@ function schedule(): void {
   const unstreamed = shownTurns.some(turn => turn.running && !liveFeeds.has(turn.id))
   const joining = [...runningSince.values()].some(since => Date.now() - since < JOINING_MS)
   const stopping = shownTurns.some(turn => turn.running && turn.stopped)
-  pollTimer = window.setTimeout(() => void refresh(), asking || joining || stopping || (running && unstreamed) ? RUNNING_POLL_MS : IDLE_POLL_MS)
+  pollTimer = window.setTimeout(() => { if (refreshing === null) void refresh() }, asking || joining || stopping || (running && unstreamed) ? RUNNING_POLL_MS : IDLE_POLL_MS)
   tickTimer ||= window.setInterval(tickRunning, TICK_MS)
 }
 
