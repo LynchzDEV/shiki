@@ -132,6 +132,8 @@ describe('a member makes their own bot from Blank', () => {
     await createBotStore(team.dir).save({ ...blank({ tools: { read: true, edit: false, web: false }, projects: [project.id] }), id: 'bot-shop0001', ownerId: 'u-3', updatedAt: new Date().toISOString() } as Bot)
     const projects = ((await (await asRavi(team, 'GET', '/api/projects')).json()) as { projects: Array<{ id: string }> }).projects
     expect(projects).toEqual([])
+    const { bot } = await (await asRavi(team, 'GET', '/api/bots/bot-shop0001')).json() as { bot: { projectNames: string[]; hasRepos: boolean } }
+    expect(bot).toMatchObject({ projectNames: [], hasRepos: false })
   })
 
   test('a personal bot whose preset was removed can’t be turned into a bot from Blank', async () => {

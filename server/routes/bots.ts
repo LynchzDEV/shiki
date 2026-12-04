@@ -53,7 +53,8 @@ async function entryFor(bot: Bot, store: ReturnType<typeof createBotStore>, poli
   const { botsCanAsk, ...shown } = 'unavailable' in resolved ? bot : { ...bot, engine: resolved.engine, model: resolved.model, tools: resolved.tools, apps: resolved.apps, projects: resolved.projects }
   const askable = 'unavailable' in resolved ? [] : askableAmong(everyBot, resolved, role).map(target => target.id)
   const canAsk = bot.id === SHIKIDAN_BOT.id ? { canAsk: askable.toSorted() } : {}
-  const details = 'unavailable' in resolved ? [] : resolved.projectDetails
+  const readable = (id: string): boolean => role === 'admin' || !madeFromBlank(bot) || policy[role].readProjects.includes(id)
+  const details = 'unavailable' in resolved ? [] : resolved.projectDetails.filter(project => readable(project.id))
   return {
     ...shown, ...canAsk, askable, ...(bot.kind === 'personal' ? {} : { botsCanAsk: takesBotQuestions({ kind: bot.kind, botsCanAsk }) }), power: powerTag(tools), usable, unavailable,
     projectNames: details.map(project => project.name), hasRepos: details.some(project => project.repos.length > 0), missingProjects: shown.projects.filter(id => !known.has(id)),
