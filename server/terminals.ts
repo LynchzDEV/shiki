@@ -392,7 +392,11 @@ export function createTerminalRegistry(options: TerminalRegistryOptions = {}): T
     async transcriptPath(id) {
       const session = sessions.get(id)
       if (session === undefined) return null
-      if (session.transcript === null && session.record.engine === 'codex') session.transcript = await findCodexRollout(session.record.cwd, session.record.createdAt)
+      if (session.transcript === null && session.record.engine === 'codex') {
+        const self = session.record
+        const peers = [...[...sessions.values()].map(other => other.record), ...log?.list() ?? []].filter(other => other.id !== self.id && other.engine === 'codex' && other.cwd === self.cwd)
+        session.transcript = await findCodexRollout(self.cwd, self, peers)
+      }
       return session.transcript
     },
     replay(id) {

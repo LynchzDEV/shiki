@@ -84,21 +84,59 @@ describe('transcript files', () => {
     }
   })
 
-  test('findCodexRollout picks the newest rollout whose session_meta cwd matches and started after the terminal', async () => {
-    const root = await mkdtemp(join(tmpdir(), 'mc-codex-'))
-    try {
+  describe('findCodexRollout', () => {
+    const at = (time: string) => Date.parse(`2026-09-01T${time}.000Z`)
+    const terminal = (id: string, time: string, owner?: string) => ({ id, createdAt: at(time), ...(owner === undefined ? {} : { owner }) })
+    const withRollouts = async (rollouts: Array<[name: string, cwd: string, time: string]>, check: (root: string, path: (name: string) => string) => Promise<void>) => {
+      const root = await mkdtemp(join(tmpdir(), 'mc-codex-'))
       const day = join(root, '2026', '09', '01')
-      await mkdir(day, { recursive: true })
-      const since = Date.parse('2026-09-01T10:00:00.000Z')
-      const meta = (cwd: string, at: string) => line({ type: 'session_meta', payload: { cwd, timestamp: at } }) + '\n'
-      await writeFile(join(day, 'rollout-2026-09-01T09-00-00-old.jsonl'), meta('/repo', '2026-09-01T09:00:00.000Z'))
-      await writeFile(join(day, 'rollout-2026-09-01T10-05-00-other.jsonl'), meta('/elsewhere', '2026-09-01T10:05:00.000Z'))
-      await writeFile(join(day, 'rollout-2026-09-01T10-06-00-mine.jsonl'), meta('/repo', '2026-09-01T10:06:00.000Z'))
-      const found = await findCodexRollout('/repo', since, root)
-      expect(found).toBe(join(day, 'rollout-2026-09-01T10-06-00-mine.jsonl'))
-      expect(await findCodexRollout('/nowhere', since, root)).toBeNull()
-    } finally {
-      await rm(root, { recursive: true, force: true })
+      try {
+        await mkdir(day, { recursive: true })
+        for (const [name, cwd, time] of rollouts) await writeFile(join(day, `rollout-${name}.jsonl`), line({ type: 'session_meta', payload: { cwd, timestamp: new Date(at(time)).toISOString() } }) + '\n')
+        await check(root, (name) => join(day, `rollout-${name}.jsonl`))
+      } finally {
+        await rm(root, { recursive: true, force: true })
+      }
     }
+
+    test('picks the session that started right after the terminal in its folder, not the newest one', () => withRollouts([
+      ['old', '/repo', '09:00:00'], ['other-folder', '/elsewhere', '10:00:02'], ['mine', '/repo', '10:00:03'], ['later', '/repo', '10:00:40'],
+    ], async (root, path) => {
+      expect(await findCodexRollout('/repo', terminal('a', '10:00:00'), [], root)).toBe(path('mine'))
+      expect(await findCodexRollout('/nowhere', terminal('a', '10:00:00'), [], root)).toBeNull()
+    }))
+
+    test('never hands a terminal the session of someone who opened a terminal in the same folder after it, and while both are open neither gets one', () => withRollouts([
+      ['theirs', '/repo', '10:00:21'],
+    ], async (root, path) => {
+      const mine = terminal('a', '10:00:00', 'u-1')
+      const theirs = terminal('b', '10:00:20', 'u-2')
+      expect(await findCodexRollout('/repo', mine, [theirs], root)).toBeNull()
+      expect(await findCodexRollout('/repo', theirs, [mine], root)).toBeNull()
+      expect(await findCodexRollout('/repo', theirs, [{ ...mine, endedAt: at('10:00:10') }], root)).toBe(path('theirs'))
+    }))
+
+    test('a session started while another person’s Codex terminal was open in the folder goes to nobody, even if theirs opened long before', () => withRollouts([
+      ['their-new-session', '/repo', '10:00:05'],
+    ], async (root) => {
+      const longOpen = { ...terminal('b', '09:00:00', 'u-2'), endedAt: null }
+      expect(await findCodexRollout('/repo', terminal('a', '10:00:00', 'u-1'), [longOpen], root)).toBeNull()
+      expect(await findCodexRollout('/repo', terminal('a', '10:00:00', 'u-1'), [{ ...longOpen, endedAt: at('09:30:00') }], root)).not.toBeNull()
+    }))
+
+    test('a session that starts more than a minute after the terminal is not its own', () => withRollouts([
+      ['too-late', '/repo', '10:01:30'],
+    ], async (root) => {
+      expect(await findCodexRollout('/repo', terminal('a', '10:00:00'), [], root)).toBeNull()
+    }))
+
+    test('when two people open terminals in one folder seconds apart, neither gets a session on a guess', () => withRollouts([
+      ['first', '/repo', '10:00:02'], ['second', '/repo', '10:00:03'],
+    ], async (root) => {
+      const mine = terminal('a', '10:00:00', 'u-1')
+      const theirs = terminal('b', '10:00:01', 'u-2')
+      expect(await findCodexRollout('/repo', mine, [theirs], root)).toBeNull()
+      expect(await findCodexRollout('/repo', theirs, [mine], root)).toBeNull()
+    }))
   })
 })
