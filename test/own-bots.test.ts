@@ -86,6 +86,39 @@ describe('a member makes their own bot from Blank', () => {
     expect(await createBotStore(team.dir).get(bot.id)).toMatchObject({ name: 'Renamed', presetId: null, tools: { read: false, edit: false, web: true } })
   })
 
+  test('Test chat refuses a draft past the role, as a save does', async () => {
+    const team = await teamApp()
+    const project = await seedProject(team.dir, { name: 'Shop', repos: [team.home] })
+    const drafts: Array<[Record<string, unknown>, string]> = [
+      [{ tools: { read: true, edit: true, web: false } }, 'Edit projects and run commands is for admins.'],
+      [{ engine: 'codex', tools: { read: false, edit: false, web: false } }, 'Codex bots always edit projects and run commands, which is for admins.'],
+      [{ engine: 'claude:work', tools: { read: false, edit: false, web: false } }, 'Named Claude accounts are for admins.'],
+      [{ tools: { read: true, edit: false, web: false }, projects: [project.id] }, "Dev can't read Shop."],
+      [{ tools: { read: false, edit: false, web: false }, apps: ['github'] }, 'GitHub is off for Dev in Tools and access.'],
+    ]
+    for (const [extra, error] of drafts) {
+      const response = await asRavi(team, 'POST', '/api/bots/test', { message: 'hi', draft: blank(extra) })
+      expect({ status: response.status, body: await response.json() }).toEqual({ status: 400, body: { error } })
+    }
+    const fine = await asRavi(team, 'POST', '/api/bots/test', { message: 'hi', draft: blank() })
+    expect(fine.status).toBe(200)
+    expect(team.resolved.at(-1)!.params.edit).toBe(false)
+  })
+
+  test('a stored bot from Blank with more than the role allows runs held to the role', async () => {
+    const team = await teamApp()
+    const project = await seedProject(team.dir, { name: 'Shop', repos: [team.home] })
+    await createBotStore(team.dir).save({ ...blank({ tools: { read: true, edit: true, web: true }, projects: [project.id], apps: ['github'] }), id: 'bot-wide001', ownerId: 'u-3', updatedAt: new Date().toISOString() } as Bot)
+    const chat = await asRavi(team, 'POST', '/api/jobs', { purpose: 'chat', engine: 'claude', prompt: 'hi', bot: 'bot-wide001' })
+    expect(chat.status).toBe(200)
+    const launched = team.resolved.at(-1)!.params
+    expect(launched.edit).toBe(false)
+    expect(launched.toolGuard?.tools.edit).toBe('off')
+    expect(launched.toolGuard?.projects).toEqual([])
+    expect(launched.toolGuard?.apps ?? {}).toEqual({})
+    expect(launched.apps?.tools.map(tool => tool.name) ?? []).toEqual([])
+  })
+
   test('a bot from Blank on an AI only admins may use does not run for a member', async () => {
     const team = await teamApp()
     await createBotStore(team.dir).save({ ...blank({ engine: 'codex', tools: { read: true, edit: true, web: true } }), id: 'bot-codex01', ownerId: 'u-3', updatedAt: new Date().toISOString() } as Bot)
