@@ -29,7 +29,7 @@ On the Google sign-in address (kbot.klangtech.com), a signed-out visitor is sent
 ## Constraints
 
 - Shikidan checks the Google ID token on every request to the public address (`admitPublicHost` in `server/cloudflare-access.ts`), and that check stays the real gate.
-- Caddy on kbot is 2.6.2 (apt).
+- Caddy on kbot is 2.6.2 (apt). It was checked there on 2026-12-07 with a throwaway copy on spare ports. Inside `forward_auth`, a `handle_response` for `401` can `rewrite * /sign-in` and then `reverse_proxy` to the app. The app sees the original method and query on `/sign-in`, without the stripped token header, while the browser's address bar keeps the original URL.
 - Client scripts are bundled per entry by `Bun.build`, so `/js/sign-in.js` is one file.
 - The banner text is chosen in `client/sign-in.ts` from the page's `data-banner`.
 
@@ -45,24 +45,15 @@ The owner picked 1 because "we already have auth page".
 
 ### Shikidan
 
-- **Tokenless allowlist.** In `admitPublicHost`, only for the Google gate: a `GET` with no valid token is let through, without being marked verified, when its path is exactly one of the sign-in page's files. That covers `/sign-in`, `/quiet.css`, `/vendor/neumo-ui.css`, the font files those stylesheets load, `/logo-wide.png`, `/favicon.svg`, `/favicon-32.png`, `/apple-touch-icon.png` and `/js/sign-in.js`. Anything else, or any other method, still gets `403`. The Cloudflare Access gate is unchanged.
+- **Tokenless allowlist.** In `admitPublicHost`, only for the Google gate: a `GET` with no valid token is let through, without being marked verified, when its path is exactly one of the sign-in page's files. That covers `/sign-in`, `/quiet.css`, `/vendor/neumo-ui.css`, `/fonts/JetBrainsMono-Regular.woff2` (the only file those two stylesheets load), `/logo-wide.png`, `/favicon.svg`, `/favicon-32.png`, `/apple-touch-icon.png` and `/js/sign-in.js`. Anything else, or any other method, still gets `403`. The Cloudflare Access gate is unchanged.
 - **`GET /sign-in` on the Google address.** It serves the Google version of the sign-in page with status `401` and `x-skd-auth: signin`, so a stray `fetch` reads as signed out. Elsewhere it redirects to `/`.
 - **The Google version of `SignInPage`.** It keeps the logo, spirit, card and title, and shows the domain line, the banner area and an `<a>` button styled like `.si-submit` to `/oauth2/start?rd=/`. It has no form fields, no forgot line and no 7-day note. The same version is used when `/` shows the sign-in page on the Google address, for the removed and unavailable banners.
-- **Button target.** `client/sign-in.ts` sets the button's `rd` to the page the visitor asked for:
-  - the `rd` query value when it starts with `/` but not `//` or `/\`;
-  - otherwise the current path and query, unless that is `/sign-in`;
-  - otherwise `/`.
-  
-  It is URL-encoded. The banner logic runs for both versions, and the password logic only when the form is there.
+- **Button target.** `client/sign-in.ts` sets the button's `rd` to the browser's current path and query, URL-encoded. Caddy shows the page in place, so that is the page the visitor asked for. It uses `/` instead when the path is `/sign-in` or starts with `//` or `/\`. It never reads an `rd` from the URL. The banner logic runs for both versions, and the password logic only when the form is there.
 
 ### kbot's Caddy
 
-- `/sign-in` and the files above are proxied to Shikidan with `X-Google-Id-Token` stripped and no `forward_auth`.
-- A signed-out visitor's `401` from `forward_auth` reaches `/sign-in`. Two ways to do that:
-  - **Preferred:** a rewrite to `/sign-in` served in place, so the browser's address keeps the original page.
-  - **Fallback:** a redirect to `/sign-in?rd=<path>`.
-  
-  Which one works on Caddy 2.6.2 is checked on kbot before cutover.
+- The page's files (every allowlist path except `/sign-in`) get their own `handle` with `X-Google-Id-Token` stripped and no `forward_auth`. Otherwise a signed-out request for `/quiet.css` would be rewritten to the page.
+- Inside `forward_auth`, `handle_response` for `401` does `rewrite * /sign-in` and `reverse_proxy 127.0.0.1:7777`, in place of the redirect to `/oauth2/sign_in`. A signed-out `POST` is rewritten too and gets `403` from the app.
 - Undoing it means putting back the current Caddyfile, which is backed up.
 
 ### Docs
@@ -74,13 +65,12 @@ The owner picked 1 because "we already have auth page".
 
 - The allowlist: each listed file is reachable with no token. With no token, `POST /sign-in`, any `/api/` and `/ws/` path, other `/js/` files, other public files and `/` all get `403`. A forged `X-Google-Id-Token` changes nothing. The Cloudflare gate doesn't get the allowlist.
 - The Google page: no `input[type=password]`, no email input, no forgot line and no 7-day note. It has the domain line and the button, the status is `401` and the auth header is `signin`.
-- `rd` handling: `//evil.example`, `https://evil.example`, `/\evil` and an empty value all fall back to `/`. A normal path with a query keeps its query, encoded.
+- Button target: `/?chat=c1&pane=1` becomes `rd=%2F%3Fchat%3Dc1%26pane%3D1`. `/sign-in`, `/sign-in?rd=https://evil.example`, `//evil.example/x` and `/\evil` all become `rd=%2F`.
 - The removed and unavailable banners render the Google version on the Google address and the password version elsewhere.
 - A browser test: the page loads with its stylesheet and logo, and the button's `href` is right.
 
 ## Left to the builder
 
-- The exact font list, read from `public/quiet.css` and `public/vendor/neumo-ui.css`.
 - Where the allowlist constant lives, and splitting `startSignIn` so the banner logic runs for both versions.
 - The CSS for the button as a link, matching `.si-submit`.
 
