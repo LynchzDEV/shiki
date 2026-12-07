@@ -11,6 +11,7 @@ const doc = window.document
 type Reply = (init?: RequestInit) => Response | Promise<Response>
 const replies = new Map<string, Reply>()
 const posted: Array<{ url: string; body: unknown }> = []
+const requested: string[] = []
 const replaced: string[] = []
 const fakeLocation = {
   get host() { return window.location.host },
@@ -31,6 +32,7 @@ const line = (): HTMLElement => $('.si-error')
 const spirit = (): Element => $('.si-spirit shiki-spirit')
 
 let startSignIn: (main: HTMLElement) => void
+let googleStartHref: (where: { pathname: string; search: string }) => string
 
 function type(input: HTMLInputElement, value: string): void {
   input.value = value
@@ -39,6 +41,13 @@ function type(input: HTMLInputElement, value: string): void {
 
 async function render(banner: SignInBanner = 'none', canReset = false): Promise<void> {
   const page = SignInPage({ banner, canReset })
+  doc.body.innerHTML = page.slice(page.indexOf('<body>') + 6, page.indexOf('</body>'))
+  startSignIn(doc.getElementById('sign-in')!)
+  await flush()
+}
+
+async function renderGoogle(banner: SignInBanner = 'none'): Promise<void> {
+  const page = SignInPage({ banner, googleDomain: 'kumo.co' })
   doc.body.innerHTML = page.slice(page.indexOf('<body>') + 6, page.indexOf('</body>'))
   startSignIn(doc.getElementById('sign-in')!)
   await flush()
@@ -62,18 +71,20 @@ beforeAll(async () => {
     IntersectionObserver: class { observe(): void {} unobserve(): void {} disconnect(): void {} },
   })
   globalThis.fetch = (async (url: string, init?: RequestInit) => {
+    requested.push(String(url))
     if (init?.method === 'POST') posted.push({ url: String(url), body: JSON.parse(String(init.body)) })
     const reply = replies.get(`${init?.method ?? 'GET'} ${String(url)}`)
     if (reply === undefined) return Response.json({ error: 'Sign in first.' }, { status: 401 })
     return reply(init)
   }) as typeof fetch
-  ;({ startSignIn } = await import('../client/sign-in'))
+  ;({ startSignIn, googleStartHref } = await import('../client/sign-in'))
 })
 
 afterEach(() => {
   jest.useRealTimers()
   replies.clear()
   posted.length = 0
+  requested.length = 0
   replaced.length = 0
 })
 
@@ -361,4 +372,26 @@ test('Forgot your password? shows the server’s reason when it cannot send', as
   $<HTMLButtonElement>('.si-forgot-send').click()
   await flush()
   expect(banner().textContent).toBe('Too many requests right now. Try again in a minute.')
+})
+
+test('googleStartHref sends the page that was asked for, and never another site', () => {
+  expect(googleStartHref({ pathname: '/', search: '?chat=c1&pane=1' })).toBe('/oauth2/start?rd=%2F%3Fchat%3Dc1%26pane%3D1')
+  for (const where of [{ pathname: '/sign-in', search: '' }, { pathname: '/sign-in', search: '?rd=https://evil.example' }, { pathname: '//evil.example/x', search: '' }, { pathname: '/\\evil', search: '' }]) {
+    expect(googleStartHref(where)).toBe('/oauth2/start?rd=%2F')
+  }
+})
+
+test('the Google version points its button back at the page that was asked for and asks the server nothing', async () => {
+  await renderGoogle()
+  expect($('.si-google').getAttribute('href')).toBe('/oauth2/start?rd=%2F%3Fchat%3Dc1')
+  expect(doc.querySelector('input')).toBeNull()
+  expect(requested.filter(url => url.startsWith('/api/'))).toEqual([])
+})
+
+test('the Google version shows the removed and unavailable messages', async () => {
+  await renderGoogle('removed')
+  expect(banner().hidden).toBe(false)
+  expect(banner().textContent).toContain('You were removed from Shikidan.')
+  await renderGoogle('unavailable')
+  expect(banner().textContent).toContain('Sign-in isn’t available right now.')
 })

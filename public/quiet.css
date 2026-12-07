@@ -2850,6 +2850,7 @@ button.ta-status:hover:not(:disabled) { transform: none; }
 .si-submit { min-height: 42px; margin-top: 4px; border: 0; border-radius: var(--r-button); corner-shape: var(--corner); background: color-mix(in srgb, var(--accent) 10%, var(--paper)); box-shadow: var(--raised); font-size: 14.5px; font-weight: 500; color: var(--accent); }
 .si-submit:disabled { opacity: 1; cursor: default; }
 .si-submit[data-off] { background: var(--field); box-shadow: none; color: var(--muted); }
+.si-google { display: flex; align-items: center; justify-content: center; text-decoration: none; }
 @media (max-width: 899px) {
   .si { gap: 52px; padding: 24px 18px; }
   .si-logo { width: 280px; }

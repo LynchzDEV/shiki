@@ -19,7 +19,37 @@ type SpiritState = 'idle' | 'thinking' | 'blocked' | 'sleep' | 'happy'
 
 const red = (text: string): Banner => ({ tone: 'red', icon: 'alert-icon', text })
 
+function paintBanner(box: HTMLElement, banner: Banner | null): void {
+  box.hidden = banner === null
+  if (banner === null) return
+  box.dataset.tone = banner.tone
+  box.querySelector('use')!.setAttribute('href', `#${banner.icon}`)
+  box.querySelector('span')!.textContent = banner.text
+}
+
+const bannerFor = (name: string | undefined): Banner | null =>
+  name === 'ended' ? { tone: 'plain', icon: 'history-icon', text: ENDED }
+    : name === 'unavailable' ? red(UNAVAILABLE)
+      : name === 'removed' ? red(REMOVED)
+        : null
+
+const blocks = (name: string | undefined): boolean => name === 'unavailable' || name === 'removed'
+
+const OFF_SITE_PATH = /^\/[/\\]/
+
+export function googleStartHref(where: { pathname: string; search: string }): string {
+  const asked = where.pathname === '/sign-in' || OFF_SITE_PATH.test(where.pathname) ? '/' : `${where.pathname}${where.search}`
+  return `/oauth2/start?rd=${encodeURIComponent(asked)}`
+}
+
+function startGoogleSignIn(main: HTMLElement): void {
+  main.querySelector('.si-google')!.setAttribute('href', googleStartHref(location))
+  paintBanner(main.querySelector<HTMLElement>('.si-banner')!, bannerFor(main.dataset.banner))
+  if (blocks(main.dataset.banner)) main.querySelector('shiki-spirit')!.setAttribute('state', 'blocked')
+}
+
 export function startSignIn(main: HTMLElement): void {
+  if (main.dataset.gate === 'google') return startGoogleSignIn(main)
   const form = main.querySelector<HTMLFormElement>('.si-card')!
   const email = form.querySelector<HTMLInputElement>('input[name="email"]')!
   const password = form.querySelector<HTMLInputElement>('input[name="password"]')!
@@ -47,13 +77,7 @@ export function startSignIn(main: HTMLElement): void {
   const setSpirit = (state: SpiritState): void => spirit.setAttribute('state', state)
   const label = (text: string): void => { submit.textContent = text }
 
-  function showBanner(banner: Banner | null): void {
-    bannerBox.hidden = banner === null
-    if (banner === null) return
-    bannerBox.dataset.tone = banner.tone
-    bannerBox.querySelector('use')!.setAttribute('href', `#${banner.icon}`)
-    bannerBox.querySelector('span')!.textContent = banner.text
-  }
+  const showBanner = (banner: Banner | null): void => paintBanner(bannerBox, banner)
 
   function paintLine(): void {
     const text = capsLock ? CAPS_LOCK : error
@@ -182,9 +206,9 @@ export function startSignIn(main: HTMLElement): void {
   })
 
   const banner = main.dataset.banner
-  if (banner === 'ended') showBanner({ tone: 'plain', icon: 'history-icon', text: ENDED })
-  if (banner === 'unavailable') { showBanner(red(UNAVAILABLE)); setRetry(true); setSpirit('blocked') }
-  if (banner === 'removed') { showBanner(red(REMOVED)); setSpirit('blocked') }
+  showBanner(bannerFor(banner))
+  if (banner === 'unavailable') setRetry(true)
+  if (blocks(banner)) setSpirit('blocked')
   sync()
   email.focus()
   void fetch('/api/auth/me').then(async (response) => {

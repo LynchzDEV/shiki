@@ -36,4 +36,20 @@ describe.skipIf(chromiumPath === undefined)('sign-in page in Chromium', () => {
       expect(boxes, `${frame.width}`).toEqual({ '.si-card': frame.card, 'input[name="email"]': frame.email, '.si-logo': frame.logo })
     }
   })
+
+  test('the Google version shows the button inside the card, button-sized, with no inputs', async () => {
+    const google = SignInPage({ banner: 'none', googleDomain: 'kumo.co' })
+      .replace('<link rel="stylesheet" href="/quiet.css">', () => `<style>${CSS}</style>`)
+      .replace(/<script\b[^>]*src=[^>]*><\/script>/g, '')
+    const tab = await browser.newPage({ viewport: { width: 1440, height: 900 } })
+    await tab.setContent(google)
+    const result = await tab.evaluate(() => {
+      const card = document.querySelector('.si-card')!.getBoundingClientRect()
+      const link = document.querySelector('.si-google')!
+      const button = link.getBoundingClientRect()
+      return { inside: button.left >= card.left && button.right <= card.right && button.top >= card.top && button.bottom <= card.bottom, tall: button.height >= 42, inputs: document.querySelectorAll('input').length, underline: getComputedStyle(link).textDecorationLine, centred: getComputedStyle(link).justifyContent }
+    })
+    await tab.close()
+    expect(result).toEqual({ inside: true, tall: true, inputs: 0, underline: 'none', centred: 'center' })
+  })
 })
