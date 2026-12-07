@@ -102,13 +102,22 @@ function warnRefused(config: AccessConfig, reason: string): void {
 
 const refusal = (error: string): Response => Response.json({ error }, { status: 403 })
 
+export const GOOGLE_SIGN_IN_FILES: ReadonlySet<string> = new Set(['/sign-in', '/quiet.css', '/vendor/neumo-ui.css', '/fonts/JetBrainsMono-Regular.woff2', '/logo-wide.png', '/favicon.svg', '/favicon-32.png', '/apple-touch-icon.png', '/js/sign-in.js'])
+
+const signInFile = (request: Request): boolean => request.method === 'GET' && GOOGLE_SIGN_IN_FILES.has(new URL(request.url).pathname)
+
+export function googleSignInDomain(request: Request): string | null {
+  const config = accessConfig()
+  return config !== null && googleGate(config) && requestHostname(request) === config.host ? config.domain ?? null : null
+}
+
 export async function admitPublicHost(request: Request, teamModeOn: () => boolean): Promise<Response | undefined> {
   const config = accessConfig()
   if (config === null || requestHostname(request) !== config.host) return undefined
   if (!teamModeOn()) return refusal(DOMAIN_NEEDS_TEAM_MODE)
   const token = googleGate(config) ? request.headers.get(GOOGLE_TOKEN_HEADER)?.replace(/^Bearer\s+/i, '') ?? null : request.headers.get(ACCESS_TOKEN_HEADER)
   const email = await verifiedAccessEmail(token, config)
-  if (email === null) return refusal(ACCESS_REFUSED)
+  if (email === null) return googleGate(config) && signInFile(request) ? undefined : refusal(ACCESS_REFUSED)
   markAccessVerified(request, config.host, email)
   return undefined
 }

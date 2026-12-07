@@ -6,7 +6,7 @@ import { staticPlugin } from '@elysiajs/static'
 import { Elysia } from 'elysia'
 
 import { maybeAutoReview } from './auto-review'
-import { admitPublicHost } from './cloudflare-access'
+import { admitPublicHost, googleSignInDomain } from './cloudflare-access'
 import { createMailer } from './mail'
 import { mailRoutes } from './routes/mail'
 import { claudeAccountsRoutes } from './routes/claude-accounts'
@@ -190,8 +190,12 @@ function page(markup: string): Response {
   return new Response(markup, { headers: PAGE_HEADERS })
 }
 
-function signInPage(banner: SignInBanner, canReset: boolean): Response {
-  return page(SignInPage({ banner, canReset }))
+function signInPage(banner: SignInBanner, canReset: boolean, googleDomain?: string): Response {
+  return page(SignInPage({ banner, canReset, ...(googleDomain === undefined ? {} : { googleDomain }) }))
+}
+
+function googleSignInPage(googleDomain: string): Response {
+  return new Response(SignInPage({ banner: 'none', googleDomain }), { status: 401, headers: { ...PAGE_HEADERS, 'x-skd-auth': 'signin' } })
 }
 
 async function appShellPage(principal: Principal, pane: boolean): Promise<Response> {
@@ -556,10 +560,18 @@ export async function createApp(options: AppOptions = {}): Promise<Elysia> {
     .get('/', async ({ request, server, set }) => {
       const viewer = await pageViewer(request, server)
       if (viewer.kind === 'refused') { set.status = 403; return 'local access only' }
-      if (viewer.kind === 'sign-in') return signInPage(viewer.banner, await mailer.ready())
+      if (viewer.kind === 'sign-in') return signInPage(viewer.banner, await mailer.ready(), googleSignInDomain(request) ?? undefined)
       const shell = await appShellPage(viewer.principal, new URL(request.url).searchParams.get('pane') === '1')
       if (viewer.sessionToken !== undefined) shell.headers.set('set-cookie', sessionCookie(viewer.sessionToken, request))
       return shell
+    })
+    .get('/sign-in', ({ request, server, set }) => {
+      const domain = googleSignInDomain(request)
+      if (domain !== null) return googleSignInPage(domain)
+      if (!localRequestAllowed(request, peerAddress(server, request))) { set.status = 403; return 'local access only' }
+      set.status = 302
+      set.headers['location'] = '/'
+      return ''
     })
     .get('/js/:file', async ({ params, set }) => {
       if (params.file.endsWith('.css')) {

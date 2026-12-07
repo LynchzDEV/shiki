@@ -77,6 +77,13 @@ afterEach(async () => {
 })
 
 describe('the public domain behind Cloudflare Access', () => {
+  test('the Cloudflare address does not open the sign-in page or its files without an Access token', async () => {
+    team = await teamApp()
+    server = listen(team)
+    expect((await viaTunnel('/sign-in', { email: null, headers: NAVIGATION })).status).toBe(403)
+    expect((await viaTunnel('/quiet.css', { email: null })).status).toBe(403)
+  })
+
   test('a person Access let in gets the sign-in page, signs in and reads the API', async () => {
     team = await teamApp()
     server = listen(team)
@@ -290,7 +297,10 @@ describe('the public domain behind the Google sign-in gate', () => {
     await recordRemovedUser('u-gone', { name: 'Old Hand', email: 'Old.Hand@kumo.co', role: 'dev', removedAt: new Date(0).toISOString() }, team.dir)
     const refused = await visit('old.hand@kumo.co')
     expect(refused.headers.get('set-cookie')).toBeNull()
-    expect(await refused.text()).toContain('data-banner="removed"')
+    const refusedPage = await refused.text()
+    expect(refusedPage).toContain('data-banner="removed"')
+    expect(refusedPage).toContain('Sign in with Google')
+    expect(refusedPage).not.toContain('type="password"')
     expect([...team.fake.users.values()].some(user => user.email === 'old.hand@kumo.co')).toBe(false)
 
     const added = await team.call('POST', '/api/users', { bearer: team.bearer, body: { name: 'Old Hand', email: 'old.hand@kumo.co', role: 'po', password: 'plum-river-48' } })
@@ -338,7 +348,52 @@ describe('the public domain behind the Google sign-in gate', () => {
     team.fake.fail(true)
     const page = await visit('aiko@kumo.co')
     expect(page.headers.get('set-cookie')).toBeNull()
-    expect(await page.text()).toContain('data-banner="unavailable"')
+    const text = await page.text()
+    expect(text).toContain('data-banner="unavailable"')
+    expect(text).toContain('Sign in with Google')
+    expect(text).not.toContain('type="password"')
+  })
+
+  test('a signed-out visitor gets Shikidan’s own sign-in page with one Google button', async () => {
+    team = await teamApp()
+    server = listen(team)
+    const page = await viaGate('/sign-in', null, { headers: NAVIGATION })
+    expect(page.status).toBe(401)
+    expect(page.headers.get('x-skd-auth')).toBe('signin')
+    const text = await page.text()
+    expect(text).toContain('Sign in with Google')
+    expect(text).toContain('Use your kumo.co account.')
+    expect(text).not.toContain('type="password"')
+    const fromSlack = await viaGate('/sign-in', null, { headers: { 'sec-fetch-site': 'cross-site', 'sec-fetch-mode': 'navigate', 'sec-fetch-dest': 'document' } })
+    expect(fromSlack.status).toBe(401)
+    expect(await fromSlack.text()).toContain('Sign in with Google')
+  })
+
+  test('the sign-in page’s own files load without a Google token, and nothing else does', async () => {
+    team = await teamApp()
+    server = listen(team)
+    for (const path of ['/quiet.css', '/vendor/neumo-ui.css', '/fonts/JetBrainsMono-Regular.woff2', '/logo-wide.png', '/favicon.svg', '/favicon-32.png', '/apple-touch-icon.png', '/js/sign-in.js']) {
+      expect((await viaGate(path, null)).status, path).toBe(200)
+    }
+    for (const path of ['/', '/?chat=c1', '/api/auth/me', '/api/auth/status', '/api/bots', '/js/shell.js', '/sw.js', '/logo-s.png', '/plugins.css', '/sign-in/x', '/SIGN-IN', '/quiet.css/', '/js/%73ign-in.js', '/ws/terminal/t1']) {
+      expect((await viaGate(path, null, { headers: SAME_ORIGIN })).status, path).toBe(403)
+    }
+    expect((await viaGate('/sign-in', null, { method: 'POST', headers: SAME_ORIGIN, body: {} })).status).toBe(403)
+  })
+
+  test('the sign-in files stay closed while team mode is off', async () => {
+    team = await teamApp({ on: false })
+    server = listen(team)
+    expect((await viaGate('/sign-in', null, { headers: NAVIGATION })).status).toBe(403)
+    expect((await viaGate('/quiet.css', null)).status).toBe(403)
+  })
+
+  test('/sign-in on the machine itself goes to the app', async () => {
+    team = await teamApp()
+    server = listen(team)
+    const local = await fetch(`http://127.0.0.1:${server.port}/sign-in`, { redirect: 'manual' })
+    expect(local.status).toBe(302)
+    expect(local.headers.get('location')).toBe('/')
   })
 
   test('auth status and the Settings note name the Google gate', async () => {

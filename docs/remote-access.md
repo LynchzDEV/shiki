@@ -85,6 +85,7 @@ It answers there only while team mode is on, and only to requests that carry a t
 
 - **No open port.** The server still listens on `127.0.0.1` only, and the VM needs no public IP; `cloudflared` connects out to Cloudflare.
 - **Access first.** Only people your Access policy allows reach the address at all.
+- **Only the sign-in page without a token.** Without a token, Shikidan answers only a `GET` of `/sign-in` and the page's own files listed above. Every other path, including every `/api/` and `/ws/` path, gets `403`. The button sends the browser's own path to Google and never reads a return address from the link, so it can't point at another site.
 - **Signed token on every request.** Shikidan checks the `Cf-Access-Jwt-Assertion` token's signature against your team's public keys, and its issuer, audience and expiry. A program on the server that sends the address as its Host gets nothing without a real token.
 - **Team mode only.** With team mode off the address is refused, so it never gets the open, sign-in-free access the machine itself has.
 - **Sessions stay with the Access identity.** A Shikidan session made under one Access email stops working under another. The CLI token is refused through the address.
@@ -97,13 +98,47 @@ Use this when you can't put the address behind a tunnel in your own Cloudflare a
 
 Google sign-in is the only sign-in on this address: there is no password page. Shikidan finds the person by their Google email and signs them in. Someone new from the Workspace gets an account with the **Biz** role, and an admin changes the role in Users or with `shiki users role`. A person an admin removed is turned away and is not made again until an admin adds them back. Password sign-in is refused on this address; it still works on the machine itself and for the CLI. Signing out also signs out of the Google gate.
 
-It answers there only while team mode is on, and only to requests that carry a Google ID token for your OAuth client and domain. Everything else on that address gets `403`.
+It answers there only while team mode is on, and only to requests that carry a Google ID token for your OAuth client and domain. The one exception is the sign-in page itself: a signed-out visitor sees Shikidan's sign-in page with one **Sign in with Google** button, which leads through Google and back to the page they asked for. For that, Shikidan answers a `GET` of `/sign-in` and of the page's own files (`/quiet.css`, `/vendor/neumo-ui.css`, `/fonts/JetBrainsMono-Regular.woff2`, `/logo-wide.png`, `/favicon.svg`, `/favicon-32.png`, `/apple-touch-icon.png` and `/js/sign-in.js`) without a token. Everything else on that address gets `403`.
 
 1. **OAuth client.** In Google Cloud Console, in a project under your Workspace organisation, the consent screen's audience must be **Internal**. Create a **Web application** client with the redirect URI `https://<address>/oauth2/callback`.
 
 2. **oauth2-proxy.** Run it on the server, listening on `127.0.0.1:4180`, with `--provider=google`, `--email-domain=<your domain>`, `--set-authorization-header`, `--reverse-proxy` and a cookie refresh shorter than an hour (Google ID tokens last an hour). Keep the client secret and cookie secret in a root-only file.
 
-3. **Caddy.** For the address, send `/oauth2/*` to oauth2-proxy, and put `forward_auth 127.0.0.1:4180 { uri /oauth2/auth; copy_headers Authorization>X-Google-Id-Token }` in front of `reverse_proxy 127.0.0.1:7777`. Strip any `X-Google-Id-Token` the browser sends. Shikidan must not receive the token as `Authorization`, because that header is the CLI token's.
+3. **Caddy.** Send `/oauth2/*` to oauth2-proxy. Send the sign-in page's files straight to Shikidan. Put `forward_auth` in front of everything else, and when it answers `401` (signed out), show Shikidan's sign-in page in place instead of redirecting. Strip any `X-Google-Id-Token` the browser sends, everywhere. Shikidan must not receive the token as `Authorization`, because that header is the CLI token's.
+
+   ```
+   kbot.example.com {
+   	handle /oauth2/* {
+   		reverse_proxy 127.0.0.1:4180 {
+   			header_up X-Real-IP {remote_host}
+   			header_up X-Forwarded-Uri {uri}
+   		}
+   	}
+   	@sign_in_files path /quiet.css /vendor/neumo-ui.css /fonts/JetBrainsMono-Regular.woff2 /logo-wide.png /favicon.svg /favicon-32.png /apple-touch-icon.png /js/sign-in.js
+   	handle @sign_in_files {
+   		request_header -X-Google-Id-Token
+   		reverse_proxy 127.0.0.1:7777
+   	}
+   	handle {
+   		route {
+   			request_header -X-Google-Id-Token
+   			forward_auth 127.0.0.1:4180 {
+   				uri /oauth2/auth
+   				header_up X-Real-IP {remote_host}
+   				copy_headers Authorization>X-Google-Id-Token
+   				@signed_out status 401
+   				handle_response @signed_out {
+   					rewrite * /sign-in
+   					reverse_proxy 127.0.0.1:7777
+   				}
+   			}
+   			reverse_proxy 127.0.0.1:7777
+   		}
+   	}
+   }
+   ```
+
+   The file list in Caddy and the one in Shikidan must match. If they drift, the sign-in page loses its styling; nothing else opens.
 
 4. **Tell Shikidan.** Add these to the server's environment, then restart Shikidan:
 
@@ -115,7 +150,7 @@ It answers there only while team mode is on, and only to requests that carry a G
 
    Don't set the Cloudflare settings at the same time; with both, the address stays off and the log says why. `shiki auth status` shows the address with `(Google sign-in)`.
 
-5. **Check it.** From outside, the address sends you to Google, then shows Shikidan's sign-in page. From the server itself, `curl -s -o /dev/null -w '%{http_code}\n' -H 'Host: <address>' -H 'X-Forwarded-For: 1.2.3.4' http://127.0.0.1:7777/` must print `403`.
+5. **Check it.** From outside, the address shows Shikidan's sign-in page with a **Sign in with Google** button; the button leads through Google and back into the app. From the server itself, `curl -s -o /dev/null -w '%{http_code}\n' -H 'Host: <address>' -H 'X-Forwarded-For: 1.2.3.4' http://127.0.0.1:7777/` must print `403`.
 
 ### What keeps it safe
 
