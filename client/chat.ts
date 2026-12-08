@@ -473,7 +473,9 @@ async function cancelQueued(itemId: string): Promise<void> {
   void refresh()
 }
 
+const cancelledItems = new Set<string>()
 function releaseAnswer(itemId: string): void {
+  cancelledItems.add(itemId)
   for (const [turnId, held] of answeredCards) if (held === itemId) answeredCards.delete(turnId)
   syncQuestionCards()
 }
@@ -1852,7 +1854,8 @@ function settleCardSend(card: CardSend | undefined, result: ReplyResult): void {
   if (card === undefined) return
   if (!result.ok) { answeredCards.delete(card.turnId); return }
   const item = result.status === 202 ? (result.data.item as { id?: unknown } | undefined)?.id : ''
-  answeredCards.set(card.turnId, typeof item === 'string' ? item : '')
+  if (typeof item === 'string' && cancelledItems.has(item)) answeredCards.delete(card.turnId)
+  else answeredCards.set(card.turnId, typeof item === 'string' ? item : '')
 }
 
 async function sendMessage(outgoing: Draft, options: { card?: CardSend } = {}): Promise<boolean> {

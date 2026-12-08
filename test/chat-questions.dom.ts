@@ -326,6 +326,25 @@ describe('a queued card answer', () => {
     expect(replyPosts('c-grp').map(body => body.message)).toEqual(['Yes', 'No'])
   })
 
+  test('cancelling a queued answer before its POST returns reopens the card once the 202 arrives', async () => {
+    chats['c-early'] = question('c-early')
+    await openChat('c-early')
+    const shown = card('c-early')!
+    const slow = deferred()
+    answerReply = () => { chats['c-early']!.queue = [queued('q-early', 'Yes')]; return slow.promise }
+    choice(shown, 'Yes').click()
+    await flush()
+    await poll()
+    answerDelete = async () => { chats['c-early']!.queue = []; return Response.json({ ok: true }) }
+    doc.querySelector<HTMLButtonElement>('#queued .queued-x')!.click()
+    await flush(24)
+    slow.resolve(Response.json({ ok: true, item: { id: 'q-early' } }, { status: 202 }))
+    await flush(24)
+    await poll()
+    expect(deletes.at(-1)).toBe('q-early')
+    expect(isOpen(card('c-early'))).toBe(true)
+  })
+
   test('a cancel that loses the race to dispatch (404) keeps the card locked', async () => {
     chats['c-race'] = question('c-race')
     await openChat('c-race')
