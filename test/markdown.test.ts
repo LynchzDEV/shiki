@@ -233,3 +233,69 @@ describe('previewFrame and Full screen', () => {
     expect(card(src, {}).querySelector('.preview-full')).toBeNull()
   })
 })
+
+describe('ask blocks', () => {
+  const ask = (question: string, choices: string[] = []): string => `\`\`\`ask\n${JSON.stringify({ question, choices })}\n\`\`\``
+  const askOption = () => {
+    const registered: unknown[] = []
+    const option = { send: async () => true, canSend: () => true, onSettled: () => {}, register: (handle: unknown) => { registered.push(handle) } }
+    return { option, registered }
+  }
+  const renderAsk = (source: string, option = askOption().option): HTMLElement => {
+    const host = document.createElement('div')
+    host.append(renderMarkdown(source, { ask: option }))
+    return host
+  }
+
+  test('an ask block with the ask option becomes a question card through the real parser', () => {
+    const { option, registered } = askOption()
+    const host = renderAsk(`Intro\n\n${ask('Ship it?', ['Yes', 'No'])}`, option)
+    const card = host.querySelector('.question-card')!
+    expect(card.querySelector('.question-text')!.textContent).toBe('Ship it?')
+    expect([...card.querySelectorAll('.question-choice')].map(button => button.textContent)).toEqual(['Yes', 'No'])
+    expect(host.textContent).not.toContain('skd-ask-')
+    expect(host.querySelector('.code-card')).toBeNull()
+    expect(registered).toHaveLength(1)
+    expect((registered[0] as { element: HTMLElement }).element).toBe(card as HTMLElement)
+  })
+
+  test('without the ask option an ask block stays a code card', () => {
+    const host = render(ask('Ship it?'))
+    expect(host.querySelector('.question-card')).toBeNull()
+    expect(host.querySelector('.code-card .code-lang')!.textContent).toBe('ask')
+  })
+
+  test('an "ask extra" fence stays a normal code card', () => {
+    const host = renderAsk(`\`\`\`ask extra\n${JSON.stringify({ question: 'x' })}\n\`\`\``)
+    expect(host.querySelector('.question-card')).toBeNull()
+    expect(host.querySelector('.code-card')).not.toBeNull()
+  })
+
+  test('raw HTML shaped like an ask block is not a card', () => {
+    const host = renderAsk(`<pre><code class="language-ask">${JSON.stringify({ question: 'x' })}</code></pre>`)
+    expect(host.querySelector('.question-card')).toBeNull()
+  })
+
+  test('text that looks like a placeholder with a wrong nonce stays text', () => {
+    const host = renderAsk(`skd-ask-00000000000000000000000000000000-0\n\n${ask('Real?')}`)
+    expect(host.querySelectorAll('.question-card')).toHaveLength(1)
+    expect(host.querySelector('p.md-para')!.textContent).toBe('skd-ask-00000000000000000000000000000000-0')
+  })
+
+  test('with two ask blocks the earlier one is answered-style and never registered; the last one is live', () => {
+    const { option, registered } = askOption()
+    const host = renderAsk(`${ask('First?', ['A'])}\n\nMiddle\n\n${ask('Second?', ['B'])}`, option)
+    const cards = [...host.querySelectorAll<HTMLElement>('.question-card')]
+    expect(cards.map(card => card.querySelector('.question-text')!.textContent)).toEqual(['First?', 'Second?'])
+    expect(cards[0]!.classList.contains('answered')).toBe(true)
+    expect(cards[0]!.querySelector('.picked')).toBeNull()
+    expect(cards[1]!.classList.contains('answered')).toBe(false)
+    expect(registered).toHaveLength(1)
+    expect((registered[0] as { element: HTMLElement }).element).toBe(cards[1]!)
+  })
+
+  test('a picked answer is passed to the last card', () => {
+    const host = renderAsk(ask('Go?', ['Yes', 'No']), { ...askOption().option, picked: 'No' } as never)
+    expect(host.querySelector('.question-choice.picked')!.textContent).toBe('No')
+  })
+})

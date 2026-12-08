@@ -1,6 +1,8 @@
 import DOMPurify from 'dompurify'
 import { marked } from 'marked'
 import { copyButton } from './shared'
+import { askTokens, type Ask } from './ask-block'
+import { questionCard, type QuestionCardOptions } from './ask-card'
 
 const BLOCK_CLASSES: Record<string, string> = {
   P: 'md-para', UL: 'md-list', OL: 'md-list', PRE: 'md-code', BLOCKQUOTE: 'md-quote', TABLE: 'md-table',
@@ -114,8 +116,38 @@ function addPreview(card: HTMLElement, pre: HTMLElement, strict = false): void {
   show(false)
 }
 
-export function renderMarkdown(source: string, options: { htmlPreview?: HtmlPreview; strict?: boolean; chatTitle?: () => string } = {}): DocumentFragment {
-  const html = marked.parse(source, { gfm: true, async: false })
+export type MarkdownOptions = { htmlPreview?: HtmlPreview; strict?: boolean; chatTitle?: () => string; ask?: QuestionCardOptions }
+type PlacedAsk = { placeholder: string; ask: Ask; last: boolean }
+
+const randomNonce = (): string => Array.from(crypto.getRandomValues(new Uint8Array(16)), byte => byte.toString(16).padStart(2, '0')).join('')
+
+function askHtml(source: string): { html: string; asks: PlacedAsk[] } {
+  const { tokens, asks } = askTokens(source)
+  if (asks.length === 0) return { html: marked.parse(source, { gfm: true, async: false }), asks: [] }
+  const nonce = randomNonce()
+  const placed = asks.map((entry, index) => {
+    const placeholder = `skd-ask-${nonce}-${index}`
+    tokens[entry.index] = marked.lexer(placeholder)[0]!
+    return { placeholder, ask: entry.ask, last: index === asks.length - 1 }
+  })
+  return { html: marked.parser(tokens), asks: placed }
+}
+
+const EARLIER_QUESTION: QuestionCardOptions = { picked: '', send: async () => false, canSend: () => false, onSettled: () => {}, register: () => {} }
+
+function placeQuestionCards(fragment: DocumentFragment, asks: PlacedAsk[], options: QuestionCardOptions): void {
+  const paragraphs = [...fragment.querySelectorAll<HTMLElement>('p')]
+  for (const { placeholder, ask, last } of asks) {
+    const spot = paragraphs.find(paragraph => paragraph.textContent === placeholder)
+    if (spot === undefined) continue
+    const handle = questionCard(ask, last ? options : EARLIER_QUESTION)
+    spot.replaceWith(handle.element)
+    if (last) options.register(handle)
+  }
+}
+
+export function renderMarkdown(source: string, options: MarkdownOptions = {}): DocumentFragment {
+  const { html, asks } = options.ask === undefined ? { html: marked.parse(source, { gfm: true, async: false }), asks: [] } : askHtml(source)
   const fragment = DOMPurify.sanitize(html, {
     RETURN_DOM_FRAGMENT: true,
     FORBID_ATTR: ['id', 'name', 'style'],
@@ -134,5 +166,6 @@ export function renderMarkdown(source: string, options: { htmlPreview?: HtmlPrev
     link.target = '_blank'
     link.rel = 'noopener noreferrer'
   }
+  if (options.ask !== undefined) placeQuestionCards(fragment, asks, options.ask)
   return fragment
 }
