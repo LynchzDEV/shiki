@@ -1,6 +1,7 @@
 import { ApiError, segment } from '../client'
 import { arg, countOpt, emit, flag, oneOf, records, stringOpt, textArg, UsageError, type Command, type Context, type OptionSpec } from '../command'
 import { cell, firstLine, keyValue, relativeAge, table } from '../format'
+import { jobAskCommand } from './job-ask'
 
 const DEFAULT_ENGINE = 'claude'
 const LABEL_MAX = 60
@@ -202,6 +203,7 @@ export const jobCommands: Command[] = [
       emit(ctx, await ctx.client.post(jobPath(ctx, '/reply'), { message }), keyValue)
     },
   },
+  jobAskCommand,
   {
     path: ['job', 'permission'],
     args: ['id', 'decision'],

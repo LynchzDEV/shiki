@@ -368,6 +368,19 @@ Send a follow\-up message to a job. Pass
 .B \-
 as the text to read it from stdin.
 .TP
+.BI "shiki job ask " "chat " [ answer ]
+Show the question a bot asked at the end of its last reply (an
+.B ask
+block): the question and its numbered choices. Exits 1 with the reason when
+there is no open question (a reply is running, a message is queued, or the last
+reply asks nothing). With
+.IR answer ,
+send a choice by its number or any other text as the answer, right after the
+question's turn; pass
+.B \-
+to read it from stdin. A number out of range exits 2. Just after a queued answer
+leaves the queue, the question can show as open for a moment.
+.TP
 .BI "shiki job permission " "id decision" " \-\-request " RID
 Answer a permission request.
 .I decision
