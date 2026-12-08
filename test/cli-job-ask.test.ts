@@ -27,7 +27,7 @@ const said = (jobId: string, text: string): Json => ({ role: 'assistant', kind: 
 const job = (id: string): Json => ({ id, threadRoot: 'c1', purpose: 'chat', engine: 'claude', status: 'done', startedAt: 1000, endedAt: 2000 })
 const world = (extra: Partial<World> = {}): World => ({ messages: [prompt('c1', 'Hi'), said('c1', 'Hello.'), prompt('t2', 'Plan it'), said('t2', 'Intro.'), said('t2', ASK)], jobs: [job('c1'), job('t2')], ...extra })
 
-function harness(state: World, stdin = '') {
+function harness(state: World, stdin: string | (() => string) = '') {
   const calls: Call[] = []
   let out = ''
   let err = ''
@@ -52,7 +52,7 @@ function harness(state: World, stdin = '') {
     stdout: (chunk) => { out += chunk },
     stderr: (chunk) => { err += chunk },
     env: { SKD_CONFIG_DIR: configDir },
-    stdin: async () => stdin,
+    stdin: async () => typeof stdin === 'string' ? stdin : stdin(),
     cwd: '/work',
   }
   return { deps, calls, out: () => out, err: () => err, posts: () => calls.filter(call => call.method === 'POST').map(call => call.body) }
@@ -128,5 +128,36 @@ describe('shiki job ask', () => {
     const h = harness(world({ running: true }))
     expect(await main(['job', 'ask', 'c1', '1'], h.deps)).toBe(1)
     expect(h.posts()).toEqual([])
+  })
+
+  test('an answer read from stdin is not sent when the question was answered meanwhile', async () => {
+    const state = world()
+    const h = harness(state, () => {
+      state.messages.push(prompt('t3', 'Yes'), said('t3', 'Done.'))
+      state.jobs.push(job('t3'))
+      return 'Late answer\n'
+    })
+    expect(await main(['job', 'ask', 'c1', '-'], h.deps)).toBe(1)
+    expect(h.posts()).toEqual([])
+    expect(h.out()).toBe('No open question. The last reply doesn’t ask anything.\n')
+  })
+
+  test('an answer read from stdin is not sent when a reply started meanwhile', async () => {
+    const state = world()
+    const h = harness(state, () => { state.running = true; return 'Late answer\n' })
+    expect(await main(['job', 'ask', 'c1', '-'], h.deps)).toBe(1)
+    expect(h.posts()).toEqual([])
+  })
+
+  test('an answer read from stdin is not sent to a newer question that replaced the old one', async () => {
+    const state = world()
+    const h = harness(state, () => {
+      state.messages.push(prompt('t3', 'Yes'), said('t3', ASK))
+      state.jobs.push(job('t3'))
+      return '2\n'
+    })
+    expect(await main(['job', 'ask', 'c1', '-'], h.deps)).toBe(1)
+    expect(h.posts()).toEqual([])
+    expect(h.out()).toBe('No open question. A newer question replaced the one you answered; run shiki job ask again.\n')
   })
 })

@@ -4,7 +4,7 @@ import { segment } from '../client'
 import { arg, emit, records, textArg, type Command, type Context } from '../command'
 import { keyValue } from '../format'
 
-type NoQuestion = 'read-only' | 'running' | 'queued' | 'no-question'
+type NoQuestion = 'read-only' | 'running' | 'queued' | 'no-question' | 'changed'
 type OpenQuestion = { question: string; choices: string[]; turnId: string }
 
 const REASONS: Record<NoQuestion, string> = {
@@ -12,6 +12,7 @@ const REASONS: Record<NoQuestion, string> = {
   running: 'A reply is still running.',
   queued: 'A message is waiting in the queue.',
   'no-question': 'The last reply doesn’t ask anything.',
+  changed: 'A newer question replaced the one you answered; run shiki job ask again.',
 }
 
 async function openQuestion(ctx: Context, chat: string): Promise<OpenQuestion | NoQuestion> {
@@ -34,13 +35,15 @@ function pickAnswer(answer: string, choices: string[]): string | null {
   return choices[Number(answer) - 1] ?? null
 }
 
+function noQuestion(ctx: Context, reason: NoQuestion): number {
+  ctx.out(ctx.json ? `${JSON.stringify({ question: null, reason })}\n` : `No open question. ${REASONS[reason]}\n`)
+  return 1
+}
+
 async function askCommand(ctx: Context): Promise<number> {
   const chat = arg(ctx, 'chat')
   const open = await openQuestion(ctx, chat)
-  if (typeof open === 'string') {
-    ctx.out(ctx.json ? `${JSON.stringify({ question: null, reason: open })}\n` : `No open question. ${REASONS[open]}\n`)
-    return 1
-  }
+  if (typeof open === 'string') return noQuestion(ctx, open)
   if (ctx.args.answer === undefined) {
     emit(ctx, open, () => `? ${open.question}\n${open.choices.map((choice, index) => `  ${index + 1}) ${choice}\n`).join('')}`)
     return 0
@@ -50,6 +53,9 @@ async function askCommand(ctx: Context): Promise<number> {
     ctx.err(message === null ? `Pick 1 to ${open.choices.length}, or type your answer.\n` : 'The answer is empty.\n')
     return 2
   }
+  const still = await openQuestion(ctx, chat)
+  if (typeof still === 'string') return noQuestion(ctx, still)
+  if (still.turnId !== open.turnId) return noQuestion(ctx, 'changed')
   emit(ctx, await ctx.client.post(`/api/jobs/${segment(chat)}/reply`, { message, parentTurnId: open.turnId }), keyValue)
   return 0
 }
