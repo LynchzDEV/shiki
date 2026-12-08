@@ -31,6 +31,7 @@ const deletes: string[] = []
 let answerReply: (body: Json, chat: string) => Promise<Response> = async () => Response.json({ ok: true, id: 'turn-x' })
 let answerDelete: (chat: string, item: string) => Promise<Response> = async () => Response.json({ ok: true })
 let pollRun: (() => void) | null = null
+const threadGates: Record<string, Promise<unknown>> = {}
 
 const flush = async (times = 16): Promise<void> => { for (let index = 0; index < times; index++) await new Promise(resolve => setTimeout(resolve, 0)) }
 const byId = (id: string): HTMLElement => doc.getElementById(id) as HTMLElement
@@ -88,11 +89,13 @@ beforeAll(async () => {
     }
     const removing = /^\/api\/jobs\/([^/]+)\/queue\/([^/]+)$/.exec(url)
     if (method === 'DELETE' && removing !== null) { deletes.push(removing[2]!); return await answerDelete(removing[1]!, removing[2]!) }
+    if (method === 'POST' && url === '/api/jobs') return Response.json({ id: 'c-made' })
     if (url === '/api/bots') return Response.json(feed)
     if (url === '/api/chat/home') return Response.json({ ok: true, path: '/work' })
     const listed = new URL(url, 'http://x').searchParams.get('chat')
     if (url.startsWith('/api/jobs?chat=') && listed) return Response.json({ jobs: chats[listed]?.jobs ?? [] })
     const thread = /^\/api\/jobs\/([^/]+)\/thread/.exec(url)?.[1]
+    if (thread) await threadGates[thread]
     if (thread) return chats[thread] === undefined ? Response.json({ error: 'not found' }, { status: 404 }) : Response.json(threadOf(chats[thread]!))
     const queue = /^\/api\/jobs\/([^/]+)\/queue$/.exec(url)?.[1]
     if (queue) return Response.json({ items: chats[queue]?.queue ?? [] })
@@ -442,5 +445,21 @@ describe('which card is open and what it shows', () => {
     expect(cards.map(entry => entry.querySelector('.question-text')!.textContent)).toEqual(['First?', 'Second?'])
     expect(isClosed(cards[0]!)).toBe(true)
     expect(isOpen(cards[1]!)).toBe(true)
+  })
+
+  test('a chat started from elsewhere closes the previous chat’s card before its first paint', async () => {
+    chats['c-before'] = question('c-before')
+    chats['c-made'] = question('c-made')
+    await openChat('c-before')
+    const shown = card('c-before')!
+    let open: () => void = () => {}
+    threadGates['c-made'] = new Promise<void>(done => { open = done })
+    dispatchEvent(new window.CustomEvent('quiet:start-chat', { detail: { engine: 'claude', cwd: '/work', prompt: 'New topic' } }))
+    await flush()
+    expect(doc.body.dataset.chat).toBe('c-made')
+    expect(isClosed(shown)).toBe(true)
+    open()
+    await flush(24)
+    expect(replyPosts('c-made')).toEqual([])
   })
 })

@@ -1296,6 +1296,11 @@ function syncQuestionCards(): void {
   for (const [turnId, handle] of questionCards) handle.setOpen(askOpen(turnId))
 }
 
+function forgetQuestionCards(): void {
+  for (const handle of questionCards.values()) handle.setOpen(false)
+  questionCards.clear()
+}
+
 async function answerQuestion(turnId: string, text: string): Promise<boolean> {
   if (!askOpen(turnId)) return false
   answeredCards.set(turnId, ANSWER_SENDING)
@@ -1742,6 +1747,7 @@ async function createChat(start: ChatStart, trip = navigation, carryDraft = fals
   if (!result.ok) { if (trip === navigation) chatError(errorText(result)); return null }
   if (trip !== navigation) return String(result.data.id)
   navigation += 1
+  forgetQuestionCards()
   const from = drafts.owner()
   root = String(result.data.id)
   threadGroup = null
@@ -2059,7 +2065,7 @@ export function openChat(id: string, turn: string | null = null): void {
   asks = []
   askedBy = null
   askedIn = null
-  questionCards.clear()
+  forgetQuestionCards()
   closeLiveText()
   closeDetail(false)
   messages.replaceChildren(...unsentRows())
@@ -2112,6 +2118,7 @@ async function startGroupChat(prompt: string): Promise<string | null> {
   chatGroups.set(String(result.data.chat), group)
   if (trip !== navigation) return String(result.data.chat)
   navigation += 1
+  forgetQuestionCards()
   openGroup = null
   root = String(result.data.chat)
   resetChatTitle()
@@ -2497,7 +2504,7 @@ message.addEventListener('keydown', event => {
 })
 
 addEventListener('quiet:chat-agents', (event) => outcomes.setSource(`chat=${encodeURIComponent((event as CustomEvent<string>).detail)}`))
-addEventListener('quiet:new-chat', () => { navigation += 1; keepRefusedDraft(); drafts.switchTo(NEW_CHAT_DRAFT); clearEasterEgg(); stopLoader(); outcomes.setSource(null); liveShown.clear(); liveRendered = new WeakMap(); root = null; openGroup = null; threadGroup = null; rootBot = undefined; rootOwner = undefined; refusedChat = null; refusedDraft = null; closeDetail(false); paintHead(); agents = []; shownTurns = []; drawnFrom = null; paintedFrom = null; held = null; asks = []; askedBy = null; askedIn = null; questionCards.clear(); threadVersions = {}; branchPoints = []; pendingFrom = null; paintComposerBanner(); closeLiveText(); messages.replaceChildren(...unsentRows()); paintQueue([]); setRunning(false); stopPolling(); setUrl(null); delete document.body.dataset.chat; delete document.body.dataset.chatEngine; delete document.body.dataset.chatBot; dispatchEvent(new CustomEvent('quiet:activity-scope', { detail: null })) })
+addEventListener('quiet:new-chat', () => { navigation += 1; keepRefusedDraft(); drafts.switchTo(NEW_CHAT_DRAFT); clearEasterEgg(); stopLoader(); outcomes.setSource(null); liveShown.clear(); liveRendered = new WeakMap(); root = null; openGroup = null; threadGroup = null; rootBot = undefined; rootOwner = undefined; refusedChat = null; refusedDraft = null; closeDetail(false); paintHead(); agents = []; shownTurns = []; drawnFrom = null; paintedFrom = null; held = null; asks = []; askedBy = null; askedIn = null; forgetQuestionCards(); threadVersions = {}; branchPoints = []; pendingFrom = null; paintComposerBanner(); closeLiveText(); messages.replaceChildren(...unsentRows()); paintQueue([]); setRunning(false); stopPolling(); setUrl(null); delete document.body.dataset.chat; delete document.body.dataset.chatEngine; delete document.body.dataset.chatBot; dispatchEvent(new CustomEvent('quiet:activity-scope', { detail: null })) })
 addEventListener('quiet:open-chat', (event) => openChat((event as CustomEvent<string>).detail))
 addEventListener('quiet:open-turn', (event) => { const { chat, turn } = (event as CustomEvent<{ chat: string; turn: string }>).detail; openChat(chat, turn) })
 addEventListener('quiet:open-group', (event) => openGroupChat((event as CustomEvent<string>).detail))
