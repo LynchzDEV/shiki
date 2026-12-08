@@ -1,5 +1,7 @@
 import { settingsCard, withSettingsCards, type SettingsCardView } from './settings-card'
-import { renderMarkdown } from './markdown'
+import { renderMarkdown, type MarkdownOptions } from './markdown'
+import { lastAsk } from './ask-block'
+import type { QuestionCardHandle, QuestionCardOptions } from './ask-card'
 import { blendColor, morph, reveal, rollText } from './morph'
 import { PHONE_QUERY, copyButton, enterIntent, errorText, getJson, openChatHome, postJson, readArray, providerIcon, shellQuote, showInBackground, stored } from './shared'
 import { type LaunchProvider } from './shell-launch'
@@ -109,6 +111,9 @@ let gliding = false
 let pinned = true
 let loaderTimer = 0
 let loadingChat = false
+const questionCards = new Map<string, QuestionCardHandle>()
+const answeredCards = new Map<string, string>()
+const ANSWER_SENDING = 'sending'
 const head = $('chat-head')
 const notice = $('chat-notice')
 const noticeText = notice.querySelector('.chat-notice-text > span')
@@ -257,6 +262,7 @@ function paintHead(): void {
   announceChip()
   announceScope(group)
   announcePaneHead(group)
+  syncQuestionCards()
 }
 
 let paneHeadSignature = ''
@@ -397,6 +403,7 @@ function setRunning(on: boolean): void {
   if (on) send.dataset.mode = 'stop'
   else delete send.dataset.mode
   send.querySelector('use')?.setAttribute('href', on ? '#stop-icon' : '#arrow-icon')
+  syncQuestionCards()
 }
 
 async function stopReply(): Promise<void> {
@@ -432,9 +439,12 @@ const askActions: AskCardActions = {
 
 type QueuedItem = { id: string; text: string; queuedAt: number; by?: string | null }
 const queued = $('queued')
+let queuedItems: QueuedItem[] = []
 function paintQueue(items: QueuedItem[]): void {
+  queuedItems = items
   const waiting = unanswered(items)
   for (const row of messages.querySelectorAll<HTMLElement>(':scope > .pending')) if (!waiting.includes(row)) row.remove()
+  syncQuestionCards()
   const group = shownGroup()
   const signature = JSON.stringify([group?.id ?? null, items.map(item => [item.id, item.by])])
   if (queued.dataset.sig === signature) return
@@ -445,7 +455,7 @@ function paintQueue(items: QueuedItem[]): void {
     const meta = document.createElement('div'); meta.className = 'queued-meta'
     meta.append(Object.assign(document.createElement('small'), { textContent: 'Queued · sends when the reply finishes' }))
     const cancel = document.createElement('button'); cancel.type = 'button'; cancel.className = 'round queued-x'; cancel.setAttribute('aria-label', 'Remove this queued message'); cancel.insertAdjacentHTML('afterbegin', '<svg><use href="#close-icon"/></svg>')
-    cancel.onclick = async () => { if (!root) return; await fetch(`/api/jobs/${encodeURIComponent(root)}/queue/${encodeURIComponent(item.id)}`, { method: 'DELETE' }); void refresh() }
+    cancel.onclick = () => void cancelQueued(item.id)
     const column = document.createElement('div'); column.className = 'queued-column'; column.append(bubble, meta)
     const sender = senderOf(item.by, group, viewer.userId)
     if (sender !== null) column.prepend(Object.assign(document.createElement('span'), { className: 'chat-sender', textContent: sender }))
@@ -453,6 +463,19 @@ function paintQueue(items: QueuedItem[]): void {
     row.append(column)
     return row
   }))
+}
+
+async function cancelQueued(itemId: string): Promise<void> {
+  const chat = root
+  if (!chat) return
+  const response = await fetch(`/api/jobs/${encodeURIComponent(chat)}/queue/${encodeURIComponent(itemId)}`, { method: 'DELETE' }).catch(() => null)
+  if (response?.ok === true) releaseAnswer(itemId)
+  void refresh()
+}
+
+function releaseAnswer(itemId: string): void {
+  for (const [turnId, held] of answeredCards) if (held === itemId) answeredCards.delete(turnId)
+  syncQuestionCards()
 }
 
 function chatError(text: string): void {
@@ -564,6 +587,7 @@ function startBranch(turn: Turn): void {
 }
 
 function paintComposerBanner(): void {
+  syncQuestionCards()
   const banner = $('composer-banner')
   if (pendingFrom === null) {
     banner.hidden = true
@@ -1200,9 +1224,9 @@ function fadeStep(tick: HTMLElement, step: string): void {
   setTimeout(() => { tick.textContent = stepPart(tick.dataset.step ?? ''); tick.classList.remove('out') }, STEP_FADE_MS)
 }
 
-function growText(md: Element, text: string): void {
+function growText(md: Element, text: string, options: MarkdownOptions = {}): void {
   const before = md.children.length
-  md.replaceChildren(renderMarkdown(text))
+  md.replaceChildren(renderMarkdown(text, options))
   for (const block of [...md.children].slice(before)) block.classList.add('md-in')
 }
 
@@ -1214,10 +1238,76 @@ function patchReply(reply: HTMLElement, turn: Turn): boolean {
   if (tick && step) fadeStep(tick, step)
   paintTools(reply, turn)
   if (reply.dataset.live === '1') return false
-  if (reply.dataset.text === String(turn.text.length)) return false
-  reply.dataset.text = String(turn.text.length)
-  growText(reply.querySelector('.md')!, turn.text)
+  if (replyTexts.get(reply) === turn.text) return false
+  replyTexts.set(reply, turn.text)
+  growText(reply.querySelector('.md')!, turn.text, turnMarkdownOptions(turn))
   return true
+}
+
+const replyTexts = new WeakMap<HTMLElement, string>()
+
+function turnMarkdownOptions(turn: Turn): MarkdownOptions {
+  questionCards.delete(turn.id)
+  if (turn.running) return {}
+  return { htmlPreview: turn.web ? 'auto' : 'click', strict: turn.strict === true, chatTitle: () => chatTitle, ask: questionOptions(turn) }
+}
+
+function questionOptions(turn: Turn): QuestionCardOptions {
+  const picked = pickedAnswer(turn)
+  return {
+    ...(picked === undefined ? {} : { picked }),
+    send: (text) => answerQuestion(turn.id, text),
+    canSend: () => askOpen(turn.id),
+    onSettled: syncQuestionCards,
+    register: (handle) => { questionCards.set(turn.id, handle) },
+  }
+}
+
+function pickedAnswer(turn: Turn): string | undefined {
+  const at = shownTurns.findIndex(shown => shown.id === turn.id)
+  const next = at === -1 ? undefined : shownTurns[at + 1]
+  if (next === undefined || next.source !== 'user' || next.promptless === true || askedBy !== null || next.prompt === '') return undefined
+  return next.prompt
+}
+
+const questionMemo = new Map<string, { text: string; ask: string }>()
+function questionSignature(turn: Turn): string {
+  const memo = questionMemo.get(turn.id)
+  if (memo?.text === turn.text) return memo.ask
+  const ask = JSON.stringify(lastAsk(turn.text))
+  questionMemo.set(turn.id, { text: turn.text, ask })
+  return ask
+}
+
+function questionKey(turn: Turn): unknown {
+  if (turn.running) return null
+  const ask = questionSignature(turn)
+  return ask === 'null' ? null : [ask, pickedAnswer(turn) ?? '']
+}
+
+function askOpen(turnId: string): boolean {
+  const last = shownTurns.at(-1)
+  if (root === null || last?.id !== turnId || last.running || running || answeredCards.has(turnId)) return false
+  if (queuedItems.length > 0 || pendingFrom !== null || messages.querySelector(':scope > .pending') !== null) return false
+  return !readOnly() && refusedChat !== root
+}
+
+function syncQuestionCards(): void {
+  for (const [turnId, handle] of questionCards) handle.setOpen(askOpen(turnId))
+}
+
+async function answerQuestion(turnId: string, text: string): Promise<boolean> {
+  if (!askOpen(turnId)) return false
+  answeredCards.set(turnId, ANSWER_SENDING)
+  syncQuestionCards()
+  return await sendMessage({ text, attachments: [] }, { card: { turnId } })
+}
+
+function releaseAnswered(turns: Turn[]): void {
+  for (const turnId of answeredCards.keys()) {
+    const at = turns.findIndex(turn => turn.id === turnId)
+    if (at !== -1 && at < turns.length - 1) answeredCards.delete(turnId)
+  }
 }
 
 function tickRunning(): void {
@@ -1297,7 +1387,7 @@ function assistantRow(turn: Turn, rows: TeamRow[], project: string | null): HTML
   const apart = document.createElement('div'); apart.className = 'tool-blocked'
   body.append(card, apart)
   paintTools(body, turn)
-  const md = document.createElement('div'); md.className = 'md'; md.append(renderMarkdown(turn.text, turn.running ? {} : { htmlPreview: turn.web ? 'auto' : 'click', strict: turn.strict === true, chatTitle: () => chatTitle })); body.append(md)
+  const md = document.createElement('div'); md.className = 'md'; md.append(renderMarkdown(turn.text, turnMarkdownOptions(turn))); body.append(md)
   if (turn.running) body.append(activityNode(turn))
   for (const group of turnAsks(turn)) body.append(askCard(group, askCardBot(feed, group.bot), askActions))
   const waiting = turn.permissions.filter(permission => permission.state === 'pending').map(permission => permissionCard(turn.id, permission, rootCwd, senderOf(turn.by, shownGroup(), viewer.userId)))
@@ -1319,7 +1409,7 @@ function askSignature(turn: Turn): unknown[] {
 }
 
 function signature(turn: Turn, rows: TeamRow[], botKey: string): string {
-  return JSON.stringify([botKey, askSignature(turn), askingName(turn), turn.running ? 0 : turn.tools, turn.running, turn.edits.length, turn.failed, turn.stopped, turn.error, turn.permissions.map(permission => [permission.requestId, permission.state]), turn.approvals.map(approval => [approval.approvalId, approval.state, approval.text]), (turn.settings ?? []).map(change => [change.approvalId, change.state]), rows.map(row => [row.id, row.state, row.activity])])
+  return JSON.stringify([botKey, askSignature(turn), questionKey(turn), askingName(turn), turn.running ? 0 : turn.tools, turn.running, turn.edits.length, turn.failed, turn.stopped, turn.error, turn.permissions.map(permission => [permission.requestId, permission.state]), turn.approvals.map(approval => [approval.approvalId, approval.state, approval.text]), (turn.settings ?? []).map(change => [change.approvalId, change.state]), rows.map(row => [row.id, row.state, row.activity])])
 }
 
 const earlier = Object.assign(document.createElement('div'), { className: 'chat-earlier' })
@@ -1349,6 +1439,7 @@ function paint(turns: Turn[], project: string | null): void {
   shownTurns = turns
   shownProject = project
   settleAnswered(turns)
+  releaseAnswered(turns)
   const group = shownGroup()
   const botKey = JSON.stringify([shownBot(), phone.matches, group?.bots ?? null, newestAnswer(turns)?.id ?? null])
   if (start > 0) ordered.push(earlier)
@@ -1374,7 +1465,8 @@ function paint(turns: Turn[], project: string | null): void {
       const rowStates = reply ? collectRowStates(reply) : new Map<string, RowState>()
       const listState = reply ? listStateOf(reply) : null
       reply = assistantRow(turn, rows, project)
-      Object.assign(reply.dataset, { turn: turn.id, part: 'reply', sig, text: String(turn.text.length) })
+      Object.assign(reply.dataset, { turn: turn.id, part: 'reply', sig })
+      replyTexts.set(reply, turn.text)
       const shown = liveShown.get(turn.id)
       if (turn.running && liveFeeds.has(turn.id)) {
         reply.dataset.live = '1'
@@ -1415,6 +1507,7 @@ function paint(turns: Turn[], project: string | null): void {
   }
   if (firstPaint) readerUntil = 0
   if (following() && !addedAbove && (reordered || grew)) toBottom(firstPaint ? 'auto' : 'smooth')
+  syncQuestionCards()
 }
 
 function placeRows(ordered: HTMLElement[]): void {
@@ -1487,18 +1580,18 @@ async function refresh(): Promise<void> {
   askedBy = (thread.data.askedBy ?? null) as typeof askedBy
   askedIn = (thread.data.askedIn ?? null) as typeof askedIn
   threadGroup = readGroupHead(thread.data.group)
+  const nowRunning = thread.data.running === true
+  setRunning(nowRunning)
+  paintQueue(queue.ok ? readArray(queue.data.items) as unknown as QueuedItem[] : [])
   paint(withSettingsCards(turnsFrom(taken.messages, turnsJobs, threadGroup?.speakers ?? {}), readArray(thread.data.settingsApprovals) as unknown as SettingsCardView[]), project)
   paintHead()
   revealOpenedTurn()
-  const nowRunning = thread.data.running === true
-  setRunning(nowRunning)
   if (wasRunning && !nowRunning) void loadCommands()
   wasRunning = nowRunning
   paintContextMeter(thread.data.usage as { contextPercent: number | null; costUsd: number | null } | undefined)
   const lives = readLives(thread.data)
   if (lives.length > 0) openLiveText(lives, Array.isArray(thread.data.lives))
   else if (liveFeeds.size > 0) closeLiveText()
-  paintQueue(queue.ok ? readArray(queue.data.items) as unknown as QueuedItem[] : [])
   runningSince = new Map(shownTurns.flatMap(turn => turn.running ? [[turn.id, runningSince.get(turn.id) ?? Date.now()] as const] : []))
   schedule()
 }
@@ -1735,58 +1828,77 @@ function startEasterEgg(prompt: string): void {
   void playBadApple(reply.querySelector('.msg-body') as HTMLElement, easterEggRun.signal, () => toBottom())
 }
 
-async function sendMessage(outgoing: Draft): Promise<void> {
+type CardSend = { turnId: string }
+type ReplyResult = Awaited<ReturnType<typeof postJson>>
+
+function replyBody(chat: string, prompt: string, images: string[], card: CardSend | undefined): Record<string, unknown> {
+  const leaf = stored(`skd.chat.leaf.${chat}`)
+  return {
+    message: prompt,
+    ...(images.length > 0 ? { images: images.map(path => ({ path })) } : {}),
+    ...replyChoices(),
+    ...(card !== undefined ? { parentTurnId: card.turnId } : leaf ? { parentTurnId: leaf } : {}),
+    ...(card !== undefined || pendingFrom === null ? {} : { from: pendingFrom }),
+  }
+}
+
+function settleCardSend(card: CardSend | undefined, result: ReplyResult): void {
+  if (card === undefined) return
+  if (!result.ok) { answeredCards.delete(card.turnId); return }
+  const item = result.status === 202 ? (result.data.item as { id?: unknown } | undefined)?.id : ''
+  answeredCards.set(card.turnId, typeof item === 'string' ? item : '')
+}
+
+async function sendMessage(outgoing: Draft, options: { card?: CardSend } = {}): Promise<boolean> {
   const files = outgoing.attachments.filter(entry => entry.kind === 'file').map(entry => shellQuote(entry.path))
   const prompt = [outgoing.text, ...files].filter(Boolean).join(' ')
   const images = outgoing.attachments.filter(entry => entry.kind === 'image').map(entry => entry.path)
+  const { card } = options
   clearEasterEgg()
   show('conversation')
   stick = true
   const key = drafts.owner()
   const trip = navigation
-  if (!root) {
-    const draft = pendingRow(prompt, images)
-    messages.replaceChildren(draft, ...unsentRows()); setRunning(true); toBottom()
-    const made = await (openGroup === null ? startChat(prompt, images) : startGroupChat(prompt))
-    if (made !== null) { if (root === made) awaitTurn(draft, made); return }
-    if (trip === navigation) {
-      setRunning(false)
-      messages.replaceChildren(...messages.querySelectorAll('.chat-error'), ...unsentRows())
-    }
-    recoverDraft(key, outgoing)
-    return
-  }
+  if (!root) return await startFromComposer(outgoing, prompt, images, key, trip)
   const pending = pendingRow(prompt, images)
   messages.append(pending)
+  syncQuestionCards()
   toBottom()
   const chat = root
-  const result = await postJson(`/api/jobs/${encodeURIComponent(chat)}/reply`, {
-    message: prompt,
-    ...(images.length > 0 ? { images: images.map(path => ({ path })) } : {}),
-    ...replyChoices(),
-    ...(stored(`skd.chat.leaf.${chat}`) ? { parentTurnId: stored(`skd.chat.leaf.${chat}`) } : {}),
-    ...(pendingFrom === null ? {} : { from: pendingFrom }),
-  })
+  const result = await postJson(`/api/jobs/${encodeURIComponent(chat)}/reply`, replyBody(chat, prompt, images, card))
+  settleCardSend(card, result)
   const here = trip === navigation
-  if (!result.ok) pending.remove()
+  if (!result.ok) { pending.remove(); syncQuestionCards() }
   if (!result.ok && result.status === 409 && result.data.error === BOT_GONE && here) {
     refusedChat = chat
-    refusedDraft = outgoing
-    refusedFrom = key
+    if (card === undefined) { refusedDraft = outgoing; refusedFrom = key }
     repaint()
-    return
+    return false
   }
-  if (!result.ok) { if (here) chatError(errorText(result)); recoverDraft(key, outgoing); return }
-  if (!here) return
-  pendingFrom = null
-  paintComposerBanner()
+  if (!result.ok) { if (card === undefined) { if (here) chatError(errorText(result)); recoverDraft(key, outgoing) } return false }
+  if (!here) return true
+  if (card === undefined) { pendingFrom = null; paintComposerBanner() }
   if (result.status !== 202 && typeof result.data.id === 'string') storeLeaf(result.data.id)
   if (result.status !== 202) setRunning(true)
   const awaited = result.status === 202 ? (result.data.item as { id?: unknown } | undefined)?.id : result.data.id
   if (typeof awaited === 'string') pending.dataset.awaits = awaited
   await refresh()
-  if (typeof awaited !== 'string') pending.remove()
+  if (typeof awaited !== 'string') { pending.remove(); syncQuestionCards() }
   toBottom()
+  return true
+}
+
+async function startFromComposer(outgoing: Draft, prompt: string, images: string[], key: string, trip: number): Promise<boolean> {
+  const draft = pendingRow(prompt, images)
+  messages.replaceChildren(draft, ...unsentRows()); setRunning(true); toBottom()
+  const made = await (openGroup === null ? startChat(prompt, images) : startGroupChat(prompt))
+  if (made !== null) { if (root === made) awaitTurn(draft, made); return true }
+  if (trip === navigation) {
+    setRunning(false)
+    messages.replaceChildren(...messages.querySelectorAll('.chat-error'), ...unsentRows())
+  }
+  recoverDraft(key, outgoing)
+  return false
 }
 
 function keepRefusedDraft(): void {
@@ -1947,6 +2059,7 @@ export function openChat(id: string, turn: string | null = null): void {
   asks = []
   askedBy = null
   askedIn = null
+  questionCards.clear()
   closeLiveText()
   closeDetail(false)
   messages.replaceChildren(...unsentRows())
@@ -2384,7 +2497,7 @@ message.addEventListener('keydown', event => {
 })
 
 addEventListener('quiet:chat-agents', (event) => outcomes.setSource(`chat=${encodeURIComponent((event as CustomEvent<string>).detail)}`))
-addEventListener('quiet:new-chat', () => { navigation += 1; keepRefusedDraft(); drafts.switchTo(NEW_CHAT_DRAFT); clearEasterEgg(); stopLoader(); outcomes.setSource(null); liveShown.clear(); liveRendered = new WeakMap(); root = null; openGroup = null; threadGroup = null; rootBot = undefined; rootOwner = undefined; refusedChat = null; refusedDraft = null; closeDetail(false); paintHead(); agents = []; shownTurns = []; drawnFrom = null; paintedFrom = null; held = null; asks = []; askedBy = null; askedIn = null; threadVersions = {}; branchPoints = []; pendingFrom = null; paintComposerBanner(); closeLiveText(); messages.replaceChildren(...unsentRows()); paintQueue([]); setRunning(false); stopPolling(); setUrl(null); delete document.body.dataset.chat; delete document.body.dataset.chatEngine; delete document.body.dataset.chatBot; dispatchEvent(new CustomEvent('quiet:activity-scope', { detail: null })) })
+addEventListener('quiet:new-chat', () => { navigation += 1; keepRefusedDraft(); drafts.switchTo(NEW_CHAT_DRAFT); clearEasterEgg(); stopLoader(); outcomes.setSource(null); liveShown.clear(); liveRendered = new WeakMap(); root = null; openGroup = null; threadGroup = null; rootBot = undefined; rootOwner = undefined; refusedChat = null; refusedDraft = null; closeDetail(false); paintHead(); agents = []; shownTurns = []; drawnFrom = null; paintedFrom = null; held = null; asks = []; askedBy = null; askedIn = null; questionCards.clear(); threadVersions = {}; branchPoints = []; pendingFrom = null; paintComposerBanner(); closeLiveText(); messages.replaceChildren(...unsentRows()); paintQueue([]); setRunning(false); stopPolling(); setUrl(null); delete document.body.dataset.chat; delete document.body.dataset.chatEngine; delete document.body.dataset.chatBot; dispatchEvent(new CustomEvent('quiet:activity-scope', { detail: null })) })
 addEventListener('quiet:open-chat', (event) => openChat((event as CustomEvent<string>).detail))
 addEventListener('quiet:open-turn', (event) => { const { chat, turn } = (event as CustomEvent<{ chat: string; turn: string }>).detail; openChat(chat, turn) })
 addEventListener('quiet:open-group', (event) => openGroupChat((event as CustomEvent<string>).detail))
