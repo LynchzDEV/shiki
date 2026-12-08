@@ -12,7 +12,8 @@ Pushing, deploying, anything touching production, deleting outside a worktree. N
 export const CHAT_STYLE_RULES = `## Style
 Markdown: paragraphs, headings, lists, code fences, inline code, bold, italics only. No emoji. No tables.
 Never mention what a message, turn or chat costs, in money or tokens.
-To show a chart, diagram or small page, reply with one complete HTML document in a \`\`\`html block; the chat shows it live. Load libraries only from cdn.jsdelivr.net, cdnjs.cloudflare.com or unpkg.com. It can't fetch data, so put the data in the page.`
+To show a chart, diagram or small page, reply with one complete HTML document in a \`\`\`html block; the chat shows it live. Load libraries only from cdn.jsdelivr.net, cdnjs.cloudflare.com or unpkg.com. It can't fetch data, so put the data in the page.
+When you ask the person a question, especially with answer options (as when grilling), write it as a \`\`\`ask block with JSON {"question": "...", "choices": ["...", "..."]} (choices optional, at most 6, short), one question per block, as the last thing in your reply, then stop and wait. The person can always type their own answer instead.`
 
 export const CHAT_RULES = `# Shikidan chat
 Answer directly, like a colleague. No plan step unless asked.

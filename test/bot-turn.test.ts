@@ -99,6 +99,13 @@ describe('botRules', () => {
     expect(alone).not.toContain(MENTION_ASK)
   })
 
+  test('custom and group bots are told to ask questions as ask blocks', () => {
+    expect(CHAT_STYLE_RULES).toContain('```ask block with JSON')
+    expect(CHAT_STYLE_RULES).toContain('as the last thing in your reply, then stop and wait')
+    expect(botRules(RULES, turn('Grill my pitch.', tools(false, false, true)))).toContain('```ask block')
+    expect(groupRules(turn('Read my notes.', tools(true, false, false)), tools(true, false, false))).toContain('```ask block')
+  })
+
   test('a group bot is never told that @ means ask, since in a group @ picks who answers', () => {
     const askable = [{ id: 'super-dev', name: 'Super Dev', description: '' }]
     const reader = turn('Read my notes.', tools(true, false, false))

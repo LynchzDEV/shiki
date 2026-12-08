@@ -20,6 +20,11 @@ describe('claudeOnlyScore', () => {
 })
 
 describe('translateInstructions', () => {
+  test('keeps an ask fence intact', () => {
+    const fence = '```ask\n{"question":"Ship?","choices":["Yes","No"]}\n```'
+    expect(translateInstructions(`## Questions\nAsk like this:\n\n${fence}\n`)).toContain(fence)
+  })
+
   test('retains handwritten rules and removes Claude sections and whole dispatch bullets', () => {
     const lines = [
       '# Global rules', '', '- Coding style: use small functions.',

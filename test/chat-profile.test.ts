@@ -20,6 +20,9 @@ describe('chat rules', () => {
     for (const phrase of ['POST $SKD_URL/api/jobs', 'SKD_CHAT_ID', 'different AI family', '/land', 'Never push', '/api/quota', 'copy them exactly, never invent them']) expect(CHAT_RULES).toContain(phrase)
     expect(CHAT_RULES.split('3 attempts per step in total (the server refuses a 4th)')).toHaveLength(3)
   })
+  test('tell the built-in bot to write questions as ask blocks', () => {
+    expect(CHAT_RULES).toContain('```ask block with JSON {"question": "...", "choices": ["...", "..."]}')
+  })
   test('carry the chat context', () => {
     const text = chatRules({ chatId: 'root-1', home: '/Users/me/work', project: '/Users/me/work/app', edit: false, memory: 'Recent: fixed login' })
     expect(text).toContain('root-1')
