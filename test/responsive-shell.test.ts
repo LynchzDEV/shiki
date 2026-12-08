@@ -91,8 +91,8 @@ describe('shipped layout at phone width', () => {
 })
 
 describe('chat reading layout', () => {
-  test('conversation, history and composer keep one 760px column instead of the stage-wide reset', () => {
-    expect(quiet).toContain('.content-width { width: min(100%, 760px); margin-inline: auto; }')
+  test('conversation, history and composer keep one column, 70% of the chat area but at least 760px, instead of the stage-wide reset', () => {
+    expect(quiet).toContain('.content-width { width: min(100%, max(760px, 70%)); margin-inline: auto; }')
     expect(quiet).toContain('.stage > :not(.content-width) { min-width: 0; max-width: 100%; width: 100%; }')
     expect(quiet).not.toContain('.stage > * { min-width: 0; max-width: 100%; width: 100%; }')
   })
