@@ -31,6 +31,11 @@ describe('parseAskBlock', () => {
     expect(parseAskBlock(JSON.stringify({ question: 'q', choices: ['c'.repeat(201)] }))).toBeNull()
   })
 
+  test('more than 6 choices is not a question even when duplicates or blanks would bring it under 6', () => {
+    expect(parseAskBlock(JSON.stringify({ question: 'q', choices: ['1', '2', '3', '4', '5', '6', '6'] }))).toBeNull()
+    expect(parseAskBlock(JSON.stringify({ question: 'q', choices: ['1', '2', '3', '4', '5', '6', ''] }))).toBeNull()
+  })
+
   test('trims text and drops empty and duplicate choices', () => {
     expect(parseAskBlock(JSON.stringify({ question: '  Pick  ', choices: [' A ', '', '  ', 'A', 'B'] }))).toEqual({ question: 'Pick', choices: ['A', 'B'] })
   })

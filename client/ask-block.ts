@@ -8,9 +8,9 @@ const CHOICES_MAX = 6
 
 function choicesOf(value: unknown): string[] | null {
   if (value === undefined) return []
-  if (!Array.isArray(value) || !value.every(entry => typeof entry === 'string')) return null
+  if (!Array.isArray(value) || value.length > CHOICES_MAX || !value.every(entry => typeof entry === 'string')) return null
   const kept = [...new Set(value.map(entry => entry.trim()).filter(entry => entry !== ''))]
-  if (kept.length > CHOICES_MAX || kept.some(entry => entry.length > CHOICE_MAX)) return null
+  if (kept.some(entry => entry.length > CHOICE_MAX)) return null
   return kept
 }
 
