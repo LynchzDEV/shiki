@@ -1065,6 +1065,18 @@ describe('chat jobs', () => {
     await pollUntilDone(app, root.id)
   })
 
+  test('a reply queued behind a running turn keeps its AI pick', async () => {
+    const resolver: EngineResolver = () => ({ cmd: '/bin/sh', args: ['-c', `echo '${SESSION_LINE}'; sleep 30`], env: {} })
+    const manager = createJobManager({ home: homedir() })
+    const app = buildApp(manager, resolver)
+    const root = await runningChat(app, manager)
+    const reply = await app.handle(new Request(`http://127.0.0.1:7777/api/jobs/${root.id}/reply`, { method: 'POST', headers: { host: '127.0.0.1:7777', 'content-type': 'application/json' }, body: JSON.stringify({ message: 'then on GLM', ai: 'glm' }) }))
+    expect(reply.status).toBe(202)
+    expect((await reply.json()).item).toMatchObject({ text: 'then on GLM', ai: 'glm' })
+    await manager.killJob(root.id)
+    await pollUntilDone(app, root.id)
+  })
+
   describe('while an update holds new turns', () => {
     afterEach(() => holdTurnsWith(() => false))
 
@@ -3102,6 +3114,24 @@ describe('switching AI in a one-bot chat', () => {
       await send({ message: 'three', ai: 'claude:personal' })
       expect(await send({ message: 'four' })).toMatchObject({ engine: 'claude', ranOn: 'claude:personal' })
       expect(calls.slice(2).map(call => [call.engine, call.claudeAccount, call.resumeSessionId])).toEqual([['claude', 'personal', 'sess-1'], ['claude', 'personal', 'sess-1']])
+    } finally {
+      if (fake === undefined) delete process.env.SKD_FAKE_ENGINES
+      else process.env.SKD_FAKE_ENGINES = fake
+    }
+  })
+
+  test('a model sent with a pick of another family is dropped', async () => {
+    const calls: EngineResolverParams[] = []
+    const fake = process.env.SKD_FAKE_ENGINES
+    process.env.SKD_FAKE_ENGINES = '1'
+    try {
+      const app = buildApp(createJobManager(), answering(calls))
+      const root = (await (await app.handle(post('/api/jobs', { purpose: 'chat', engine: 'claude', model: 'opus', cwd: repo, prompt: 'one' }))).json()) as Turn
+      await pollUntilDone(app, root.id)
+      const turn = (await (await app.handle(post(`/api/jobs/${root.id}/reply`, { message: 'two', ai: 'glm', model: 'opus' }))).json()) as Turn
+      await pollUntilDone(app, turn.id)
+      expect(calls[1]).toMatchObject({ engine: 'glm' })
+      expect(calls[1]!.model).toBeUndefined()
     } finally {
       if (fake === undefined) delete process.env.SKD_FAKE_ENGINES
       else process.env.SKD_FAKE_ENGINES = fake

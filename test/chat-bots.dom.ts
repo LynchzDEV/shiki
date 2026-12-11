@@ -55,6 +55,11 @@ roots['c-approve-refused'] = { ...root('c-approve-refused', 'grill'), status: 'r
 threads['c-approve-refused'] = [prompt('c-approve-refused', 'Post it.'), { ...(threads['c-approve']![2] as Record<string, unknown>), jobId: 'c-approve-refused', approvalId: 'ap-4' }]
 roots['c-approve-stop'] = { ...root('c-approve-stop', 'grill'), status: 'running', endedAt: null }
 threads['c-approve-stop'] = [prompt('c-approve-stop', 'Post it.'), { ...(threads['c-approve']![2] as Record<string, unknown>), jobId: 'c-approve-stop', approvalId: 'ap-3' }]
+roots['c-ai'] = { ...root('c-ai', 'grill'), ranOn: 'glm' }
+roots['c-ai-pick'] = root('c-ai-pick', 'grill')
+roots['c-ai-plain'] = root('c-ai-plain', 'grill')
+roots['c-ai-queued'] = root('c-ai-queued', 'grill')
+const AIS = [{ engine: 'claude', name: 'Claude', isDefault: true }, { engine: 'claude:palm', name: 'Claude · palm', isDefault: false }, { engine: 'glm', name: 'GLM', isDefault: false }]
 threads['c-three'] = [prompt('c-three', 'Read three notes.'), ...[1, 2, 3].map(index => ranTool('c-three', index)), blockedTool('c-three'), { role: 'assistant', kind: 'text', jobId: 'c-three', text: 'Done.' }]
 const chatItem = (id: string, title: string, botId: string, updatedAt: number) => ({ kind: 'chat', id, title, updatedAt, project: null, bot: botId, running: false, agents: [] })
 const historyItems = [chatItem('c-grill', 'Pricing page objections', 'grill', Date.now() - 60_000), chatItem('c-grill-2', 'Grill the Q3 pitch', 'grill', Date.now() - 3_600_000), chatItem('c-old', 'Old chat', 'shikidan', Date.now() - 7_200_000), chatItem('c-churn', 'Churn reasons', 'churn', Date.now() - 9_000_000)]
@@ -67,6 +72,14 @@ const key = (target: Element, name: string): void => { target.dispatchEvent(new 
 let feedVersion = 0
 const repaintInPlace = async (): Promise<void> => { dispatchEvent(new window.CustomEvent('quiet:bots', { detail: { ...feed, recent: [`v${++feedVersion}`] } })); await flush() }
 const chatsMenu = (): HTMLElement | null => doc.querySelector<HTMLElement>('.chats-menu')
+const aiPick = (): HTMLElement => byId('chat-ai')
+const aiSelect = (): HTMLSelectElement => aiPick().querySelector('select')!
+const sendText = async (text: string): Promise<Record<string, unknown> | undefined> => {
+  ;(byId('message') as HTMLTextAreaElement).value = text
+  ;(byId('composer') as HTMLFormElement).requestSubmit()
+  await flush(16)
+  return requests.findLast(entry => entry.url.endsWith('/reply'))?.body
+}
 const chatRows = (): HTMLElement[] => [...(chatsMenu()?.querySelectorAll<HTMLElement>('.chats-item') ?? [])]
 
 beforeAll(async () => {
@@ -91,6 +104,7 @@ beforeAll(async () => {
     if (method !== 'GET') {
       requests.push({ url, method, body: JSON.parse(String(init?.body ?? '{}')) as Record<string, unknown> })
       if (url === '/api/jobs/c-flip/reply') return Response.json({ error: GONE }, { status: 409 })
+      if (url === '/api/jobs/c-ai-queued/reply') return Response.json({ queued: true, item: { id: 'q-1', chatId: 'c-ai-queued', text: 'queued', queuedAt: 1 } }, { status: 202 })
       if (url === '/api/jobs/c-approve-refused/kill') return Response.json({ error: 'Only people in this group can do that.' }, { status: 403 })
       if (url.startsWith('/api/apps/approvals/')) return Response.json({ state: 'posted' })
       return Response.json({ ok: true, id: 'turn-2' })
@@ -98,6 +112,8 @@ beforeAll(async () => {
     if (url === '/api/bots') return Response.json(feed)
     if (url === '/api/providers') return Response.json({ providers: [{ id: 'claude', name: 'Claude', models: [], signedIn: true }] })
     if (url === '/api/history') return Response.json({ items: historyItems })
+    const aisOf = /^\/api\/bots\/([^/]+)\/ais$/.exec(url)?.[1]
+    if (aisOf) return Response.json({ ais: aisOf === 'shikidan' ? AIS.slice(0, 1) : AIS })
     if (url === '/api/roster') return Response.json({ pinned: [] })
     const chat = new URL(url, 'http://x').searchParams.get('chat')
     if (url.startsWith('/api/jobs?chat=') && chat) return Response.json({ jobs: roots[chat] ? [roots[chat]] : [] })
@@ -471,4 +487,57 @@ test('moving from one row menu to another keeps the deferred repaint waiting', a
   key(input!, 'Escape')
   expect(chatRows()[1]!.querySelector('.chats-time')?.textContent).toBe('20m')
   key(chatsMenu()!, 'Escape')
+})
+
+test('a one-bot chat whose bot lists several AIs shows the AI picker on the AI the newest turn ran on', async () => {
+  await openChat('c-ai')
+  expect(aiPick().hidden).toBe(false)
+  expect(aiSelect().getAttribute('aria-label')).toBe('AI')
+  expect([...aiSelect().options].map(option => [option.value, option.textContent])).toEqual([['claude', 'Claude (default)'], ['claude:palm', 'Claude · palm'], ['glm', 'GLM']])
+  expect(aiSelect().value).toBe('glm')
+})
+
+test('picking GLM then sending posts ai: glm, and the next send posts no ai', async () => {
+  await openChat('c-ai-pick')
+  expect(aiSelect().value).toBe('claude')
+  aiSelect().value = 'glm'
+  aiSelect().dispatchEvent(new window.Event('change', { bubbles: true }))
+  expect((await sendText('Try it on GLM'))?.ai).toBe('glm')
+  expect(Object.keys((await sendText('And again')) ?? {})).not.toContain('ai')
+})
+
+test('a chat that never touches the picker sends no ai', async () => {
+  await openChat('c-ai-plain')
+  expect(aiPick().hidden).toBe(false)
+  const body = await sendText('Plain message')
+  expect(body?.message).toBe('Plain message')
+  expect(Object.keys(body ?? {})).not.toContain('ai')
+})
+
+test('the picker is hidden when the bot lists one AI', async () => {
+  await openChat('c-old')
+  expect(byId('chat-head-name').textContent).toBe('Shiki')
+  expect(aiPick().hidden).toBe(true)
+})
+
+test('the picker is hidden in a read-only chat', async () => {
+  await openChat('c-churn')
+  expect(byId('composer').hidden).toBe(true)
+  expect(aiPick().hidden).toBe(true)
+})
+
+test('a new chat has no picker before its first message', async () => {
+  await openChat('c-ai')
+  expect(aiPick().hidden).toBe(false)
+  dispatchEvent(new window.Event('quiet:new-chat'))
+  await flush()
+  expect(aiPick().hidden).toBe(true)
+})
+
+test('a pick survives a send that is queued behind a running reply', async () => {
+  await openChat('c-ai-queued')
+  aiSelect().value = 'glm'
+  aiSelect().dispatchEvent(new window.Event('change', { bubbles: true }))
+  expect((await sendText('Queue this on GLM'))?.ai).toBe('glm')
+  expect((await sendText('And this one too'))?.ai).toBe('glm')
 })

@@ -490,6 +490,32 @@ describe('createChatFlusher', () => {
     await settled(manager, turn!.id)
   })
 
+  test('a queued message runs on the AI picked for it, and one it can’t use falls back to the chat’s own AI', async () => {
+    const fake = process.env.SKD_FAKE_ENGINES
+    process.env.SKD_FAKE_ENGINES = '1'
+    try {
+      const manager = createJobManager({ home: homedir() })
+      const root = await settled(manager, (await chatRoot(manager)).id)
+      await manager.updateJob(root.id, { model: 'opus' })
+      const queue = createChatQueue(queueFile())
+      const flusher = flusherFor(manager, {}, queue)
+      await queue.add(root.id, 'carry on, on GLM', undefined, undefined, 'glm')
+      await flusher.kick(root.id)
+      const onGlm = chatTurnsAfterRoot(manager, root.id)[0]
+      expect([onGlm?.engine, onGlm?.ranOn, onGlm?.model ?? null]).toEqual(['glm', 'glm', null])
+      await settled(manager, onGlm!.id)
+      await queue.add(root.id, 'and on nothing real', undefined, undefined, 'no-such-ai')
+      await flusher.kick(root.id)
+      const fallback = chatTurnsAfterRoot(manager, root.id).find(job => job.id !== onGlm!.id)
+      expect([fallback?.prompt, fallback?.ranOn]).toEqual(['and on nothing real', 'glm'])
+      expect(queue.list(root.id)).toEqual([])
+      await settled(manager, fallback!.id)
+    } finally {
+      if (fake === undefined) delete process.env.SKD_FAKE_ENGINES
+      else process.env.SKD_FAKE_ENGINES = fake
+    }
+  })
+
   test('queued messages become the next turn in order when the running turn settles, with a settled agent after them', async () => {
     const manager = createJobManager({ home: homedir() })
     const root = await chatRoot(manager, runningSessionResolver)

@@ -29,7 +29,7 @@ const markup = `<div class="sb-shell" id="sb-shell">
         <div id="term-park" hidden></div>
       </div>
     </section>
-    <header id="chat-head" class="chat-head" hidden><span id="chat-head-tile"></span><strong id="chat-head-name"></strong><span id="chat-head-status"></span><span id="chat-head-about"></span><span class="chat-chats"><button type="button" id="chat-chats" hidden></button></span></header>
+    <header id="chat-head" class="chat-head" hidden><span id="chat-head-tile"></span><strong id="chat-head-name"></strong><span id="chat-head-status"></span><span id="chat-head-about"></span><label id="chat-ai" hidden><select aria-label="AI"></select></label><span class="chat-chats"><button type="button" id="chat-chats" hidden></button></span></header>
     <div class="stage">
       <section id="welcome" class="welcome" aria-labelledby="welcome-title"><h1 id="welcome-title">A little space to build.</h1></section>
       <section id="history" class="history content-width" aria-labelledby="history-title" hidden><header class="history-heading"><h1 id="history-title">History <span id="history-count"></span></h1></header><div class="history-list" id="history-list"></div></section>

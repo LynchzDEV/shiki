@@ -114,6 +114,7 @@ beforeAll(async () => {
     if (url === '/api/history') return Response.json({ items: HISTORY })
     if (url === '/api/bots') return Response.json({ bots: BOTS, recent: [], lastBotId: 'm' })
     if (url === '/api/roster') return Response.json({ pinned: [] })
+    if (/^\/api\/bots\/[^/]+\/ais$/.test(url)) return Response.json({ ais: [{ engine: 'claude', name: 'Claude', isDefault: true }, { engine: 'glm', name: 'GLM', isDefault: false }] })
     if (url === '/api/groups') return Response.json({ groups: outsider ? [{ ...GROUP_VIEW, canEdit: true, addable: [] }] : [GROUP_VIEW], peopleChoices: [] })
     if (url === '/api/users') return Response.json({ users: [{ id: 'u-1', name: 'Aiko Sato', email: 'aiko@kumo.co', role: 'admin' }, { id: 'u-2', name: 'Mai Tanaka', email: 'mai@kumo.co', role: 'biz' }, { id: 'u-5', name: 'Lena Weber', email: 'lena@kumo.co', role: 'biz' }], removed: [] })
     if (method === 'POST' && url === '/api/groups/g-1/chats') return newChatReply()
@@ -288,6 +289,11 @@ describe(`a group chat as ${AS}`, () => {
     expect(chip.dataset.kind).toBe('locked')
     expect(chip.querySelector('.bot-chip-name')!.textContent).toBe('Q3 launch review')
     expect(chip.querySelector('shiki-spirit')!.getAttribute('kind')).toBe('kitsune')
+  })
+
+  test('the AI picker is hidden in a group chat', () => {
+    expect(byId('chat-head').hasAttribute('data-group')).toBe(true)
+    expect(byId('chat-ai').hidden).toBe(true)
   })
 
   test('the history button lists this group’s chats only', () => {

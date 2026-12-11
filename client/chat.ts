@@ -22,6 +22,7 @@ import { shownDropName } from '../server/drop-name'
 import { castElement, castSubline, type CastBot } from './group-cast'
 import { NEW_CHAT_DRAFT, chatDrafts, groupDraftKey, type Draft } from './chat-drafts'
 import { haveParam, heldChats, takeThread, type HeldThread } from './thread-held'
+import { paintAiPick, pickAi, pickedAi } from './chat-ai-pick'
 import { headOfChoice, newestAnswer, readGroupChoices, readGroupHead, senderOf, skippedRow, speakerState, writesInGroup, type GroupChoice, type GroupHead } from './group-chat'
 
 const $ = (id: string): HTMLElement => document.getElementById(id) as HTMLElement
@@ -259,6 +260,7 @@ function paintHead(): void {
   const group = shownGroup()
   if (group !== null) paintGroupHead(group)
   else paintBotHead()
+  paintAiPick(root, group === null && shownTurns.length > 0 && !readOnly() ? shownBot()?.id ?? null : null, shownTurns.findLast(turn => turn.ranOn !== undefined)?.ranOn)
   announceChip()
   announceScope(group)
   announcePaneHead(group)
@@ -1841,10 +1843,12 @@ type ReplyResult = Awaited<ReturnType<typeof postJson>>
 
 function replyBody(chat: string, prompt: string, images: string[], card: CardSend | undefined): Record<string, unknown> {
   const leaf = stored(`skd.chat.leaf.${chat}`)
+  const ai = pickedAi(chat)
   return {
     message: prompt,
     ...(images.length > 0 ? { images: images.map(path => ({ path })) } : {}),
     ...replyChoices(),
+    ...(ai === undefined ? {} : { ai }),
     ...(card !== undefined ? { parentTurnId: card.turnId } : leaf ? { parentTurnId: leaf } : {}),
     ...(card !== undefined || pendingFrom === null ? {} : { from: pendingFrom }),
   }
@@ -1885,6 +1889,7 @@ async function sendMessage(outgoing: Draft, options: { card?: CardSend } = {}): 
     return false
   }
   if (!result.ok) { if (card === undefined) { if (here) chatError(errorText(result)); recoverDraft(key, outgoing) } return false }
+  if (result.status !== 202) pickAi(chat, null)
   if (!here) return true
   if (card === undefined) { pendingFrom = null; paintComposerBanner() }
   if (result.status !== 202 && typeof result.data.id === 'string') storeLeaf(result.data.id)

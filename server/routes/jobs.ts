@@ -1201,7 +1201,7 @@ export function jobsRoutes(manager: JobManager, resolver: EngineResolver, option
           return { error: 'message is required' }
         }
         const viewer = principalOf(request)
-        const item = await queue.add(rootId, queuedText, viewer.via === 'open' ? null : viewer.userId, queuedMode(body, viewer))
+        const item = await queue.add(rootId, queuedText, viewer.via === 'open' ? null : viewer.userId, queuedMode(body, viewer), askedAi(body))
         set.status = 202
         return { queued: true, item }
       }
@@ -1263,7 +1263,7 @@ export function jobsRoutes(manager: JobManager, resolver: EngineResolver, option
       const viewer = principalOf(request)
       const member = isMember(viewer)
       const sameFamily = ai === undefined || familyOf(ai) === familyOf(ranOnOf(newest ?? parent))
-      const model = payloadModel !== '' && !member ? payloadModel : sameFamily ? newest?.model ?? parent.model : null
+      const model = !sameFamily ? null : payloadModel !== '' && !member ? payloadModel : newest?.model ?? parent.model
       const askedMode = member ? undefined : payloadMode as ChatPermissionMode | undefined
       const permissionMode = isChat ? (askedMode ?? newest?.permissionMode ?? 'settings') : askedMode
       const memory = isChat ? await chatMemory(manager, chatRoot?.project, rootId, chatRoot?.bot ?? SHIKIDAN_BOT_ID, chatRoot?.owner) : {}

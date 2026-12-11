@@ -722,9 +722,14 @@ body[data-live="true"] #agents > .activity-empty, body[data-live="true"] #agents
 .chat-ended { margin: 0; padding: 12px 0 4px; font-size: 13px; color: var(--muted); text-align: center; }
 body[data-chat-group] #attach-files { display: none; }
 .chat-chats { position: relative; flex: none; }
-.chat-chats-button { display: inline-flex; align-items: center; gap: 7px; padding: 7px 12px; border: 0; border-radius: 10px; corner-shape: var(--corner); background: var(--paper); box-shadow: var(--raised); font-size: 12.5px; color: var(--text); }
+.chat-chats-button, .chat-ai { display: inline-flex; align-items: center; gap: 7px; padding: 7px 12px; border: 0; border-radius: 10px; corner-shape: var(--corner); background: var(--paper); box-shadow: var(--raised); font-size: 12.5px; color: var(--text); }
 .chat-chats-button svg { width: 14px; height: 14px; color: var(--muted); }
-.chat-chats-button .caret-sm { width: 11px; height: 11px; }
+.chat-chats-button .caret-sm, .chat-ai .caret-sm { width: 11px; height: 11px; color: var(--muted); }
+.chat-ai { flex: none; }
+.chat-ai > span { color: var(--muted); }
+.chat-ai select { max-width: 150px; padding: 0; border: 0; background: transparent; appearance: none; text-overflow: ellipsis; }
+.chat-ai select:focus-visible { background: transparent; }
+.chat-ai:focus-within { outline: 2px solid var(--accent); outline-offset: 2px; }
 .chat-chats-button[aria-expanded="true"] { box-shadow: var(--inset); }
 .chats-menu { top: calc(100% + 6px); right: 0; z-index: 20; grid-template-columns: minmax(0, 1fr); width: 300px; max-height: min(420px, 60vh); overflow-y: auto; gap: 2px; }
 .chats-item { position: relative; display: flex; align-items: center; gap: 2px; }
@@ -788,6 +793,10 @@ body[data-chat-group] #attach-files { display: none; }
   .stage:has(> #conversation:not([hidden])) { padding: 20px 14px; }
   #chat-head-name { font-size: 16px; }
   .chat-head-l2, .chat-chats:not([data-pane-history]) { display: none; }
+  .chat-head:has(> .chat-ai:not([hidden])) .chat-head-text { flex-basis: calc(100% - 300px); }
+  .chat-ai { order: 1; min-height: 44px; margin-left: 120px; font-size: 16px; }
+  .chat-ai select { max-width: 200px; }
+  body[data-pane] .chat-ai { margin-left: 60px; }
   .cast { gap: 10px; }
   .chat { gap: 18px; }
   .chat .user-message, .chat .md { font-size: 15px; }

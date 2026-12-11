@@ -14,6 +14,7 @@ import { firstAdminNow, ownerOf, ownerReader, type Reader } from './ownership'
 import { replySessionId, threadChain, threadIsRunning, threadRootOf } from './threads'
 import { updateHeld } from './self-update'
 import { buildTurnTree, nearestSessionId } from './thread-tree'
+import { familyOf, ranOnOf } from './turn-engine'
 import { LIVE_STATUSES, type WorkflowAttempt, type WorkflowRun } from './workflow-runner'
 
 export const REPORT_TEXT_MAX = 1200
@@ -304,7 +305,8 @@ export function createChatFlusher(manager: JobManager, resolver: EngineResolver,
     const sentMode = mostGuardedMode(users.map(item => item.mode))
     const chatOwner = ownerOf(root, firstAdmin) ?? OWNER_SLOT
     const actor: Actor | undefined = users.length === 0 ? { kind: 'person', id: chatOwner } : queuedTextActor(users.map(item => item.by), chatOwner)
-    const created = await manager.createJob({
+    const ai = users.findLast(item => item.ai !== undefined)?.ai
+    const start = (pick: string | undefined) => manager.createJob({
       engine: root.engine,
       cwd: root.cwd,
       prompt: turnPrompt(users, reports, reports.some(({ pending }) => settledBeforeBoot(pending))),
@@ -318,11 +320,14 @@ export function createChatFlusher(manager: JobManager, resolver: EngineResolver,
       edit: root.edit ?? false,
       project: root.project ?? null,
       memory,
-      ...(last.model === null || last.model === undefined ? {} : { model: last.model }),
+      ...(last.model === null || last.model === undefined || (pick !== undefined && familyOf(pick) !== familyOf(ranOnOf(last))) ? {} : { model: last.model }),
       ...(last.permissionMode === null || last.permissionMode === undefined ? {} : { permissionMode: last.permissionMode }),
       ...(sentMode === undefined ? {} : { askedMode: sentMode }),
       ...(actor === undefined ? {} : { actor }),
+      ...(pick === undefined ? {} : { ai: pick }),
     }, resolver)
+    const picked = await start(ai)
+    const created = picked.ok || ai === undefined ? picked : await start(undefined)
     if (!created.ok) {
       await opts.queue.restore(chatId, users)
       console.error(`chat turn not started: chat ${chatId} (${created.error}); ${users.length} message(s) and ${reports.length} report(s) stay queued`)
