@@ -36,6 +36,10 @@ import { actorAtCreation, type Actor } from './connectors/actor'
 import { modeNow } from './connectors/run'
 import { rememberedSecrets } from './remembered-secrets'
 import { createGroupStore, type Group, type GroupStore } from './groups'
+import { buildTurnTree } from './thread-tree'
+import { chatEngines, familyOf, ranOnOf, sessionFor, turnEngine } from './turn-engine'
+import { signedInEngines } from './bot-validation'
+import { handoverPrompt } from './handover'
 import { MIN_REDACTED_SECRET_LENGTH, createLogRedactor } from './redact-text'
 
 export const JOBS_FILE = 'jobs.jsonl'
@@ -60,6 +64,7 @@ export type JobRecord = {
   pid: number
   status: JobStatus
   limit?: { resetsAt?: number }
+  ranOn?: string
   startedAt: number
   turns: number
   subAgents?: number
@@ -138,8 +143,10 @@ export type CreateJobParams = {
   worktree?: boolean
   baseRepo?: string
   engine: string
+  ai?: string
   cwd: string
   prompt: string
+  handover?: string
   label: string
   parentJobId?: string
   threadRoot?: string
@@ -896,6 +903,35 @@ export function createJobManager(options: JobManagerOptions = {}): JobManager {
     }
   }
 
+  async function accountKept(engine: string): Promise<boolean> {
+    const account = engineAccount(engine)
+    return account === null || (await createClaudeAccounts(dir).list()).some(entry => entry.name === account)
+  }
+
+  async function pickEngine(input: CreateJobParams, turn: BotTurn, role: Role): Promise<{ engine: string } | { status: 409; error: string }> {
+    const parent = input.prevTurnId == null ? undefined : jobs.get(input.prevTurnId)
+    if (input.ai === undefined && turn.builtIn && role === 'admin') return { engine: parent?.ranOn !== undefined && await accountKept(parent.ranOn) ? parent.ranOn : input.engine }
+    const allowed = chatEngines(turn.bot, role, turn.builtIn ? await signedInEngines() : [])
+    if (input.ai === undefined && allowed.length === 0) return { engine: turn.bot.engine }
+    return turnEngine({ allowed, ...(input.ai === undefined ? {} : { asked: input.ai }), ...(parent === undefined ? {} : { parent: ranOnOf(parent) }) })
+  }
+
+  async function carryOver(input: CreateJobParams, engine: string, botName: string): Promise<Partial<CreateJobParams>> {
+    if (input.threadRoot === undefined || input.prevTurnId == null) return {}
+    const root = input.threadRoot
+    const path = buildTurnTree(root, [...jobs.values()]).pathToLeaf(input.prevTurnId)
+    if (path.every(turn => familyOf(ranOnOf(turn)) === familyOf(engine))) return {}
+    const { sessionId, missed } = sessionFor(path, engine)
+    const handover = async (turns: JobRecord[]) => turns.length === 0 ? {} : { handover: await handoverPrompt(turns, turnId => readLogFile(logPath(turnId)), { botName }) }
+    if (sessionId !== null && sessionId === input.resumeSessionId) return handover(missed)
+    const onPath = new Set(path.map(turn => turn.id))
+    const editing = input.versionOf !== undefined || input.branchFrom !== undefined
+    const continuedElsewhere = [...jobs.values()].some(job => threadRootOf(job) === root && job.sessionId === sessionId && !onPath.has(job.id))
+    const fresh = { resumeSessionId: undefined, forkSession: undefined, resumeSessionAt: undefined }
+    if (sessionId !== null && !editing && !continuedElsewhere) return { ...fresh, resumeSessionId: sessionId, ...await handover(missed) }
+    return { ...fresh, ...await handover(path) }
+  }
+
   async function createJob(asked: CreateJobParams, resolver: EngineResolver): Promise<CreateJobResult> {
     const account = engineAccount(asked.engine)
     if (account !== null && asked.purpose !== 'chat') return { ok: false, status: 400, error: `Claude accounts are for bots. Pick claude:${account} as a bot’s AI and chat with that bot.` }
@@ -908,6 +944,7 @@ export function createJobManager(options: JobManagerOptions = {}): JobManager {
     let person: ChatPerson | null = null
     let speaking = false
     let launchPermissionMode: CreateJobParams['permissionMode']
+    let ranOn: string | undefined
     if (input.purpose === 'chat') {
       const root = input.threadRoot === undefined ? undefined : jobs.get(input.threadRoot)
       if (input.threadRoot !== undefined && root === undefined) return { ok: false, status: 409, error: BOT_UNAVAILABLE }
@@ -930,13 +967,20 @@ export function createJobManager(options: JobManagerOptions = {}): JobManager {
       const apps = appsFor === undefined ? undefined : { available: () => appsFor(actor), askTurn: askChatOf(input) !== undefined }
       turn = await resolveBotTurn(dir, botId, cwdCheck.path, scope === null ? input.draftBot : undefined, role, apps, drops)
       if (turn === null) return { ok: false, status: 409, error: BOT_UNAVAILABLE }
+      if (scope === null) {
+        const picked = await pickEngine(input, turn, role)
+        if ('error' in picked) return { ok: false, status: picked.status, error: picked.error }
+        ranOn = picked.engine
+        if (ranOn !== turn.bot.engine) turn = await resolveBotTurn(dir, botId, cwdCheck.path, input.draftBot, role, apps, drops, ranOn)
+        if (turn === null) return { ok: false, status: 409, error: BOT_UNAVAILABLE }
+      }
       const name = await ownerName(chatOwner)
       person = name === null ? null : { name, role }
       const guarded = turn.guard !== null && !turn.guard.webOnly
       const asking = (root?.askChat ?? input.askChat) !== undefined
-      const turnEngine = turn.builtIn ? input.engine : turn.overrides.engine
+      const runsOn = turn.builtIn && scope !== null ? input.engine : turn.overrides.engine
       const neverAsk = !guarded && !asking && role === 'admin' && ownerAnswer === 'admin'
-        && BRIDGE_ENGINES.some(engine => engine === turnEngine)
+        && BRIDGE_ENGINES.some(engine => engine === runsOn)
         && (await readConfig()).chatCommandPrompts === 'never-ask'
         && (scope === null || chatOwner === scope.asker || await ownerRole(chatOwner) === 'admin')
       if (!turn.builtIn || guarded || asking) {
@@ -951,6 +995,7 @@ export function createJobManager(options: JobManagerOptions = {}): JobManager {
         launchPermissionMode = chosen ?? 'bypass'
       }
       params = { ...params, ...(chatOwner === undefined ? {} : { owner: chatOwner }), ...(actor === undefined ? {} : { actor }) }
+      if (ranOn !== undefined) params = { ...params, engine: turn.overrides.engine, ...await carryOver(input, ranOn, turn.bot.name) }
     }
     const scrub = await engineTextRedactor()
     params = { ...params, label: scrub(params.label) }
@@ -963,7 +1008,7 @@ export function createJobManager(options: JobManagerOptions = {}): JobManager {
     ensureDirsSync(dir, logsDir)
     const id = crypto.randomUUID()
     const live = await liveFor(params, id, cwdCheck.path, turn, role, speaking).catch((error: unknown) => { console.error(`live context failed: ${error instanceof Error ? error.message : String(error)}`); return '' })
-    params = { ...params, prompt: scrub(params.prompt), ...(params.coreRules === undefined ? {} : { coreRules: scrub(params.coreRules) }) }
+    params = { ...params, prompt: scrub(params.prompt), ...(params.coreRules === undefined ? {} : { coreRules: scrub(params.coreRules) }), ...(params.handover === undefined ? {} : { handover: scrub(params.handover) }) }
     const spawnContext = chatSpawnContext(params, id, cwdCheck.path, turn, await chatAsk(params, id, turn, role), role, person, speaking, live)
     const chatContext = { ...spawnContext, ...(spawnContext.coreRules === undefined ? {} : { coreRules: scrub(spawnContext.coreRules) }), ...await chatApps(params, id, turn) }
     let spawnSpec: EngineSpawn
@@ -972,7 +1017,7 @@ export function createJobManager(options: JobManagerOptions = {}): JobManager {
       spawnSpec = await resolver({
         engine: params.engine,
         ...(toolOnlyPurpose(params.purpose) || params.toolless ? { readOnly: true } : {}),
-        prompt: params.prompt,
+        prompt: params.handover === undefined ? params.prompt : `${params.handover}\n\n${params.prompt}`,
         connection: params.connection,
         coreRules: params.coreRules,
         mcpServers: params.mcpServers,
@@ -1067,6 +1112,7 @@ export function createJobManager(options: JobManagerOptions = {}): JobManager {
       ...(params.prevTurnId === undefined ? {} : { prevTurnId: params.prevTurnId }),
       ...(params.versionOf === undefined ? {} : { versionOf: params.versionOf }),
       ...(params.branchFrom === undefined ? {} : { branchFrom: params.branchFrom }),
+      ...(ranOn === undefined ? {} : { ranOn }),
       ...chatRecordFields(params, chatContext.edit, turn?.web === true, role),
       ...(turn === null || turn.grant.tools.length === 0 ? {} : { appGrant: turn.grant.tools.map(({ name, app, action, kind, decision }) => ({ name, app, action, kind, decision })) }),
       ...(params.threadRoot === undefined && strictChat(params, turn) ? { strictPreview: true as const } : {}),

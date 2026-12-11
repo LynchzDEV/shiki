@@ -197,10 +197,12 @@ export const jobCommands: Command[] = [
   {
     path: ['job', 'reply'],
     args: ['id', 'text'],
+    options: { engine: { type: 'string', description: 'AI that answers this message and the ones after it, from the bot’s list (shiki bots ais <bot>)', placeholder: 'E' } },
     summary: 'Send a follow-up message to a job (- reads stdin)',
     run: async (ctx) => {
       const message = await textArg(ctx, 'text')
-      emit(ctx, await ctx.client.post(jobPath(ctx, '/reply'), { message }), keyValue)
+      const ai = stringOpt(ctx, 'engine')
+      emit(ctx, await ctx.client.post(jobPath(ctx, '/reply'), { message, ...(ai === undefined ? {} : { ai }) }), keyValue)
     },
   },
   jobAskCommand,

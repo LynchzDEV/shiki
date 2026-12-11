@@ -5,8 +5,8 @@ import { ADMINS_ONLY, gate, openNow, principalOf, type Principal } from '../gate
 import { botOwnerOf, firstAdminNow, isMember, ownsBot, recentsKeyOf, requestReader, seesBot } from '../ownership'
 import { BOT_UNAVAILABLE } from '../bot-turn'
 import { admittedActor } from '../connectors/actor'
-import { NOT_SHARED_ROLE, type ShapeLookup, duplicateName, engineStatus, failureBody, isFailure, testRoleOf, toolNotInPreset, usableNow, validateBotInput, type EngineStatus } from '../bot-validation'
-import { DEFAULT_LIMITS, RECENT_BOTS_MAX, SHIKIDAN_BOT, createBotStore, readBotRecents, readRemovedBots, readRoster, recordRecentBot, resolveBot, resolveDraftBot, takesBotQuestions, updateRoster, toolSwitches, engineTools, madeFromBlank, type Bot, type Role, type Roster } from '../bots'
+import { NOT_SHARED_ROLE, type ShapeLookup, duplicateName, engineStatus, failureBody, isFailure, signedInEngines, testRoleOf, toolNotInPreset, usableNow, validateBotInput, type EngineStatus } from '../bot-validation'
+import { DEFAULT_LIMITS, RECENT_BOTS_MAX, SHIKIDAN_BOT, botUsableBy, createBotStore, readBotRecents, readRemovedBots, readRoster, recordRecentBot, resolveBot, resolveDraftBot, takesBotQuestions, updateRoster, toolSwitches, engineTools, madeFromBlank, type Bot, type Role, type Roster } from '../bots'
 import { hiddenThread, type JobManager } from '../jobs'
 import { askableAmong, type BotAsks } from '../bot-asks'
 import { engineSupportsResume, type EngineResolver } from '../jobs-engine-iface'
@@ -15,6 +15,7 @@ import { PolicyError, effectiveTools, powerTag, readPolicy, readProjectsSchema, 
 import { MAX_TERMINAL_PINS, TERMINAL_PIN_KEY, TOO_MANY_TERMINALS } from '../terminal-pin-key'
 import { botChatStart } from './jobs'
 import { engineAccount } from '../claude-accounts'
+import { chatEngines } from '../turn-engine'
 import { BOT_ACCESS_LOCKED, BOTS_ASK_ONLY, BOTS_REMOVE_LOCKED, turnPrincipal } from '../turn-tokens'
 import { askCard, cardFieldsChanged, hasPowers, settingsCaller } from '../settings-cards'
 import type { SettingsApprovals } from '../settings-approvals'
@@ -144,6 +145,14 @@ export function botsRoutes(manager: JobManager, resolver: EngineResolver, knownD
       const bot = await visibleBot(request, params.id)
       if (bot === null) { set.status = 404; return { error: NOT_FOUND } }
       return { bot: (await entries([bot], principalOf(request)))[0] }
+    })
+    .get('/api/bots/:id/ais', async ({ params, set, request }) => {
+      const { role } = principalOf(request)
+      const bot = await visibleBot(request, params.id)
+      const resolved = bot === null ? null : await resolveDraftBot(store(), bot)
+      if (resolved === null || 'unavailable' in resolved || !botUsableBy(resolved, role)) { set.status = 404; return { error: NOT_FOUND } }
+      const [engines, statusOf] = await Promise.all([chatEngines(resolved, role, resolved.id === SHIKIDAN_BOT.id ? await signedInEngines() : []), engineStatus()])
+      return { ais: engines.map(engine => ({ engine, name: statusOf(engine).name, isDefault: engine === engines[0] })) }
     })
     .post('/api/bots', ({ body, set, request }) => withSettingsLock(async () => {
       const fields = (typeof body === 'object' && body !== null ? body : {}) as Record<string, unknown>

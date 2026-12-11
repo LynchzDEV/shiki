@@ -363,10 +363,17 @@ killed. Following an existing job starts from roughly the last 4 KB of its log.
 In human mode the engine's raw output is printed as it arrives; for Claude and
 Codex that is JSON event lines.
 .TP
-.BI "shiki job reply " "id text"
+.BI "shiki job reply " "id text" " \fR[\fB\-\-engine\fR \fIai\fR]"
 Send a follow\-up message to a job. Pass
 .B \-
-as the text to read it from stdin.
+as the text to read it from stdin. In a one\-bot chat,
+.B \-\-engine
+picks the AI that answers this message and the ones after it; it must be on the
+bot's list
+.RB ( "shiki bots ais" ).
+Without it the chat stays on the AI of the turn it continues. A switch between
+Claude accounts continues the same session; another AI gets the conversation as
+text.
 .TP
 .BI "shiki job ask " "chat " [ answer ]
 Show the question a bot asked at the end of its last reply (an
@@ -733,6 +740,12 @@ offers in its one\-bot chats.
 .B "shiki bots show shiki"
 shows the built\-in bot, Shiki, whose id is
 .BR shikidan .
+.TP
+.BI "shiki bots ais " id
+The AIs a one\-bot chat with this bot can switch to, with their names; the
+default is marked. A bot lists its own AIs (named Claude accounts included when
+it lists them); Shiki lists every signed\-in AI for admins and only AIs that
+never edit on their own, without named accounts, for other roles.
 .TP
 .BI "shiki bots add " name " \fB\-\-kind\fR preset|general|personal \fR[\fB\-\-from\fR \fIpreset\fR] [\fB\-\-engine\fR \fIid\fR] [\fB\-\-engines\fR \fIids\fR] [\fB\-\-model\fR \fImodel\fR] [\fB\-\-tools\fR \fIread,edit,web\fR] [\fB\-\-apps\fR \fIlist\fR] [\fB\-\-project\fR \fIname\fR]... [\fB\-\-role\fR \fIrole\fR]... [\fB\-\-instructions\fR \fItext\fR | \fB\-\-instructions\-file\fR \fIfile\fR] [\fB\-\-character\fR \fIkind\fR] [\fB\-\-colour\fR \fIcolour\fR] [\fB\-\-description\fR \fItext\fR] [\fB\-\-starter\fR \fItext\fR]... [\fB\-\-allowed\-model\fR \fImodel\fR]... [\fB\-\-can\-ask\fR \fIid\fR]... [\fB\-\-bots\fR | \fB\-\-no\-bots\fR] [\fB\-\-max\-minutes\fR \fIn\fR] [\fB\-\-answers\-per\-day\fR \fIn\fR] [\fB\-\-general\-asks\fR \fIn\fR]"
 Create a bot. It runs on claude and has no tools unless you say so.

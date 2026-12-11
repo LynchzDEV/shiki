@@ -137,6 +137,7 @@ const ROWS: Row[] = [
   { argv: ['job', 'show', 'job-1'], method: 'GET', path: '/api/jobs/job-1/activity' },
   { argv: ['job', 'log', 'job-1'], method: 'GET', path: '/api/jobs/job-1/log' },
   { argv: ['job', 'reply', 'job-1', 'keep going'], method: 'POST', path: '/api/jobs/job-1/reply', body: { message: 'keep going' } },
+  { argv: ['job', 'reply', 'job-1', 'keep going', '--engine', 'claude:personal'], method: 'POST', path: '/api/jobs/job-1/reply', body: { message: 'keep going', ai: 'claude:personal' } },
   { argv: ['job', 'permission', 'job-1', 'allow_once', '--request', 'req-9'], method: 'POST', path: '/api/jobs/job-1/permission', body: { requestId: 'req-9', decision: 'allow_once' } },
   { argv: ['job', 'permission', 'job-1', 'deny', '--request', 'req-9'], method: 'POST', path: '/api/jobs/job-1/permission', body: { requestId: 'req-9', decision: 'deny' } },
   { argv: ['job', 'kill', 'job-1'], method: 'POST', path: '/api/jobs/job-1/kill' },

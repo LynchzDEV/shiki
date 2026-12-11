@@ -227,3 +227,23 @@ describe('SKD_FAKE_ENGINES', () => {
     expect(resolveEngine('glm').cmd).toBe('/x/y')
   })
 })
+
+describe('long Codex prompts', () => {
+  beforeEach(() => { process.env.SKD_FAKE_ENGINES = '1' })
+
+  test('a prompt too big for one command-line argument goes in on standard input', async () => {
+    const prompt = 'ก'.repeat(50_000)
+    const fresh = await realEngineResolver({ engine: 'codex', prompt, purpose: 'chat' })
+    expect(fresh.args.at(-1)).toBe('-')
+    expect(fresh.stdin).toBe(prompt)
+    const resumed = await realEngineResolver({ engine: 'codex', prompt, purpose: 'chat', resumeSessionId: 'thread-1' })
+    expect(resumed.args.slice(-2)).toEqual(['thread-1', '-'])
+    expect(resumed.stdin).toBe(prompt)
+  })
+
+  test('a short prompt stays an argument', async () => {
+    const spawn = await realEngineResolver({ engine: 'codex', prompt: 'hello', purpose: 'chat' })
+    expect(spawn.args.at(-1)).toBe('hello')
+    expect(spawn.stdin).toBeUndefined()
+  })
+})

@@ -70,6 +70,8 @@ export function engineSupportsResume(engine: string): boolean {
 }
 
 export const BOT_CHAT_COMPACT_TOKENS = 400_000
+// Linux refuses one argument over 128 KiB (E2BIG)
+const ARGUMENT_BYTES_MAX = 100_000
 
 async function chatTurnEnv(engine: EngineName): Promise<Record<string, string>> {
   if (engine === 'codex') return chatEnv(engine, { claude: '', codex: (await ensureWorkerProfiles()).codex })
@@ -155,10 +157,12 @@ const resolveSpawn: EngineResolver = async ({ engine, prompt, resumeSessionId, m
   if (chatUsesBridge(engine, purpose)) {
     return await chatBridgeSpawn(name, { prompt, resumeSessionId, model, coreRules, edit, images, permissionMode, forkSession, resumeSessionAt, allowedTools, toolGuard, botName, ask, apps, neverAlways, settingSources })
   }
+  const viaStdin = name === 'codex' && Buffer.byteLength(prompt) > ARGUMENT_BYTES_MAX
+  const promptArg = viaStdin ? '-' : prompt
   const args = readOnly ? name === 'codex'
-    ? ['exec', '--sandbox', 'read-only', '--ignore-user-config', '-c', 'approval_policy="never"', '--json', ...modelArgs(name, model), prompt]
+    ? ['exec', '--sandbox', 'read-only', '--ignore-user-config', '-c', 'approval_policy="never"', '--json', ...modelArgs(name, model), promptArg]
     : ['-p', prompt, '--tools', '', '--strict-mcp-config', '--output-format', 'stream-json', '--verbose', ...modelArgs(name, model)]
-    : engineArgs(name, prompt, resumeSessionId, model)
+    : engineArgs(name, promptArg, resumeSessionId, model)
   if (coreRules) args.unshift(...(name === 'codex' ? ['-c', `developer_instructions=${JSON.stringify(coreRules)}`] : ['--append-system-prompt', coreRules]))
   if (purpose === 'chat' && name === 'codex') args.unshift('-c', `model_auto_compact_token_limit=${BOT_CHAT_COMPACT_TOKENS}`)
   if (purpose === 'chat' && edit === false && name !== 'codex') args.push('--disallowedTools', 'Edit,Write,MultiEdit,NotebookEdit')
@@ -169,5 +173,5 @@ const resolveSpawn: EngineResolver = async ({ engine, prompt, resumeSessionId, m
   const env = purpose === 'chat'
     ? { ...(await buildEnv(name, { worker: false })), ...(await chatTurnEnv(name)) }
     : await buildEnv(name, { worker: !readOnly })
-  return { cmd: resolveBinary(resolveEngine(name).cmd), args, env: step === true && purpose !== 'chat' ? { ...env, ...stepEnv(name) } : env }
+  return { cmd: resolveBinary(resolveEngine(name).cmd), args, env: step === true && purpose !== 'chat' ? { ...env, ...stepEnv(name) } : env, ...(viaStdin ? { stdin: prompt } : {}) }
 }

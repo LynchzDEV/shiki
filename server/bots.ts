@@ -212,20 +212,22 @@ export const madeFromBlank = (bot: Pick<Bot, 'kind' | 'presetId'>): boolean => b
 
 export const memberMayRun = (engine: string): boolean => bridgedEngine(engine) && engineAccount(engine) === null
 
-export async function resolveDraftBot(store: ReturnType<typeof createBotStore>, bot: Bot): Promise<ResolvedBot | { unavailable: string }> {
-  if (madeFromBlank(bot)) return engineTools({ ...bot, limits: DEFAULT_LIMITS, preset: null, projectDetails: await resolveProjects(bot.projects, store.base) })
-  if (bot.kind !== 'personal') return engineTools({ ...bot, preset: null, projectDetails: await resolveProjects(bot.projects, store.base) })
+export async function resolveDraftBot(store: ReturnType<typeof createBotStore>, draft: Bot, engine?: string): Promise<ResolvedBot | { unavailable: string }> {
+  const bot = withEngines(draft)
+  const toolsFor = <T extends { engine: string; tools: Tools }>(resolved: T): T => ({ ...resolved, tools: engineTools({ ...resolved, engine: engine ?? resolved.engine }).tools })
+  if (madeFromBlank(bot)) return toolsFor({ ...bot, limits: DEFAULT_LIMITS, preset: null, projectDetails: await resolveProjects(bot.projects, store.base) })
+  if (bot.kind !== 'personal') return toolsFor({ ...bot, preset: null, projectDetails: await resolveProjects(bot.projects, store.base) })
   const preset = bot.presetId ? await store.get(bot.presetId) : null
   if (!preset || preset.kind !== 'preset') return { unavailable: MISSING_BOT }
   const instructions = bot.instructions.trim() === '' ? preset.instructions : bot.instructions
   const projectDetails = await resolveProjects(preset.projects, store.base)
   const apps = preset.apps.filter(id => !(bot.appsOff ?? []).includes(id))
-  return engineTools({ ...bot, tools: toolsWithout(preset.tools, bot.toolsOff), apps, projects: preset.projects, projectDetails, engine: preset.engine, engines: preset.engines, model: personalModel(bot.model, preset) ?? preset.model, instructions, preset })
+  return toolsFor({ ...bot, tools: toolsWithout(preset.tools, bot.toolsOff), apps, projects: preset.projects, projectDetails, engine: preset.engine, engines: preset.engines, model: personalModel(bot.model, preset) ?? preset.model, instructions, preset })
 }
 
-export async function resolveBot(store: ReturnType<typeof createBotStore>, id: string): Promise<ResolvedBot | { unavailable: string }> {
+export async function resolveBot(store: ReturnType<typeof createBotStore>, id: string, engine?: string): Promise<ResolvedBot | { unavailable: string }> {
   const bot = await store.get(id)
-  return bot ? resolveDraftBot(store, bot) : { unavailable: MISSING_BOT }
+  return bot ? resolveDraftBot(store, bot, engine) : { unavailable: MISSING_BOT }
 }
 
 export function takesBotQuestions(bot: Pick<Bot, 'kind' | 'botsCanAsk'>): boolean {

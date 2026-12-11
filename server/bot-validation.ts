@@ -8,7 +8,8 @@ import { bridgedEngine } from './jobs-engine-iface'
 import { createProjectStore } from './projects'
 import { BUILTIN_NAMES } from './providers'
 import { readSecrets } from './secrets'
-import { createClaudeAccounts, engineAccount } from './claude-accounts'
+import { accountEngine, createClaudeAccounts, engineAccount } from './claude-accounts'
+import { ENGINE_NAMES } from './engines'
 import { CUSTOM_KIND, type Shape } from './look-shape'
 
 export type Failure = { status: number; error: string; field?: 'name' }
@@ -25,6 +26,13 @@ export async function engineStatus(): Promise<EngineStatus> {
     const name = (BUILTIN_NAMES as Record<string, string>)[engine] ?? connection?.name ?? engine
     return { name, signedIn: engineSignedIn(engine, connection, secrets) }
   }
+}
+
+export async function signedInEngines(): Promise<string[]> {
+  const [connections, accounts, statusOf] = await Promise.all([createConnectionStore().list(), createClaudeAccounts().list(), engineStatus()])
+  const builtIns = ENGINE_NAMES.flatMap(id => id === 'claude' ? [id, ...accounts.map(account => accountEngine(account.name))] : [id])
+  const custom = connections.toSorted((left, right) => left.name.localeCompare(right.name)).map(connection => connection.id)
+  return [...builtIns, ...custom].filter(engine => statusOf(engine).signedIn)
 }
 
 const bad = (error: string): Failure => ({ status: 400, error })

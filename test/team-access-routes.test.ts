@@ -88,6 +88,7 @@ describe('team mode on: every entry point is gated', () => {
     'GET /api/auth/me biz,dev,po',
     'GET /api/bots biz,dev,po',
     'GET /api/bots/:id biz,dev,po',
+    'GET /api/bots/:id/ais biz,dev,po',
     'GET /api/bots/asks biz,dev,po,turn',
     'GET /api/bots/asks/:turn biz,dev,po,turn',
     'GET /api/chat/files biz,dev,po',

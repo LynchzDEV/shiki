@@ -48,6 +48,7 @@ import { chatHome, realHome } from '../chat-home'
 import { groupAsker, groupRootOf, heldTurnCount, messagesFrom, previewStrict, replySessionId, threadChain, threadIsRunning, threadRootOf, threadTurns, type ThreadMessage } from '../threads'
 import { assembleCachedThread } from '../thread-cache'
 import { buildTurnTree, forkPointUuid, nearestSessionId, newestLeaf, type TurnTree } from '../thread-tree'
+import { familyOf, ranOnOf, sessionFor } from '../turn-engine'
 import { chatUsageOf, type ChatUsage } from '../chat-usage'
 import { isLogEvent, mentionsLogEvent } from '../log-events'
 import type { BotAsks } from '../bot-asks'
@@ -240,6 +241,19 @@ async function resumeForPlacement(manager: JobManager, tree: TurnTree, placement
   const uuid = forkPointUuid(await readRedactedLog(manager.logPath(prevId), { ended: manager.getJob(prevId)?.status !== 'running' }), await savedMessageUuids(tree.byId.get(prevId), sessionId))
   if (uuid === null) return { status: 409, error: 'This reply is too old to branch from' }
   return { sessionId, forkSession: true, resumeSessionAt: uuid }
+}
+
+function switchesFamily(tree: TurnTree, prevTurnId: string | null | undefined, ai: string): boolean {
+  if (prevTurnId == null) return false
+  const path = tree.pathToLeaf(prevTurnId)
+  const nearest = nearestSessionId(tree, prevTurnId)
+  if (nearest === null) return path.some(turn => familyOf(ranOnOf(turn)) !== familyOf(ai))
+  return sessionFor(path, ai).sessionId !== nearest
+}
+
+const askedAi = (body: unknown): string | undefined => {
+  const ai = (body as { ai?: unknown } | null)?.ai
+  return typeof ai === 'string' && ai !== '' ? ai : undefined
 }
 
 export type LiveTurn = { jobId: string; offset: number; partial: boolean }
@@ -890,10 +904,11 @@ export function jobsRoutes(manager: JobManager, resolver: EngineResolver, option
         return { error: CHAT_OWNER_ONLY }
       }
 
+      const ai = isChat ? askedAi(payload) : undefined
       let images: BridgeImage[] = []
       let imageTokens: string[] = []
       let prompt = payload.prompt
-      if (isChat && chatUsesBridge(payload.engine, 'chat')) {
+      if (isChat && chatUsesBridge(ai === undefined ? payload.engine : baseEngine(ai), 'chat')) {
         const resolved = await resolveChatImages(payload, memberDropsFolder(request))
         if (isFailure(resolved)) {
           set.status = resolved.status
@@ -930,6 +945,7 @@ export function jobsRoutes(manager: JobManager, resolver: EngineResolver, option
       const result = await manager.createJob(
         {
           engine: payload.engine,
+          ...(ai === undefined ? {} : { ai }),
           cwd: payload.cwd,
           prompt,
           label,
@@ -1199,20 +1215,23 @@ export function jobsRoutes(manager: JobManager, resolver: EngineResolver, option
         set.status = placement.status
         return { error: placement.error }
       }
-      const resume = tree === null ? { sessionId: replySessionId(chain) } : await resumeForPlacement(manager, tree, placement)
+      const ai = isChat ? askedAi(body) : undefined
+      const crossing = tree !== null && ai !== undefined && switchesFamily(tree, placement.prevTurnId, ai)
+      const resume = tree === null ? { sessionId: replySessionId(chain) } : crossing ? { sessionId: nearestSessionId(tree, placement.prevTurnId!) } : await resumeForPlacement(manager, tree, placement)
       if (isFailure(resume)) {
         set.status = resume.status
         return { error: resume.error }
       }
       const sessionId = resume.sessionId
-      if (sessionId === null && placement.rootless !== true) {
+      if (sessionId === null && placement.rootless !== true && !crossing) {
         set.status = 400
         return { error: 'job has no session id to resume yet' }
       }
       const chatRoot = isChat ? threadHead : undefined
+      const replyEngine = ai === undefined ? parent.engine : baseEngine(ai)
       let replyImages: BridgeImage[] = []
       let replyTokens: string[] = []
-      if (isChat && chatUsesBridge(parent.engine, 'chat')) {
+      if (isChat && chatUsesBridge(replyEngine, 'chat')) {
         const resolved = await resolveChatImages(body as Record<string, unknown>, memberDropsFolder(request))
         if (isFailure(resolved)) {
           set.status = resolved.status
@@ -1221,7 +1240,7 @@ export function jobsRoutes(manager: JobManager, resolver: EngineResolver, option
         replyImages = resolved.images
         replyTokens = resolved.tokens
       }
-      const replyText = isChat && !chatUsesBridge(parent.engine, 'chat') ? await imagePathsAsText(message, payload, memberDropsFolder(request)) : message
+      const replyText = isChat && !chatUsesBridge(replyEngine, 'chat') ? await imagePathsAsText(message, payload, memberDropsFolder(request)) : message
       if (isFailure(replyText)) {
         set.status = replyText.status
         return { error: replyText.error }
@@ -1243,7 +1262,8 @@ export function jobsRoutes(manager: JobManager, resolver: EngineResolver, option
       }
       const viewer = principalOf(request)
       const member = isMember(viewer)
-      const model = payloadModel !== '' && !member ? payloadModel : newest?.model ?? parent.model
+      const sameFamily = ai === undefined || familyOf(ai) === familyOf(ranOnOf(newest ?? parent))
+      const model = payloadModel !== '' && !member ? payloadModel : sameFamily ? newest?.model ?? parent.model : null
       const askedMode = member ? undefined : payloadMode as ChatPermissionMode | undefined
       const permissionMode = isChat ? (askedMode ?? newest?.permissionMode ?? 'settings') : askedMode
       const memory = isChat ? await chatMemory(manager, chatRoot?.project, rootId, chatRoot?.bot ?? SHIKIDAN_BOT_ID, chatRoot?.owner) : {}
@@ -1278,6 +1298,7 @@ export function jobsRoutes(manager: JobManager, resolver: EngineResolver, option
             ...memory,
           } : {}),
           engine: parent.engine,
+          ...(ai === undefined ? {} : { ai }),
           cwd: parent.cwd,
           prompt: replyImages.length > 0 ? stripImageTokens(prompt, replyTokens) : prompt,
           label: parent.label,

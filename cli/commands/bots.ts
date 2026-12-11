@@ -345,6 +345,14 @@ async function askBot(ctx: Context): Promise<number> {
   return waitForAnswer(ctx, String(ids.turn ?? ''))
 }
 
+async function listAis(ctx: Context): Promise<void> {
+  emit(ctx, await ctx.client.get(`${botPath(arg(ctx, 'id'))}/ais`), (value) => table(records(value, 'ais'), [
+    { header: 'ENGINE', value: (ai) => cell(ai.engine) },
+    { header: 'NAME', value: (ai) => cell(ai.name) },
+    { header: '', value: (ai) => ai.isDefault === true ? 'default' : '' },
+  ]))
+}
+
 async function listAsks(ctx: Context): Promise<void> {
   const chat = chatOf(ctx)
   if (chat === undefined) throw new UsageError('give --chat or set SKD_CHAT_ID')
@@ -420,6 +428,7 @@ export const botCommands: Command[] = [
   { path: ['bots', 'unpin'], args: ['id'], summary: 'Unpin a bot', run: unpinBot },
   { path: ['bots', 'order'], args: ['id...'], summary: 'Set the pinned bots, in this order; no id unpins them all', run: orderBots },
   { path: ['bots', 'show'], args: ['id'], summary: 'Show one bot', run: async (ctx) => emit(ctx, await ctx.client.get(botPath(arg(ctx, 'id'))), (value) => keyValue(readable(botOf(value)))) },
+  { path: ['bots', 'ais'], args: ['id'], summary: 'The AIs a one-bot chat with this bot can switch to', run: listAis },
   {
     path: ['bots', 'add'], args: ['name'], summary: 'Create a bot',
     options: { kind: { type: 'string', description: 'preset, general or personal', placeholder: 'KIND' }, from: { type: 'string', description: 'preset a personal bot starts from', placeholder: 'PRESET' }, ...BOT_OPTIONS },

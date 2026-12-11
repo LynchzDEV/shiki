@@ -29,6 +29,8 @@ import { BOTS_ASK_ONLY, OWN_CHAT_ONLY, turnOf, turnPrincipal, turnToken } from '
 import { botsRoutes } from '../server/routes/bots'
 import { holdTurnsWith, UPDATING } from '../server/self-update'
 import { effectiveTools, readPolicy } from '../server/tool-policy'
+import { createGroupStore } from '../server/groups'
+import { closeTeamApps, teamApp } from './support/team-app'
 
 const echoResolver: EngineResolver = ({ prompt }) => ({ cmd: 'echo', args: [prompt], env: {} })
 const sleepResolver: EngineResolver = () => ({ cmd: 'sleep', args: ['30'], env: {} })
@@ -2961,5 +2963,265 @@ describe('job labels saved before their code was registered', () => {
     expect(item.title).toBe('Old [REDACTED]')
     expect(item.agents?.map(entry => entry.label)).toEqual(['Agent [REDACTED]'])
     expect(JSON.stringify(history)).not.toContain('TESToldlabel')
+  })
+})
+
+describe('switching AI in a one-bot chat', () => {
+  const REPO = 'switch-repo'
+  const CODE = 'sk-ant-oat01-abcdefghijklmnopqrstuvwxyz0123456789'
+  const REFUSED = { error: 'That AI isn’t on this bot’s list.' }
+  beforeEach(() => seedProject(configDir, { id: REPO, name: 'repo', repos: [repo] }))
+  afterEach(() => closeTeamApps())
+  const switcher = (overrides: Partial<Bot> = {}): Bot => ({
+    id: 'switcher', name: 'Mochi', description: '', kind: 'general', ownerId: 'o', presetId: null,
+    look: { kind: 'mochi', palette: 'sky' }, engine: 'claude', engines: ['claude', 'claude:palm', 'glm'], model: 'sonnet', allowedModels: [], instructions: '',
+    starters: [], tools: { read: true, edit: false, web: false }, apps: [], projects: [REPO], roles: ['admin'], canAsk: [],
+    limits: { maxRunMinutes: 5, answersPerDay: 0, generalAsks: 3 }, ...overrides,
+  })
+  const answering = (calls: EngineResolverParams[]): EngineResolver => (params) => {
+    calls.push(params)
+    const session = params.resumeSessionId ?? `sess-${calls.length}`
+    const lines = [
+      { type: 'system', subtype: 'init', session_id: session },
+      { type: 'assistant', message: { role: 'assistant', content: [{ type: 'text', text: `answer ${calls.length}` }] } },
+      { type: 'result', subtype: 'success', is_error: false, result: `answer ${calls.length}` },
+    ].map(event => JSON.stringify(event))
+    return { cmd: '/bin/sh', args: ['-c', 'printf "%s\\n" "$@"', 'sh', ...lines], env: {} }
+  }
+  type Turn = { id: string; engine: string; ranOn?: string; prompt: string; versionOf?: string }
+  async function chat(calls: EngineResolverParams[]) {
+    await createBotStore().save(switcher())
+    const app = buildApp(createJobManager(), answering(calls))
+    const root = (await (await app.handle(post('/api/jobs', { purpose: 'chat', bot: 'switcher', cwd: repo, prompt: 'one' }))).json()) as Turn
+    await pollUntilDone(app, root.id)
+    const send = async (body: Record<string, unknown>): Promise<{ status: number; turn: Turn }> => {
+      const response = await app.handle(post(`/api/jobs/${root.id}/reply`, body))
+      const turn = (await response.json()) as Turn
+      if (response.status === 200) await pollUntilDone(app, turn.id)
+      return { status: response.status, turn }
+    }
+    return { root, send }
+  }
+
+  test('a reply with an engine on the list runs on it and records ranOn', async () => {
+    const calls: EngineResolverParams[] = []
+    const { root, send } = await chat(calls)
+    expect(root.ranOn).toBe('claude')
+    const { status, turn } = await send({ message: 'two', ai: 'glm' })
+    expect(status).toBe(200)
+    expect(turn).toMatchObject({ engine: 'glm', ranOn: 'glm' })
+    expect(calls[1]).toMatchObject({ engine: 'glm' })
+  })
+
+  test('a reply with an engine off the list is refused with 409', async () => {
+    const calls: EngineResolverParams[] = []
+    const { send } = await chat(calls)
+    const { status, turn } = await send({ message: 'two', ai: 'codex' })
+    expect(status).toBe(409)
+    expect(turn as unknown).toEqual(REFUSED)
+    expect(calls).toHaveLength(1)
+  })
+
+  test('a reply with no engine continues on the parent turn’s AI, and a turn on an account records it in ranOn', async () => {
+    const calls: EngineResolverParams[] = []
+    const { send } = await chat(calls)
+    expect((await send({ message: 'two', ai: 'claude:palm' })).turn).toMatchObject({ engine: 'claude', ranOn: 'claude:palm' })
+    expect((await send({ message: 'three' })).turn).toMatchObject({ engine: 'claude', ranOn: 'claude:palm' })
+    expect(calls.map(call => call.claudeAccount)).toEqual([undefined, 'palm', 'palm'])
+  })
+
+  test('a Claude account switch resumes the same session with the typed message alone', async () => {
+    const calls: EngineResolverParams[] = []
+    const { send } = await chat(calls)
+    await send({ message: 'two', ai: 'claude:palm' })
+    expect(calls[1]).toMatchObject({ engine: 'claude', claudeAccount: 'palm', resumeSessionId: 'sess-1', prompt: 'two' })
+  })
+
+  test('a chat that never switches gives the engine exactly what it gives today', async () => {
+    const sent: EngineResolverParams[] = []
+    const plain: EngineResolverParams[] = []
+    const picked = await chat(sent)
+    await picked.send({ message: 'two', ai: 'claude' })
+    await picked.send({ message: 'three', ai: 'claude' })
+    const unpicked = await chat(plain)
+    await unpicked.send({ message: 'two' })
+    await unpicked.send({ message: 'three' })
+    const shape = (call: EngineResolverParams) => ({ engine: call.engine, prompt: call.prompt, resumeSessionId: call.resumeSessionId, forkSession: call.forkSession, claudeAccount: call.claudeAccount, model: call.model })
+    expect(sent.map(shape)).toEqual(plain.map(shape))
+    expect(plain.map(call => call.resumeSessionId)).toEqual([undefined, 'sess-1', 'sess-1'])
+    expect(plain.map(call => call.prompt)).toEqual(['one', 'two', 'three'])
+  })
+
+  test('switching to another family starts fresh with the hand-over, and the chat still shows the typed message', async () => {
+    const calls: EngineResolverParams[] = []
+    const { send } = await chat(calls)
+    const { turn } = await send({ message: 'two', ai: 'glm' })
+    expect(turn.prompt).toBe('two')
+    expect(calls[1]!.resumeSessionId ?? null).toBeNull()
+    expect(calls[1]!.prompt).toBe('Earlier in this chat, on another AI:\n\n## Person\none\n\n## Mochi\nanswer 1\n\nContinue the conversation from here.\n\ntwo')
+    await send({ message: 'three', ai: 'claude' })
+    expect(calls[2]).toMatchObject({ resumeSessionId: 'sess-1', prompt: 'Earlier in this chat, on another AI:\n\n## Person\ntwo\n\n## Mochi\nanswer 2\n\nContinue the conversation from here.\n\nthree' })
+    expect(calls[2]!.model).toBe('sonnet')
+    expect(calls[1]!.model).toBeUndefined()
+  })
+
+  test('a switch away from a chat whose only turn failed before any output starts fresh with the hand-over', async () => {
+    const calls: EngineResolverParams[] = []
+    await createBotStore().save(switcher())
+    const failingFirst: EngineResolver = params => calls.length > 0 ? answering(calls)(params) : (calls.push(params), { cmd: '/bin/sh', args: ['-c', 'exit 1'], env: {} })
+    const app = buildApp(createJobManager(), failingFirst)
+    const root = (await (await app.handle(post('/api/jobs', { purpose: 'chat', bot: 'switcher', cwd: repo, prompt: 'one' }))).json()) as Turn
+    expect((await pollUntilDone(app, root.id)).status).toBe('failed')
+    const stay = await app.handle(post(`/api/jobs/${root.id}/reply`, { message: 'two', ai: 'claude' }))
+    expect(stay.status).toBe(400)
+    const moved = await app.handle(post(`/api/jobs/${root.id}/reply`, { message: 'two', ai: 'glm' }))
+    expect(moved.status).toBe(200)
+    await pollUntilDone(app, ((await moved.json()) as Turn).id)
+    expect(calls[1]!.resumeSessionId ?? null).toBeNull()
+    expect(calls[1]!.prompt).toBe('Earlier in this chat, on another AI:\n\n## Person\none\n\nContinue the conversation from here.\n\ntwo')
+  })
+
+  test('Shiki for an admin starts on the engine sent, drops the model when the family changes, and stays on a picked account', async () => {
+    const calls: EngineResolverParams[] = []
+    await createClaudeAccounts().add('personal', CODE)
+    const fake = process.env.SKD_FAKE_ENGINES
+    process.env.SKD_FAKE_ENGINES = '1'
+    try {
+      const app = buildApp(createJobManager(), answering(calls))
+      const root = (await (await app.handle(post('/api/jobs', { purpose: 'chat', engine: 'claude', model: 'opus', cwd: repo, prompt: 'one' }))).json()) as Turn
+      await pollUntilDone(app, root.id)
+      const send = async (body: Record<string, unknown>): Promise<Turn> => {
+        const turn = (await (await app.handle(post(`/api/jobs/${root.id}/reply`, body))).json()) as Turn
+        await pollUntilDone(app, turn.id)
+        return turn
+      }
+      expect(root.ranOn).toBe('claude')
+      expect(calls[0]).toMatchObject({ engine: 'claude', model: 'opus' })
+      expect(await send({ message: 'two', ai: 'glm' })).toMatchObject({ engine: 'glm', ranOn: 'glm' })
+      expect(calls[1]!.model).toBeUndefined()
+      await send({ message: 'three', ai: 'claude:personal' })
+      expect(await send({ message: 'four' })).toMatchObject({ engine: 'claude', ranOn: 'claude:personal' })
+      expect(calls.slice(2).map(call => [call.engine, call.claudeAccount, call.resumeSessionId])).toEqual([['claude', 'personal', 'sess-1'], ['claude', 'personal', 'sess-1']])
+    } finally {
+      if (fake === undefined) delete process.env.SKD_FAKE_ENGINES
+      else process.env.SKD_FAKE_ENGINES = fake
+    }
+  })
+
+  test('a plain reply in an admin’s Shiki chat stays on the chat’s AI even when that AI isn’t signed in here', async () => {
+    const calls: EngineResolverParams[] = []
+    const app = buildApp(createJobManager(), answering(calls))
+    const root = (await (await app.handle(post('/api/jobs', { purpose: 'chat', engine: 'glm', cwd: repo, prompt: 'one' }))).json()) as Turn
+    await pollUntilDone(app, root.id)
+    const reply = await app.handle(post(`/api/jobs/${root.id}/reply`, { message: 'two' }))
+    expect(reply.status).toBe(200)
+    expect(await reply.json()).toMatchObject({ engine: 'glm', ranOn: 'glm' })
+    expect(calls.map(call => call.engine)).toEqual(['glm', 'glm'])
+  })
+
+  test('a plain reply in an admin’s Shiki chat whose Claude account was removed runs on the active account', async () => {
+    const calls: EngineResolverParams[] = []
+    await createClaudeAccounts().add('personal', CODE)
+    const fake = process.env.SKD_FAKE_ENGINES
+    process.env.SKD_FAKE_ENGINES = '1'
+    try {
+      const app = buildApp(createJobManager(), answering(calls))
+      const root = (await (await app.handle(post('/api/jobs', { purpose: 'chat', engine: 'claude', cwd: repo, prompt: 'one' }))).json()) as Turn
+      await pollUntilDone(app, root.id)
+      const send = async (body: Record<string, unknown>): Promise<Turn> => {
+        const turn = (await (await app.handle(post(`/api/jobs/${root.id}/reply`, body))).json()) as Turn
+        await pollUntilDone(app, turn.id)
+        return turn
+      }
+      await send({ message: 'two', ai: 'claude:personal' })
+      await createClaudeAccounts().remove('personal')
+      expect(await send({ message: 'three' })).toMatchObject({ engine: 'claude', ranOn: 'claude' })
+      expect(calls[2]!.claudeAccount).toBeUndefined()
+    } finally {
+      if (fake === undefined) delete process.env.SKD_FAKE_ENGINES
+      else process.env.SKD_FAKE_ENGINES = fake
+    }
+  })
+
+  test('a pick of an AI that can’t hold the bot’s tools runs with that AI’s tools', async () => {
+    const calls: EngineResolverParams[] = []
+    await createBotStore().save(switcher({ engines: ['claude', 'codex'] }))
+    const app = buildApp(createJobManager(), answering(calls))
+    const root = (await (await app.handle(post('/api/jobs', { purpose: 'chat', bot: 'switcher', cwd: repo, prompt: 'one' }))).json()) as Turn
+    await pollUntilDone(app, root.id)
+    const reply = await app.handle(post(`/api/jobs/${root.id}/reply`, { message: 'two', ai: 'codex' }))
+    expect(reply.status).toBe(200)
+    expect(calls.map(call => [call.engine, call.edit])).toEqual([['claude', false], ['codex', true]])
+  })
+
+  test('an edit runs on the engine sent and is never refused for a switch', async () => {
+    const calls: EngineResolverParams[] = []
+    const { root, send } = await chat(calls)
+    const second = (await send({ message: 'two' })).turn
+    expect((await send({ message: 'two again', from: { turnId: second.id, mode: 'replace' } })).status).toBe(409)
+    const { status, turn } = await send({ message: 'two again', ai: 'glm', from: { turnId: second.id, mode: 'replace' } })
+    expect(status).toBe(200)
+    expect(turn).toMatchObject({ ranOn: 'glm', versionOf: second.id, prompt: 'two again' })
+    expect(calls.at(-1)!.resumeSessionId ?? null).toBeNull()
+    expect(calls.at(-1)!.forkSession).toBeUndefined()
+    expect(calls.at(-1)!.prompt).toBe('Earlier in this chat, on another AI:\n\n## Person\none\n\n## Mochi\nanswer 1\n\nContinue the conversation from here.\n\ntwo again')
+    expect(root.id).not.toBe(turn.id)
+  })
+
+  test('when the chat’s AI leaves the bot’s list the next plain message runs on the default, without a refusal', async () => {
+    const calls: EngineResolverParams[] = []
+    const { send } = await chat(calls)
+    await send({ message: 'two', ai: 'glm' })
+    await createBotStore().save(switcher({ engines: ['claude', 'claude:palm'] }))
+    const { status, turn } = await send({ message: 'three' })
+    expect(status).toBe(200)
+    expect(turn).toMatchObject({ engine: 'claude', ranOn: 'claude' })
+    expect(calls[2]).toMatchObject({ resumeSessionId: 'sess-1' })
+  })
+
+  test('a group turn ignores ai and keeps the speaker’s own AI', async () => {
+    await createBotStore().save(switcher())
+    await createBotStore().save(switcher({ id: 'other', name: 'Other' }))
+    const groups = createGroupStore(configDir)
+    const group = await groups.create({ bots: ['switcher', 'other'] }, { userId: 'u-1', role: 'admin' }, ['Mochi', 'Other'])
+    const calls: EngineResolverParams[] = []
+    const created = await createJobManager({ groups }).createJob({
+      purpose: 'chat', group: group.id, bot: 'switcher', speaker: 'switcher', said: { by: null, text: 'hi' }, groupAsk: { by: null, text: 'hi', at: 1 }, queueBots: [],
+      prompt: 'packet', engine: 'claude', ai: 'glm', cwd: repo, label: 'hi',
+    }, answering(calls))
+    if (!created.ok) throw new Error(created.error)
+    expect(calls[0]).toMatchObject({ engine: 'claude', prompt: 'packet' })
+    expect(created.job.ranOn).toBeUndefined()
+  })
+
+  test('a member’s pick of a named account a shared preset lists is honoured', async () => {
+    const team = await teamApp()
+    await createClaudeAccounts().add('personal', CODE)
+    await createBotStore().save(switcher({ id: 'shared', kind: 'preset', projects: [], tools: { read: false, edit: false, web: false }, roles: ['admin', 'biz'], engine: 'claude', engines: ['claude', 'claude:personal'] }))
+    const cookie = await team.signIn('mai@kumo.co', 'long-password-2')
+    const response = await team.call('POST', '/api/jobs', { cookie, body: { purpose: 'chat', bot: 'shared', prompt: 'hi', ai: 'claude:personal' } })
+    expect(response.status).toBe(200)
+    expect(await response.json()).toMatchObject({ engine: 'claude', ranOn: 'claude:personal' })
+    expect(team.resolved.at(-1)!.params).toMatchObject({ engine: 'claude', claudeAccount: 'personal' })
+  })
+
+  test('GET /api/bots/:id/ais lists the AIs the caller may pick, with names and the default', async () => {
+    const team = await teamApp()
+    await createClaudeAccounts().add('personal', CODE)
+    const store = createBotStore()
+    await store.save(switcher({ id: 'shared', kind: 'preset', projects: [], tools: { read: false, edit: false, web: false }, roles: ['admin', 'biz'], engine: 'claude', engines: ['claude', 'claude:personal'] }))
+    await store.save(switcher({ id: 'admins', projects: [], tools: { read: false, edit: false, web: false } }))
+    const admin = await team.signIn('aiko@kumo.co', 'long-password-1')
+    const member = await team.signIn('mai@kumo.co', 'long-password-2')
+    const ais = async (cookie: string, id: string) => {
+      const response = await team.call('GET', `/api/bots/${id}/ais`, { cookie })
+      return { status: response.status, body: await response.json() }
+    }
+    const listed = { status: 200, body: { ais: [{ engine: 'claude', name: 'Claude', isDefault: true }, { engine: 'claude:personal', name: 'Claude · personal', isDefault: false }] } }
+    expect(await ais(admin, 'shared')).toEqual(listed)
+    expect(await ais(member, 'shared')).toEqual(listed)
+    expect((await ais(member, 'admins')).status).toBe(404)
+    expect((await ais(member, 'shikidan')).body).toEqual({ ais: [{ engine: 'claude', name: 'Claude', isDefault: true }, { engine: 'glm', name: 'GLM', isDefault: false }] })
+    expect((await ais(admin, 'shikidan')).body.ais.map((ai: { engine: string }) => ai.engine)).toEqual(['claude', 'claude:personal', 'glm', 'codex'])
   })
 })

@@ -25,17 +25,18 @@ export type TurnApps = { available: () => Promise<AppsAvailable>; askTurn: boole
 
 const NO_GRANT: AppGrant = { tools: [], notes: [] }
 
-export async function resolveBotTurn(dir: string, botId: string, cwd: string, draft: Bot | undefined, role: Role, apps?: TurnApps, drops?: string): Promise<BotTurn | null> {
+export async function resolveBotTurn(dir: string, botId: string, cwd: string, draft: Bot | undefined, role: Role, apps?: TurnApps, drops?: string, engine?: string): Promise<BotTurn | null> {
   const store = createBotStore(dir)
-  const bot = draft ? await resolveDraftBot(store, draft) : await resolveBot(store, botId)
-  if ('unavailable' in bot || !botUsableBy(bot, role)) return null
+  const resolved = draft ? await resolveDraftBot(store, draft, engine) : await resolveBot(store, botId, engine)
+  if ('unavailable' in resolved || !botUsableBy(resolved, role)) return null
+  const bot = engine === undefined ? resolved : { ...resolved, engine }
   const policy = await readPolicy(dir)
   const builtIn = draft === undefined && botId === SHIKIDAN_BOT_ID
-  const turnBot = builtIn ? { ...bot, instructions: await shikiInstructions() } : bot
+  const turnBot = builtIn ? { ...resolved, instructions: await shikiInstructions() } : resolved
   const tools = effectiveTools(bot, role, policy)
   const overrides = {
     engine: baseEngine(bot.engine),
-    ...(bot.model === null ? {} : { model: bot.model }),
+    ...(bot.model === null || bot.engine !== resolved.engine ? {} : { model: bot.model }),
     edit: tools.edit !== 'off',
     worktree: false as const,
   }

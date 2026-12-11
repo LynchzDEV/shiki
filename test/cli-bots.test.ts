@@ -595,6 +595,19 @@ describe('shiki bots ask', () => {
     expect(h.err()).toEndWith('Super Dev was stopped before it answered.\n')
   })
 
+  test('bots ais lists the AIs a chat with the bot can switch to, marking the default', async () => {
+    const h = harness(() => Response.json({ ais: [{ engine: 'claude', name: 'Claude', isDefault: true }, { engine: 'claude:personal', name: 'Claude · personal', isDefault: false }, { engine: 'glm', name: 'GLM', isDefault: false }] }))
+    expect(await main(['bots', 'ais', 'shiki'], h.deps)).toBe(0)
+    expect(h.calls[0]).toMatchObject({ method: 'GET', path: '/api/bots/shikidan/ais' })
+    expect(h.out()).toBe([
+      'ENGINE           NAME',
+      'claude           Claude             default',
+      'claude:personal  Claude · personal',
+      'glm              GLM',
+      '',
+    ].join('\n'))
+  })
+
   test("bots asks lists a chat's questions", async () => {
     const h = harness(() => Response.json({ asks: [
       { thread: 't1', turn: 'u1', askedIn: 'u1', bot: 'super-dev', question: 'Can it import 40k rows?', status: 'done', permissions: [] },
