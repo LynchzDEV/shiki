@@ -122,6 +122,18 @@ export class TerminalView {
     const name = this.bar.querySelector('.term-bar-name') as HTMLElement
     name.textContent = this.session.title
     name.title = this.session.cwd
+    void this.paintAccount(name)
+  }
+
+  private async paintAccount(after: HTMLElement): Promise<void> {
+    const { account, id } = this.session
+    if (account === undefined || !isAdmin()) return
+    const result = await getJson('/api/claude-accounts')
+    const names = result.ok ? readArray(result.data.accounts).map(entry => String(readRecord(entry).name)) : []
+    const select = this.bar.querySelector<HTMLSelectElement>('.term-bar-account') ?? after.insertAdjacentElement('afterend', Object.assign(document.createElement('select'), { className: 'term-bar-account', title: 'Switching restarts and resumes this session.', ariaLabel: 'Claude account' })) as HTMLSelectElement
+    select.replaceChildren(...['main', ...names.filter(name => name !== 'main' || account === 'main')].map(name => new Option(`Account: ${name}`, name)))
+    select.value = account ?? 'main'
+    select.onchange = () => void switchAccount(id, select)
   }
 
   setStatus(text: string): void {
@@ -220,7 +232,7 @@ function ensureView(session: Session): TerminalView {
     landscape.attach(view)
     park.append(view.host)
     view.connect()
-  } else if (view.session.title !== session.title || view.session.model !== session.model) {
+  } else if (view.session.title !== session.title || view.session.model !== session.model || view.session.account !== session.account) {
     view.session = session
     panes.retitle(session.id, paneHeader(session))
     view.paintBar()
@@ -631,6 +643,15 @@ async function endSession(id: string): Promise<void> {
   dispatchEvent(new CustomEvent('quiet:terminal-ended', { detail: id }))
   await refreshSessions()
   if (canvas.dataset.live === 'true' && activeId && ownsFocus(activeId)) views.get(activeId)?.terminal.focus()
+}
+
+async function switchAccount(id: string, select: HTMLSelectElement): Promise<void> {
+  const before = views.get(id)?.session.account ?? null
+  select.disabled = true
+  const result = await postJson(`/api/terminals/${encodeURIComponent(id)}/account`, { account: select.value })
+  select.disabled = false
+  if (!result.ok) { select.value = before ?? 'main'; toast(errorText(result)); return }
+  await refreshSessions()
 }
 
 async function rename(id: string, title: string): Promise<void> {

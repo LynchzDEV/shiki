@@ -1031,6 +1031,7 @@ a.pill:hover { color: var(--accent); }
 .term-bar-logo img { width: 15px; height: 15px; }
 .term-bar-name { min-width: 0; max-width: 260px; padding-right: 2px; font-size: 13px; font-weight: 500; color: var(--text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .term-bar-status { display: inline-flex; align-items: center; gap: 6px; flex: none; min-height: 0; padding: 4px 10px; border: 0; border-radius: var(--r-md); corner-shape: var(--corner); font-size: 12px; font-weight: 500; color: var(--muted); background: var(--field); box-shadow: none; }
+.term-bar-account { flex: none; min-height: 0; padding: 4px 10px; border: 0; border-radius: var(--r-md); corner-shape: var(--corner); font-size: 12px; font-weight: 500; color: var(--muted); background: var(--field); box-shadow: none; }
 .term-bar-status:disabled { cursor: default; opacity: 1; }
 .term-bar-status i { width: 7px; height: 7px; border-radius: 50%; background: currentColor; }
 .term-bar-status[data-kind="live"] { color: var(--green-ink); background: var(--green-bg); }

@@ -17,6 +17,7 @@ import {
 import { setAccess } from '../server/tool-policy'
 import { createTerminalLog } from '../server/terminal-log'
 import { createTerminalRegistry, type TerminalRegistry } from '../server/terminals'
+import { createClaudeAccounts } from '../server/claude-accounts'
 import { initScratchGitRepo } from './support/scratch-git-repo'
 import { TERMINALS_PEOPLE_ONLY } from '../server/turn-tokens'
 
@@ -152,6 +153,33 @@ describe('PATCH /api/terminals/:id', () => {
     expect((await app.handle(request(`/api/terminals/${id}`, 'PATCH', LOCAL, { title: '  ' }))).status).toBe(400)
     expect((await app.handle(request(`/api/terminals/${id}`, 'PATCH', LOCAL, {}))).status).toBe(400)
     expect((await app.handle(request('/api/terminals/nope', 'PATCH', LOCAL, { title: 'x' }))).status).toBe(404)
+  })
+})
+
+describe('POST /api/terminals/:id/account', () => {
+  const post = (app: Elysia, id: string, body: unknown, origin = LOCAL) => app.handle(request(`/api/terminals/${id}/account`, 'POST', origin, body))
+  const open = async (app: Elysia): Promise<string> => ((await (await app.handle(request('/api/terminals', 'POST', LOCAL, { engine: 'claude', cwd: repo }))).json()) as { id: string }).id
+
+  test('moves the terminal to a named account and back to main, answering the record', async () => {
+    await createClaudeAccounts(configDir).add('personal', 'sk-ant-oat01-route-personal-0123456789abcdef')
+    const app = buildApp()
+    const id = await open(app)
+    const moved = await post(app, id, { account: 'personal' })
+    expect({ status: moved.status, body: await moved.json() }).toMatchObject({ status: 200, body: { id, account: 'personal' } })
+    const home = await post(app, id, { account: 'main' })
+    expect({ status: home.status, body: await home.json() }).toMatchObject({ status: 200, body: { id, account: null } })
+  })
+
+  test('refuses an unknown terminal, a removed account, a Codex terminal and a bad body', async () => {
+    const app = buildApp()
+    const id = await open(app)
+    const codex = ((await (await app.handle(request('/api/terminals', 'POST', LOCAL, { engine: 'codex', cwd: repo }))).json()) as { id: string }).id
+    expect((await post(app, 'nope', { account: null })).status).toBe(404)
+    const removed = await post(app, id, { account: 'gone' })
+    expect({ status: removed.status, body: await removed.json() }).toEqual({ status: 409, body: { error: 'Claude account gone was removed.' } })
+    expect((await post(app, codex, { account: null })).status).toBe(400)
+    expect((await post(app, id, { account: 7 })).status).toBe(400)
+    expect((await post(app, id, {}, REBIND)).status).toBe(403)
   })
 })
 

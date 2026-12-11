@@ -214,6 +214,10 @@ describe('gate with team mode on', () => {
     expect((await admit('WS', '/ws/terminal/:id', { headers: { cookie: await sessionCookie(MAI) } })).status).toBe(403)
   })
 
+  test('team on: a dev can’t switch a terminal’s Claude account', async () => {
+    expect((await admit('POST', '/api/terminals/:id/account', { headers: { cookie: await sessionCookie('u-3') } })).status).toBe(403)
+  })
+
   test('team on: an admin session reaches admin routes', async () => {
     const result = await admit('GET', '/api/secrets', { headers: { cookie: await sessionCookie(AIKO) } })
     expect(result.refused).toBeUndefined()

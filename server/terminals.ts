@@ -1,5 +1,5 @@
 import { homedir } from 'node:os'
-import { basename, join } from 'node:path'
+import { basename, dirname, join } from 'node:path'
 
 import { spawn, type IPty } from 'bun-pty'
 
@@ -19,7 +19,8 @@ import {
   type EngineName,
 } from './engines'
 import { validateWorkspaceCwd } from './workspace'
-import { ActiveAccountMissingError, accountTokenEnv, activeAccountToken } from './claude-accounts'
+import { ActiveAccountMissingError, accountTokenEnv, createClaudeAccounts } from './claude-accounts'
+import { liveClaudeSession } from './claude-live-session'
 import { connectionEnvironment, createConnectionStore, type AgentConnection } from './agent-connections'
 import { modelDiscovery } from './model-discovery'
 import { configDir, listenTarget } from './secrets'
@@ -48,6 +49,8 @@ export type TerminalRecord = {
   title: string
   autoTitle?: true
   sessionId: string | null
+  account?: string | null
+  model?: string
   inSessionAware?: true
   firstMessageDropped?: true
   workflow?: { id: string; revision: string; name: string; selectedDefault: boolean; design?: boolean }
@@ -80,6 +83,14 @@ export type CreateTerminalResult =
   | { ok: true; terminal: TerminalRecord }
   | { ok: false; status: number; error: string }
 
+export const RESUME_FAILED_NOTICE = '\r\n[Shikidan] Couldn’t resume the conversation on this account, so this is a new one.\r\n'
+export const CLAUDE_ONLY = 'Only Claude terminals can switch account.'
+const RESUME_GRACE_MS = 5_000
+
+export type SwitchAccountResult =
+  | { ok: true; record: TerminalRecord }
+  | { ok: false; status: number; error: string }
+
 export type OutputListener = (chunk: string) => void
 export type CloseListener = () => void
 
@@ -91,6 +102,7 @@ export type TerminalRegistry = {
   get(id: string): TerminalRecord | undefined
   write(id: string, data: string): boolean
   resize(id: string, cols: unknown, rows: unknown): boolean
+  switchAccount(id: string, account: string | null): Promise<SwitchAccountResult>
   kill(id: string): boolean
   remove(id: string): boolean
   rename(id: string, title: string): boolean
@@ -110,6 +122,9 @@ type Session = {
   listeners: Set<Subscriber>
   transcript: string | null
   codexSessions: string
+  cols: number
+  rows: number
+  freshIfQuickExit?: { until: number; start: () => void }
 }
 
 function isEngineName(value: string): value is EngineName {
@@ -256,10 +271,13 @@ export function createTerminalRegistry(options: TerminalRegistryOptions = {}): T
     } catch (error) { return { ok: false, status: 400, error: (error as Error).message } }
 
     let accountToken: string | null = null
+    let account: string | null = null
     if (!connection && engine === 'claude') {
-      try { accountToken = await activeAccountToken() } catch (error) {
-        if (error instanceof ActiveAccountMissingError) return { ok: false, status: 409, error: error.message }
-        throw error
+      const accounts = createClaudeAccounts()
+      account = await accounts.active()
+      if (account !== null) {
+        accountToken = await accounts.token(account)
+        if (accountToken === null) return { ok: false, status: 409, error: new ActiveAccountMissingError(account).message }
       }
     }
 
@@ -294,13 +312,7 @@ export function createTerminalRegistry(options: TerminalRegistryOptions = {}): T
       firstMessageDropped = Boolean(params.initialPrompt) && fromConnection !== null && !fromConnection.promptUsed
       const args = fromConnection ? fromConnection.args : fakeEnginesEnabled() ? [] : terminalArgs(engine as EngineName, params.model, params.resumeSessionId, sessionId ?? undefined, instructions, params.initialPrompt)
       createdAt = Date.now()
-      pty = spawn(command, args, {
-        name: 'xterm-256color',
-        cols,
-        rows,
-        cwd: cwdCheck.path,
-        env: { ...env, TERM: 'xterm-256color', ...exportEnv({ TERMINAL_ID: id, URL: mcUrl, CONFIG_DIR: configDir(), WORKFLOW_ID: workflow.id, WORKFLOW_REVISION: workflow.revision }) },
-      })
+      pty = launchPty({ id, command, args, cwd: cwdCheck.path, cols, rows, env, mcUrl, workflow })
     } catch {
       return { ok: false, status: 500, error: 'failed to spawn terminal process' }
     }
@@ -313,23 +325,98 @@ export function createTerminalRegistry(options: TerminalRegistryOptions = {}): T
       title: normalizeTitle(params.title) ?? `${engine.toUpperCase()} · ${basename(cwdCheck.path)}`,
       ...(normalizeTitle(params.title) === null ? { autoTitle: true as const } : {}),
       sessionId,
+      ...(!connection && engine === 'claude' ? { account, ...(params.model ? { model: params.model } : {}) } : {}),
       inSessionAware: true,
       ...(firstMessageDropped ? { firstMessageDropped: true as const } : {}),
       workflow,
       ...(params.owner === undefined ? {} : { owner: params.owner }),
       ...(params.sourceChat === undefined ? {} : { sourceChat: params.sourceChat }),
     }
-    const session: Session = { record, pty, buffer: createRingBuffer(), listeners: new Set(), transcript: sessionId === null ? null : claudeTranscriptPath(env.CLAUDE_CONFIG_DIR, cwdCheck.path, sessionId), codexSessions: join(env.CODEX_HOME || join(env.HOME || homedir(), '.codex'), 'sessions') }
+    const session: Session = { record, pty, buffer: createRingBuffer(), listeners: new Set(), transcript: sessionId === null ? null : claudeTranscriptPath(env.CLAUDE_CONFIG_DIR, cwdCheck.path, sessionId), codexSessions: join(env.CODEX_HOME || join(env.HOME || homedir(), '.codex'), 'sessions'), cols, rows }
     sessions.set(id, session)
     remember(record, null)
 
-    pty.onData((chunk) => {
-      pushToRingBuffer(session.buffer, chunk, RING_BUFFER_BYTES)
-      for (const subscriber of session.listeners) subscriber.data(chunk)
-    })
-    pty.onExit(() => forget(id))
+    attachPty(session, pty)
 
     return { ok: true, terminal: record }
+  }
+
+  type Launch = { id: string; command: string; args: string[]; cwd: string; cols: number; rows: number; env: Record<string, string>; mcUrl: string; workflow: NonNullable<TerminalRecord['workflow']> }
+
+  function launchPty(launch: Launch): IPty {
+    return spawn(launch.command, launch.args, {
+      name: 'xterm-256color',
+      cols: launch.cols,
+      rows: launch.rows,
+      cwd: launch.cwd,
+      env: { ...launch.env, TERM: 'xterm-256color', ...exportEnv({ TERMINAL_ID: launch.id, URL: launch.mcUrl, CONFIG_DIR: configDir(), WORKFLOW_ID: launch.workflow.id, WORKFLOW_REVISION: launch.workflow.revision }) },
+    })
+  }
+
+  function say(session: Session, text: string): void {
+    pushToRingBuffer(session.buffer, text, RING_BUFFER_BYTES)
+    for (const subscriber of session.listeners) subscriber.data(text)
+  }
+
+  function attachPty(session: Session, pty: IPty): void {
+    session.pty = pty
+    pty.onData((chunk) => { if (session.pty === pty) say(session, chunk) })
+    pty.onExit(() => {
+      if (session.pty !== pty) return
+      const fallback = session.freshIfQuickExit
+      session.freshIfQuickExit = undefined
+      if (fallback !== undefined && Date.now() < fallback.until) fallback.start()
+      else forget(session.record.id)
+    })
+  }
+
+  async function switchAccount(id: string, account: string | null): Promise<SwitchAccountResult> {
+    const session = sessions.get(id)
+    if (session === undefined) return { ok: false, status: 404, error: 'terminal not found' }
+    const { record } = session
+    if (record.engine !== 'claude' || record.account === undefined) return { ok: false, status: 400, error: CLAUDE_ONLY }
+    const token = account === null ? null : await createClaudeAccounts().token(account)
+    if (account !== null && token === null) return { ok: false, status: 409, error: `Claude account ${account} was removed.` }
+    let env: Record<string, string>
+    try {
+      env = await buildEnv('claude')
+      if (token !== null) env = accountTokenEnv(env, token)
+    } catch {
+      return { ok: false, status: 400, error: 'engine environment is not configured' }
+    }
+
+    const taken = new Set([...sessions.values()].filter(other => other !== session && other.record.engine === 'claude' && other.record.cwd === record.cwd).map(other => other.record.sessionId).filter((held): held is string => held !== null))
+    const live = (session.transcript === null ? null : await liveClaudeSession(dirname(session.transcript), record.createdAt, taken)) ?? record.sessionId
+    if (sessions.get(id) !== session) return { ok: false, status: 404, error: 'terminal not found' }
+
+    const target = listenTarget()
+    const mcUrl = `http://${target.hostname}:${target.port}`
+    const workflow = record.workflow!
+    const instructions = terminalInstructions({ id, workflow, mcUrl, cwd: record.cwd })
+    const launch = (args: string[]): IPty => launchPty({ id, command: terminalCommand('claude'), args: fakeEnginesEnabled() ? [] : args, cwd: record.cwd, cols: session.cols, rows: session.rows, env, mcUrl, workflow })
+    const adopt = (pty: IPty, sessionId: string, fresh: boolean): void => {
+      session.freshIfQuickExit = undefined
+      attachPty(session, pty)
+      session.record = { ...session.record, account, sessionId, pid: pty.pid }
+      session.transcript = claudeTranscriptPath(env.CLAUDE_CONFIG_DIR, record.cwd, sessionId)
+      remember(session.record, null)
+      if (fresh) say(session, RESUME_FAILED_NOTICE)
+    }
+    const startFresh = (): void => {
+      const sessionId = crypto.randomUUID()
+      adopt(launch(terminalArgs('claude', record.model, undefined, sessionId, instructions)), sessionId, true)
+    }
+    let resumed: IPty | null = null
+    if (live !== null) try { resumed = launch(terminalArgs('claude', record.model, live, live, instructions)) } catch { resumed = null }
+    const old = session.pty
+    if (resumed === null || live === null) {
+      try { startFresh() } catch { return { ok: false, status: 500, error: 'failed to spawn terminal process' } }
+    } else {
+      adopt(resumed, live, false)
+      session.freshIfQuickExit = { until: Date.now() + RESUME_GRACE_MS, start: () => { try { startFresh() } catch { forget(id) } } }
+    }
+    try { old.kill() } catch { /* already gone */ }
+    return { ok: true, record: session.record }
   }
 
   function kill(id: string): boolean {
@@ -359,6 +446,7 @@ export function createTerminalRegistry(options: TerminalRegistryOptions = {}): T
 
   return {
     createTerminal,
+    switchAccount,
     kill,
     remove(id) {
       const ended = kill(id)
@@ -398,7 +486,9 @@ export function createTerminalRegistry(options: TerminalRegistryOptions = {}): T
     resize(id, cols, rows) {
       const session = sessions.get(id)
       if (session === undefined) return false
-      session.pty.resize(clampDimension(cols, DEFAULT_COLS), clampDimension(rows, DEFAULT_ROWS))
+      session.cols = clampDimension(cols, DEFAULT_COLS)
+      session.rows = clampDimension(rows, DEFAULT_ROWS)
+      session.pty.resize(session.cols, session.rows)
       return true
     },
     async transcriptPath(id) {

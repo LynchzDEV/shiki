@@ -268,6 +268,23 @@ function terminalApi(registry: TerminalRegistry, helpers: TerminalHelpers) {
       }
       return registry.get(params.id)
     })
+    .post('/api/terminals/:id/account', async ({ params, body, set, request }) => {
+      const asked = (body as Record<string, unknown> | null)?.account
+      if (asked !== null && typeof asked !== 'string') {
+        set.status = 400
+        return { error: 'account must be a Claude account name or "main"' }
+      }
+      if (registry.get(params.id) === undefined || staleOpen(request)) {
+        set.status = 404
+        return { error: 'terminal not found' }
+      }
+      const switched = await registry.switchAccount(params.id, asked === 'main' ? null : asked)
+      if (!switched.ok) {
+        set.status = switched.status
+        return { error: switched.error }
+      }
+      return switched.record
+    })
     .delete('/api/terminals/:id', ({ params, set }) => {
       if (!registry.remove(params.id)) {
         set.status = 404

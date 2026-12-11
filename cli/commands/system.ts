@@ -365,6 +365,19 @@ export const systemCommands: Command[] = [
     run: async (ctx) => emit(ctx, await ctx.client.patch(`/api/terminals/${segment(arg(ctx, 'id'))}`, { title: arg(ctx, 'name') }), keyValue),
   },
   {
+    path: ['terminal', 'account'],
+    args: ['id', 'name'],
+    summary: 'Restart a Claude terminal on another Claude account (main is this machine’s login) and continue its conversation',
+    run: async (ctx) => {
+      const id = arg(ctx, 'id')
+      const name = arg(ctx, 'name')
+      emit(ctx, await ctx.client.post(`/api/terminals/${segment(id)}/account`, { account: name === 'main' ? null : name }), (record) => {
+        const account = (record as { account?: unknown }).account
+        return `Terminal ${id} now runs on Claude ${typeof account === 'string' ? `· ${account}` : '(main)'}.\n`
+      })
+    },
+  },
+  {
     path: ['terminal', 'close'],
     args: ['id'],
     summary: 'End a terminal, and unpin it from the sidebar',

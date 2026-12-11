@@ -852,3 +852,117 @@ describe('the active Claude account', () => {
     expect(registry.list()).toEqual([])
   })
 })
+
+describe('switching one terminal’s Claude account', () => {
+  const PERSONAL = 'sk-ant-oat01-switch-personal-0123456789abcdef'
+  const ownConfigDir = process.env.CLAUDE_CONFIG_DIR
+  beforeEach(() => { process.env.CLAUDE_CONFIG_DIR = join(configDir, 'claude') })
+  afterEach(() => {
+    if (ownConfigDir === undefined) delete process.env.CLAUDE_CONFIG_DIR
+    else process.env.CLAUDE_CONFIG_DIR = ownConfigDir
+  })
+
+  const probe = (token: string, mark: number): string => `[ "$CLAUDE_CODE_OAUTH_TOKEN" = "${token}" ] && echo ON_$((${mark}+1)) || echo OFF_$((${mark}+1))\r`
+  const open = async (): Promise<string> => {
+    const created = await registry.createTerminal({ engine: 'claude', cwd: repo, title: 'keep me' })
+    if (!created.ok) throw new Error('spawn failed')
+    return created.terminal.id
+  }
+  const liveTranscript = async (id: string, session: string): Promise<void> => {
+    const path = (await registry.transcriptPath(id))!.replace(/[^/]+\.jsonl$/, `${session}.jsonl`)
+    await mkdir(dirname(path), { recursive: true })
+    await writeFile(path, '{}\n')
+  }
+
+  test('restarts the same terminal on that account and resumes its live session', async () => {
+    const accounts = createClaudeAccounts(configDir)
+    await accounts.add('personal', PERSONAL)
+    const id = await open()
+    const before = registry.get(id)!
+    expect(before.account).toBeNull()
+    const live = crypto.randomUUID()
+    await liveTranscript(id, live)
+    const heard: string[] = []
+    registry.subscribe(id, chunk => heard.push(chunk))
+
+    const switched = await registry.switchAccount(id, 'personal')
+
+    expect(switched.ok && switched.record).toMatchObject({ id, account: 'personal', sessionId: live, title: 'keep me', cwd: before.cwd })
+    expect(registry.list().map(record => record.id)).toEqual([id])
+    expect(await registry.transcriptPath(id)).toEndWith(`${live}.jsonl`)
+    registry.write(id, probe(PERSONAL, 60))
+    await waitFor(() => heard.join('').includes('ON_61'))
+  })
+
+  test('the old process ending does not close the terminal', async () => {
+    await createClaudeAccounts(configDir).add('personal', PERSONAL)
+    const id = await open()
+    const pid = registry.get(id)!.pid
+    await registry.switchAccount(id, 'personal')
+    await waitFor(() => { try { process.kill(pid, 0); return false } catch { return true } })
+    expect(registry.get(id)?.account).toBe('personal')
+  })
+
+  test('switching to main clears the account', async () => {
+    const accounts = createClaudeAccounts(configDir)
+    await accounts.add('personal', PERSONAL)
+    await accounts.use('personal')
+    const id = await open()
+    expect(registry.get(id)?.account).toBe('personal')
+    const switched = await registry.switchAccount(id, null)
+    expect(switched.ok && switched.record.account).toBeNull()
+    registry.write(id, probe(PERSONAL, 70))
+    await waitFor(() => registry.replay(id).includes('OFF_71'))
+  })
+
+  test('a session another terminal in the same folder holds is not taken over', async () => {
+    await createClaudeAccounts(configDir).add('personal', PERSONAL)
+    const first = await open()
+    const second = await open()
+    const held = registry.get(second)!.sessionId!
+    const own = crypto.randomUUID()
+    await liveTranscript(first, own)
+    await liveTranscript(first, held)
+    const switched = await registry.switchAccount(first, 'personal')
+    expect(switched.ok && switched.record.sessionId).toBe(own)
+  })
+
+  test('a Codex terminal can’t switch account', async () => {
+    const created = await registry.createTerminal({ engine: 'codex', cwd: repo })
+    if (!created.ok) throw new Error('spawn failed')
+    expect(await registry.switchAccount(created.terminal.id, null)).toEqual({ ok: false, status: 400, error: 'Only Claude terminals can switch account.' })
+  })
+
+  test('an unknown terminal is a 404', async () => {
+    expect(await registry.switchAccount('missing', null)).toMatchObject({ ok: false, status: 404 })
+  })
+
+  test('switching to a removed account is refused and the terminal stays as it was', async () => {
+    const id = await open()
+    expect(await registry.switchAccount(id, 'gone')).toEqual({ ok: false, status: 409, error: 'Claude account gone was removed.' })
+    expect(registry.get(id)?.account).toBeNull()
+  })
+
+  test('a resumed process that exits right away is replaced by a fresh one that says so', async () => {
+    await createClaudeAccounts(configDir).add('personal', PERSONAL)
+    const id = await open()
+    const resumed = registry.get(id)!.sessionId
+    await registry.switchAccount(id, 'personal')
+    registry.write(id, 'exit\r')
+    await waitFor(() => registry.replay(id).includes('Couldn’t resume the conversation'))
+    const record = registry.get(id)!
+    expect(record.account).toBe('personal')
+    expect(record.sessionId).not.toBe(resumed)
+    registry.write(id, probe(PERSONAL, 80))
+    await waitFor(() => registry.replay(id).includes('ON_81'))
+  })
+
+  test('the terminal keeps the model it was opened with', async () => {
+    await createClaudeAccounts(configDir).add('personal', PERSONAL)
+    const created = await registry.createTerminal({ engine: 'claude', cwd: repo, model: 'opus' })
+    if (!created.ok) throw new Error('spawn failed')
+    expect(created.terminal.model).toBe('opus')
+    const switched = await registry.switchAccount(created.terminal.id, 'personal')
+    expect(switched.ok && switched.record.model).toBe('opus')
+  })
+})
