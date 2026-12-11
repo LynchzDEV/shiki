@@ -375,6 +375,15 @@ Without it the chat stays on the AI of the turn it continues. A switch between
 Claude accounts continues the same session; another AI gets the conversation as
 text.
 .TP
+.BI "shiki job continue " id " \fR[\fB\-\-engine\fR \fIai\fR]"
+Send the message of a failed reply in a one\-bot chat again, as a new reply
+after it, on another AI from the bot's list. Without
+.B \-\-engine
+it uses the AI after the one the failed reply ran on, and exits 1 when the bot
+lists no other AI. Another Claude account continues the same session; another AI
+gets the conversation as text, with what the failed reply wrote before it
+stopped.
+.TP
 .BI "shiki job ask " "chat " [ answer ]
 Show the question a bot asked at the end of its last reply (an
 .B ask

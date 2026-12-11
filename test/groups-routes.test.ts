@@ -286,6 +286,13 @@ describe('group routes', () => {
       .toEqual({ status: 409, body: { error: 'Group chats can’t edit or regenerate messages.' } })
   })
 
+  test('continue on another AI is refused in group chats', async () => {
+    const t = await setup()
+    const chat = await openChat(t, await makeGroup(t))
+    expect(await json(await t.call('POST', `/api/jobs/${chat}/reply`, { cookie: await t.as('mai'), body: { continueFrom: chat, ai: 'glm' } })))
+      .toEqual({ status: 409, body: { error: 'Group chats can’t continue a reply on another AI.' } })
+  })
+
   test("POST /api/jobs ignores a group's threadRoot", async () => {
     const t = await setup()
     const chat = await openChat(t, await makeGroup(t))

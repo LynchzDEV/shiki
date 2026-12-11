@@ -39,7 +39,7 @@ import { createGroupStore, type Group, type GroupStore } from './groups'
 import { buildTurnTree } from './thread-tree'
 import { chatEngines, familyOf, ranOnOf, sessionFor, turnEngine } from './turn-engine'
 import { signedInEngines } from './bot-validation'
-import { handoverPrompt } from './handover'
+import { CUT_OFF_NOTE, handoverPrompt } from './handover'
 import { MIN_REDACTED_SECRET_LENGTH, createLogRedactor } from './redact-text'
 
 export const JOBS_FILE = 'jobs.jsonl'
@@ -147,6 +147,7 @@ export type CreateJobParams = {
   cwd: string
   prompt: string
   handover?: string
+  cutOff?: string
   label: string
   parentJobId?: string
   threadRoot?: string
@@ -920,9 +921,16 @@ export function createJobManager(options: JobManagerOptions = {}): JobManager {
     if (input.threadRoot === undefined || input.prevTurnId == null) return {}
     const root = input.threadRoot
     const path = buildTurnTree(root, [...jobs.values()]).pathToLeaf(input.prevTurnId)
-    if (path.every(turn => familyOf(ranOnOf(turn)) === familyOf(engine))) return {}
+    const ownFamily = (turn: JobRecord) => familyOf(ranOnOf(turn)) === familyOf(engine)
+    const cutOff = path.find(turn => turn.id === input.cutOff)
+    const resumesCutOff = cutOff !== undefined && ownFamily(cutOff)
+    const handover = async (turns: JobRecord[]) => {
+      const told = turns.length === 0 ? [] : [await handoverPrompt(turns, turnId => readLogFile(logPath(turnId)), { botName, ...(cutOff === undefined || resumesCutOff ? {} : { cutOff }) })]
+      const parts = resumesCutOff ? [...told, CUT_OFF_NOTE] : told
+      return parts.length === 0 ? {} : { handover: parts.join('\n\n') }
+    }
+    if (path.every(ownFamily)) return handover([])
     const { sessionId, missed } = sessionFor(path, engine)
-    const handover = async (turns: JobRecord[]) => turns.length === 0 ? {} : { handover: await handoverPrompt(turns, turnId => readLogFile(logPath(turnId)), { botName }) }
     if (sessionId !== null && sessionId === input.resumeSessionId) return handover(missed)
     const onPath = new Set(path.map(turn => turn.id))
     const editing = input.versionOf !== undefined || input.branchFrom !== undefined

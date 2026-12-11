@@ -138,6 +138,7 @@ const ROWS: Row[] = [
   { argv: ['job', 'log', 'job-1'], method: 'GET', path: '/api/jobs/job-1/log' },
   { argv: ['job', 'reply', 'job-1', 'keep going'], method: 'POST', path: '/api/jobs/job-1/reply', body: { message: 'keep going' } },
   { argv: ['job', 'reply', 'job-1', 'keep going', '--engine', 'claude:personal'], method: 'POST', path: '/api/jobs/job-1/reply', body: { message: 'keep going', ai: 'claude:personal' } },
+  { argv: ['job', 'continue', 'job-1', '--engine', 'glm'], method: 'POST', path: '/api/jobs/job-1/reply', body: { continueFrom: 'job-1', ai: 'glm' } },
   { argv: ['job', 'permission', 'job-1', 'allow_once', '--request', 'req-9'], method: 'POST', path: '/api/jobs/job-1/permission', body: { requestId: 'req-9', decision: 'allow_once' } },
   { argv: ['job', 'permission', 'job-1', 'deny', '--request', 'req-9'], method: 'POST', path: '/api/jobs/job-1/permission', body: { requestId: 'req-9', decision: 'deny' } },
   { argv: ['job', 'kill', 'job-1'], method: 'POST', path: '/api/jobs/job-1/kill' },
@@ -219,6 +220,40 @@ describe('command table', () => {
     const h = harness(cannedResponse, 'Prompt from a pipe\nwith detail\n')
     expect(await main(['job', 'new', '-', '--engine', 'glm'], h.deps)).toBe(0)
     expect(h.calls[0]!.body).toEqual({ engine: 'glm', cwd: '/work/here', prompt: 'Prompt from a pipe\nwith detail', label: 'Prompt from a pipe' })
+  })
+
+  describe('job continue without --engine', () => {
+    const AIS = [{ engine: 'claude', name: 'Claude', isDefault: true }, { engine: 'claude:palm', name: 'Claude · palm', isDefault: false }, { engine: 'glm', name: 'GLM', isDefault: false }]
+    const chatJobs = (rootBot?: string) => [
+      { id: 'chat-1', threadRoot: 'chat-1', engine: 'claude', ranOn: 'claude', status: 'done', ...(rootBot === undefined ? {} : { bot: rootBot }) },
+      { id: 'turn-2', threadRoot: 'chat-1', engine: 'claude', ranOn: 'claude:palm', status: 'failed' },
+    ]
+    const responder = (ais: unknown[], rootBot?: string) => (method: string, path: string): Response => {
+      if (method === 'GET' && path === '/api/jobs') return Response.json({ jobs: chatJobs(rootBot) })
+      if (method === 'GET' && path.endsWith('/ais')) return Response.json({ ais })
+      return Response.json({ id: 'turn-3', status: 'running' })
+    }
+
+    test('picks the AI after the one the turn ran on, from the chat bot’s list', async () => {
+      const h = harness(responder(AIS, 'mochi'))
+      expect(await main(['job', 'continue', 'turn-2'], h.deps)).toBe(0)
+      expect(h.calls.map(call => `${call.method} ${call.path}`)).toEqual(['GET /api/jobs', 'GET /api/bots/mochi/ais', 'POST /api/jobs/turn-2/reply'])
+      expect(h.calls.at(-1)!.body).toEqual({ continueFrom: 'turn-2', ai: 'glm' })
+      expect(h.out()).toContain('turn-3')
+    })
+
+    test('a chat with no bot reads Shiki’s list', async () => {
+      const h = harness(responder(AIS))
+      expect(await main(['job', 'continue', 'turn-2'], h.deps)).toBe(0)
+      expect(h.calls[1]!.path).toBe('/api/bots/shikidan/ais')
+    })
+
+    test('a bot with one AI exits 1 and sends nothing', async () => {
+      const h = harness(responder(AIS.slice(1, 2), 'mochi'))
+      expect(await main(['job', 'continue', 'turn-2'], h.deps)).toBe(1)
+      expect(h.err()).toBe('This bot has no other AI to continue on.\n')
+      expect(h.calls.some(call => call.method === 'POST')).toBe(false)
+    })
   })
 
   test('job new trims a long first line to a 60 character label', async () => {

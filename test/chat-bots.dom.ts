@@ -60,6 +60,27 @@ roots['c-ai-pick'] = root('c-ai-pick', 'grill')
 roots['c-ai-plain'] = root('c-ai-plain', 'grill')
 roots['c-ai-queued'] = root('c-ai-queued', 'grill')
 const AIS = [{ engine: 'claude', name: 'Claude', isDefault: true }, { engine: 'claude:palm', name: 'Claude · palm', isDefault: false }, { engine: 'glm', name: 'GLM', isDefault: false }]
+const NOON_TODAY = new Date().setHours(12, 0, 0, 0)
+const NOON_IN_TWO_DAYS = new Date(NOON_TODAY).setDate(new Date(NOON_TODAY).getDate() + 2)
+const LIMIT_ERROR = { role: 'result', kind: 'result', text: 'Claude Code returned an error result: You’ve hit your weekly limit · resets 4pm', isError: true }
+const chatJobs: Record<string, unknown[]> = {}
+const failedTurn = (id: string, chat: string, startedAt: number, extra: Record<string, unknown> = {}) => ({ id, threadRoot: chat, prevTurnId: chat, purpose: 'chat', engine: 'claude', ranOn: 'claude', cwd: '/work', label: chat, status: 'failed', startedAt, endedAt: startedAt + 500, ...extra })
+function limitChat(chat: string, botId: string | undefined, limit: Record<string, unknown> | undefined, after = false): void {
+  roots[chat] = root(chat, botId)
+  const failed = failedTurn(`${chat}-t2`, chat, 3000, limit === undefined ? {} : { limit })
+  chatJobs[chat] = [roots[chat], failed, ...(after ? [{ ...failedTurn(`${chat}-t3`, chat, 5000), prevTurnId: failed.id, status: 'done', ranOn: 'glm', engine: 'glm' }] : [])]
+  threads[chat] = [
+    prompt(chat, 'Fix the build.'), { role: 'assistant', kind: 'text', jobId: chat, text: 'Fixed.' },
+    prompt(`${chat}-t2`, 'Now ship it.'), { ...LIMIT_ERROR, jobId: `${chat}-t2` },
+    ...(after ? [prompt(`${chat}-t3`, 'Try again.'), { role: 'assistant', kind: 'text', jobId: `${chat}-t3`, text: 'Shipped.' }] : []),
+  ]
+}
+limitChat('c-limit', 'grill', { resetsAt: NOON_TODAY })
+limitChat('c-limit-day', 'grill', { resetsAt: NOON_IN_TWO_DAYS })
+limitChat('c-limit-plain', 'grill', {})
+limitChat('c-fail-plain', 'grill', undefined)
+limitChat('c-limit-one', undefined, { resetsAt: NOON_TODAY })
+limitChat('c-limit-old', 'grill', { resetsAt: NOON_TODAY }, true)
 threads['c-three'] = [prompt('c-three', 'Read three notes.'), ...[1, 2, 3].map(index => ranTool('c-three', index)), blockedTool('c-three'), { role: 'assistant', kind: 'text', jobId: 'c-three', text: 'Done.' }]
 const chatItem = (id: string, title: string, botId: string, updatedAt: number) => ({ kind: 'chat', id, title, updatedAt, project: null, bot: botId, running: false, agents: [] })
 const historyItems = [chatItem('c-grill', 'Pricing page objections', 'grill', Date.now() - 60_000), chatItem('c-grill-2', 'Grill the Q3 pitch', 'grill', Date.now() - 3_600_000), chatItem('c-old', 'Old chat', 'shikidan', Date.now() - 7_200_000), chatItem('c-churn', 'Churn reasons', 'churn', Date.now() - 9_000_000)]
@@ -116,7 +137,7 @@ beforeAll(async () => {
     if (aisOf) return Response.json({ ais: aisOf === 'shikidan' ? AIS.slice(0, 1) : AIS })
     if (url === '/api/roster') return Response.json({ pinned: [] })
     const chat = new URL(url, 'http://x').searchParams.get('chat')
-    if (url.startsWith('/api/jobs?chat=') && chat) return Response.json({ jobs: roots[chat] ? [roots[chat]] : [] })
+    if (url.startsWith('/api/jobs?chat=') && chat) return Response.json({ jobs: chatJobs[chat] ?? (roots[chat] ? [roots[chat]] : []) })
     const thread = /^\/api\/jobs\/([^/]+)\/thread/.exec(url)?.[1]
     if (thread) return Response.json({ messages: threads[thread] ?? [prompt(thread, 'Hello')], versions: {}, branchPoints: [], running: thread === 'c-approve-stop' || thread === 'c-approve-refused' })
     if (url.includes('/queue')) return Response.json({ items: [] })
@@ -540,4 +561,68 @@ test('a pick survives a send that is queued behind a running reply', async () =>
   aiSelect().dispatchEvent(new window.Event('change', { bubbles: true }))
   expect((await sendText('Queue this on GLM'))?.ai).toBe('glm')
   expect((await sendText('And this one too'))?.ai).toBe('glm')
+})
+
+const replyOf = (turnId: string): HTMLElement => doc.querySelector<HTMLElement>(`#messages [data-turn="${turnId}"][data-part="reply"]`)!
+const limitLine = (turnId: string): string | null | undefined => replyOf(turnId).querySelector('.turn-error .limit-line')?.textContent
+const continueButton = (turnId: string): HTMLButtonElement | null => replyOf(turnId).querySelector<HTMLButtonElement>('.turn-error .continue-button')
+const continuePick = (turnId: string): HTMLSelectElement | null => replyOf(turnId).querySelector<HTMLSelectElement>('.turn-error select.continue-pick')
+const retryButton = (turnId: string): HTMLButtonElement | null => replyOf(turnId).querySelector<HTMLButtonElement>('.turn-error .retry-button')
+
+test('a reply cut off by a usage limit says when Claude resets, today as a time and later with the day', async () => {
+  await openChat('c-limit')
+  expect(limitLine('c-limit-t2')).toBe(`Claude hit its usage limit. Resets ${new Date(NOON_TODAY).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}.`)
+  await openChat('c-limit-day')
+  expect(limitLine('c-limit-day-t2')).toBe(`Claude hit its usage limit. Resets ${new Date(NOON_IN_TWO_DAYS).toLocaleString([], { weekday: 'short', hour: 'numeric', minute: '2-digit' })}.`)
+  await openChat('c-limit-plain')
+  expect(limitLine('c-limit-plain-t2')).toBe('Claude hit its usage limit.')
+})
+
+test('Continue on the next AI re-sends the cut-off message there', async () => {
+  await openChat('c-limit')
+  expect(retryButton('c-limit-t2')).not.toBeNull()
+  expect(continueButton('c-limit-t2')?.textContent).toBe('Continue on Claude · palm')
+  requests.length = 0
+  continueButton('c-limit-t2')!.click()
+  await flush(16)
+  const sent = requests.find(entry => entry.url === '/api/jobs/c-limit/reply')?.body
+  expect(sent).toMatchObject({ message: 'Now ship it.', continueFrom: 'c-limit-t2', ai: 'claude:palm' })
+  expect(Object.keys(sent ?? {})).not.toContain('parentTurnId')
+  expect(Object.keys(sent ?? {})).not.toContain('from')
+})
+
+test('Pick another AI lists the bot’s other AIs and continues on the one picked', async () => {
+  await openChat('c-limit')
+  const pick = continuePick('c-limit-t2')!
+  expect(pick.getAttribute('aria-label')).toBe('Pick another AI')
+  expect([...pick.options].filter(option => !option.disabled).map(option => [option.value, option.textContent])).toEqual([['claude:palm', 'Claude · palm'], ['glm', 'GLM']])
+  requests.length = 0
+  pick.value = 'glm'
+  pick.dispatchEvent(new window.Event('change', { bubbles: true }))
+  await flush(16)
+  expect(requests.find(entry => entry.url === '/api/jobs/c-limit/reply')?.body).toMatchObject({ continueFrom: 'c-limit-t2', ai: 'glm' })
+})
+
+test('a failed reply without a usage limit shows only Retry', async () => {
+  await openChat('c-fail-plain')
+  expect(retryButton('c-fail-plain-t2')).not.toBeNull()
+  expect(limitLine('c-fail-plain-t2')).toBeUndefined()
+  expect(replyOf('c-fail-plain-t2').querySelector('.turn-error p')?.textContent).toBe('Claude Code returned an error result: You’ve hit your weekly limit · resets 4pm')
+  expect(continueButton('c-fail-plain-t2')).toBeNull()
+  expect(continuePick('c-fail-plain-t2')).toBeNull()
+})
+
+test('a bot with one AI offers no Continue and no picker after a usage limit', async () => {
+  await openChat('c-limit-one')
+  expect(limitLine('c-limit-one-t2')).toStartWith('Claude hit its usage limit. Resets ')
+  expect(retryButton('c-limit-one-t2')).not.toBeNull()
+  expect(continueButton('c-limit-one-t2')).toBeNull()
+  expect(continuePick('c-limit-one-t2')).toBeNull()
+})
+
+test('an older reply cut off by a usage limit shows only the line', async () => {
+  await openChat('c-limit-old')
+  expect(limitLine('c-limit-old-t2')).toStartWith('Claude hit its usage limit. Resets ')
+  expect(continueButton('c-limit-old-t2')).toBeNull()
+  expect(continuePick('c-limit-old-t2')).toBeNull()
 })

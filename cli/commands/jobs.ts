@@ -2,6 +2,7 @@ import { ApiError, segment } from '../client'
 import { arg, countOpt, emit, flag, oneOf, records, stringOpt, textArg, UsageError, type Command, type Context, type OptionSpec } from '../command'
 import { cell, firstLine, keyValue, relativeAge, table } from '../format'
 import { jobAskCommand } from './job-ask'
+import { nextEngine } from '../../server/next-engine'
 
 const DEFAULT_ENGINE = 'claude'
 const LABEL_MAX = 60
@@ -146,6 +147,16 @@ async function showJob(ctx: Context): Promise<void> {
   })
 }
 
+async function nextAiFor(ctx: Context, id: string): Promise<string | null> {
+  const jobs = await listJobs(ctx)
+  const turn = jobs.find((entry) => entry.id === id)
+  if (turn === undefined) throw new ApiError(404, 'job not found')
+  const rootId = typeof turn.threadRoot === 'string' && turn.threadRoot !== '' ? turn.threadRoot : id
+  const bot = jobs.find((entry) => entry.id === rootId)?.bot
+  const ais = records(await ctx.client.get(`/api/bots/${segment(typeof bot === 'string' ? bot : 'shikidan')}/ais`), 'ais')
+  return nextEngine(ais.map((entry) => String(entry.engine)), String(turn.ranOn ?? turn.engine))
+}
+
 function rawText(ctx: Context, key: string, text: string): void {
   ctx.out(ctx.json ? `${JSON.stringify({ [key]: text })}\n` : text)
 }
@@ -203,6 +214,22 @@ export const jobCommands: Command[] = [
       const message = await textArg(ctx, 'text')
       const ai = stringOpt(ctx, 'engine')
       emit(ctx, await ctx.client.post(jobPath(ctx, '/reply'), { message, ...(ai === undefined ? {} : { ai }) }), keyValue)
+    },
+  },
+  {
+    path: ['job', 'continue'],
+    args: ID_ONLY,
+    options: { engine: { type: 'string', description: 'AI to continue on (default: the next one on the bot’s list)', placeholder: 'E' } },
+    summary: 'Send a failed reply’s message again on another AI, with what it wrote before it stopped',
+    run: async (ctx) => {
+      const id = arg(ctx, 'id')
+      const ai = stringOpt(ctx, 'engine') ?? await nextAiFor(ctx, id)
+      if (ai === null) {
+        ctx.err('This bot has no other AI to continue on.\n')
+        return 1
+      }
+      emit(ctx, await ctx.client.post(jobPath(ctx, '/reply'), { continueFrom: id, ai }), keyValue)
+      return 0
     },
   },
   jobAskCommand,

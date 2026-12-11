@@ -256,6 +256,17 @@ const askedAi = (body: unknown): string | undefined => {
   return typeof ai === 'string' && ai !== '' ? ai : undefined
 }
 
+function continuedReply(manager: JobManager, chatTurnId: string, body: unknown): { cutOff: string; body: Record<string, unknown> } | Failure | null {
+  const fields = (body ?? {}) as Record<string, unknown>
+  if (typeof fields.continueFrom !== 'string' || fields.continueFrom === '') return null
+  const job = manager.getJob(chatTurnId)
+  const failed = manager.getJob(fields.continueFrom)
+  if (job !== undefined && manager.getJob(threadRootOf(job))?.group !== undefined) return { status: 409, error: GROUP_NO_CONTINUE }
+  if (job === undefined || failed === undefined || failed.status !== 'failed' || threadRootOf(failed) !== threadRootOf(job)) return { status: 409, error: 'Only a failed reply can be continued.' }
+  if (askedAi(fields) === undefined) return { status: 400, error: 'Pick the AI to continue on.' }
+  return { cutOff: failed.id, body: { ...fields, message: failed.prompt, parentTurnId: failed.id, from: undefined, images: (failed.images ?? []).map(image => ({ path: image.path })) } }
+}
+
 export type LiveTurn = { jobId: string; offset: number; partial: boolean }
 
 async function chatUsage(chain: readonly JobRecord[], manager: JobManager, engine: string): Promise<ChatUsage> {
@@ -656,6 +667,7 @@ export type JobsRoutesOptions = { settingsApprovals?: Pick<SettingsApprovals, 'l
 
 export const GROUP_NO_EDITS = 'Group chats can’t edit or regenerate messages.'
 export const GROUP_NO_IMAGES = 'Group chats can’t take images yet.'
+export const GROUP_NO_CONTINUE = 'Group chats can’t continue a reply on another AI.'
 export const SENDER_ONLY = 'Only the person who sent it can remove it.'
 
 async function botName(id: string): Promise<string> {
@@ -1127,6 +1139,13 @@ export function jobsRoutes(manager: JobManager, resolver: EngineResolver, option
       }
     })
     .post('/api/jobs/:id/reply', async ({ params, body, set, request }) => {
+      const continued = continuedReply(manager, params.id, body)
+      if (isFailure(continued)) {
+        set.status = continued.status
+        return { error: continued.error }
+      }
+      if (continued !== null) body = continued.body
+      const cutOff = continued?.cutOff
       const payload = body as { message?: unknown; images?: unknown } | null
       const hasImages = Array.isArray(payload?.images) && payload.images.length > 0
       const message = typeof payload?.message === 'string' ? payload.message.trim() : ''
@@ -1186,7 +1205,7 @@ export function jobsRoutes(manager: JobManager, resolver: EngineResolver, option
         return { queued: true, item }
       }
       if (isChat && (threadIsRunning(chain) || updateHeld())) {
-        const branching = (body as { from?: unknown } | null)?.from
+        const branching = (body as { from?: unknown } | null)?.from ?? cutOff
         if (branching !== undefined) {
           set.status = threadIsRunning(chain) ? 409 : 503
           return { error: threadIsRunning(chain) ? 'Wait for the reply to finish' : UPDATING }
@@ -1223,7 +1242,7 @@ export function jobsRoutes(manager: JobManager, resolver: EngineResolver, option
         return { error: resume.error }
       }
       const sessionId = resume.sessionId
-      if (sessionId === null && placement.rootless !== true && !crossing) {
+      if (sessionId === null && placement.rootless !== true && !crossing && cutOff === undefined) {
         set.status = 400
         return { error: 'job has no session id to resume yet' }
       }
@@ -1299,6 +1318,7 @@ export function jobsRoutes(manager: JobManager, resolver: EngineResolver, option
           } : {}),
           engine: parent.engine,
           ...(ai === undefined ? {} : { ai }),
+          ...(cutOff === undefined ? {} : { cutOff }),
           cwd: parent.cwd,
           prompt: replyImages.length > 0 ? stripImageTokens(prompt, replyTokens) : prompt,
           label: parent.label,

@@ -3254,4 +3254,123 @@ describe('switching AI in a one-bot chat', () => {
     expect((await ais(member, 'shikidan')).body).toEqual({ ais: [{ engine: 'claude', name: 'Claude', isDefault: true }, { engine: 'glm', name: 'GLM', isDefault: false }] })
     expect((await ais(admin, 'shikidan')).body.ais.map((ai: { engine: string }) => ai.engine)).toEqual(['claude', 'claude:personal', 'glm', 'codex'])
   })
+
+  const CUT_OFF_NOTE = 'Your last reply was cut off by a usage limit. Check the files’ current state before redoing an edit.'
+  const limitLines = (session: string | null) => [
+    ...(session === null ? [] : [{ type: 'system', subtype: 'init', session_id: session }, { type: 'assistant', message: { role: 'assistant', content: [{ type: 'text', text: 'Halfway through the edit' }] } }]),
+    { type: 'rate_limit_event', rate_limit_info: { status: 'rejected', resetsAt: 1796893200, rateLimitType: 'seven_day', overageStatus: 'rejected' } },
+    { type: 'assistant', message: { model: '<synthetic>', role: 'assistant', content: [{ type: 'text', text: 'You’ve hit your weekly limit · resets 4pm' }] }, error: 'rate_limit' },
+    { type: 'result', subtype: 'error_during_execution', is_error: true, result: 'Claude Code returned an error result: You’ve hit your weekly limit · resets 4pm' },
+  ].map(event => JSON.stringify(event))
+  const limitedOn = (failing: number[], calls: EngineResolverParams[], withSession = true): EngineResolver => (params) => {
+    if (!failing.includes(calls.length)) return answering(calls)(params)
+    calls.push(params)
+    return { cmd: '/bin/sh', args: ['-c', 'printf "%s\\n" "$@"; exit 1', 'sh', ...limitLines(withSession ? params.resumeSessionId ?? `sess-${calls.length}` : null)], env: {} }
+  }
+  type Settled = Turn & { status: string; limit?: { resetsAt?: number }; prevTurnId?: string }
+  async function limitedChat(calls: EngineResolverParams[], failing = [1], withSession = true) {
+    await createBotStore().save(switcher())
+    const app = buildApp(createJobManager(), limitedOn(failing, calls, withSession))
+    const settle = async (response: Response) => (await pollUntilDone(app, ((await response.json()) as Turn).id)) as unknown as Settled
+    const root = await settle(await app.handle(post('/api/jobs', { purpose: 'chat', bot: 'switcher', cwd: repo, prompt: 'one' })))
+    const failed = failing[0] === 0 ? root : await settle(await app.handle(post(`/api/jobs/${root.id}/reply`, { message: 'two' })))
+    expect(failed).toMatchObject({ status: 'failed', limit: { resetsAt: 1796893200000 } })
+    const continueOn = async (body: Record<string, unknown>) => {
+      const response = await app.handle(post(`/api/jobs/${root.id}/reply`, body))
+      const turn = (await response.json()) as Settled
+      return { status: response.status, turn: response.status === 200 ? (await pollUntilDone(app, turn.id)) as unknown as Settled : turn }
+    }
+    return { app, root, failed, continueOn }
+  }
+
+  test('continue re-sends the failed message on the chosen AI with the cut-off reply in the hand-over', async () => {
+    const calls: EngineResolverParams[] = []
+    const { failed, continueOn } = await limitedChat(calls)
+    const { status, turn } = await continueOn({ continueFrom: failed.id, ai: 'glm', message: 'not this' })
+    expect(status).toBe(200)
+    expect(turn).toMatchObject({ engine: 'glm', ranOn: 'glm', prompt: 'two', prevTurnId: failed.id, status: 'done' })
+    expect(calls[2]!.engine).toBe('glm')
+    expect(calls[2]!.resumeSessionId ?? null).toBeNull()
+    expect(calls[2]!.prompt).toStartWith('Earlier in this chat, on another AI:\n\n## Person\none\n\n## Mochi\nanswer 1\n\n## Mochi (cut off by a usage limit)\nHalfway through the edit')
+    expect(calls[2]!.prompt).toEndWith('Check the files’ current state before redoing an edit.\n\nContinue the conversation from here.\n\ntwo')
+    expect(calls[2]!.prompt.match(/## Person\ntwo/g)).toBeNull()
+  })
+
+  test('continue on another Claude account resumes the session with the one-line note', async () => {
+    const calls: EngineResolverParams[] = []
+    const { failed, continueOn } = await limitedChat(calls)
+    const { status, turn } = await continueOn({ continueFrom: failed.id, ai: 'claude:palm' })
+    expect(status).toBe(200)
+    expect(turn).toMatchObject({ engine: 'claude', ranOn: 'claude:palm', prompt: 'two', prevTurnId: failed.id })
+    expect(calls[2]).toMatchObject({ engine: 'claude', claudeAccount: 'palm', resumeSessionId: 'sess-1', prompt: `${CUT_OFF_NOTE}\n\ntwo` })
+  })
+
+  test('continue re-sends the failed message’s images', async () => {
+    const drops = join(configDir, 'drops')
+    await mkdir(drops, { recursive: true })
+    const shot = join(drops, 'shot.png')
+    await writeFile(shot, Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==', 'base64'))
+    const calls: EngineResolverParams[] = []
+    await createBotStore().save(switcher())
+    const app = buildApp(createJobManager(), limitedOn([1], calls))
+    const root = (await (await app.handle(post('/api/jobs', { purpose: 'chat', bot: 'switcher', cwd: repo, prompt: 'one' }))).json()) as Turn
+    await pollUntilDone(app, root.id)
+    const failed = (await (await app.handle(post(`/api/jobs/${root.id}/reply`, { message: 'look at this', images: [{ path: shot }] }))).json()) as Turn
+    expect((await pollUntilDone(app, failed.id)).status).toBe('failed')
+    const response = await app.handle(post(`/api/jobs/${root.id}/reply`, { continueFrom: failed.id, ai: 'glm' }))
+    expect(response.status).toBe(200)
+    const image = { path: await realpath(shot), mediaType: 'image/png' }
+    expect(await response.json()).toMatchObject({ prompt: 'look at this', images: [image] })
+    expect(calls[2]!.images).toEqual([image])
+  })
+
+  test('continue on another Claude account after an earlier switch resumes the cut-off session with the note', async () => {
+    const calls: EngineResolverParams[] = []
+    await createBotStore().save(switcher())
+    const app = buildApp(createJobManager(), limitedOn([2], calls))
+    const root = (await (await app.handle(post('/api/jobs', { purpose: 'chat', bot: 'switcher', cwd: repo, prompt: 'one' }))).json()) as Turn
+    await pollUntilDone(app, root.id)
+    const reply = async (body: Record<string, unknown>) => {
+      const turn = (await (await app.handle(post(`/api/jobs/${root.id}/reply`, body))).json()) as Turn
+      return (await pollUntilDone(app, turn.id)) as unknown as Settled
+    }
+    await reply({ message: 'two', ai: 'glm' })
+    const failed = await reply({ message: 'three', ai: 'claude' })
+    expect(failed).toMatchObject({ status: 'failed', limit: { resetsAt: 1796893200000 } })
+    expect(await reply({ continueFrom: failed.id, ai: 'claude:palm' })).toMatchObject({ ranOn: 'claude:palm', prompt: 'three', prevTurnId: failed.id })
+    expect(calls[3]).toMatchObject({ claudeAccount: 'palm', resumeSessionId: 'sess-1', prompt: `${CUT_OFF_NOTE}\n\nthree` })
+  })
+
+  test('continue is never refused because the failed turn has no session', async () => {
+    const calls: EngineResolverParams[] = []
+    const { root, continueOn } = await limitedChat(calls, [0], false)
+    const { status, turn } = await continueOn({ continueFrom: root.id, ai: 'claude:palm' })
+    expect(status).toBe(200)
+    expect(turn).toMatchObject({ ranOn: 'claude:palm', prompt: 'one', prevTurnId: root.id })
+    expect(calls[1]!.resumeSessionId ?? null).toBeNull()
+    expect(calls[1]!.prompt).toBe(`${CUT_OFF_NOTE}\n\none`)
+  })
+
+  test('continue of a turn that did not fail is refused with 409', async () => {
+    const calls: EngineResolverParams[] = []
+    const { app, root, continueOn } = await limitedChat(calls, [1, 3])
+    const refused = { status: 409, turn: { error: 'Only a failed reply can be continued.' } }
+    expect(await continueOn({ continueFrom: root.id, ai: 'glm' })).toEqual(refused)
+    const other = (await (await app.handle(post('/api/jobs', { purpose: 'chat', bot: 'switcher', cwd: repo, prompt: 'elsewhere' }))).json()) as Turn
+    await pollUntilDone(app, other.id)
+    const fresh = await app.handle(post(`/api/jobs/${other.id}/reply`, { message: 'fails' }))
+    const otherFailed = (await fresh.json()) as Turn
+    expect((await pollUntilDone(app, otherFailed.id)).status).toBe('failed')
+    expect(await continueOn({ continueFrom: otherFailed.id, ai: 'glm' })).toEqual(refused)
+    expect(await continueOn({ continueFrom: 'no-such-turn', ai: 'glm' })).toEqual(refused)
+    expect(calls).toHaveLength(4)
+  })
+
+  test('continue without ai is refused with 400', async () => {
+    const calls: EngineResolverParams[] = []
+    const { failed, continueOn } = await limitedChat(calls)
+    expect(await continueOn({ continueFrom: failed.id })).toEqual({ status: 400, turn: { error: 'Pick the AI to continue on.' } as unknown as Settled })
+    expect(await continueOn({ continueFrom: failed.id, ai: 'codex' })).toEqual({ status: 409, turn: { error: 'That AI isn’t on this bot’s list.' } as unknown as Settled })
+    expect(calls).toHaveLength(2)
+  })
 })

@@ -22,7 +22,8 @@ import { shownDropName } from '../server/drop-name'
 import { castElement, castSubline, type CastBot } from './group-cast'
 import { NEW_CHAT_DRAFT, chatDrafts, groupDraftKey, type Draft } from './chat-drafts'
 import { haveParam, heldChats, takeThread, type HeldThread } from './thread-held'
-import { paintAiPick, pickAi, pickedAi } from './chat-ai-pick'
+import { aisFor, paintAiPick, pickAi, pickedAi } from './chat-ai-pick'
+import { continueControls, limitText } from './chat-continue'
 import { headOfChoice, newestAnswer, readGroupChoices, readGroupHead, senderOf, skippedRow, speakerState, writesInGroup, type GroupChoice, type GroupHead } from './group-chat'
 
 const $ = (id: string): HTMLElement => document.getElementById(id) as HTMLElement
@@ -1141,23 +1142,29 @@ function paintTools(body: Element, turn: Turn): void {
   if (turn.running) followList(list)
 }
 
-function turnErrorNode(turn: Turn): HTMLElement {
+function turnErrorNode(turn: Turn, newest: boolean): HTMLElement {
   const card = document.createElement('div')
   card.className = 'turn-error'
   card.setAttribute('role', 'alert')
   card.insertAdjacentHTML('afterbegin', '<svg viewBox="0 0 22 22"><circle cx="11" cy="11" r="9"/><path d="M11 6.5v5.5"/><circle cx="11" cy="15.3" r=".6" fill="currentColor"/></svg>')
   const body = document.createElement('div')
   const title = document.createElement('strong'); title.textContent = 'This reply stopped with an error'
-  const reason = document.createElement('p'); reason.textContent = turn.error
+  const reason = document.createElement('p'); reason.textContent = turn.limit === undefined ? turn.error : limitText(turn.limit)
+  if (turn.limit !== undefined) reason.className = 'limit-line'
   const actions = document.createElement('div'); actions.className = 'error-actions'
   const retry = document.createElement('button'); retry.type = 'button'; retry.className = 'retry-button'
   retry.insertAdjacentHTML('afterbegin', '<svg><use href="#history-icon"/></svg>'); retry.append('Retry')
+  const resend = (): Draft => ({ text: turn.prompt, attachments: (turn.imagePaths ?? []).map(path => ({ path, kind: 'image' as const })) })
   retry.onclick = () => {
     retry.disabled = true
-    const attachments = (turn.imagePaths ?? []).map(path => ({ path, kind: 'image' as const }))
-    void sendMessage({ text: turn.prompt, attachments }).finally(() => { retry.disabled = false })
+    void sendMessage(resend()).finally(() => { retry.disabled = false })
   }
-  if (!readOnly() && shownGroup() === null) actions.append(retry)
+  const writable = !readOnly() && shownGroup() === null
+  if (writable) actions.append(retry)
+  const bot = shownBot()?.id
+  if (writable && newest && turn.limit !== undefined && bot !== undefined) {
+    void aisFor(bot).then(ais => retry.after(...continueControls(ais, turn.ranOn ?? '', ai => sendMessage(resend(), { continued: { turnId: turn.id, ai } }))))
+  }
   if (turn.errorDetail !== '') {
     const detail = document.createElement('pre'); detail.className = 'term-out'; detail.textContent = turn.errorDetail; detail.hidden = true
     const toggle = document.createElement('button'); toggle.type = 'button'; toggle.className = 'text-button'; toggle.textContent = 'Show details'
@@ -1382,13 +1389,13 @@ const readerActive = (): boolean => readerHolds || performance.now() < readerUnt
 const following = (): boolean => stick && !readerActive() && !$('conversation').hidden
 const readerInput = (ms = READER_INPUT_MS): void => { readerUntil = performance.now() + ms; endJump() }
 
-function assistantRow(turn: Turn, rows: TeamRow[], project: string | null): HTMLElement {
+function assistantRow(turn: Turn, rows: TeamRow[], project: string | null, newest: boolean): HTMLElement {
   const row = ($('assistant-row') as HTMLTemplateElement).content.firstElementChild!.cloneNode(true) as HTMLElement
   row.querySelector('time')!.textContent = turnTime(turn.started, Date.now())
   paintAvatar(row, turn)
   const body = row.querySelector('.msg-body')!
   if (!turn.running) body.append(activityNode(turn))
-  if (turn.failed) body.append(turnErrorNode(turn))
+  if (turn.failed) body.append(turnErrorNode(turn, newest))
   const resolvedSteps = resolvedPermissionSteps(turn)
   if (resolvedSteps !== null) body.append(resolvedSteps)
   const card = document.createElement('div'); card.className = 'tool-card'
@@ -1417,8 +1424,8 @@ function askSignature(turn: Turn): unknown[] {
   return turnAsks(turn).map(group => [askCardBot(feed, group.bot), group.thread, group.messages, group.running, group.failed, group.stopped, group.turns.map(ask => [ask.turn, ask.status, ask.cwd, ask.permissions.map(permission => [permission.requestId, permission.state])])])
 }
 
-function signature(turn: Turn, rows: TeamRow[], botKey: string): string {
-  return JSON.stringify([botKey, askSignature(turn), questionKey(turn), askingName(turn), turn.running ? 0 : turn.tools, turn.running, turn.edits.length, turn.failed, turn.stopped, turn.error, turn.permissions.map(permission => [permission.requestId, permission.state]), turn.approvals.map(approval => [approval.approvalId, approval.state, approval.text]), (turn.settings ?? []).map(change => [change.approvalId, change.state]), rows.map(row => [row.id, row.state, row.activity])])
+function signature(turn: Turn, rows: TeamRow[], botKey: string, newest: boolean): string {
+  return JSON.stringify([botKey, turn.limit ?? null, newest && turn.limit !== undefined, askSignature(turn), questionKey(turn), askingName(turn), turn.running ? 0 : turn.tools, turn.running, turn.edits.length, turn.failed, turn.stopped, turn.error, turn.permissions.map(permission => [permission.requestId, permission.state]), turn.approvals.map(approval => [approval.approvalId, approval.state, approval.text]), (turn.settings ?? []).map(change => [change.approvalId, change.state]), rows.map(row => [row.id, row.state, row.activity])])
 }
 
 const earlier = Object.assign(document.createElement('div'), { className: 'chat-earlier' })
@@ -1467,13 +1474,14 @@ function paint(turns: Turn[], project: string | null): void {
       Object.assign(skips.dataset, { turn: turn.id, part: 'skipped' })
       ordered.push(skips)
     }
-    const sig = signature(turn, rows, botKey)
+    const newest = turn === turns.at(-1)
+    const sig = signature(turn, rows, botKey, newest)
     let reply = existing.get(`${turn.id}:reply`)
     if (!reply || reply.dataset.sig !== sig) {
       const foldOpen = reply?.querySelector<HTMLDetailsElement>('.tool-fold')?.open === true
       const rowStates = reply ? collectRowStates(reply) : new Map<string, RowState>()
       const listState = reply ? listStateOf(reply) : null
-      reply = assistantRow(turn, rows, project)
+      reply = assistantRow(turn, rows, project, newest)
       Object.assign(reply.dataset, { turn: turn.id, part: 'reply', sig })
       replyTexts.set(reply, turn.text)
       const shown = liveShown.get(turn.id)
@@ -1839,18 +1847,19 @@ function startEasterEgg(prompt: string): void {
 }
 
 type CardSend = { turnId: string }
+type ContinueSend = { turnId: string; ai: string }
 type ReplyResult = Awaited<ReturnType<typeof postJson>>
 
-function replyBody(chat: string, prompt: string, images: string[], card: CardSend | undefined): Record<string, unknown> {
+function replyBody(chat: string, prompt: string, images: string[], card: CardSend | undefined, continued?: ContinueSend): Record<string, unknown> {
   const leaf = stored(`skd.chat.leaf.${chat}`)
-  const ai = pickedAi(chat)
+  const ai = continued?.ai ?? pickedAi(chat)
   return {
     message: prompt,
     ...(images.length > 0 ? { images: images.map(path => ({ path })) } : {}),
     ...replyChoices(),
     ...(ai === undefined ? {} : { ai }),
-    ...(card !== undefined ? { parentTurnId: card.turnId } : leaf ? { parentTurnId: leaf } : {}),
-    ...(card !== undefined || pendingFrom === null ? {} : { from: pendingFrom }),
+    ...(continued !== undefined ? { continueFrom: continued.turnId } : card !== undefined ? { parentTurnId: card.turnId } : leaf ? { parentTurnId: leaf } : {}),
+    ...(card !== undefined || continued !== undefined || pendingFrom === null ? {} : { from: pendingFrom }),
   }
 }
 
@@ -1862,11 +1871,11 @@ function settleCardSend(card: CardSend | undefined, result: ReplyResult): void {
   else answeredCards.set(card.turnId, typeof item === 'string' ? item : '')
 }
 
-async function sendMessage(outgoing: Draft, options: { card?: CardSend } = {}): Promise<boolean> {
+async function sendMessage(outgoing: Draft, options: { card?: CardSend; continued?: ContinueSend } = {}): Promise<boolean> {
   const files = outgoing.attachments.filter(entry => entry.kind === 'file').map(entry => shellQuote(entry.path))
   const prompt = [outgoing.text, ...files].filter(Boolean).join(' ')
   const images = outgoing.attachments.filter(entry => entry.kind === 'image').map(entry => entry.path)
-  const { card } = options
+  const { card, continued } = options
   clearEasterEgg()
   show('conversation')
   stick = true
@@ -1878,7 +1887,7 @@ async function sendMessage(outgoing: Draft, options: { card?: CardSend } = {}): 
   syncQuestionCards()
   toBottom()
   const chat = root
-  const result = await postJson(`/api/jobs/${encodeURIComponent(chat)}/reply`, replyBody(chat, prompt, images, card))
+  const result = await postJson(`/api/jobs/${encodeURIComponent(chat)}/reply`, replyBody(chat, prompt, images, card, continued))
   settleCardSend(card, result)
   const here = trip === navigation
   if (!result.ok) { pending.remove(); syncQuestionCards() }

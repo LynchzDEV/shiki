@@ -5,6 +5,7 @@ export const HANDOVER_BUDGET = 200_000
 const HEADING = 'Earlier in this chat, on another AI:'
 const CLOSING = 'Continue the conversation from here.'
 const CHECK_FILES = 'Check the files’ current state before redoing an edit.'
+export const CUT_OFF_NOTE = `Your last reply was cut off by a usage limit. ${CHECK_FILES}`
 
 const toolsLine = (events: ActivityEvent[]): string[] => {
   const tools = events.filter(event => event.kind === 'tool').map(event => `${event.title} ${event.detail}`.trim())
