@@ -1257,6 +1257,39 @@ describe('bridge control channel', () => {
     }
   }
 
+  const WEEKLY_LIMIT_LOG = [
+    { type: 'rate_limit_event', rate_limit_info: { status: 'rejected', resetsAt: 1796893200, rateLimitType: 'seven_day', overageStatus: 'rejected', overageDisabledReason: 'org_level_disabled', isUsingOverage: false } },
+    { type: 'assistant', message: { model: '<synthetic>', role: 'assistant', content: [{ type: 'text', text: "You've hit your weekly limit · resets 4pm (Asia/Bangkok)" }] }, error: 'rate_limit' },
+    { type: 'result', subtype: 'error_during_execution', is_error: true, result: "Claude Code returned an error result: You've hit your weekly limit · resets 4pm (Asia/Bangkok)" },
+  ].map(event => JSON.stringify(event)).join('\n')
+
+  async function settleAdoptedChat(id: string, engine: string, log: string): Promise<JobRecord> {
+    await mkdir(join(home, 'project'), { recursive: true })
+    await mkdir(join(configDir, LOGS_DIR), { recursive: true })
+    await writeFile(join(configDir, JOBS_FILE), `${JSON.stringify({ ...adoptedBridgeRecord(id), engine })}\n`)
+    await writeFile(join(configDir, LOGS_DIR, `${id}.log`), `${log}\n`)
+    const manager = createJobManager({ home })
+    return waitForStatus(manager, id, 5000)
+  }
+
+  test('a failed Claude chat turn stopped by a usage limit is marked with its reset time', async () => {
+    const settled = await settleAdoptedChat('limit-claude', 'claude', WEEKLY_LIMIT_LOG)
+    expect(settled.status).toBe('failed')
+    expect(settled.limit).toEqual({ resetsAt: 1796893200000 })
+  })
+
+  test('a failed GLM chat turn is never marked as a Claude limit', async () => {
+    const settled = await settleAdoptedChat('limit-glm', 'glm', WEEKLY_LIMIT_LOG)
+    expect(settled.status).toBe('failed')
+    expect(settled.limit).toBeUndefined()
+  })
+
+  test('a failed Claude chat turn for another reason has no limit', async () => {
+    const settled = await settleAdoptedChat('limit-abort', 'claude', JSON.stringify({ type: 'result', subtype: 'error_during_execution', is_error: true, result: 'Operation aborted' }))
+    expect(settled.status).toBe('failed')
+    expect(settled.limit).toBeUndefined()
+  })
+
   test('an adopted dead bridge job leaves alone a logged pid that is no longer a claude child', async () => {
     const child = Bun.spawn(['sleep', '60'], { stdout: 'ignore', stderr: 'ignore' })
     const childPid = child.pid as number

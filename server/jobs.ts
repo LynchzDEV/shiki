@@ -19,6 +19,7 @@ import { plainFolderError, validateWorkspaceCwd } from './workspace'
 import { git, prepareWorktree, worktreeBranch } from './job-worktrees'
 import { BRIDGE_ENGINES, type EngineResolver, type EngineResolverParams, type EngineSpawn } from './jobs-engine-iface'
 import { ActiveAccountMissingError, CONFLICTING_CLAUDE_CREDENTIALS, baseEngine, createClaudeAccounts, engineAccount } from './claude-accounts'
+import { claudeLimit } from './claude-limit'
 import { envNames, exportEnv } from './env'
 import { SHIKIDAN_BOT_ID, recordRecentBot, type Role } from './bots'
 import { firstAdminNow, recentsKey } from './ownership'
@@ -58,6 +59,7 @@ export type JobRecord = {
   prompt: string
   pid: number
   status: JobStatus
+  limit?: { resetsAt?: number }
   startedAt: number
   turns: number
   subAgents?: number
@@ -690,7 +692,8 @@ export function createJobManager(options: JobManagerOptions = {}): JobManager {
     tails.delete(id)
     const diffStat = status === 'done' ? await captureDiffStat(current.cwd) : null
     const chatLog = current.purpose === 'chat' ? log ?? await readLogFile(logPath(id)) : undefined
-    const settled = { ...(jobs.get(id) ?? current), status, endedAt: Date.now(), exitCode, diffStat }
+    const limit = status === 'failed' && chatLog !== undefined && current.engine === 'claude' ? claudeLimit(chatLog) : { limited: false as const }
+    const settled = { ...(jobs.get(id) ?? current), status, endedAt: Date.now(), exitCode, diffStat, ...(limit.limited ? { limit: limit.resetsAt === undefined ? {} : { resetsAt: limit.resetsAt } } : {}) }
     try {
       await persist(settled)
       if (chatLog !== undefined) await mergeChatAllowRules(settled, chatLog).catch(() => {})
