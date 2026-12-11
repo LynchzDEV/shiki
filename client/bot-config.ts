@@ -230,6 +230,7 @@ const projectsError = Object.assign(el('span', 'cfg-error', 'Pick at least one p
 const modelError = Object.assign(el('span', 'cfg-error'), { id: 'cfg-model-error', hidden: true })
 const notice = Object.assign(el('div', 'cfg-notice', svg('terminal-icon'), el('span', ''), button('', 'Undo', () => undoCodex())), { hidden: true })
 const aiNote = el('span', 'cfg-ai-note')
+const otherAis = Object.assign(el('span', 'cfg-note', 'Other AIs use their own default model.'), { hidden: true })
 const madeFromField = el('span', 'cfg-made')
 inputs.name.setAttribute('aria-describedby', 'cfg-name-error')
 inputs.model.setAttribute('aria-describedby', 'cfg-model-error')
@@ -246,7 +247,7 @@ function build(): void {
     el('div', 'cfg-field', el('span', 'cfg-starters-label', el('span', '', 'Starter prompts'), el('span', '', 'Shown on New chat when this bot is picked. Up to 4.')), regions.starters, starterError))
   const ai = card('ai', 'settings-icon', 'sky', 'AI and model', personal ? 'The AI is set by the preset. You can pick a model it allows.' : own ? 'The AI and model this bot runs on.' : 'The AI family is fixed for bots made from this preset. People can switch model within the list you allow.',
     ...(personal ? [] : [regions.engines, notice]),
-    el('div', 'cfg-model-row', el('label', 'cfg-field', el('span', 'cfg-label', 'Model'), regions.modelField, modelError), ...(own ? [] : [personal ? aiNote : el('div', 'cfg-field', el('span', 'cfg-label', 'People can switch to'), regions.models)])))
+    el('div', 'cfg-model-row', el('label', 'cfg-field', el('span', 'cfg-label', 'Model'), regions.modelField, modelError, otherAis), ...(own ? [] : [personal ? aiNote : el('div', 'cfg-field', el('span', 'cfg-label', 'People can switch to'), regions.models)])))
   const toolsLink = button('cfg-link', personal || (own && !isAdmin()) ? 'Why some tools are off' : 'Manage tools for each role in Tools and access →', () => dispatchEvent(new CustomEvent('quiet:show', { detail: 'tools-access' })))
   const tools = card('tools', 'key-icon', 'mint', 'Tools', personal ? `Your bot can use the tools the ${preset()?.name ?? 'preset'} allows. ${alwaysFull(form.engine) ? `${provider(form.engine).name} bots always have all of them on.` : 'You can turn any of them off.'}` : own ? 'Turn on what this bot needs. Only tools your role is allowed in Tools and access can be on.' : 'Turn on what this bot needs. Only tools that every ticked role is allowed in Tools and access can be on.', regions.tools, toolsLink)
   tools.querySelector('.cfg-card-head')!.append(regions.powerTag)
@@ -394,27 +395,35 @@ function paintStarters(): void {
   regions.starters.replaceChildren(...chips, ...(form.starters.length < STARTERS_MAX ? [add] : []))
 }
 
-function pickEngine(engine: string): void {
-  if (engine === form.engine) return
+function setEngines(engines: string[]): void {
   const before = clone(form)
-  const models = provider(engine).models
-  form.engine = engine
-  form.model = models[0] ?? null
-  form.allowedModels = []
+  const defaultChanged = engines[0] !== form.engine
+  form.engines = engines
+  form.engine = engines[0]!
+  if (defaultChanged) {
+    form.model = provider(form.engine).models[0] ?? null
+    form.allowedModels = []
+  }
   codexUndo = null
-  if (alwaysFull(engine)) {
+  const full = engines.filter(alwaysFull)
+  if (full.length > 0) {
     const removed = form.roles.filter(role => role !== 'admin')
     form.tools = { read: true, edit: true, web: true }
     form.roles = ['admin']
-    if (removed.length > 0) codexUndo = { fields: before, message: `${provider(engine).name} bots always edit projects and run commands, which is off for ${roleNames(removed)} in Tools and access. ${roleNames(removed)} ${removed.length === 1 ? 'was' : 'were'} removed from Who can use it.` }
+    if (removed.length > 0) codexUndo = { fields: before, message: `${provider(full[0]!).name} bots always edit projects and run commands, which is off for ${roleNames(removed)} in Tools and access. ${roleNames(removed)} ${removed.length === 1 ? 'was' : 'were'} removed from Who can use it.` }
   }
   paint()
 }
 
+const toggleEngine = (engine: string): void =>
+  setEngines(form.engines.includes(engine) ? form.engines.filter(entry => entry !== engine) : [...form.engines, engine])
+
+const makeDefault = (engine: string): void => setEngines([engine, ...form.engines.filter(entry => entry !== engine)])
+
 function undoCodex(): void {
   if (!codexUndo) return
-  const { engine, model, allowedModels, tools, roles } = codexUndo.fields
-  form = { ...form, engine, model, allowedModels, tools, roles }
+  const { engine, engines, model, allowedModels, tools, roles } = codexUndo.fields
+  form = { ...form, engine, engines, model, allowedModels, tools, roles }
   turnOffBlocked(roles)
   codexUndo = null
   fillInputs()
@@ -423,19 +432,27 @@ function undoCodex(): void {
 
 function paintAi(): void {
   const shared = form.roles.filter(role => role !== 'admin')
-  regions.engines.replaceChildren(...providers.filter(entry => !own || isAdmin() || !alwaysFull(entry.id)).map(entry => {
+  const pickable = providers.filter(entry => !own || isAdmin() || !alwaysFull(entry.id))
+  const ordered = [...form.engines.flatMap(id => pickable.filter(entry => entry.id === id)), ...pickable.filter(entry => !form.engines.includes(entry.id))]
+  regions.engines.replaceChildren(...ordered.map(entry => {
     const full = alwaysFull(entry.id)
-    const option = button('cfg-engine', '', () => pickEngine(entry.id))
+    const on = form.engines.includes(entry.id)
+    const option = button('cfg-engine', '', () => toggleEngine(entry.id))
     option.dataset.engine = entry.id
-    option.setAttribute('role', 'radio')
-    option.setAttribute('aria-checked', String(entry.id === form.engine))
-    option.toggleAttribute('data-dim', full && shared.length > 0 && entry.id !== form.engine)
+    option.setAttribute('role', 'checkbox')
+    option.setAttribute('aria-checked', String(on))
+    option.disabled = on && form.engines.length === 1
+    option.toggleAttribute('data-dim', full && shared.length > 0 && !on)
     option.title = full && shared.length > 0 ? `${entry.name} bots always edit projects and run commands, which is off for ${roleNames(shared)}.` : ''
     option.replaceChildren(Object.assign(tag('img', ''), { src: providerIcon(entry.id), alt: '' }), el('span', 'cfg-engine-text', el('span', 'cfg-engine-name', entry.name), el('span', 'cfg-engine-sub', full ? 'Always edits and runs' : 'Any tools')), el('span', 'cfg-radio'))
-    return option
+    const make = button('cfg-engine-make', 'Make default', () => makeDefault(entry.id))
+    make.dataset.makeDefault = entry.id
+    const mark = !on ? [] : [entry.id === form.engine ? el('span', 'cfg-engine-default', 'default') : make]
+    return el('div', 'cfg-engine-row', option, ...mark)
   }))
-  regions.engines.setAttribute('role', 'radiogroup')
-  regions.engines.setAttribute('aria-label', 'AI family')
+  regions.engines.setAttribute('role', 'group')
+  regions.engines.setAttribute('aria-label', 'AIs this bot can use')
+  otherAis.hidden = form.engines.length < 2
   notice.hidden = codexUndo === null
   notice.querySelector('span')!.textContent = codexUndo?.message ?? ''
   const from = preset()
@@ -486,9 +503,10 @@ function paintTools(): void {
   const policyWhy = (tool: Tool): string => blockedBy(tool).length > 0 ? `Off for ${roleNames(blockedBy(tool))} in Tools and access` : ''
   const inPreset = (tool: Tool): boolean => from?.tools[tool] === true
   const presetWhy = (tool: Tool): string => inPreset(tool) ? '' : `Not in the ${from?.name ?? 'preset'}`
-  const fullOnly = (): boolean => alwaysFull(form.engine) && form.tools.edit
-  const allOn = alwaysFull(form.engine)
-  const allOnWhy = `Always on for ${provider(form.engine).name} bots`
+  const fullOnly = (): boolean => form.engines.some(alwaysFull) && form.tools.edit
+  const allOn = form.engines.some(alwaysFull)
+  const fullName = provider(form.engines.find(alwaysFull) ?? form.engine).name
+  const allOnWhy = `Always on for ${fullName} bots`
   const candidates = [...new Set([...projects.map(project => project.id), ...saved.projects, ...form.projects])]
   const chips = candidates.filter(projectId => !personal || form.projects.includes(projectId)).map(projectId => {
     const project = projectOf(projectId)
@@ -520,7 +538,7 @@ function paintTools(): void {
   const appRow = (app: App): ToolRow => {
     const blocked = appBlockedBy(app)
     const notInPreset = personal && !from?.apps.includes(app.id)
-    const why = allOn ? `${provider(form.engine).name} bots can’t use connectors yet.` : notInPreset ? `Not in the ${from?.name ?? 'preset'}` : blocked.length > 0 ? `Off for ${roleNames(blocked)} in Tools and access` : app.why
+    const why = allOn ? `${fullName} bots can’t use connectors yet.` : notInPreset ? `Not in the ${from?.name ?? 'preset'}` : blocked.length > 0 ? `Off for ${roleNames(blocked)} in Tools and access` : app.why
     const signInLink = why === SIGNED_OUT && isAdmin() ? button('cfg-link', 'Sign in again', () => $('open-connectors').click()) : undefined
     const asks = appOn(app) && app.writes || sharedRoles().some(role => app.rows.some(row => policy[role]?.apps?.[row] === 'ask'))
     const disabled = allOn || notInPreset || (blocked.length > 0 && !appOn(app))
@@ -805,7 +823,7 @@ async function loadContext(): Promise<void> {
 function blankFields(): Fields {
   const choices = isAdmin() ? providers : providers.filter(entry => !alwaysFull(entry.id))
   const engine = choices.some(entry => entry.id === 'claude') || choices.length === 0 ? 'claude' : choices[0]!.id
-  const blank = { ...fieldsOf({}), engine, model: provider(engine).models[0] ?? null, limits: { ...DEFAULT_LIMITS } }
+  const blank = { ...fieldsOf({}), engine, engines: [engine], model: provider(engine).models[0] ?? null, limits: { ...DEFAULT_LIMITS } }
   if (!isAdmin()) return { ...blank, kind: 'personal', roles: [], botsCanAsk: false }
   return { ...blank, ...(alwaysFull(engine) ? { tools: { read: true, edit: true, web: true } } : {}), roles: ['admin'] }
 }

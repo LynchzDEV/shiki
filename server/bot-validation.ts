@@ -1,5 +1,5 @@
 import { createConnectionStore } from './agent-connections'
-import { APP_ID, BOT_TOOLS, DEFAULT_LIMITS, ROLE_NAMES, SHIKIDAN_BOT_ID, botSchema, botUsableBy, createBotStore, engineTools, madeFromBlank, personalModel, resolveDraftBot, toolsWithout, type Bot, type BotTool, type ResolvedBot, type Role } from './bots'
+import { APP_ID, BOT_TOOLS, DEFAULT_LIMITS, ROLE_NAMES, SHIKIDAN_BOT_ID, botSchema, botUsableBy, createBotStore, engineTools, madeFromBlank, personalModel, resolveDraftBot, toolsWithout, withEngines, type Bot, type BotTool, type ResolvedBot, type Role } from './bots'
 import { memberAccess } from './app-grant'
 import { CATALOG } from './connectors/catalog'
 import { readPolicy } from './tool-policy'
@@ -55,7 +55,7 @@ export async function validateBotInput(input: unknown, identity: BotIdentity, st
   if ('error' in look) return look
   const parsed = botSchema.safeParse({ ...body, ...look, ...ids })
   if (!parsed.success) return bad(parsed.error.issues[0]?.message ?? 'Invalid bot.')
-  let bot = parsed.data
+  let bot = withEngines(parsed.data)
   if (bot.id === SHIKIDAN_BOT_ID) return bad('Shiki is built in.')
   if (bot.name.length > NAME_MAX) return { ...bad(`Names can be up to ${NAME_MAX} characters.`), field: 'name' }
   const known = new Set((await createProjectStore(store.base).list()).map(project => project.id))
@@ -73,11 +73,14 @@ export async function validateBotInput(input: unknown, identity: BotIdentity, st
     const sent = bot.apps
     const appsOff = Array.isArray((body as { apps?: unknown }).apps) ? preset.apps.filter(id => !sent.includes(id)) : bot.appsOff ?? []
     const apps = preset.apps.filter(id => !appsOff.includes(id))
-    bot = { ...bot, model: personalModel(bot.model, preset), tools: toolsWithout(presetTools, toolsOff), toolsOff, apps, appsOff, projects: preset.projects.filter(id => known.has(id)), engine: preset.engine, roles: [] }
+    bot = { ...bot, model: personalModel(bot.model, preset), tools: toolsWithout(presetTools, toolsOff), toolsOff, apps, appsOff, projects: preset.projects.filter(id => known.has(id)), engine: preset.engine, engines: preset.engines, roles: [] }
   }
-  const status = (await engineStatus())(bot.engine)
-  if (!status.signedIn) return bad(`${status.name} isn't signed in on this server.`)
-  if (!bridgedEngine(bot.engine) && !bot.tools.edit) return bad(`${status.name} bots need Full access.`)
+  const statusOf = await engineStatus()
+  for (const engine of bot.engines) {
+    const status = statusOf(engine)
+    if (!status.signedIn) return bad(`${status.name} isn't signed in on this server.`)
+    if (!bridgedEngine(engine) && !bot.tools.edit) return bad(`${status.name} bots need Full access.`)
+  }
   if (bot.tools.edit && bot.roles.some(role => role !== 'admin')) return bad('Full access bots can only be shared with Admin.')
   if (bot.kind === 'general' && bot.botsCanAsk === false && !bot.tools.edit && bot.roles.every(role => role === 'admin')) return bad('Pick at least one.')
   const projects = [...new Set(bot.projects)]
@@ -94,8 +97,11 @@ const TOOL_LABELS: Record<BotTool, string> = { read: 'Read projects', edit: 'Edi
 async function pastRole(bot: Bot, role: Exclude<Role, 'admin'>, base: string): Promise<Failure | null> {
   const policy = (await readPolicy(base))[role]
   const roleName = ROLE_NAMES[role]
-  if (engineAccount(bot.engine) !== null) return bad('Named Claude accounts are for admins.')
-  if (!bridgedEngine(bot.engine)) return bad(`${(await engineStatus())(bot.engine).name} bots always edit projects and run commands, which is for admins.`)
+  const statusOf = await engineStatus()
+  for (const engine of bot.engines) {
+    if (engineAccount(engine) !== null) return bad('Named Claude accounts are for admins.')
+    if (!bridgedEngine(engine)) return bad(`${statusOf(engine).name} bots always edit projects and run commands, which is for admins.`)
+  }
   if (bot.tools.edit) return bad(`${TOOL_LABELS.edit} is for admins.`)
   const offTool = (['read', 'web'] as const).find(tool => bot.tools[tool] && policy[tool] === 'off')
   if (offTool) return bad(`${TOOL_LABELS[offTool]} is off for ${roleName} in Tools and access.`)

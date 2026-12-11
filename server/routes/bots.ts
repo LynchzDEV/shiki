@@ -50,7 +50,7 @@ async function entryFor(bot: Bot, store: ReturnType<typeof createBotStore>, poli
     ? effectiveTools({ ...bot, preset: null, projectDetails: [] }, role, policy)
     : effectiveTools(resolved, role, policy)
   const usable = usableNow(resolved, status, role)
-  const { botsCanAsk, ...shown } = 'unavailable' in resolved ? bot : { ...bot, engine: resolved.engine, model: resolved.model, tools: resolved.tools, apps: resolved.apps, projects: resolved.projects }
+  const { botsCanAsk, ...shown } = 'unavailable' in resolved ? bot : { ...bot, engine: resolved.engine, engines: resolved.engines, model: resolved.model, tools: resolved.tools, apps: resolved.apps, projects: resolved.projects }
   const askable = 'unavailable' in resolved ? [] : askableAmong(everyBot, resolved, role).map(target => target.id)
   const canAsk = bot.id === SHIKIDAN_BOT.id ? { canAsk: askable.toSorted() } : {}
   const readable = (id: string): boolean => role === 'admin' || !madeFromBlank(bot) || policy[role].readProjects.includes(id)
@@ -86,7 +86,9 @@ export const myShapes = (request: Request): ShapeLookup => kind => createLooksSt
 const fromPresetSwitches = (stored: Bot): Partial<Bot> => stored.kind === 'personal' && !madeFromBlank(stored) ? { tools: toolSwitches(stored), apps: undefined } : {}
 
 export async function editMerge(stored: Bot, body: unknown, store: ReturnType<typeof createBotStore>): Promise<{ merged: Record<string, unknown>; kind: Bot['kind'] } | { status: number; error: string }> {
-  const given: Record<string, unknown> = { ...stored, ...fromPresetSwitches(stored), ...(typeof body === 'object' && body !== null ? body : {}) }
+  const sent: Record<string, unknown> = typeof body === 'object' && body !== null ? body : {}
+  const keepList = typeof sent.engine === 'string' && sent.engines === undefined ? { engines: [sent.engine, ...stored.engines.filter(engine => engine !== sent.engine)] } : {}
+  const given: Record<string, unknown> = { ...stored, ...fromPresetSwitches(stored), ...sent, ...keepList }
   const merged = madeFromBlank(stored) || given.presetId === null ? { ...given, presetId: stored.presetId } : given
   const kind = stored.kind !== 'personal' && (merged.kind === 'preset' || merged.kind === 'general') ? merged.kind : stored.kind
   if (stored.kind === 'preset' && kind === 'general' && (await store.list()).some(other => other.kind === 'personal' && other.presetId === stored.id)) return { status: 400, error: STAYS_PRESET }

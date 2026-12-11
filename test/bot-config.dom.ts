@@ -593,11 +593,43 @@ test('Codex Undo turns off a tool a restored role can\'t have', async () => {
   } finally { biz.web = 'ask' }
 })
 
+const otherAisNote = () => [...card('ai').querySelectorAll<HTMLElement>('.cfg-note')].find(entry => entry.textContent === 'Other AIs use their own default model.')!
+
+test('the AI card is an ordered checklist: first is default, Make default moves one first, the last one can\'t be unticked', async () => {
+  await open({ id: 'biz-preset' })
+  const engine = (id: string) => card('ai').querySelector<HTMLElement>(`.cfg-engine[data-engine="${id}"]`)!
+  const order = () => [...card('ai').querySelectorAll<HTMLElement>('.cfg-engine[aria-checked="true"]')].map(entry => entry.dataset.engine)
+  expect(engine('claude').disabled).toBe(true)
+  expect(card('ai').querySelector('.cfg-engine-default')?.textContent).toBe('default')
+  engine('glm').click()
+  await flush()
+  expect(order()).toEqual(['claude', 'glm'])
+  expect(engine('claude').disabled).toBe(false)
+  expect(card('ai').querySelectorAll('.cfg-engine-make')).toHaveLength(1)
+  expect(otherAisNote().hidden).toBe(false)
+  card('ai').querySelector<HTMLElement>('.cfg-engine-make[data-make-default="glm"]')!.click()
+  await flush()
+  expect(order()).toEqual(['glm', 'claude'])
+  expect(card('ai').querySelector('.cfg-engine-default')?.parentElement?.querySelector('.cfg-engine')?.getAttribute('data-engine')).toBe('glm')
+  save().click()
+  await flush()
+  byId('cfg-save-go').click()
+  await flush()
+  expect(of('PUT', '/api/bots/biz-preset')[0]!.body).toMatchObject({ engine: 'glm', engines: ['glm', 'claude'] })
+})
+
+test('a bot saved before the list existed shows its engine as the only entry', async () => {
+  await open({ id: 'biz-preset' })
+  expect([...card('ai').querySelectorAll('.cfg-engine[aria-checked="true"]')]).toHaveLength(1)
+  expect(otherAisNote().hidden).toBe(true)
+})
+
 test('a Codex bot\'s Web switch is locked', async () => {
   bots = BOTS.map(entry => entry.id === 'biz-preset' ? { ...entry, tools: { read: true, edit: false, web: false } } : entry)
   await open({ id: 'biz-preset' })
   expect(switchOf(tool('web')).getAttribute('aria-checked')).toBe('false')
   card('ai').querySelector<HTMLElement>('.cfg-engine[data-engine="codex"]')!.click()
+  card('ai').querySelector<HTMLElement>('.cfg-engine[data-engine="claude"]')!.click()
   await flush()
   for (const name of ['read', 'edit', 'web']) {
     expect(switchOf(tool(name)).getAttribute('aria-checked')).toBe('true')

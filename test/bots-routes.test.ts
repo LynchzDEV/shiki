@@ -77,6 +77,46 @@ const botFields = (overrides: Partial<Bot> = {}) => ({
 
 const storedBot = (overrides: Partial<Bot> = {}): Bot => ({ id: 'reader', ownerId: 'o', ...botFields(), ...overrides } as Bot)
 
+describe('a bot that lists several AIs', () => {
+  const post = (fields: Record<string, unknown>) => send(buildApp(), 'POST', '/api/bots', botFields(fields))
+
+  test('every entry is checked like a single engine', async () => {
+    delete process.env.SKD_FAKE_ENGINES
+    const refused = await post({ engines: ['claude', 'glm'] })
+    expect(refused.status).toBe(400)
+    expect(await refused.json()).toEqual({ error: "GLM isn't signed in on this server." })
+    const ghost = await post({ engines: ['claude', 'claude:ghost'] })
+    expect(await ghost.json()).toEqual({ error: "Claude · ghost isn't signed in on this server." })
+  })
+
+  test('a list with Codex needs Full access', async () => {
+    const response = await post({ engines: ['claude', 'codex'] })
+    expect(response.status).toBe(400)
+    expect(await response.json()).toEqual({ error: 'Codex bots need Full access.' })
+  })
+
+  test('the first entry becomes engine, and an older client sending only engine keeps the list', async () => {
+    const app = buildApp()
+    const created = await send(app, 'POST', '/api/bots', botFields({ engine: 'claude', engines: ['claude'] }))
+    const { bot } = (await created.json()) as { bot: Entry }
+    await createClaudeAccounts().add('palm', 'sk-ant-oat01-abcdefghijklmnopqrstuvwxyz0123456789')
+    expect((await send(app, 'PUT', `/api/bots/${bot.id}`, { engines: ['claude', 'claude:palm'] })).status).toBe(200)
+    const moved = await send(app, 'PUT', `/api/bots/${bot.id}`, { engine: 'claude:palm' })
+    expect(moved.status).toBe(200)
+    expect(await createBotStore().get(bot.id)).toMatchObject({ engine: 'claude:palm', engines: ['claude:palm', 'claude'] })
+  })
+
+  test('a personal bot from a preset takes the preset’s list', async () => {
+    await createClaudeAccounts().add('palm', 'sk-ant-oat01-abcdefghijklmnopqrstuvwxyz0123456789')
+    await createBotStore().save(storedBot({ id: 'preset-two', kind: 'preset', engine: 'claude', engines: ['claude', 'claude:palm'] }))
+    const response = await post({ kind: 'personal', presetId: 'preset-two', engine: 'claude', model: null })
+    expect(response.status).toBe(200)
+    expect(((await response.json()) as { bot: Entry }).bot).toMatchObject({ engine: 'claude', engines: ['claude', 'claude:palm'] })
+    const resolved = await createBotStore().list()
+    expect(resolved.find(entry => entry.kind === 'personal')).toMatchObject({ engines: ['claude', 'claude:palm'] })
+  })
+})
+
 describe('POST /api/bots validation', () => {
   test('saves a valid bot with a server-made id and the owner', async () => {
     const response = await send(buildApp(), 'POST', '/api/bots', botFields())

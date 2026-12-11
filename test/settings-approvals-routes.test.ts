@@ -115,7 +115,7 @@ describe('who gets an Approve card', () => {
   })
 
   test('every bot field is either free or needs a card, so a new field needs a card until someone decides', () => {
-    const known = new Set([...FREE_BOT_FIELDS, ...UNTRACKED_BOT_FIELDS, 'kind', 'ownerId', 'presetId', 'engine', 'model', 'allowedModels', 'tools', 'toolsOff', 'apps', 'appsOff', 'projects', 'roles', 'canAsk', 'botsCanAsk', 'limits'])
+    const known = new Set([...FREE_BOT_FIELDS, ...UNTRACKED_BOT_FIELDS, 'kind', 'ownerId', 'presetId', 'engine', 'engines', 'model', 'allowedModels', 'tools', 'toolsOff', 'apps', 'appsOff', 'projects', 'roles', 'canAsk', 'botsCanAsk', 'limits'])
     expect(Object.keys(botSchema.shape).filter(field => !known.has(field))).toEqual([])
     const base = fixture({ id: 'b', name: 'B' })
     expect(cardFieldsChanged(base, { ...base, name: 'C', description: 'x', instructions: 'y', starters: ['z'], look: { kind: 'tama', palette: 'mint' } })).toEqual([])
@@ -200,7 +200,7 @@ describe('bot changes from a bot turn', () => {
     const t = await setup()
     await createBotStore().save(fixture({ id: 'preset', name: 'Preset', kind: 'preset', allowedModels: ['sonnet'], tools: { read: true, edit: false, web: false } }))
     const edits: Array<[string, Record<string, unknown>]> = [
-      ['kind', { kind: 'general' }], ['model', { model: 'opus' }], ['engine', { engine: 'glm', model: null }], ['allowedModels', { allowedModels: ['sonnet', 'opus'] }],
+      ['kind', { kind: 'general' }], ['model', { model: 'opus' }], ['engine', { engine: 'glm', model: null }], ['engines', { engines: ['claude', 'glm'] }], ['allowedModels', { allowedModels: ['sonnet', 'opus'] }],
       ['tools', { tools: { read: true, edit: false, web: true } }], ['apps', { apps: ['clickup'] }], ['roles', { roles: ['admin', 'biz'] }],
       ['canAsk', { canAsk: ['overview'] }], ['botsCanAsk', { botsCanAsk: false }], ['limits', { limits: { maxRunMinutes: 30, answersPerDay: 0, generalAsks: 3 } }],
     ]

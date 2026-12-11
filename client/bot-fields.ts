@@ -5,16 +5,16 @@ import { baseEngine } from '../server/claude-account-name'
 
 export type Section = 'identity' | 'instructions' | 'ai' | 'tools' | 'roles' | 'ask' | 'limits'
 export type Limits = { maxRunMinutes: number; answersPerDay: number; generalAsks: number }
-export type Fields = { name: string; description: string; kind: string; look: BotLook; engine: string; model: string | null; allowedModels: string[]; instructions: string; starters: string[]; tools: BotTools; apps: string[]; projects: string[]; roles: string[]; botsCanAsk: boolean; canAsk: string[]; limits: Limits }
+export type Fields = { name: string; description: string; kind: string; look: BotLook; engine: string; engines: string[]; model: string | null; allowedModels: string[]; instructions: string; starters: string[]; tools: BotTools; apps: string[]; projects: string[]; roles: string[]; botsCanAsk: boolean; canAsk: string[]; limits: Limits }
 type Access = 'allowed' | 'ask' | 'off'
 export type RolePolicy = { read: Access; edit: Access; web: Access; readProjects: string[]; apps?: Record<string, Access> }
 export type Provider = { id: string; name: string; models: string[]; live: boolean }
 export type Tool = keyof BotTools
 
 export const SECTIONS: Array<[Section, string]> = [['identity', 'Identity'], ['instructions', 'Instructions'], ['ai', 'AI and model'], ['tools', 'Tools'], ['roles', 'Who can use it'], ['ask', 'Can ask'], ['limits', 'Limits']]
-const SECTION_FIELDS: Record<Section, Array<keyof Fields>> = { identity: ['name', 'description', 'kind', 'look'], instructions: ['instructions', 'starters'], ai: ['engine', 'model', 'allowedModels'], tools: ['tools', 'apps', 'projects'], roles: ['roles', 'botsCanAsk'], ask: ['canAsk'], limits: ['limits'] }
+const SECTION_FIELDS: Record<Section, Array<keyof Fields>> = { identity: ['name', 'description', 'kind', 'look'], instructions: ['instructions', 'starters'], ai: ['engine', 'engines', 'model', 'allowedModels'], tools: ['tools', 'apps', 'projects'], roles: ['roles', 'botsCanAsk'], ask: ['canAsk'], limits: ['limits'] }
 const FIELD_KEYS = Object.values(SECTION_FIELDS).flat()
-export const REACHING: Array<keyof Fields> = ['engine', 'model', 'allowedModels', 'tools', 'apps', 'projects', 'roles']
+export const REACHING: Array<keyof Fields> = ['engine', 'engines', 'model', 'allowedModels', 'tools', 'apps', 'projects', 'roles']
 export const PERSONAL_FIELDS: Array<keyof Fields> = ['name', 'description', 'look', 'instructions', 'starters', 'tools', 'apps', 'canAsk']
 export const MEMBER_ROLES = ['biz', 'po', 'dev']
 export const ROLE_NAMES: Record<string, string> = { admin: 'Admin', biz: 'Biz', po: 'PO', dev: 'Dev' }
@@ -51,7 +51,7 @@ export function fieldsOf(raw: JsonRecord): Fields {
   return {
     name: text(raw.name), description: text(raw.description), kind: text(raw.kind) || 'preset',
     look: readLook({ kind: text(look.kind) || 'mochi', palette: text(look.palette) || 'sky', shape: look.shape })!,
-    engine: text(raw.engine) || 'claude', model: typeof raw.model === 'string' ? raw.model : null, allowedModels: strings(raw.allowedModels),
+    engine: text(raw.engine) || 'claude', engines: strings(raw.engines).length > 0 ? strings(raw.engines) : [text(raw.engine) || 'claude'], model: typeof raw.model === 'string' ? raw.model : null, allowedModels: strings(raw.allowedModels),
     instructions: text(raw.instructions), starters: strings(raw.starters),
     tools: { read: tools.read === true, edit: tools.edit === true, web: tools.web === true }, apps: strings(raw.apps),
     projects: strings(raw.projects), roles: strings(raw.roles), botsCanAsk: takesQuestions(text(raw.kind) || 'preset', raw.botsCanAsk), canAsk: strings(raw.canAsk),

@@ -56,6 +56,8 @@ describe('a member makes their own bot from Blank', () => {
       [{ tools: { read: true, edit: true, web: false } }, 'Edit projects and run commands is for admins.'],
       [{ engine: 'codex', tools: { read: false, edit: false, web: false } }, 'Codex bots always edit projects and run commands, which is for admins.'],
       [{ engine: 'claude:work', tools: { read: false, edit: false, web: false } }, 'Named Claude accounts are for admins.'],
+      [{ engines: ['claude', 'claude:work'], tools: { read: false, edit: false, web: false } }, 'Named Claude accounts are for admins.'],
+      [{ engines: ['claude', 'codex'], tools: { read: false, edit: false, web: false } }, 'Codex bots always edit projects and run commands, which is for admins.'],
       [{ tools: { read: false, edit: false, web: true } }, 'Web search and pages is off for Dev in Tools and access.'],
       [{ tools: { read: true, edit: false, web: false }, projects: [project.id] }, "Dev can't read one of this bot's projects."],
       [{ tools: { read: false, edit: false, web: false }, apps: ['github'] }, 'GitHub is off for Dev in Tools and access.'],

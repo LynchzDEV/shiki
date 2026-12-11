@@ -3,7 +3,7 @@ import { CUSTOM_KIND } from './look-shape'
 
 import { duplicateName } from './bot-validation'
 import { showHiddenChars } from './hidden-chars'
-import { BOT_TOOLS, ROLE_NAMES, SHIKIDAN_BOT_ID, madeFromBlank, resolveDraftBot, takesBotQuestions, type Bot, type ResolvedBot, type createBotStore } from './bots'
+import { BOT_TOOLS, ROLE_NAMES, SHIKIDAN_BOT_ID, madeFromBlank, resolveDraftBot, takesBotQuestions, withEngines, type Bot, type ResolvedBot, type createBotStore } from './bots'
 import { editCheckInput, mergeGroup, type Group, type GroupCheck, type GroupPatch, type GroupStore } from './groups'
 import { groupPeople } from './ownership'
 import { droppedReposLines, newReposLines, projectUsers, removeProjectEverywhere, removedProjectLines } from './project-access'
@@ -76,7 +76,7 @@ function describeBot(bot: ResolvedBot, names: Names, ownerName = bot.ownerId): R
     Name: bot.name,
     Kind: KIND_LABEL[bot.kind],
     ...(bot.kind === 'personal' ? { 'Made from': madeFromBlank(bot) ? 'Blank' : names.bots.get(bot.presetId ?? '') ?? 'a removed preset' } : {}),
-    AI: `${engineLabel(bot.engine)} ${bot.model ?? 'default model'}`,
+    AI: `${withEngines(bot).engines.map(engineLabel).join(', ')} ${bot.model ?? 'default model'}`,
     ...(bot.kind === 'preset' || bot.allowedModels.length > 0 ? { 'Models people can pick': listed(bot.allowedModels) } : {}),
     Tools: `${POWER_LABEL[powerTag(tools)]}${tools.web === 'off' ? ', no web search' : ', web search'}`,
     'Tool switches': listed(BOT_TOOLS.filter(tool => bot.tools[tool])),
@@ -94,7 +94,7 @@ function describeBot(bot: ResolvedBot, names: Names, ownerName = bot.ownerId): R
 }
 
 const FREE_FIELDS = new Set(['Name', 'Description', 'Instructions', 'Look', 'Starter prompts'])
-const TRACKED_BOT_FIELDS = ['kind', 'ownerId', 'presetId', 'engine', 'model', 'allowedModels', 'tools', 'toolsOff', 'apps', 'appsOff', 'projects', 'roles', 'canAsk', 'botsCanAsk', 'limits', 'name', 'description', 'look', 'instructions', 'starters'] as const
+const TRACKED_BOT_FIELDS = ['kind', 'ownerId', 'presetId', 'engine', 'engines', 'model', 'allowedModels', 'tools', 'toolsOff', 'apps', 'appsOff', 'projects', 'roles', 'canAsk', 'botsCanAsk', 'limits', 'name', 'description', 'look', 'instructions', 'starters'] as const
 const rawValue = (value: unknown): string => value === undefined ? 'none' : JSON.stringify(value)
 
 function diffLines(was: Record<string, string> | null, now: Record<string, string>): string[] {
@@ -142,9 +142,12 @@ function preview(target: string, rawTitle: string, rawLines: string[], rawAffect
 
 type Describe = (bot: Bot) => Promise<string[] | null>
 
-async function hiddenChanges(stored: Bot, bot: Bot, described: readonly string[], describe: Describe): Promise<string[]> {
+async function hiddenChanges(storedBot: Bot, sentBot: Bot, described: readonly string[], describe: Describe): Promise<string[]> {
+  const [stored, bot] = [withEngines(storedBot), withEngines(sentBot)]
   const changed = TRACKED_BOT_FIELDS.filter(field => fingerprint(stored[field]) !== fingerprint(bot[field]))
-  const undone = await Promise.all(changed.map(field => describe({ ...bot, [field]: stored[field] })))
+  const undoing = (field: typeof changed[number]): Bot =>
+    field === 'engine' || field === 'engines' ? { ...bot, engine: stored.engine, engines: stored.engines } : { ...bot, [field]: stored[field] }
+  const undone = await Promise.all(changed.map(field => describe(undoing(field))))
   return changed.filter((_, index) => undone[index] === null || fingerprint(undone[index]) === fingerprint(described)).map(field => `${field}: ${rawValue(stored[field])} → ${rawValue(bot[field])}`)
 }
 

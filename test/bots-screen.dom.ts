@@ -397,7 +397,7 @@ test('Use preset creates a personal bot at the top of My bots', async () => {
   create().click()
   await flush()
   expect(posts.at(-1)).toEqual({
-    name: 'Biz grill bot', description: '', kind: 'personal', presetId: 'biz-preset', look: { kind: 'kumo', palette: 'mint' }, engine: 'claude', model: 'opus',
+    name: 'Biz grill bot', description: '', kind: 'personal', presetId: 'biz-preset', look: { kind: 'kumo', palette: 'mint' }, engine: 'claude', engines: ['claude'], model: 'opus',
     allowedModels: [], instructions: 'Act as a tough, fair buyer.', starters: [], tools: { read: false, edit: false, web: true }, projects: [], roles: [], canAsk: ['super-dev'],
     limits: { maxRunMinutes: 5, answersPerDay: 0, generalAsks: 3 },
   })

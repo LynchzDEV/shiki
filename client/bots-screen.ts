@@ -199,7 +199,7 @@ function newBotDialog(onCreated: (id: string) => void) {
     if (!draft || create.disabled) return
     const { preset, copy, look } = draft
     const body = {
-      name: name.value.trim(), description: '', kind: 'personal', presetId: preset.id, look, engine: preset.engine, model: model.value || null,
+      name: name.value.trim(), description: '', kind: 'personal', presetId: preset.id, look, engine: preset.engine, engines: preset.engines, model: model.value || null,
       allowedModels: [], instructions: instructions.value, starters: [], tools: preset.tools, projects: [], roles: [], canAsk: (copy ?? preset).canAsk, limits: DEFAULT_LIMITS,
     }
     saving = true

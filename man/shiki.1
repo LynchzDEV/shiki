@@ -734,8 +734,12 @@ offers in its one\-bot chats.
 shows the built\-in bot, Shiki, whose id is
 .BR shikidan .
 .TP
-.BI "shiki bots add " name " \fB\-\-kind\fR preset|general|personal \fR[\fB\-\-from\fR \fIpreset\fR] [\fB\-\-engine\fR \fIid\fR] [\fB\-\-model\fR \fImodel\fR] [\fB\-\-tools\fR \fIread,edit,web\fR] [\fB\-\-apps\fR \fIlist\fR] [\fB\-\-project\fR \fIname\fR]... [\fB\-\-role\fR \fIrole\fR]... [\fB\-\-instructions\fR \fItext\fR | \fB\-\-instructions\-file\fR \fIfile\fR] [\fB\-\-character\fR \fIkind\fR] [\fB\-\-colour\fR \fIcolour\fR] [\fB\-\-description\fR \fItext\fR] [\fB\-\-starter\fR \fItext\fR]... [\fB\-\-allowed\-model\fR \fImodel\fR]... [\fB\-\-can\-ask\fR \fIid\fR]... [\fB\-\-bots\fR | \fB\-\-no\-bots\fR] [\fB\-\-max\-minutes\fR \fIn\fR] [\fB\-\-answers\-per\-day\fR \fIn\fR] [\fB\-\-general\-asks\fR \fIn\fR]"
+.BI "shiki bots add " name " \fB\-\-kind\fR preset|general|personal \fR[\fB\-\-from\fR \fIpreset\fR] [\fB\-\-engine\fR \fIid\fR] [\fB\-\-engines\fR \fIids\fR] [\fB\-\-model\fR \fImodel\fR] [\fB\-\-tools\fR \fIread,edit,web\fR] [\fB\-\-apps\fR \fIlist\fR] [\fB\-\-project\fR \fIname\fR]... [\fB\-\-role\fR \fIrole\fR]... [\fB\-\-instructions\fR \fItext\fR | \fB\-\-instructions\-file\fR \fIfile\fR] [\fB\-\-character\fR \fIkind\fR] [\fB\-\-colour\fR \fIcolour\fR] [\fB\-\-description\fR \fItext\fR] [\fB\-\-starter\fR \fItext\fR]... [\fB\-\-allowed\-model\fR \fImodel\fR]... [\fB\-\-can\-ask\fR \fIid\fR]... [\fB\-\-bots\fR | \fB\-\-no\-bots\fR] [\fB\-\-max\-minutes\fR \fIn\fR] [\fB\-\-answers\-per\-day\fR \fIn\fR] [\fB\-\-general\-asks\fR \fIn\fR]"
 Create a bot. It runs on claude and has no tools unless you say so.
+.B \-\-engines
+sets the AIs the bot can use: AIs the bot can use, comma-separated; the first is its default and the model applies to it only.
+.B \-\-engine
+alone sets a list of one.
 A personal bot with
 .B \-\-from
 starts with every tool its preset allows, and
@@ -802,6 +806,10 @@ Bots doesn't change who sees the bot: the admin uses every bot, and Biz, PO and 
 Change only the options you give.
 .B \-\-name
 renames the bot.
+.B \-\-engines
+replaces the AI list: AIs the bot can use, comma-separated; the first is its default and the model applies to it only.
+.B \-\-engine
+alone moves that AI to the front and keeps the rest.
 .B \-\-kind
 moves a preset or general bot to the other kind; a preset stays a preset while bots are made from it, and a personal bot keeps its kind.
 On a personal bot,

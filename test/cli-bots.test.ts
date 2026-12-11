@@ -206,6 +206,35 @@ describe('shiki bots', () => {
     expect(h.err()).toContain('You already have a bot called Grill.')
   })
 
+  test('bots add --engines sends the list with the first as engine, and --engine alone sends a list of one', async () => {
+    const reply = (call: Call) => call.path === '/api/projects' ? Response.json({ projects: PROJECTS }) : Response.json({ bot: { ...BOT, id: 'bot-9' } })
+    const several = harness(reply)
+    expect(await main(['bots', 'add', 'Multi', '--kind', 'preset', '--engines', 'claude,claude:personal,glm'], several.deps)).toBe(0)
+    expect(several.calls.find(call => call.method === 'POST')?.body).toMatchObject({ engine: 'claude', engines: ['claude', 'claude:personal', 'glm'] })
+    const single = harness(reply)
+    expect(await main(['bots', 'add', 'Solo', '--kind', 'preset', '--engine', 'glm'], single.deps)).toBe(0)
+    expect(single.calls.find(call => call.method === 'POST')?.body).toMatchObject({ engine: 'glm', engines: ['glm'] })
+  })
+
+  test('bots edit --engine moves that AI first and keeps the rest; --engines replaces the list', async () => {
+    const saved = { ...BOT, engines: ['claude', 'claude:personal', 'glm'] }
+    const moved = harness(() => Response.json({ bot: saved }))
+    expect(await main(['bots', 'edit', 'bot-1', '--engine', 'glm'], moved.deps)).toBe(0)
+    expect(moved.calls[1]!.body).toMatchObject({ engine: 'glm', engines: ['glm', 'claude', 'claude:personal'] })
+    const replaced = harness(() => Response.json({ bot: saved }))
+    expect(await main(['bots', 'edit', 'bot-1', '--engines', 'codex,claude'], replaced.deps)).toBe(0)
+    expect(replaced.calls[1]!.body).toMatchObject({ engine: 'codex', engines: ['codex', 'claude'] })
+  })
+
+  test('bots list shows every AI with the model, and bots show prints the list', async () => {
+    const listed = harness(() => Response.json({ bots: [{ ...BOT, engines: ['claude', 'glm'] }], recent: [], lastBotId: null }))
+    expect(await main(['bots'], listed.deps)).toBe(0)
+    expect(listed.out().split('\n')[1]).toMatch(/claude, glm · sonnet/)
+    const shown = harness(() => Response.json({ bot: { ...BOT, engines: ['claude', 'glm'] } }))
+    expect(await main(['bots', 'show', 'bot-1'], shown.deps)).toBe(0)
+    expect(shown.out()).toMatch(/engines\s*:?\s+claude, glm/)
+  })
+
   test('bots edit overlays only the given options onto the saved bot', async () => {
     const h = harness(() => Response.json({ bot: BOT }))
     expect(await main(['bots', 'edit', 'bot-1', '--model', 'opus', '--tools', 'read,edit'], h.deps)).toBe(0)

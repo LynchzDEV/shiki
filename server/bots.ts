@@ -39,6 +39,7 @@ export const botSchema = z.object({
   presetId: identifier.nullable(),
   look: botLookSchema,
   engine: z.string().min(1).max(100),
+  engines: z.array(z.string().min(1).max(100)).min(1).max(8).refine(list => new Set(list).size === list.length, 'Each AI can be listed once.').optional(),
   model: z.string().min(1).max(200).nullable(),
   allowedModels: z.array(z.string().min(1).max(200)).max(100),
   instructions: z.string().max(4000),
@@ -58,7 +59,10 @@ export const botSchema = z.object({
   }),
   updatedAt: z.string().max(40).optional(),
 })
-export type Bot = z.infer<typeof botSchema>
+export type Bot = Omit<z.infer<typeof botSchema>, 'engines'> & { engines: string[] }
+
+export const withEngines = <T extends { engine: string; engines?: string[] }>(bot: T): T & { engines: string[] } =>
+  bot.engines === undefined ? { ...bot, engines: [bot.engine] } : { ...bot, engine: bot.engines[0]!, engines: bot.engines }
 export type ResolvedBot = Bot & { preset: Bot | null; projectDetails: Project[] }
 
 export const toolsWithout = (tools: Tools, off: readonly BotTool[] = []): Tools =>
@@ -76,7 +80,7 @@ export const SHIKIDAN_BOT_ID = 'shikidan'
 export const SHIKI_ALIAS = 'shiki'
 export const SHIKIDAN_BOT: Bot = {
   id: SHIKIDAN_BOT_ID, name: 'Shiki', description: 'Knows all of Shikidan. Makes bots, finds problems, explains anything.', kind: 'general', ownerId: 'system', presetId: null,
-  look: { kind: 'mochi', palette: 'lilac' }, engine: 'claude', model: null, allowedModels: [], instructions: '', starters: [],
+  look: { kind: 'mochi', palette: 'lilac' }, engine: 'claude', engines: ['claude'], model: null, allowedModels: [], instructions: '', starters: [],
   tools: { read: true, edit: true, web: true }, apps: [], projects: [], roles: [...ROLES], canAsk: [], botsCanAsk: true,
   limits: DEFAULT_LIMITS,
 }
@@ -87,7 +91,7 @@ export function createBotStore(base = configDir()) {
     if (id === SHIKIDAN_BOT_ID) return SHIKIDAN_BOT
     if (!identifier.safeParse(id).success) return null
     const file = join(root, `${id}.json`)
-    try { return botSchema.parse(JSON.parse(await readFile(file, 'utf8'))) } catch (error) {
+    try { return withEngines(botSchema.parse(JSON.parse(await readFile(file, 'utf8')))) } catch (error) {
       if ((error as NodeJS.ErrnoException).code !== 'ENOENT') console.error(`skipped bot file ${file}: ${error instanceof ZodError ? error.issues[0]?.message : error instanceof Error ? error.message : String(error)}`)
       return null
     }
@@ -102,7 +106,7 @@ export function createBotStore(base = configDir()) {
   }
   function save(input: unknown): Promise<Bot> {
     return settingsWrite(base, async () => {
-      const bot = botSchema.parse(input)
+      const bot = withEngines(botSchema.parse(input))
       if (bot.id === SHIKIDAN_BOT_ID) throw new Error('Shiki is built in and can’t be changed')
       await mkdir(root, { recursive: true, mode: 0o700 })
       await atomicJson(join(root, `${bot.id}.json`), bot)
@@ -216,7 +220,7 @@ export async function resolveDraftBot(store: ReturnType<typeof createBotStore>, 
   const instructions = bot.instructions.trim() === '' ? preset.instructions : bot.instructions
   const projectDetails = await resolveProjects(preset.projects, store.base)
   const apps = preset.apps.filter(id => !(bot.appsOff ?? []).includes(id))
-  return engineTools({ ...bot, tools: toolsWithout(preset.tools, bot.toolsOff), apps, projects: preset.projects, projectDetails, engine: preset.engine, model: personalModel(bot.model, preset) ?? preset.model, instructions, preset })
+  return engineTools({ ...bot, tools: toolsWithout(preset.tools, bot.toolsOff), apps, projects: preset.projects, projectDetails, engine: preset.engine, engines: preset.engines, model: personalModel(bot.model, preset) ?? preset.model, instructions, preset })
 }
 
 export async function resolveBot(store: ReturnType<typeof createBotStore>, id: string): Promise<ResolvedBot | { unavailable: string }> {

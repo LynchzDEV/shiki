@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test'
-import { mkdtemp, readFile, readdir, realpath, rm, stat, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, readFile, readdir, realpath, rm, stat, writeFile } from 'node:fs/promises'
 import { homedir, tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { resolveBotTurn } from '../server/bot-turn'
@@ -22,6 +22,32 @@ const bot = (overrides: Partial<Bot> = {}) => ({
   look: { kind: 'ofuda', palette: 'paper' }, engine: 'claude', model: 'sonnet', allowedModels: ['sonnet'], instructions: 'Be careful.',
   starters: ['Review this'], tools: { read: true, edit: false, web: true }, projects: ['/home/a/kchat'], roles: ['dev'], canAsk: [],
   limits: { maxRunMinutes: 5, answersPerDay: 200, generalAsks: 3 }, ...overrides,
+})
+
+describe('bot engines list', () => {
+  test('a bot saved without engines loads with its engine as the only entry', async () => {
+    const store = createBotStore()
+    await mkdir(join(configDir, 'bots'), { recursive: true })
+    await writeFile(join(configDir, 'bots', 'old.json'), JSON.stringify(bot({ id: 'old', engine: 'glm' })))
+    expect(await store.get('old')).toMatchObject({ engine: 'glm', engines: ['glm'] })
+  })
+
+  test('engine always equals the first entry', async () => {
+    const store = createBotStore()
+    const saved = await store.save(bot({ engine: 'claude', engines: ['glm', 'claude'] }))
+    expect(saved).toMatchObject({ engine: 'glm', engines: ['glm', 'claude'] })
+    expect(await store.get('legal')).toMatchObject({ engine: 'glm', engines: ['glm', 'claude'] })
+  })
+
+  test('the schema rejects no entries, nine entries and duplicates', () => {
+    const nine = Array.from({ length: 9 }, (_, index) => `e${index}`)
+    expect(botSchema.safeParse(bot({ engines: [] })).success).toBe(false)
+    expect(botSchema.safeParse(bot({ engines: nine })).success).toBe(false)
+    const duplicate = botSchema.safeParse(bot({ engines: ['claude', 'claude'] }))
+    expect(duplicate.success).toBe(false)
+    expect(duplicate.error?.issues[0]?.message).toBe('Each AI can be listed once.')
+    expect(botSchema.safeParse(bot({ engines: nine.slice(0, 8) })).success).toBe(true)
+  })
 })
 
 describe('bot store', () => {

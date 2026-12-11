@@ -26,8 +26,8 @@ const MEMBER_ROLES = ['biz', 'po', 'dev'] as const
 const POWER_LABEL: Record<string, string> = { talk: 'Talk only', read: 'Reads files', full: 'Full access' }
 const ACCESS_LABEL: Record<string, string> = { allowed: 'allowed', ask: 'asks first', off: 'off' }
 const SERVER_ONLY_FIELDS = ['power', 'usable', 'unavailable', 'missingProjects', 'projectNames', 'hasRepos']
-const FROM_PRESET_FIELDS = ['model', 'engine', 'projects', 'tools', 'apps']
-const SETTINGS_FIELDS = ['description', 'kind', 'look', 'engine', 'model', 'allowedModels', 'instructions', 'starters', 'tools', 'apps', 'projects', 'roles', 'botsCanAsk', 'canAsk', 'limits']
+const FROM_PRESET_FIELDS = ['model', 'engine', 'engines', 'projects', 'tools', 'apps']
+const SETTINGS_FIELDS = ['description', 'kind', 'look', 'engine', 'engines', 'model', 'allowedModels', 'instructions', 'starters', 'tools', 'apps', 'projects', 'roles', 'botsCanAsk', 'canAsk', 'limits']
 const DEFAULT_LOOK = { kind: 'mochi', palette: 'sky' }
 const DEFAULT_LIMITS = { maxRunMinutes: 5, answersPerDay: 0, generalAsks: 3 }
 const TERMINAL_WARNING = "A Dev terminal can read everything on this machine: other people's chats, saved secrets and the API token. Re-run with --yes."
@@ -40,6 +40,7 @@ const strings = (value: unknown): string[] => (Array.isArray(value) ? value.map(
 
 const BOT_OPTIONS: Record<string, OptionSpec> = {
   engine: { type: 'string', description: 'AI the bot runs on (default: claude)', placeholder: 'ID' },
+  engines: { type: 'string', description: 'AIs the bot can use, the first is its default', placeholder: 'IDS' },
   model: { type: 'string', description: 'model for that AI; default for no model of its own', placeholder: 'MODEL' },
   tools: { type: 'string', description: 'tools the bot may use: read,edit,web (default: none; a personal bot gets every tool its preset allows)', placeholder: 'LIST' },
   apps: { type: 'string', description: 'connectors and MCP servers the bot may use: slack,drive,clickup,github,mcp:<id>; empty for none', placeholder: 'LIST' },
@@ -124,11 +125,19 @@ async function projectsOpt(ctx: Context): Promise<string[] | undefined> {
   return names === undefined ? undefined : projectIdsFor(ctx, names)
 }
 
+function enginesOpt(ctx: Context, saved: Json): string[] | undefined {
+  const listed = stringOpt(ctx, 'engines')
+  if (listed !== undefined) return listed.split(',').map((id) => id.trim()).filter((id) => id !== '')
+  const first = stringOpt(ctx, 'engine')
+  return first === undefined ? undefined : [first, ...strings(saved.engines).filter((id) => id !== first)]
+}
+
 async function optionFields(ctx: Context, saved: Json = {}): Promise<Json> {
   const model = stringOpt(ctx, 'model')
+  const engines = enginesOpt(ctx, saved)
   const fields: Json = {
     name: stringOpt(ctx, 'name'),
-    engine: stringOpt(ctx, 'engine'),
+    ...(engines === undefined ? {} : { engine: engines[0], engines }),
     model: model === 'default' ? null : model,
     description: stringOpt(ctx, 'description'),
     tools: toolsOpt(ctx),
@@ -159,6 +168,7 @@ function readable({ missingProjects, projectNames, hasRepos: _hasRepos, toolsOff
     ...bot,
     tools: tools.join(', ') || 'none',
     look: `${CUSTOM_KIND.test(String(look.kind)) ? `custom character (${cell(look.kind)})` : cell(look.kind)} · ${cell(look.palette)}`,
+    ...(Array.isArray(bot.engines) ? { engines: list(bot.engines) } : {}),
     apps: list(bot.apps), roles: list(bot.roles), projects: list(projectNames), starters: list(bot.starters),
     allowedModels: list(bot.allowedModels), canAsk: list(bot.canAsk),
     limits: limitsText(bot.limits),
@@ -176,7 +186,7 @@ function botRows(value: unknown, owners: Owners): string {
     { header: 'ID', value: (bot) => `${cell(bot.id)}${recent.has(String(bot.id)) ? ' *' : ''}` },
     { header: 'NAME', value: (bot) => `${cell(bot.name)}${pinMark(bot)}${bot.unavailable ? ' (no longer available)' : ''}` },
     { header: 'KIND', value: (bot) => cell(bot.kind) },
-    { header: 'AI', value: (bot) => `${cell(bot.engine)}${bot.model ? ` · ${String(bot.model)}` : ''}` },
+    { header: 'AI', value: (bot) => `${(Array.isArray(bot.engines) ? strings(bot.engines) : [cell(bot.engine)]).join(', ')}${bot.model ? ` · ${String(bot.model)}` : ''}` },
     { header: 'POWER', value: (bot) => POWER_LABEL[String(bot.power)] ?? cell(bot.power) },
     { header: 'ROLES', value: (bot) => strings(bot.roles).join(',') },
     ...owners.column,
@@ -245,7 +255,7 @@ async function editBot(ctx: Context): Promise<void> {
 function copyOf(bot: Json, name: string): Json {
   if (bot.kind !== 'personal' || bot.presetId === null) return { name, ...Object.fromEntries(SETTINGS_FIELDS.map((key) => [key, bot[key]])), presetId: null }
   return {
-    name, description: '', kind: 'personal', presetId: bot.presetId, look: bot.look, engine: bot.engine, model: bot.model,
+    name, description: '', kind: 'personal', presetId: bot.presetId, look: bot.look, engine: bot.engine, engines: bot.engines, model: bot.model,
     allowedModels: [], instructions: bot.instructions, starters: [], tools: Object.fromEntries(TOOLS.map((tool) => [tool, true])), projects: [], roles: [], canAsk: bot.canAsk, limits: DEFAULT_LIMITS,
   }
 }
