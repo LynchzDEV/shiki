@@ -23,13 +23,23 @@ Video (MP4): [docs/images/demo.mp4](docs/images/demo.mp4)
 
 ## Quickstart
 
+Paste this in Terminal on a Mac or Linux. It installs Bun if needed, downloads Shikidan into `~/shiki`, starts it and opens it in your browser. Run it again later to update.
+
+```sh
+curl -fsSL https://shikidan.com/install.sh | bash
+```
+
+Options go after `bash -s --`: `--demo` tries it with stand-in AIs, `--no-start` only installs, and `--dir ~/somewhere` picks another folder under your home directory. For example: `curl -fsSL https://shikidan.com/install.sh | bash -s -- --demo`.
+
 **You need:**
-- [Bun](https://bun.sh) 1.2+ and git
+- git (on a Mac, `xcode-select --install`). The installer gets [Bun](https://bun.sh) 1.2+ for you.
 - At least one agent CLI installed and signed in (e.g. Claude Code). Chat uses **Claude Code** by default:
   - Claude Code: install it (https://docs.anthropic.com/en/docs/claude-code), then run `claude` once to sign in
   - Codex (optional, the cross-family reviewer): install the Codex CLI, then `codex login`
   - GLM (optional): a z.ai API key, see below
 - macOS or Linux. On Windows, use WSL2: see [Install on Windows](docs/install-windows.md).
+
+Rather do it by hand:
 
 ```sh
 git clone https://github.com/LynchzDEV/shiki.git
