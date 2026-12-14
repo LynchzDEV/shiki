@@ -16,6 +16,7 @@ type Tool = { id: string; name: string; tone: string; icon?: string; mono?: stri
 type ConnectorCard = { id: string; name: string; tone: string; status: 'connected' | 'signed-out' | 'not-connected'; as: string | null; what: string; failedAt: number | null; rows: Array<{ row: string; access: JsonRecord }>; bots: Array<{ id: string; look: BotLook }> }
 type Cell = { kind: 'always' } | { kind: 'locked'; why: string } | { kind: 'projects' } | { kind: 'pick'; choices: Access[] }
 type Open = { role: Member; tool: string }
+type ToolPlugin = { id: string; name: string; tools: string[] }
 type Status = 'loading' | 'ready' | 'failed'
 
 const COULD_NOT_SAVE = 'Couldn’t save. Nothing changed.'
@@ -57,6 +58,7 @@ let policy: JsonRecord = {}
 let feed: PickerBot[] = []
 let connectors: ConnectorCard[] = []
 let servers: McpServer[] = []
+let plugins: ToolPlugin[] = []
 let names = new Map<string, Person>()
 let projects: ProjectInfo[] = []
 let tab: Tab = 'role'
@@ -71,7 +73,12 @@ let writes: Promise<unknown> = Promise.resolve()
 let confirmed: (() => void) | null = null
 
 const serverTool = (server: McpServer, index: number): Tool => ({ id: `mcp:${server.id}`, name: server.name, tone: TONES[index % TONES.length]!, mono: server.name.charAt(0).toUpperCase(), sub: toolsSummary(server.tools), app: `mcp:${server.id}` })
-const groups = (): Array<[string, Tool[]]> => [...BASE_GROUPS, ...(servers.length > 0 ? [['MCP servers', servers.map(serverTool)] as [string, Tool[]]] : [])]
+const pluginTool = (plugin: ToolPlugin, index: number): Tool => ({ id: `plugin:${plugin.id}`, name: plugin.name, tone: TONES[index % TONES.length]!, mono: plugin.name.charAt(0).toUpperCase(), sub: toolsSummary(plugin.tools), app: `plugin:${plugin.id}` })
+const groups = (): Array<[string, Tool[]]> => [
+  ...BASE_GROUPS,
+  ...(servers.length > 0 ? [['MCP servers', servers.map(serverTool)] as [string, Tool[]]] : []),
+  ...(plugins.length > 0 ? [['Plugins', plugins.map(pluginTool)] as [string, Tool[]]] : []),
+]
 const allTools = (): Tool[] => groups().flatMap(([, tools]) => tools)
 const toolOf = (id: string): Tool => allTools().find(tool => tool.id === id)!
 const rolePolicy = (role: Member): JsonRecord => readRecord(policy[role])
@@ -540,7 +547,7 @@ async function load(): Promise<void> {
   const mine = ++loading
   status = 'loading'
   render()
-  const [policy_, bots_, projects_, connectors_, servers_] = await Promise.all([writes.then(() => getJson('/api/policy')), getJson('/api/bots'), getJson('/api/projects'), getJson('/api/connectors'), getJson('/api/mcp')])
+  const [policy_, bots_, projects_, connectors_, servers_, plugins_] = await Promise.all([writes.then(() => getJson('/api/policy')), getJson('/api/bots'), getJson('/api/projects'), getJson('/api/connectors'), getJson('/api/mcp'), getJson('/api/plugins')])
   if (mine !== loading) return
   if (seesEveryone(await me())) names = await people()
   if (mine !== loading) return
@@ -551,6 +558,7 @@ async function load(): Promise<void> {
     projects = readProjectList(projects_.data)
     connectors = readArray(connectors_.data.connectors).map(readConnector)
     servers = readArray(servers_.data.servers).map(readServer)
+    plugins = plugins_.ok ? readToolPlugins(readArray(plugins_.data.plugins)) : []
     status = 'ready'
   } else status = 'failed'
   render()
@@ -569,6 +577,9 @@ const readServer = (raw: JsonRecord): McpServer => ({
   id: text(raw.id), name: text(raw.name), line: text(raw.line), tools: readArray(raw.tools).map(tool => text(tool.name)),
   lastOk: readNumber(raw.lastOk), lastError: typeof raw.lastError === 'string' ? raw.lastError : null, status: text(raw.status),
 })
+const readToolPlugins = (raw: JsonRecord[]): ToolPlugin[] => raw
+  .filter(plugin => plugin.enabled === true && readArray(plugin.tools).length > 0)
+  .map(plugin => ({ id: text(plugin.id), name: text(plugin.name) || text(plugin.id), tools: readArray(plugin.tools).map(tool => text(tool.name)) }))
 const seenKey = (card: ConnectorCard): string => `skd.ta.signedOut.${card.id}`
 
 function showNewFailure(): void {

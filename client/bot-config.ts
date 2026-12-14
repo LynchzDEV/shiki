@@ -124,7 +124,7 @@ function blockedBy(tool: Tool): string[] {
 const appOff = (role: string, app: App): boolean => policy[role] !== undefined && app.rows.every(row => { const access = policy[role]!.apps?.[row]; return access !== 'allowed' && access !== 'ask' })
 const appBlockedBy = (app: App): string[] => sharedRoles().filter(role => appOff(role, app))
 
-function readApps(connectors: JsonRecord[], servers: JsonRecord[]): App[] {
+function readApps(connectors: JsonRecord[], servers: JsonRecord[], plugins: JsonRecord[]): App[] {
   const fromConnectors = connectors.filter(card => card.personal === true || card.status === 'connected' || card.status === 'signed-out').map((card): App => {
     const appId = text(card.id)
     const known = CONNECTOR_COPY[appId]
@@ -136,7 +136,13 @@ function readApps(connectors: JsonRecord[], servers: JsonRecord[]): App[] {
     const name = text(server.name)
     return { id: `mcp:${text(server.id)}`, name, short: name, mono: name.charAt(0).toUpperCase(), tone: MCP_TONES[index % MCP_TONES.length]!, rows: [`mcp:${text(server.id)}`], writes: tools.some(tool => tool.readOnly !== true), copy: [toolsSummary(tools.map(tool => text(tool.name))), toolsSummary(tools.map(tool => text(tool.name)))], why: typeof server.lastError === 'string' ? `Not responding: “${server.lastError}”` : '' }
   })
-  return [...fromConnectors, ...fromServers]
+  const fromPlugins = plugins.filter(plugin => plugin.enabled === true && readArray(plugin.tools).length > 0).map((plugin, index): App => {
+    const tools = readArray(plugin.tools)
+    const name = text(plugin.name) || text(plugin.id)
+    const summary = toolsSummary(tools.map(tool => text(tool.name)))
+    return { id: `plugin:${text(plugin.id)}`, name, short: name, mono: name.charAt(0).toUpperCase(), tone: MCP_TONES[index % MCP_TONES.length]!, rows: [`plugin:${text(plugin.id)}`], writes: tools.some(tool => tool.readOnly !== true), copy: [summary, summary], why: '' }
+  })
+  return [...fromConnectors, ...fromServers, ...fromPlugins]
 }
 
 function cannotRead(projectId: string): string[] {
@@ -545,13 +551,15 @@ function paintTools(): void {
     return { id: app.id, name: app.name, mono: app.mono, tone: app.tone, desc: app.copy?.[personal ? 1 : 0] ?? '', on: appOn(app), disabled, why, ...(signInLink ? { whyLink: signInLink } : {}), ask: !disabled && asks, run: () => { form.apps = form.apps.includes(app.id) ? form.apps.filter(entry => entry !== app.id) : [...form.apps, app.id]; paint() } }
   }
   const group = (label: string, list: ToolRow[]): HTMLElement[] => list.length === 0 ? [] : [el('div', 'cfg-group', el('span', 'cfg-group-label', label), ...list.map(toolRow))]
-  const connectorApps = apps.filter(app => !app.id.startsWith('mcp:'))
+  const connectorApps = apps.filter(app => !app.id.startsWith('mcp:') && !app.id.startsWith('plugin:'))
   const serverApps = personal ? [] : apps.filter(app => app.id.startsWith('mcp:'))
+  const pluginApps = personal ? [] : apps.filter(app => app.id.startsWith('plugin:'))
   regions.tools.replaceChildren(
     ...group('Files and commands', rows),
     ...group('Research', [web]),
     ...group('Connectors', connectorApps.map(appRow)),
     ...group('MCP servers', serverApps.map(appRow)),
+    ...group('Plugins', pluginApps.map(appRow)),
   )
   const projectRow = regions.tools.querySelector('.cfg-tool[data-tool="read"]')!
   projectsError.hidden = !noProjects()
@@ -559,7 +567,7 @@ function paintTools(): void {
   const tagElement = el('span', 'cfg-picker-tag', svg(POWER[power()].icon))
   tagElement.id = 'cfg-power'
   tagElement.append(POWER[power()].label)
-  const extras = [...(allOn || form.tools.web ? ['Web'] : []), ...[...connectorApps, ...serverApps].filter(appOn).map(app => app.short)]
+  const extras = [...(allOn || form.tools.web ? ['Web'] : []), ...[...connectorApps, ...serverApps, ...pluginApps].filter(appOn).map(app => app.short)]
   regions.powerTag.replaceChildren('In the picker:', tagElement, ...(extras.length > 0 ? [`· ${extras.join(', ')}`] : []))
 }
 
@@ -811,13 +819,13 @@ function withAccounts(listed: Provider[], engines: string[]): Provider[] {
 }
 
 async function loadContext(): Promise<void> {
-  const [bots_, providers_, policy_, home_, projects_, connectors_, servers_, accounts_] = await Promise.all([getJson('/api/bots'), getJson('/api/providers'), getJson('/api/policy'), isAdmin() ? chatHomePath() : '', getJson('/api/projects'), getJson('/api/connectors'), isAdmin() ? getJson('/api/mcp') : null, isAdmin() ? getJson('/api/claude-accounts') : null])
+  const [bots_, providers_, policy_, home_, projects_, connectors_, servers_, accounts_, plugins_] = await Promise.all([getJson('/api/bots'), getJson('/api/providers'), getJson('/api/policy'), isAdmin() ? chatHomePath() : '', getJson('/api/projects'), getJson('/api/connectors'), isAdmin() ? getJson('/api/mcp') : null, isAdmin() ? getJson('/api/claude-accounts') : null, isAdmin() ? getJson('/api/plugins') : null])
   feed = readFeed(bots_.data)?.bots ?? feed
   providers = withAccounts(readArray(providers_.data.providers).filter(entry => entry.signedIn === true && typeof entry.id === 'string').map(entry => ({ id: String(entry.id), name: text(entry.name) || providerName(String(entry.id)), models: strings(entry.models), live: entry.modelsLive !== false })), accounts_?.ok ? readArray(accounts_.data.accounts).map(entry => text(entry.engine)).filter(engine => engine !== '') : [])
   policy = readRecord(policy_.data.policy) as unknown as Record<string, RolePolicy>
   home = home_
   projects = readProjectList(projects_.data)
-  apps = readApps(readArray(connectors_.data.connectors), servers_?.ok ? readArray(servers_.data.servers) : [])
+  apps = readApps(readArray(connectors_.data.connectors), servers_?.ok ? readArray(servers_.data.servers) : [], plugins_?.ok ? readArray(plugins_.data.plugins) : [])
 }
 
 function blankFields(): Fields {

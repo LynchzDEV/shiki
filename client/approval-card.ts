@@ -29,7 +29,7 @@ function button(className: string, label: string, run: () => void): HTMLButtonEl
   return element
 }
 
-const appLook = (app: string) => APPS[app] ?? { mono: app.replace(/^mcp:/, '').charAt(0).toUpperCase(), tone: 'lilac' }
+const appLook = (app: string) => APPS[app] ?? { mono: app.replace(/^(mcp|plugin):/, '').charAt(0).toUpperCase(), tone: 'lilac' }
 const shown = (view: ApprovalView, key: string): string => view.hasHidden[key] ? showHiddenChars(view.fields[key] ?? '') : view.fields[key] ?? ''
 const mainKey = (view: ApprovalView): string | undefined => view.editFields[0] ?? Object.keys(view.fields).find(key => view.fields[key] === view.text)
 export const mayAnswer = (view: Pick<ApprovalView, 'approver'>, deps: Pick<ApprovalDeps, 'viewerId' | 'readOnlyBy'>): boolean => view.approver === null ? deps.readOnlyBy === null : view.approver === deps.viewerId

@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test'
 
-import { contributionsAdded, parseManifest, permissionsAdded, type PluginManifest } from '../server/plugins/manifest'
+import { contributionsAdded, parseManifest, permissionsAdded, toolsAdded, type PluginManifest } from '../server/plugins/manifest'
 
 const CLICKUP_MANIFEST: PluginManifest = {
   id: 'clickup-board',
@@ -21,6 +21,48 @@ const CLICKUP_MANIFEST: PluginManifest = {
     { key: 'token', label: 'ClickUp token', type: 'secret', help: 'ClickUp, Settings, Apps, Generate.' },
   ],
 }
+
+const SCREENSHOT = { name: 'screenshot', description: 'Take a screenshot.', inputSchema: { type: 'object', properties: {} }, readOnly: true, engines: ['claude'] }
+const CLICK = { name: 'click', description: 'Click.', inputSchema: { type: 'object', properties: { x: { type: 'integer' } } }, readOnly: false }
+const TOOLS_MANIFEST = { ...CLICKUP_MANIFEST, pluginApi: 3, runtime: 'trusted' as const, permissions: {}, tools: [SCREENSHOT, CLICK], sockets: ['view'] }
+
+describe('plugin tools in the manifest', () => {
+  test('accepts tools with pluginApi 3', () => {
+    expect(parseManifest(TOOLS_MANIFEST)).toEqual({ ok: true, manifest: TOOLS_MANIFEST })
+  })
+
+  test('refuses tools under pluginApi 2', () => {
+    const result = parseManifest({ ...TOOLS_MANIFEST, pluginApi: 2, sockets: undefined })
+    expect(result).toEqual({ ok: false, errors: ['tools needs pluginApi 3'] })
+  })
+
+  test('refuses a tool name with capitals', () => {
+    const result = parseManifest({ ...TOOLS_MANIFEST, tools: [{ ...SCREENSHOT, name: 'Screenshot' }] })
+    expect(result.ok).toBe(false)
+    if (!result.ok) expect(result.errors.join('\n')).toContain('Screenshot')
+  })
+
+  test.each([
+    ['the same tool twice', { tools: [SCREENSHOT, SCREENSHOT] }, 'more than once'],
+    ['more than 40 tools', { tools: Array.from({ length: 41 }, (_, index) => ({ ...CLICK, name: `t${index}` })) }, 'at most 40'],
+    ['an engine that is not bridged', { tools: [{ ...SCREENSHOT, engines: ['codex'] }] }, 'engines'],
+    ['a socket name with capitals', { sockets: ['View'] }, 'View'],
+    ['the same socket twice', { sockets: ['view', 'view'] }, 'more than once'],
+  ])('refuses %s', (_label, change, fragment) => {
+    const result = parseManifest({ ...TOOLS_MANIFEST, ...change })
+    expect(result.ok).toBe(false)
+    if (!result.ok) expect(result.errors.join('\n')).toContain(fragment)
+  })
+
+  test('sockets need pluginApi 3', () => {
+    expect(parseManifest({ ...CLICKUP_MANIFEST, pluginApi: 2, sockets: ['view'] })).toEqual({ ok: false, errors: ['sockets needs pluginApi 3'] })
+  })
+
+  test('the computer plugin manifest shape parses', () => {
+    const computer = { id: 'computer', name: 'Computer', version: '0.1.0', description: 'A desktop.', pluginApi: 3, runtime: 'trusted', server: 'plugin/server.ts', screen: 'plugin/screen.ts', sockets: ['view'], permissions: {}, tools: [SCREENSHOT, CLICK] }
+    expect(parseManifest(computer).ok).toBe(true)
+  })
+})
 
 describe('parseManifest', () => {
   test('accepts the ClickUp manifest from the spec', () => {
@@ -44,7 +86,7 @@ describe('parseManifest', () => {
   })
 
   test('refuses a pluginApi the host does not speak', () => {
-    const result = parseManifest({ ...CLICKUP_MANIFEST, pluginApi: 3 })
+    const result = parseManifest({ ...CLICKUP_MANIFEST, pluginApi: 4 })
     expect(result.ok).toBe(false)
     if (!result.ok) expect(result.errors).toContain('This plugin needs a newer Shikidan')
   })
@@ -125,7 +167,7 @@ describe('parseManifest', () => {
   })
 
   test('collects several errors at once', () => {
-    const result = parseManifest({ ...CLICKUP_MANIFEST, id: 'x', pluginApi: 3, screen: '../x.ts' })
+    const result = parseManifest({ ...CLICKUP_MANIFEST, id: 'x', pluginApi: 4, screen: '../x.ts' })
     expect(result.ok).toBe(false)
     if (!result.ok) expect(result.errors.length).toBe(3)
   })
@@ -214,5 +256,15 @@ describe('contributionsAdded', () => {
   test('lists only what the update adds', () => {
     expect(contributionsAdded({ agents: ['agents/biz-gate.md'] }, { agents: ['agents/biz-gate.md', 'agents/other.md'] })).toEqual(['Add the agent agents/other.md to your engines'])
     expect(contributionsAdded(CONTRIBUTING.contributes, CONTRIBUTING.contributes)).toEqual([])
+  })
+})
+
+describe('toolsAdded', () => {
+  const look = { name: 'look', description: 'Look.', inputSchema: {}, readOnly: true }
+  test('lists new tools and tools that may now change things, nothing when they shrink', () => {
+    expect(toolsAdded(undefined, [look])).toEqual(['Offer bots the tool look'])
+    expect(toolsAdded([look], [{ ...look, readOnly: false }])).toEqual(['Let bots change things with look'])
+    expect(toolsAdded([{ ...look, readOnly: false }], [look])).toEqual([])
+    expect(toolsAdded([look], [])).toEqual([])
   })
 })

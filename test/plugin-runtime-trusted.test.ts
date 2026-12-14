@@ -54,6 +54,10 @@ function serverModule(version: string): string {
       return 'saved'
     },
     dataPath: (_params, ctx) => ctx.data,
+    whoami: (_params, ctx) => ctx.who,
+    'tool:whoami': (_params, ctx) => ctx.who,
+    slow: params => new Promise(resolve => setTimeout(() => resolve('late'), params.ms)),
+    'tool:slow': params => new Promise(resolve => setTimeout(() => resolve('late'), params.ms)),
     leak: async (_params, ctx) => {
       const token = await ctx.settings.get('token')
       ctx.log('using ' + token)
@@ -192,6 +196,38 @@ describe('call route', () => {
     const response = await call('echo')
     expect(response.status).toBe(404)
     expect(await response.json()).toEqual({ error: 'That plugin is not installed' })
+  })
+})
+
+describe('bot tools and who is asking', () => {
+  const BOT_WHO = { userId: 'u-1', role: 'admin', team: true, via: 'bot' } as const
+
+  test('a tool: call outlives the 30 s screen timeout', async () => {
+    await installTrusted('tool-timeout')
+    const runtimes = await createRuntimes({ rpcTimeoutMs: 20, toolTimeoutMs: 200 })
+    const handle = await runtimes.getRuntime((await getInstalled('fixture-plugin'))!)
+    if (!handle.ok) throw new Error(handle.error)
+    expect(await handle.runtime.call('tool:slow', { ms: 100 }, BOT_WHO)).toEqual({ ok: true, result: 'late' })
+    expect(await handle.runtime.call('slow', { ms: 100 })).toEqual({ ok: false, status: 504, error: 'The plugin did not answer' })
+    expect(await handle.runtime.call('tool:slow', { ms: 400 }, BOT_WHO)).toEqual({ ok: false, status: 504, error: 'The plugin did not answer' })
+  })
+
+  test('a call carries who into the context, and a call that names nobody gets a who with no power', async () => {
+    await installTrusted('who')
+    const runtimes = await createRuntimes()
+    const handle = await runtimes.getRuntime((await getInstalled('fixture-plugin'))!)
+    if (!handle.ok) throw new Error(handle.error)
+    expect(await handle.runtime.call('whoami', {}, BOT_WHO)).toEqual({ ok: true, result: BOT_WHO })
+    expect(await handle.runtime.call('whoami', {})).toEqual({ ok: true, result: { userId: null, role: 'biz', team: true, via: 'cli' } })
+  })
+
+  test('the screen route passes who with team mode off, and refuses tool: methods', async () => {
+    await installTrusted('who-route')
+    const screen = await call('whoami')
+    expect(await screen.json()).toEqual({ result: { userId: null, role: 'admin', team: false, via: 'screen' } })
+    const refused = await call('tool:whoami')
+    expect(refused.status).toBe(403)
+    expect(await refused.json()).toEqual({ error: 'Bot tools run only inside a bot turn.' })
   })
 })
 

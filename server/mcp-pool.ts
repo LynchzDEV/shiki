@@ -121,18 +121,22 @@ export type ToolImage = { data: string; mimeType: string }
 export const MAX_IMAGE_BYTES = 5_000_000
 export const MAX_IMAGES = 4
 
-const isImage = (item: unknown): item is { type: 'image' } & ToolImage => {
-  const block = item as { type?: unknown; data?: unknown; mimeType?: unknown } | null
-  return block?.type === 'image' && typeof block.data === 'string' && typeof block.mimeType === 'string' && block.mimeType.startsWith('image/')
+const isToolImage = (item: unknown): item is ToolImage => {
+  const image = item as { data?: unknown; mimeType?: unknown } | null
+  return typeof image?.data === 'string' && typeof image.mimeType === 'string' && image.mimeType.startsWith('image/')
 }
+
+const isImage = (item: unknown): item is { type: 'image' } & ToolImage => (item as { type?: unknown } | null)?.type === 'image' && isToolImage(item)
 
 function resultText(content: unknown): string {
   if (!Array.isArray(content)) return ''
   return content.filter(item => !isImage(item)).map(item => item?.type === 'text' ? String(item.text) : `[${String(item?.type)}]`).join('\n')
 }
 
-function resultImages(content: unknown): ToolImage[] | string {
-  const images = Array.isArray(content) ? content.filter(isImage) : []
+const resultImages = (content: unknown): ToolImage[] | string => checkedImages(Array.isArray(content) ? content.filter(isImage) : [])
+
+export function checkedImages(images: readonly unknown[]): ToolImage[] | string {
+  if (!images.every(isToolImage)) return 'The tool returned an image Shikidan can’t read, so none were passed on.'
   if (images.length > MAX_IMAGES) return `The tool returned too many images (more than ${MAX_IMAGES}), so none were passed on.`
   if (images.some(image => image.data.length * 3 / 4 > MAX_IMAGE_BYTES)) return `The tool returned an image that is too large (over ${MAX_IMAGE_BYTES / 1_000_000} MB), so it was not passed on.`
   return images.map(({ data, mimeType }) => ({ data, mimeType }))

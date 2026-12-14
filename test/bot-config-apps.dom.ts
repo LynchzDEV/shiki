@@ -23,9 +23,13 @@ const BOTS = [
   bot('codex-preset', 'Codex preset', 'preset', ['hoshi', 'sky'], { engine: 'codex', model: null, power: 'full', tools: { read: true, edit: true, web: true }, apps: ['slack'] }),
   bot('grill', 'Biz grill bot', 'personal', ['kitsune', 'peach'], { presetId: 'biz-preset', roles: [], tools: { read: false, edit: false, web: true }, apps: ['slack'] }),
 ]
+const PLUGINS = [
+  { id: 'computer', name: 'Computer', enabled: true, runtime: 'trusted', tools: [{ name: 'screenshot', readOnly: true }, { name: 'click', readOnly: false }] },
+  { id: 'board', name: 'Board', enabled: true, runtime: 'isolated' },
+]
 const POLICY = {
   biz: { read: 'allowed', edit: 'off', web: 'allowed', readProjects: [], apps: { 'slack-read': 'allowed', 'slack-post': 'ask', drive: 'allowed', clickup: 'off', 'mcp:figma': 'off' } },
-  po: { read: 'allowed', edit: 'off', web: 'allowed', readProjects: [], apps: { 'slack-read': 'allowed', 'slack-post': 'allowed', drive: 'off', clickup: 'ask', 'mcp:figma': 'allowed', 'mcp:army-db': 'allowed' } },
+  po: { read: 'allowed', edit: 'off', web: 'allowed', readProjects: [], apps: { 'slack-read': 'allowed', 'slack-post': 'allowed', drive: 'off', clickup: 'ask', 'mcp:figma': 'allowed', 'mcp:army-db': 'allowed', 'plugin:computer': 'allowed' } },
   dev: { read: 'allowed', edit: 'off', web: 'allowed', readProjects: [], terminal: 'off', apps: {} },
 }
 const card_ = (id: string, name: string, mono: string, tone: string, status: string) => ({ id, name, mono, tone, status, as: status === 'connected' ? 'kumo' : null, what: '', failedAt: status === 'signed-out' ? 1 : null, failure: null, rows: [], bots: [] })
@@ -99,6 +103,7 @@ beforeAll(async () => {
     if (url === '/api/policy') return Response.json({ policy: POLICY })
     if (url === '/api/connectors') return Response.json({ connectors })
     if (url === '/api/mcp') return Response.json({ servers: SERVERS })
+    if (url === '/api/plugins') return Response.json({ plugins: PLUGINS })
     if (url === '/api/chat/home') return Response.json({ ok: true, path: '/work' })
     if (url === '/api/projects') return Response.json({ projects: [] })
     if (url === '/api/history') return Response.json({ items: [] })
@@ -238,6 +243,23 @@ test('an MCP server with a write tool asks first once switched on', async () => 
   expect(badgeOf('mcp:army-db')).toBeNull()
   switchOf(row('mcp:army-db')).click()
   expect(badgeOf('mcp:army-db')).toBe('Asks first')
+})
+
+test('a plugin that offers bot tools gets a switch under Plugins; a role with its row off says why', async () => {
+  await open({ id: 'biz-preset' })
+  expect(groupRows('Plugins')).toEqual(['plugin:computer'])
+  expect(groupRows('Connectors')).not.toContain('plugin:computer')
+  expect(nameOf('plugin:computer')).toBe('Computer')
+  expect(descOf('plugin:computer')).toBe('2 tools · screenshot, click')
+  expect(whyOf('plugin:computer')).toBe('Off for Biz in Tools and access')
+  expect(switchOf(row('plugin:computer')).disabled).toBe(true)
+  await open({ id: 'po-preset' })
+  expect(switchOf(row('plugin:computer')).disabled).toBe(false)
+  switchOf(row('plugin:computer')).click()
+  expect(isOn('plugin:computer')).toBe(true)
+  expect(badgeOf('plugin:computer')).toBe('Asks first')
+  await open({ id: 'grill' })
+  expect(groupRows('Plugins')).toEqual([])
 })
 
 test('the picker line lists switched-on apps', async () => {

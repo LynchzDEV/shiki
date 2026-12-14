@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, test } from 'bun:test'
 import { z } from 'zod'
-import { mkdtemp, rm } from 'node:fs/promises'
+import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
@@ -18,6 +18,7 @@ import { allowMember, allowMemberTurn } from '../server/gate'
 import { createGroupStore } from '../server/groups'
 import type { JobRecord } from '../server/jobs'
 import { createMcpStore } from '../server/mcp-store'
+import { pluginFolder, removeInstalled, saveInstalled } from '../server/plugins/store'
 import { attentionFor, terminalLinkOf } from '../server/ownership'
 import { rememberSecrets } from '../server/remembered-secrets'
 import { configDir } from '../server/secrets'
@@ -951,4 +952,107 @@ describe('a write by a person without that login', () => {
       await rm(scratch, { recursive: true, force: true })
     })
   }
+})
+
+describe('plugin tools in a bot turn', () => {
+  const PROBE = 'tool-probe'
+  const SHOT = { data: 'iVBO', mimeType: 'image/png' }
+  const probeServer = `export default { methods: {
+  'tool:whoami': async (_params, ctx) => { await Bun.write(ctx.data + '/called', 'x'); return JSON.stringify(ctx.who) },
+  'tool:shot': () => ({ text: 'shot', images: [${JSON.stringify(SHOT)}] }),
+  'tool:huge': () => ({ text: 'huge', images: [{ data: 'A'.repeat(7000000), mimeType: 'image/png' }] }),
+  'tool:fail': () => { throw new Error('the desk is off') },
+} }`
+  const tools = ['whoami', 'shot', 'huge', 'fail'].map(name => ({ name, description: name, inputSchema: { type: 'object', properties: {} }, readOnly: true }))
+
+  async function installProbe(enabled = true): Promise<void> {
+    await mkdir(join(pluginFolder(PROBE), 'src'), { recursive: true })
+    await writeFile(join(pluginFolder(PROBE), 'src', 'server.ts'), probeServer)
+    const now = new Date().toISOString()
+    await saveInstalled({ id: PROBE, name: 'Tool probe', version: '1.0.0', description: '', runtime: 'trusted', source: { repo: 'file:///probe', ref: 'v1.0.0' }, commit: 'probe', permissions: {}, settingsFields: [], server: 'src/server.ts', enabled, installedAt: now, updatedAt: now, tools })
+  }
+
+  async function probeChat(email = 'aiko@kumo.co', password = 'long-password-1', on = true) {
+    const team = await teamApp({ on })
+    await installProbe()
+    await createBotStore().save({ ...researchBot(['admin', 'biz']), apps: [`plugin:${PROBE}`] } as Bot)
+    if (email !== 'aiko@kumo.co') await setAccess('biz', `plugin:${PROBE}`, 'allowed')
+    const chat = await startChat(team, on ? await team.signIn(email, password) : undefined)
+    const call = (tool: string) => team.call('POST', '/api/apps/call', { ...viaBridge(team, chat.id), body: { tool: `p_${PROBE}__${tool}`, input: {} } })
+    const called = () => Bun.file(join(team.dir, 'plugin-data', PROBE, 'files', 'called')).exists()
+    return { team, chat, call, called }
+  }
+
+  const whoIn = (text: string) => JSON.parse(text.split('\n')[1]!) as Record<string, unknown>
+
+  test('a plugin tool runs with the actor as who', async () => {
+    const { team, chat, call } = await probeChat()
+    expect(chat.appGrant).toContainEqual({ name: `mcp__shiki_apps__p_${PROBE}__whoami`, app: `plugin:${PROBE}`, action: 'whoami', kind: 'read', decision: 'allow' })
+    const answer = await body(await call('whoami'))
+    expect(answer.isError).toBe(false)
+    expect(answer.text).toStartWith(`<external source="plugin:${PROBE}" where="whoami">`)
+    expect(whoIn(answer.text)).toEqual({ userId: 'u-1', role: 'admin', team: true, via: 'bot' })
+    await stopped(team, chat.id)
+  })
+
+  test('a member’s plugin tool runs as that member', async () => {
+    const { team, chat, call } = await probeChat('mai@kumo.co', 'long-password-2')
+    expect(whoIn((await body(await call('whoami'))).text)).toEqual({ userId: 'u-2', role: 'biz', team: true, via: 'bot' })
+    await stopped(team, chat.id)
+  })
+
+  test('team off: the plugin hears nobody, with team off', async () => {
+    const { team, chat, call } = await probeChat('aiko@kumo.co', 'long-password-1', false)
+    expect(whoIn((await body(await call('whoami'))).text)).toEqual({ userId: null, role: 'admin', team: false, via: 'bot' })
+    await stopped(team, chat.id)
+  })
+
+  test('a plugin tool with no person actor is refused', async () => {
+    const { team, chat, call, called } = await probeChat()
+    team.team.getJob(chat.id)!.actor = { kind: 'none' }
+    expect(await body(await call('whoami'))).toEqual({ text: `Ask again so Shikidan knows whose ${PROBE} to use.`, isError: true })
+    expect(await called()).toBe(false)
+    await stopped(team, chat.id)
+  })
+
+  test('a plugin turned off or removed after the turn started is never called', async () => {
+    const { team, chat, call, called } = await probeChat()
+    await installProbe(false)
+    expect((await body(await call('whoami'))).isError).toBe(true)
+    await removeInstalled(PROBE)
+    expect((await body(await call('whoami'))).isError).toBe(true)
+    expect(await called()).toBe(false)
+    await stopped(team, chat.id)
+  })
+
+  test('a group chat turn holds no plugin tool, though its bot ticked the plugin', async () => {
+    const team = await teamApp({ seed: GROUP_SEED })
+    await slackReady()
+    await installProbe()
+    await createBotStore().save({ ...researchBot(['biz']), apps: ['slack', `plugin:${PROBE}`] } as Bot)
+    await createBotStore().save({ ...researchBot(['biz']), id: 'grill', name: 'Biz grill', apps: [] })
+    await setAccess('biz', 'slack-read', 'allowed')
+    await setAccess('biz', `plugin:${PROBE}`, 'allowed')
+    const mai = await team.signIn('mai@kumo.co', 'long-password-2')
+    const group = (await body(await team.call('POST', '/api/groups', { cookie: mai, body: { bots: ['research', 'grill'], people: [], name: 'Renewals' } }))).id as string
+    const chatId = (await body(await team.call('POST', `/api/groups/${group}/chats`, { cookie: mai, body: { message: '@Biz research fixture:hold' } }))).chat as string
+    const turn = await runningTurn(team, chatId, 'research')
+    expect(turn.appGrant?.some(entry => entry.app === 'slack')).toBe(true)
+    expect(turn.appGrant?.some(entry => entry.app.startsWith('plugin:'))).toBe(false)
+    const refused = await team.call('POST', '/api/apps/call', { ...viaBridge(team, turn.id), body: { tool: `p_${PROBE}__whoami`, input: {} } })
+    expect(refused.status).toBe(403)
+    await stopped(team, turn.id)
+  })
+
+  test('images pass through, a huge one is refused, and a failure comes back fenced', async () => {
+    const { team, chat, call } = await probeChat()
+    expect(await body(await call('shot'))).toEqual({ text: externalText(`plugin:${PROBE}`, 'shot', 'shot'), isError: false, images: [SHOT] })
+    const huge = await body(await call('huge'))
+    expect(huge.isError).toBe(true)
+    expect(huge.text).toContain('too large')
+    expect(huge.images).toBeUndefined()
+    const failed = await body(await call('fail'))
+    expect(failed).toEqual({ text: externalText(`plugin:${PROBE}`, 'fail', 'the desk is off'), isError: true })
+    await stopped(team, chat.id)
+  })
 })

@@ -11,6 +11,7 @@ import { SHIKIDAN_BOT_ID, createBotStore, resolveBot, type Bot, type ResolvedBot
 import type { ConnectorView } from '../server/connectors/token-store'
 import { createJobManager } from '../server/jobs'
 import { createMcpStore } from '../server/mcp-store'
+import { saveInstalled } from '../server/plugins/store'
 import { botsRoutes } from '../server/routes/bots'
 import { readApiToken } from '../server/secrets'
 import { DEFAULT_POLICY, readPolicy, setAccess, type Policy } from '../server/tool-policy'
@@ -67,6 +68,23 @@ describe('connector and MCP rows per role', () => {
     await expect(setAccess('dev', 'mcp:nope', 'ask')).rejects.toThrow('Unknown role or tool.')
     await addArmyDb()
     expect((await setAccess('dev', 'mcp:army-db', 'ask')).dev.apps['mcp:army-db']).toBe('ask')
+  })
+
+  test('a plugin row needs an installed, switched-on, trusted plugin that offers bot tools, and uninstalling forgets it', async () => {
+    const now = new Date().toISOString()
+    const record = { id: 'computer', name: 'Computer', version: '1', description: '', runtime: 'trusted' as const, source: { repo: 'file:///c', ref: 'v1' }, commit: 'c', permissions: {}, settingsFields: [], enabled: true, installedAt: now, updatedAt: now }
+    const tools = [{ name: 'screenshot', description: 'x', inputSchema: {}, readOnly: true }]
+    await expect(setAccess('dev', 'plugin:computer', 'ask')).rejects.toThrow('That plugin offers no bot tools.')
+    for (const refused of [record, { ...record, tools, enabled: false }, { ...record, tools, runtime: 'isolated' as const }]) {
+      await saveInstalled(refused)
+      await expect(setAccess('dev', 'plugin:computer', 'ask')).rejects.toThrow('That plugin offers no bot tools.')
+    }
+    await saveInstalled({ ...record, tools })
+    expect((await setAccess('dev', 'plugin:computer', 'ask')).dev.apps['plugin:computer']).toBe('ask')
+    await createBotStore().save({ ...stored({ apps: ['slack', 'plugin:computer'] }) })
+    await removeAppEverywhere('plugin:computer')
+    expect((await readPolicy()).dev.apps).toEqual({})
+    expect((await createBotStore().get('preset-a'))?.apps).toEqual(['slack'])
   })
 
   test('the old placeholder names are not rows', async () => {

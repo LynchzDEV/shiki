@@ -85,7 +85,7 @@ const bot = (apps: string[], engine = 'claude') => ({
 const withApps = (role: 'biz' | 'po' | 'dev', apps: Policy['biz']['apps'], web: Policy['biz']['web'] = DEFAULT_POLICY[role].web): Policy => ({ ...DEFAULT_POLICY, [role]: { ...DEFAULT_POLICY[role], web, apps } })
 const ARMY = server('army-db', [tool('query', true), tool('insert', false)])
 const grantOf = (input: Partial<Parameters<typeof appGrantFor>[0]>) =>
-  appGrantFor({ bot: bot(['slack']), role: 'admin', policy: DEFAULT_POLICY, connectors: [view('slack')], mcp: [], askTurn: false, ...input })
+  appGrantFor({ bot: bot(['slack']), role: 'admin', policy: DEFAULT_POLICY, connectors: [view('slack')], mcp: [], plugins: [], groupChat: false, askTurn: false, ...input })
 const decisions = (grant: AppGrant) => Object.fromEntries(grant.tools.map(entry => [entry.name, entry.decision]))
 
 describe('the turn grant', () => {
@@ -148,6 +148,73 @@ describe('the turn grant', () => {
   test('a recorded ClickUp failure leaves no clickup tool', () => {
     const tools = grantOf({ bot: bot(['clickup']), connectors: [view('clickup', 'signed-out')] }).tools
     expect(tools.filter(entry => entry.app === 'clickup')).toEqual([])
+  })
+})
+
+describe('plugin tools in the grant', () => {
+  const pluginTool = (name: string, readOnly: boolean, engines?: Array<'claude' | 'glm'>) => ({ ...tool(name, readOnly), ...(engines === undefined ? {} : { engines }) })
+  const COMPUTER = { id: 'computer', name: 'Computer', tools: [pluginTool('screenshot', true, ['claude']), pluginTool('click', false, ['claude']), pluginTool('wait', true)] }
+  const computerGrant = (input: Partial<Parameters<typeof appGrantFor>[0]> = {}) => grantOf({ bot: bot(['plugin:computer']), connectors: [], plugins: [COMPUTER], ...input })
+
+  test('grants plugin tools to an admin bot that ticked the plugin', () => {
+    const grant = computerGrant()
+    expect(grant.tools.map(entry => [entry.name, entry.app, entry.action, entry.kind, entry.decision])).toEqual([
+      [`${FULL}p_computer__screenshot`, 'plugin:computer', 'screenshot', 'read', 'allow'],
+      [`${FULL}p_computer__click`, 'plugin:computer', 'click', 'write', 'allow'],
+      [`${FULL}p_computer__wait`, 'plugin:computer', 'wait', 'read', 'allow'],
+    ])
+    expect(grant.tools[0]).toMatchObject({ title: 'Computer · screenshot', description: 'screenshot rows', inputSchema: { type: 'object', properties: {} } })
+  })
+
+  test('a bot that did not tick the plugin, or a plugin that is not offered, gets nothing', () => {
+    expect(computerGrant({ bot: bot(['slack']) }).tools).toEqual([])
+    expect(computerGrant({ plugins: [] }).tools).toEqual([])
+  })
+
+  test('member row off grants nothing', () => {
+    for (const role of ['biz', 'po', 'dev'] as const) {
+      expect(computerGrant({ role }).tools).toEqual([])
+      expect(computerGrant({ role, policy: withApps(role, { 'plugin:computer': 'off' }) }).tools).toEqual([])
+    }
+  })
+
+  test('member row ask makes every plugin tool ask', () => {
+    expect(Object.values(decisions(computerGrant({ role: 'biz', policy: withApps('biz', { 'plugin:computer': 'ask' }) })))).toEqual(['ask', 'ask', 'ask'])
+    expect(Object.values(decisions(computerGrant({ role: 'dev', policy: withApps('dev', { 'plugin:computer': 'allowed' }) })))).toEqual(['allow', 'allow', 'allow'])
+  })
+
+  test('drops non-read-only plugin tools in an ask turn', () => {
+    expect(computerGrant({ askTurn: true }).tools.map(entry => entry.action)).toEqual(['screenshot', 'wait'])
+  })
+
+  test('a group chat gets no plugin tools', () => {
+    expect(computerGrant({ groupChat: true }).tools).toEqual([])
+    const mixed = grantOf({ bot: bot(['slack', 'plugin:computer']), plugins: [COMPUTER], groupChat: true })
+    expect(mixed.tools.every(entry => entry.app === 'slack')).toBe(true)
+    expect(mixed.tools.length).toBeGreaterThan(0)
+  })
+
+  test('a Codex bot gets no plugin tools', () => {
+    expect(computerGrant({ bot: bot(['plugin:computer'], 'codex') }).tools).toEqual([])
+  })
+
+  test('a GLM bot gets no tool whose engines list is ["claude"]', () => {
+    expect(computerGrant({ bot: bot(['plugin:computer'], 'glm') }).tools.map(entry => entry.action)).toEqual(['wait'])
+    expect(computerGrant({ bot: bot(['plugin:computer'], 'claude:work') }).tools.map(entry => entry.action)).toEqual(['screenshot', 'click', 'wait'])
+  })
+
+  test('plugin tool names never collide with an MCP server named like the plugin, and stay within 64 characters', () => {
+    const lookalike = server('p-computer', [tool('screenshot', true)])
+    const grant = grantOf({ bot: bot(['plugin:computer', 'mcp:p-computer']), connectors: [], mcp: [lookalike], plugins: [COMPUTER] })
+    const names = grant.tools.map(entry => entry.name)
+    expect(new Set(names).size).toBe(names.length)
+    const longId = 'a'.repeat(38) + 'bc'
+    const long = grantOf({ bot: bot([`plugin:${longId}`]), connectors: [], plugins: [{ id: longId, name: 'Long', tools: [pluginTool('x'.repeat(40), true), pluginTool('y'.repeat(40), true)] }] })
+    expect(long.tools).toHaveLength(2)
+    for (const entry of long.tools) expect(entry.name).toMatch(TOOL_NAME)
+    expect(new Set(long.tools.map(entry => entry.name)).size).toBe(2)
+    const sibling = grantOf({ bot: bot([`plugin:${'a'.repeat(38)}cd`]), connectors: [], plugins: [{ id: `${'a'.repeat(38)}cd`, name: 'Sibling', tools: [pluginTool('x'.repeat(40), true)] }] })
+    expect(sibling.tools[0]!.name).not.toBe(long.tools[0]!.name)
   })
 })
 

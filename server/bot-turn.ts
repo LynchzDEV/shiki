@@ -10,7 +10,7 @@ import { BRIDGE_ENGINES } from './jobs-engine-iface'
 import { baseEngine, engineAccount } from './claude-accounts'
 import { projectsBlock, projectsSection, turnProjects, type TurnProject } from './project-prompt'
 import { repoSkillsDir } from './skill-install'
-import { effectiveTools, readPolicy, type EffectiveTools } from './tool-policy'
+import { effectiveTools, readPolicy, type EffectiveTools, type Policy } from './tool-policy'
 import { toolGuardFor, toolsSentence, type ToolGuard } from './tool-guard'
 
 export const BOT_UNAVAILABLE = 'This bot is no longer available'
@@ -21,7 +21,7 @@ const SHIKI_GUIDE = join(repoSkillsDir(), 'shikidan', 'SKILL.md')
 export type BotOverrides = { engine: string; model?: string; edit: boolean; worktree: false }
 export type ChatPerson = { name: string; role: Role }
 export type BotTurn = { id: string; bot: ResolvedBot; builtIn: boolean; guard: ToolGuard | null; overrides: BotOverrides; web: boolean; tools: EffectiveTools; projects: TurnProject[]; grant: AppGrant; claudeAccount?: string }
-export type TurnApps = { available: () => Promise<AppsAvailable>; askTurn: boolean }
+export type TurnApps = { available: () => Promise<AppsAvailable>; askTurn: boolean; groupChat: boolean }
 
 const NO_GRANT: AppGrant = { tools: [], notes: [] }
 
@@ -40,9 +40,14 @@ export async function resolveBotTurn(dir: string, botId: string, cwd: string, dr
     edit: tools.edit !== 'off',
     worktree: false as const,
   }
-  const grant = apps === undefined || bot.apps.length === 0 ? NO_GRANT : appGrantFor({ bot, role, policy, ...(await apps.available()), askTurn: apps.askTurn })
+  const grant = apps === undefined || bot.apps.length === 0 ? NO_GRANT : await turnGrant(bot, role, policy, apps)
   const claudeAccount = engineAccount(bot.engine)
   return { id: botId, bot: turnBot, builtIn, guard: toolGuardFor(bot, role, policy, cwd, grant, drops), overrides, web: tools.web === 'allowed', tools, projects: builtIn ? [] : turnProjects(bot, role, policy), grant, ...(claudeAccount === null ? {} : { claudeAccount }) }
+}
+
+async function turnGrant(bot: ResolvedBot, role: Role, policy: Policy, apps: TurnApps): Promise<AppGrant> {
+  const { plugins = [], ...available } = await apps.available()
+  return appGrantFor({ bot, role, policy, ...available, plugins, askTurn: apps.askTurn, groupChat: apps.groupChat })
 }
 
 export async function shikiInstructions(file = SHIKI_GUIDE): Promise<string> {

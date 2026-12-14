@@ -1,7 +1,7 @@
 import { errorMessage } from './errors'
 import { createIsolatedRuntime, needsBunUpgrade, UPGRADE_BUN_MESSAGE, type IsolatedRuntimeDeps } from './runtime-isolated'
 import { createTrustedRuntime, type TrustedRuntime, type TrustedRuntimeDeps } from './runtime-trusted'
-import { clearRestartFlags, type InstalledPlugin } from './store'
+import { clearRestartFlags, getInstalled, offersTools, type InstalledPlugin, type ToolPlugin } from './store'
 
 export type RuntimeHandle = TrustedRuntime & { isStopped?: () => boolean }
 
@@ -70,4 +70,15 @@ let shared: Promise<Runtimes> | undefined
 export function defaultRuntimes(): Promise<Runtimes> {
   shared ??= createRuntimes()
   return shared
+}
+
+export const NO_PLUGIN_TOOLS = 'That plugin isn’t offering bot tools now.'
+
+export type ToolRuntime = { ok: true; plugin: ToolPlugin; runtime: RuntimeHandle } | { ok: false; error: string }
+
+export async function toolRuntime(id: string, runtimes: Runtimes): Promise<ToolRuntime> {
+  const installed = await getInstalled(id)
+  if (!offersTools(installed)) return { ok: false, error: NO_PLUGIN_TOOLS }
+  const result = await runtimes.getRuntime(installed)
+  return result.ok ? { ok: true, plugin: installed, runtime: result.runtime } : { ok: false, error: result.error }
 }

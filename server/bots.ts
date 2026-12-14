@@ -16,7 +16,7 @@ export type Role = typeof ROLES[number]
 export const BOT_TOOLS = ['read', 'edit', 'web'] as const
 export type BotTool = typeof BOT_TOOLS[number]
 type Tools = Record<BotTool, boolean>
-export const APP_ID = /^(slack|drive|clickup|github|mcp:[a-z][a-z0-9-]{0,19})$/
+export const APP_ID = /^(slack|drive|clickup|github|mcp:[a-z][a-z0-9-]{0,19}|plugin:[a-z0-9][a-z0-9-]{1,38}[a-z0-9])$/
 export type AppId = 'slack' | 'drive' | 'clickup' | 'github' | `mcp:${string}`
 const appIds = z.array(z.string().regex(APP_ID)).max(40)
 

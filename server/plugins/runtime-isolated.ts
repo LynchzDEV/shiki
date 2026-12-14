@@ -16,7 +16,7 @@ import {
 
 import { DIR_MODE, configDir } from '../secrets'
 import { errorMessage } from './errors'
-import type { CallOutcome } from './runtime-trusted'
+import { NOBODY, callTimeoutMs, type CallOutcome, type Who } from './runtime-trusted'
 import { readPluginSetting, setServerSetting } from './settings'
 import { pluginFolder, type InstalledPlugin } from './store'
 import { exportEnv } from '../env'
@@ -48,6 +48,7 @@ export type SupervisorProcess = {
 
 export type IsolatedRuntimeDeps = {
   rpcTimeoutMs?: number
+  toolTimeoutMs?: number
   idleStopMs?: number
   killGraceMs?: number
   crashWindowMs?: number
@@ -56,7 +57,7 @@ export type IsolatedRuntimeDeps = {
 }
 
 export type IsolatedRuntime = {
-  call(method: string, params: unknown): Promise<CallOutcome>
+  call(method: string, params: unknown, who?: Who): Promise<CallOutcome>
   dispose(): Promise<void>
   isStopped(): boolean
 }
@@ -181,7 +182,6 @@ function settledWithin(exited: Promise<number | null>, ms: number): Promise<bool
 }
 
 export function createIsolatedRuntime(installed: InstalledPlugin, deps: IsolatedRuntimeDeps = {}): IsolatedRuntime {
-  const rpcTimeoutMs = deps.rpcTimeoutMs ?? 30000
   const idleStopMs = deps.idleStopMs ?? IDLE_STOP_MS
   const killGraceMs = deps.killGraceMs ?? KILL_GRACE_MS
   const crashWindowMs = deps.crashWindowMs ?? CRASH_WINDOW_MS
@@ -358,18 +358,18 @@ export function createIsolatedRuntime(installed: InstalledPlugin, deps: Isolated
     await shutdownGeneration(gen)
   }
 
-  async function raceCall(gen: Generation, method: string, params: unknown): Promise<CallOutcome> {
+  async function raceCall(gen: Generation, method: string, params: unknown, who: Who): Promise<CallOutcome> {
     let timedOut = false
     let timer: ReturnType<typeof setTimeout> | undefined
     const deadline = new Promise<never>((_resolve, reject) => {
       timer = setTimeout(() => {
         timedOut = true
         reject(new Error('deadline'))
-      }, rpcTimeoutMs)
+      }, callTimeoutMs(method, deps))
     })
     try {
       const result = await Promise.race([
-        gen.connection.sendRequest('plugin.call', { method, params }),
+        gen.connection.sendRequest('plugin.call', { method, params, who }),
         gen.gone,
         deadline,
       ])
@@ -383,7 +383,7 @@ export function createIsolatedRuntime(installed: InstalledPlugin, deps: Isolated
     }
   }
 
-  async function call(method: string, params: unknown): Promise<CallOutcome> {
+  async function call(method: string, params: unknown, who: Who = NOBODY): Promise<CallOutcome> {
     if (stopped) return { ok: false, status: 409, error: 'Stopped after repeated crashes' }
     if (disposed) return { ok: false, status: 500, error: 'This plugin runtime was disposed' }
     if (needsBunUpgrade(installed, bunVersion)) return { ok: false, status: 503, error: UPGRADE_BUN_MESSAGE }
@@ -397,7 +397,7 @@ export function createIsolatedRuntime(installed: InstalledPlugin, deps: Isolated
     inFlight += 1
     touchIdle()
     try {
-      return await raceCall(gen, method, params)
+      return await raceCall(gen, method, params, who)
     } finally {
       inFlight -= 1
       touchIdle()

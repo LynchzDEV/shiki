@@ -310,8 +310,8 @@ describe('users routes', () => {
     const readable = team.team.mode()
     team.team.mode = () => ({ ...readable, plugin: null, broken: true })
     const bot = await team.call('POST', '/api/plugins/auth/call', { bearer: turnToken(chat.id, team.bearer), body: { method: 'users.reset' } })
-    expect(bot.status).toBe(503)
-    expect(await bot.json()).toEqual({ error: 'Sign-in is unavailable.' })
+    expect(bot.status).toBe(403)
+    expect(await bot.json()).toEqual({ error: 'Bots reach plugins only through the tools they are given.' })
     expect((await team.call('POST', '/api/plugins/auth/call', { bearer: team.bearer, body: { method: 'users.reset' } })).status).toBe(404)
   })
 

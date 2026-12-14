@@ -445,6 +445,17 @@ describe('shiki access', () => {
     expect(biz('mcp:army-db')[4]).toBe('allowed')
   })
 
+  test('shiki access lists a row per plugin that offers bot tools, and the plugin rows the policy holds', async () => {
+    const policy = { ...POLICY, biz: { ...POLICY.biz, apps: { 'plugin:computer': 'ask' } }, po: { ...POLICY.po, apps: { 'plugin:gone-one': 'allowed' } } }
+    const plugins = [{ id: 'computer', enabled: true, tools: [{ name: 'screenshot' }] }, { id: 'board', enabled: true }, { id: 'quiet', enabled: false, tools: [{ name: 'x' }] }]
+    const h = harness((call) => call.path === '/api/plugins' ? Response.json({ plugins }) : call.path === '/api/mcp' ? Response.json({ servers: [] }) : Response.json({ policy }))
+    expect(await main(['access'], h.deps)).toBe(0)
+    expect(h.out()).toMatch(/^plugin:computer\s+allowed\s+asks first\s+off\s+off$/m)
+    expect(h.out()).toMatch(/^plugin:gone-one\s+allowed\s+off\s+allowed\s+off$/m)
+    expect(h.out()).not.toContain('plugin:board')
+    expect(h.out()).not.toContain('plugin:quiet')
+  })
+
   test('access still lists the MCP rows it knows when the server list is refused', async () => {
     const policy = { ...POLICY, dev: { ...POLICY.dev, apps: { 'mcp:army-db': 'ask' } } }
     const h = harness((call) => call.path === '/api/mcp' ? Response.json({ error: "Bots can't connect apps or change MCP servers." }, { status: 403 }) : Response.json({ policy }))
@@ -498,8 +509,10 @@ describe('bot app switches', () => {
     expect(h.calls[3]!.body).toMatchObject({ apps: ['mcp:army-db'] })
     expect(await main(['bots', 'edit', 'biz-research', '--apps', ''], h.deps)).toBe(0)
     expect(h.calls[5]!.body).toMatchObject({ apps: [] })
+    expect(await main(['bots', 'edit', 'biz-research', '--apps', 'plugin:computer'], h.deps)).toBe(0)
+    expect(h.calls[7]!.body).toMatchObject({ apps: ['plugin:computer'] })
     expect(await main(['bots', 'edit', 'biz-research', '--apps', 'jira'], h.deps)).toBe(2)
-    expect(h.err()).toContain('an app must be one of slack, drive, clickup, github, mcp:<id>')
+    expect(h.err()).toContain('an app must be one of slack, drive, clickup, github, mcp:<id>, plugin:<id>')
   })
 
   test('a personal bot edit leaves the app switches alone unless --apps is given', async () => {

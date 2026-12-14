@@ -7,13 +7,14 @@ import { BOT_TOOLS, ROLES, SHIKIDAN_BOT_ID, type BotTool, type ResolvedBot, type
 import { chatHome, realHome, sharedRoot, underHome } from './chat-home'
 import type { ConnectorRow } from './connectors/catalog'
 import { createMcpStore } from './mcp-store'
+import { getInstalled, offersTools } from './plugins/store'
 import { plainFolderError, validateWorkspaceCwd } from './workspace'
 import { settingsWrite } from './settings-lock'
 
 export { BOT_TOOLS, ROLES }
 export type Access = 'allowed' | 'ask' | 'off'
-export const APP_ROW = /^(slack-read|slack-post|drive|clickup|github|mcp:[a-z][a-z0-9-]{0,19})$/
-export type AppRow = ConnectorRow | `mcp:${string}`
+export const APP_ROW = /^(slack-read|slack-post|drive|clickup|github|mcp:[a-z][a-z0-9-]{0,19}|plugin:[a-z0-9][a-z0-9-]{1,38}[a-z0-9])$/
+export type AppRow = ConnectorRow | `mcp:${string}` | `plugin:${string}`
 
 type MemberRole = 'biz' | 'po' | 'dev'
 export type Policy = Record<MemberRole, { read: Access; edit: Access; web: Access; readProjects: string[]; apps: Partial<Record<AppRow, Access>> }> & { dev: { terminal: Access } }
@@ -91,6 +92,7 @@ async function changeAccess(role: Role, tool: string, level: Access, base: strin
   if (APP_ROW.test(tool)) {
     if (tool === 'slack-post' && level === 'allowed') throw new PolicyError('Posting always asks first.')
     if (tool.startsWith('mcp:') && (await createMcpStore(base).get(tool.slice(4))) === null) throw new PolicyError('Unknown role or tool.')
+    if (tool.startsWith('plugin:') && !offersTools(await getInstalled(tool.slice('plugin:'.length)))) throw new PolicyError('That plugin offers no bot tools.')
     return save({ ...policy, [role]: { ...policy[role], apps: { ...policy[role].apps, [tool]: level } } }, base)
   }
   if (!(BOT_TOOLS as readonly string[]).includes(tool)) throw new PolicyError('Unknown role or tool.')

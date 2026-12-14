@@ -3,14 +3,17 @@ import { readEnv } from '../env'
 import { fenceAttr } from '../fence'
 import { currentTeam } from '../gate'
 import { redactProviderText } from '../log-redaction'
-import type { McpPool, ToolImage } from '../mcp-pool'
+import type { Role } from '../bots'
+import { checkedImages, type McpPool, type ToolImage } from '../mcp-pool'
+import { TOOL_METHOD_PREFIX, type Who } from '../plugins/runtime-trusted'
+import type { ToolRuntime } from '../plugins/runtimes'
 import { configDir } from '../secrets'
 import { SERVER, actorSlot, askAgain, chatCredential, connectFirst, type Caller, type CredentialOwner, type TeamMode } from './actor'
 import { ConnectorSignedOut, actionOf, actionTitle, channelName, externalText, type ConnectorId } from './catalog'
 import { UPDATE_CLICKUP, clickupAction, clickupPreCheck, clickupQuickStatus, personalTokenSupported, type ClickUpLogin, type PluginCaller } from './clickup'
 import { driveAction } from './drive'
 import { githubAction } from './github'
-import { updatePersonal, type PersonalRecord } from './people-store'
+import { OWNER_SLOT, updatePersonal, type PersonalRecord } from './people-store'
 import { slackAction, slackPostCheck } from './slack'
 import { connectorViews, updateConnectorVersioned, type GitHubRecord, type SlackRecord } from './token-store'
 
@@ -18,12 +21,17 @@ export type RunOutput = string | { text: string; images: ToolImage[] }
 export type RunAction = (app: string, action: string, input: Record<string, unknown>, caller: Caller) => Promise<RunOutput>
 
 export const outputText = (output: RunOutput): string => typeof output === 'string' ? output : output.text
-export type RunDeps = { fetch: typeof fetch; plugins: () => Promise<PluginCaller>; pool?: Pick<McpPool, 'call'>; dir?: string; mode?: () => TeamMode }
+export type RunDeps = {
+  fetch: typeof fetch; plugins: () => Promise<PluginCaller>; pool?: Pick<McpPool, 'call'>; dir?: string; mode?: () => TeamMode
+  pluginTools?: (id: string) => Promise<ToolRuntime>; roleOf?: (userId: string) => Promise<Role | { refused: string }>
+}
 
 export class FencedError extends Error {}
 
 export const toolErrorText = (error: unknown): string => error instanceof FencedError ? error.message : fenceAttr(redactProviderText(error instanceof Error ? error.message : String(error)))
 const MCP_PREFIX = 'mcp:'
+const PLUGIN_PREFIX = 'plugin:'
+const UNREADABLE = 'The plugin sent an answer this tool can’t read.'
 
 const FAKE_LINE = '[2025-11-28 08:00 UTC] Lena Park: Renewal is Friday'
 
@@ -97,8 +105,40 @@ async function requireLogin(app: ConnectorId, caller: Caller, deps: RunDeps, dir
   if ((await usable(caller, app, deps, dir)) === null) throw new Error(connectFirst(app))
 }
 
+async function pluginWho(app: string, caller: Caller, deps: RunDeps): Promise<Who> {
+  const mode = (deps.mode ?? modeNow)()
+  if (!mode.on) return { userId: null, role: 'admin', team: false, via: 'bot' }
+  const userId = caller.kind !== 'person' ? null : caller.id === OWNER_SLOT ? mode.firstAdmin : caller.id
+  if (userId === null || deps.roleOf === undefined) throw new Error(askAgain(app))
+  const role = await deps.roleOf(userId)
+  if (typeof role === 'object') throw new Error(role.refused)
+  return { userId, role, team: true, via: 'bot' }
+}
+
+function pluginOutput(app: string, action: string, result: unknown): RunOutput {
+  const fenced = (text: string) => externalText(app, action, text)
+  if (typeof result === 'string') return fenced(result)
+  const shaped = result as { text?: unknown; images?: unknown } | null
+  if (typeof shaped?.text !== 'string' || (shaped.images !== undefined && !Array.isArray(shaped.images))) throw new FencedError(UNREADABLE)
+  const images = checkedImages((shaped.images ?? []) as unknown[])
+  if (typeof images === 'string') throw new FencedError(images)
+  return images.length === 0 ? fenced(shaped.text) : { text: fenced(shaped.text), images }
+}
+
+async function runPluginTool(app: string, action: string, input: Record<string, unknown>, caller: Caller, deps: RunDeps): Promise<RunOutput> {
+  if (deps.pluginTools === undefined) throw new Error('Plugin tools aren’t available here.')
+  const who = await pluginWho(app, caller, deps)
+  const found = await deps.pluginTools(app.slice(PLUGIN_PREFIX.length))
+  if (!found.ok) throw new Error(found.error)
+  if (!found.plugin.tools.some(tool => tool.name === action)) throw new Error(`${found.plugin.name} no longer offers ${action}.`)
+  const outcome = await found.runtime.call(`${TOOL_METHOD_PREFIX}${action}`, input, who)
+  if (!outcome.ok) throw new FencedError(externalText(app, action, outcome.error))
+  return pluginOutput(app, action, outcome.result)
+}
+
 export function createRunAction(deps: RunDeps): RunAction {
   return async (app, action, input, caller) => {
+    if (app.startsWith(PLUGIN_PREFIX)) return runPluginTool(app, action, input, caller, deps)
     if (app.startsWith(MCP_PREFIX)) {
       if (deps.pool === undefined) throw new Error('MCP servers aren’t available here.')
       const result = await deps.pool.call(app.slice(MCP_PREFIX.length), action, input)

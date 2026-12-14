@@ -972,7 +972,7 @@ export function createJobManager(options: JobManagerOptions = {}): JobManager {
       const sender = scope?.speaking === true ? input.sender ?? input.said?.by : chatOwner
       const actor = input.admittedTeamOn !== undefined ? input.actor : input.actor ?? (scope?.speaking === true && sender == null && mode.on ? undefined : actorAtCreation(sender, mode))
       const appsFor = options.appsAvailable
-      const apps = appsFor === undefined ? undefined : { available: () => appsFor(actor), askTurn: askChatOf(input) !== undefined }
+      const apps = appsFor === undefined ? undefined : { available: () => appsFor(actor), askTurn: askChatOf(input) !== undefined, groupChat: scope !== null }
       turn = await resolveBotTurn(dir, botId, cwdCheck.path, scope === null ? input.draftBot : undefined, role, apps, drops)
       if (turn === null) return { ok: false, status: 409, error: BOT_UNAVAILABLE }
       if (scope === null) {

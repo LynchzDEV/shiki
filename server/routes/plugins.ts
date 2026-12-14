@@ -2,7 +2,7 @@ import { join, resolve } from 'node:path'
 
 import { Elysia } from 'elysia'
 
-import type { GuardContext } from '../auth'
+import { verifyBearerToken, type GuardContext } from '../auth'
 import { SIGN_IN_UNAVAILABLE } from '../auth-plugin'
 import { currentTeam, gate, principalOf } from '../gate'
 import { NO_PLUGIN_CALLS } from './users'
@@ -13,6 +13,8 @@ import { configDir } from '../secrets'
 import { sentTurnToken } from '../turn-tokens'
 
 const CLICKUP_TOOLS_ONLY = 'Bots reach ClickUp only through the ClickUp tools.'
+const PLUGIN_TOOLS_ONLY = 'Bots reach plugins only through the tools they are given.'
+const BOT_TOOLS_IN_TURNS = 'Bot tools run only inside a bot turn.'
 const CLICKUP_SETTINGS_PEOPLE_ONLY = "Bots can't change the ClickUp plugin's settings."
 import { peerAddress, trustedHostRequest } from '../local-access'
 import { validateWorkspaceCwd } from '../workspace'
@@ -22,6 +24,8 @@ import { addFromLink } from '../plugins/link'
 import { addMarketplace, catalog, listMarketplaces, removeMarketplace } from '../plugins/marketplaces'
 import type { RequirementConsent } from '../plugins/requirements'
 import { defaultRuntimes, type Runtimes } from '../plugins/runtimes'
+import { TOOL_METHOD_PREFIX, type Who } from '../plugins/runtime-trusted'
+import { PLUGIN_APP, removeAppEverywhere } from '../app-grant'
 import { setSetting, settingsView } from '../plugins/settings'
 import { refreshContributions } from '../plugins/contributions'
 import { syncEngineAssets } from '../engine-assets'
@@ -51,6 +55,12 @@ function consentList(value: unknown): RequirementConsent[] | undefined {
     if (typeof record.id !== 'string' || action === undefined) return []
     return [{ id: record.id, action, ...(typeof record.commit === 'string' ? { commit: record.commit } : {}), ...(typeof record.repo === 'string' ? { repo: record.repo } : {}), ...(typeof record.marketplace === 'string' ? { marketplace: record.marketplace } : {}) }]
   })
+}
+
+async function whoOf(request: Request, team: boolean): Promise<Who> {
+  const principal = principalOf(request)
+  const cli = principal.via === 'token' || await verifyBearerToken(request.headers.get('authorization'))
+  return { userId: team ? principal.userId : null, role: principal.role, team, via: cli ? 'cli' : 'screen' }
 }
 
 const PUBLIC_DIR = resolve(import.meta.dir, '..', '..', 'public')
@@ -150,6 +160,7 @@ export function pluginsRoutes(deps: { installer?: Installer; runtimes?: Runtimes
       }
       const result = await installer.uninstall(params.id, { keepData: keepData === undefined ? undefined : keepData, force: force === true })
       if (!result.ok) { set.status = result.status; return failureBody(result) }
+      await removeAppEverywhere(`${PLUGIN_APP}${params.id}`)
       return { ok: true, keptData: result.keptData }
     })
     .patch('/api/plugins/:id', async ({ params, body, set }) => {
@@ -198,7 +209,7 @@ export function pluginsRoutes(deps: { installer?: Installer; runtimes?: Runtimes
       }
     })
     .post('/api/plugins/:id/call', async ({ params, body, request, set }) => {
-      if (params.id === CLICKUP_PLUGIN && sentTurnToken(request)) { set.status = 403; return { error: CLICKUP_TOOLS_ONLY } }
+      if (sentTurnToken(request)) { set.status = 403; return { error: params.id === CLICKUP_PLUGIN ? CLICKUP_TOOLS_ONLY : PLUGIN_TOOLS_ONLY } }
       const mode = currentTeam()?.mode()
       if (mode?.broken === true && principalOf(request).via !== 'token') { set.status = 503; return { error: SIGN_IN_UNAVAILABLE } }
       if (mode !== undefined && params.id === mode.plugin) { set.status = 403; return { error: NO_PLUGIN_CALLS } }
@@ -207,10 +218,11 @@ export function pluginsRoutes(deps: { installer?: Installer; runtimes?: Runtimes
       if (!installed.enabled) { set.status = 409; return { error: 'This plugin is turned off' } }
       const parsed = (body ?? {}) as Record<string, unknown>
       if (typeof parsed.method !== 'string' || parsed.method === '') { set.status = 400; return { error: 'method is required' } }
+      if (parsed.method.startsWith(TOOL_METHOD_PREFIX)) { set.status = 403; return { error: BOT_TOOLS_IN_TURNS } }
       const pool = await runtimesPromise
       const runtime = await pool.getRuntime(installed)
       if (!runtime.ok) { set.status = runtime.status; return { error: runtime.error } }
-      const outcome = await runtime.runtime.call(parsed.method, parsed.params)
+      const outcome = await runtime.runtime.call(parsed.method, parsed.params, await whoOf(request, mode?.on === true))
       if (!outcome.ok) { set.status = outcome.status; return { error: redactProviderText(outcome.error) } }
       return { result: outcome.result }
     })

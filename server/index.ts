@@ -51,10 +51,10 @@ import { metaRoutes } from './routes/meta'
 import { modelsRoutes } from './routes/models'
 import { providersRoutes } from './routes/providers'
 import { pluginsRoutes } from './routes/plugins'
-import { defaultRuntimes } from './plugins/runtimes'
+import { NO_PLUGIN_TOOLS, defaultRuntimes, toolRuntime } from './plugins/runtimes'
 import { getSetting } from './plugins/settings'
 import { isWorktreeOf, prepareWorktree } from './job-worktrees'
-import { getInstalled } from './plugins/store'
+import { getInstalled, listInstalled, offersTools } from './plugins/store'
 import { cardToolbox } from './card-toolbox'
 import { createQueueEngine, SourceFailure, type QueueEngine } from './queue-engine'
 import { cardImageFiles, writeQueueContext } from './queue-files'
@@ -289,15 +289,20 @@ export async function createApp(options: AppOptions = {}): Promise<Elysia> {
   const plugins = () => clickupCaller({ installed: getInstalled, runtimes: defaultRuntimes })
   const clickupStatusCache = createClickupStatusCache()
   const personalSignIns = createPersonalSignIns()
+  const closedToBots = (id: string): boolean => team.mode().broken || id === team.mode().plugin
+  const toolPlugins = async () => (await listInstalled()).filter(offersTools).filter(plugin => !closedToBots(plugin.id)).map(({ id, name, tools }) => ({ id, name, tools }))
   const appsAvailable = async (actor: Actor | undefined) => {
     const runtime = await plugins()
     const mode = team.mode()
     const who = actorSlot(actor, mode)
     const connectors = await personalViews(who, mode, runtime)
     const personId = who?.kind !== 'person' ? null : who.slot === OWNER_SLOT ? mode.firstAdmin : who.slot
-    return { connectors, mcp: await mcpStore.list(), person: personId === null || !mode.on ? null : await firstNameOf(personId) }
+    return { connectors, mcp: await mcpStore.list(), plugins: await toolPlugins(), person: personId === null || !mode.on ? null : await firstNameOf(personId) }
   }
-  const runDeps = { fetch: deadlineFetch(connectorFetch), plugins, pool: mcpPool, mode: () => team.mode() }
+  const runDeps = {
+    fetch: deadlineFetch(connectorFetch), plugins, pool: mcpPool, mode: () => team.mode(), roleOf: (userId: string) => team.ownerRole(userId),
+    pluginTools: async (id: string) => closedToBots(id) ? { ok: false as const, error: NO_PLUGIN_TOOLS } : toolRuntime(id, await defaultRuntimes()),
+  }
   const runApp = options.apps?.run ?? createRunAction(runDeps)
   const approvals = createApprovals({
     run: runApp,

@@ -2,7 +2,7 @@ import { join } from 'node:path'
 
 import { atomicJson } from '../workflows'
 import { configDir, ensureConfigDir, readJsonFile } from '../secrets'
-import type { PluginContributions, PluginManifest, PluginPermissions, PluginRequirement, SettingField } from './manifest'
+import type { PluginContributions, PluginManifest, PluginPermissions, PluginRequirement, PluginTool, SettingField } from './manifest'
 
 export const PLUGINS_FILE = 'plugins.json'
 
@@ -24,11 +24,17 @@ export type InstalledPlugin = {
   contributedPaths?: string[]
   requires?: PluginRequirement[]
   capabilities?: string[]
+  tools?: PluginTool[]
   enabled: boolean
   restartRequired?: boolean
   installedAt: string
   updatedAt: string
 }
+
+export type ToolPlugin = InstalledPlugin & { tools: PluginTool[] }
+
+export const offersTools = (installed: InstalledPlugin | null): installed is ToolPlugin =>
+  installed !== null && installed.enabled && installed.runtime === 'trusted' && (installed.tools?.length ?? 0) > 0
 
 export function pluginsRoot(): string {
   return join(configDir(), 'plugins')

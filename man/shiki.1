@@ -776,13 +776,14 @@ For a codex bot,
 must include edit; the bot then runs with every tool on, since codex can't hold a switch off.
 A personal bot made from a codex preset also runs with every tool on.
 .B \-\-apps
-lists the connectors and MCP servers the bot may use:
+lists the connectors, MCP servers and plugin tools the bot may use:
 .BR slack ,
 .BR drive ,
 .BR clickup ,
-.B github
+.BR github ,
+.BI mcp: id
 and
-.BI mcp: id\fR;
+.BI plugin: id\fR;
 an empty value turns them all off. A personal bot starts with every app its preset has on, and
 .B \-\-apps
 keeps only the ones you list.
@@ -923,9 +924,12 @@ App rows are
 .BR drive ,
 .BR clickup ,
 .B github
-and one
+one
 .BI mcp: id
-row per MCP server.
+row per MCP server, and one
+.BI plugin: id
+row per plugin that offers bot tools, off for every role until an admin turns it on.
+Group chats never get plugin tools, and a bot asked by another bot gets only the ones that just look.
 .TP
 .BI "shiki access set " "role row " allowed|ask|off " \fR[\fB\-\-yes\fR]"
 Change one cell. Giving a Dev terminal needs

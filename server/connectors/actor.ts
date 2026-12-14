@@ -17,7 +17,7 @@ export const SERVER: CredentialOwner = { kind: 'server' }
 export const NO_ACTOR: Actor = { kind: 'none' }
 export const OPEN_ACTOR: Actor = { kind: 'open' }
 
-const serviceName = (service: string): string => CATALOG.find(entry => entry.id === service)?.name ?? service
+const serviceName = (service: string): string => CATALOG.find(entry => entry.id === service)?.name ?? service.replace(/^plugin:/, '')
 export const connectFirst = (service: string): string => `Connect ${serviceName(service)} first. Each person connects their own in My connections.`
 export const askAgain = (service: string): string => `Ask again so Shikidan knows whose ${serviceName(service)} to use.`
 

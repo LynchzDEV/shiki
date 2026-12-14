@@ -1,8 +1,18 @@
 import { z } from 'zod'
 
-export const SUPPORTED_PLUGIN_APIS = [1, 2]
+export const SUPPORTED_PLUGIN_APIS = [1, 2, 3]
 
 export const CONTRIBUTIONS_PLUGIN_API = 2
+
+export const TOOLS_PLUGIN_API = 3
+
+export const PLUGIN_TOOL_NAME = /^[a-z][a-z0-9_]{0,39}$/
+
+export const PLUGIN_SOCKET_NAME = /^[a-z][a-z0-9-]{0,39}$/
+
+export const MAX_PLUGIN_TOOLS = 40
+
+export const PLUGIN_TOOL_ENGINES = ['claude', 'glm'] as const
 
 export const PLUGIN_ID_PATTERN = /^[a-z0-9](?:[a-z0-9-]{1,38}[a-z0-9])$/
 
@@ -37,6 +47,8 @@ export type PluginContributions = { agents?: string[]; skills?: string[]; flows?
 
 export type PluginRequirement = { id: string; version?: string }
 
+export type PluginTool = { name: string; description: string; inputSchema: Record<string, unknown>; readOnly: boolean; engines?: Array<typeof PLUGIN_TOOL_ENGINES[number]> }
+
 export const MAX_REQUIREMENTS = 10
 
 export const REQUIREMENT_VERSION_PATTERN = /^\d+(\.\d+){0,2}$/
@@ -57,6 +69,8 @@ export type PluginManifest = {
   contributes?: PluginContributions
   requires?: PluginRequirement[]
   capabilities?: string[]
+  tools?: PluginTool[]
+  sockets?: string[]
 }
 
 export const PERSONAL_TOKEN = 'personal-token'
@@ -94,6 +108,14 @@ const manifestSchema = z.object({
   }).optional(),
   requires: z.array(z.object({ id: z.string(), version: z.string().optional() })).optional(),
   capabilities: z.array(z.string().max(60)).max(20).optional(),
+  tools: z.array(z.object({
+    name: z.string(),
+    description: z.string().min(1).max(1000),
+    inputSchema: z.record(z.string(), z.unknown()),
+    readOnly: z.boolean(),
+    engines: z.array(z.enum(PLUGIN_TOOL_ENGINES)).min(1).optional(),
+  })).max(MAX_PLUGIN_TOOLS, `tools can list at most ${MAX_PLUGIN_TOOLS}`).optional(),
+  sockets: z.array(z.string()).max(20).optional(),
 })
 
 function insideRepoPath(value: string): boolean {
@@ -130,6 +152,7 @@ export function parseManifest(raw: unknown): ParseManifestResult {
   }
   for (const error of contributionErrors(value.contributes, value.pluginApi)) add(error)
   for (const error of requirementErrors(value.requires, value.id)) add(error)
+  for (const error of toolAndSocketErrors(value)) add(error)
   const settingKeys = new Set<string>()
   for (const field of value.settings ?? []) {
     if (settingKeys.has(field.key)) add(`settings: the key "${field.key}" is declared more than once`)
@@ -137,6 +160,22 @@ export function parseManifest(raw: unknown): ParseManifestResult {
   }
 
   return errors.length > 0 ? { ok: false, errors } : { ok: true, manifest: value }
+}
+
+function toolAndSocketErrors(manifest: Pick<PluginManifest, 'pluginApi' | 'tools' | 'sockets'>): string[] {
+  const errors: string[] = []
+  const kinds = [
+    { key: 'tools', names: manifest.tools?.map(tool => tool.name), pattern: PLUGIN_TOOL_NAME, shape: 'lowercase letters, digits and underscores' },
+    { key: 'sockets', names: manifest.sockets, pattern: PLUGIN_SOCKET_NAME, shape: 'lowercase letters, digits and dashes' },
+  ] as const
+  for (const { key, names, pattern, shape } of kinds) {
+    if (names === undefined) continue
+    if (manifest.pluginApi < TOOLS_PLUGIN_API) errors.push(`${key} needs pluginApi ${TOOLS_PLUGIN_API}`)
+    for (const name of names.filter(name => !pattern.test(name))) errors.push(`${key}: "${name}" must be 1-40 ${shape}, starting with a letter`)
+    const repeated = names.find((name, index) => names.indexOf(name) !== index)
+    if (repeated !== undefined) errors.push(`${key}: ${repeated} is listed more than once`)
+  }
+  return errors
 }
 
 function requirementErrors(requires: PluginRequirement[] | undefined, selfId: string): string[] {
@@ -197,4 +236,13 @@ export function permissionsAdded(old: PluginPermissions, next: PluginPermissions
   const kinds = (next.sessions ?? []).filter(kind => !oldKinds.has(kind)).map(kind => SESSION_KIND_LABEL[kind])
   const settings = old.settings !== true && next.settings === true ? ['Keep its own settings'] : []
   return [...hosts, ...kinds, ...settings]
+}
+
+export function toolsAdded(old: PluginTool[] | undefined, next: PluginTool[] | undefined): string[] {
+  const before = new Map((old ?? []).map(tool => [tool.name, tool]))
+  return (next ?? []).flatMap(tool => {
+    const was = before.get(tool.name)
+    if (was === undefined) return [`Offer bots the tool ${tool.name}`]
+    return was.readOnly && !tool.readOnly ? [`Let bots change things with ${tool.name}`] : []
+  })
 }

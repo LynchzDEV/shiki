@@ -22,6 +22,7 @@ const COLOURS = ['sakura', 'lilac', 'sky', 'mint', 'peach', 'paper'] as const
 const POLICY_TOOLS = ['read', 'edit', 'web', 'terminal', 'slack-read', 'slack-post', 'drive', 'clickup', 'github'] as const
 const APPS = ['slack', 'drive', 'clickup', 'github'] as const
 const MCP_APP = /^mcp:[a-z][a-z0-9-]{0,19}$/
+const PLUGIN_APP = /^plugin:[a-z0-9][a-z0-9-]{1,38}[a-z0-9]$/
 const MEMBER_ROLES = ['biz', 'po', 'dev'] as const
 const POWER_LABEL: Record<string, string> = { talk: 'Talk only', read: 'Reads files', full: 'Full access' }
 const ACCESS_LABEL: Record<string, string> = { allowed: 'allowed', ask: 'asks first', off: 'off' }
@@ -43,7 +44,7 @@ const BOT_OPTIONS: Record<string, OptionSpec> = {
   engines: { type: 'string', description: 'AIs the bot can use, the first is its default', placeholder: 'IDS' },
   model: { type: 'string', description: 'model for that AI; default for no model of its own', placeholder: 'MODEL' },
   tools: { type: 'string', description: 'tools the bot may use: read,edit,web (default: none; a personal bot gets every tool its preset allows)', placeholder: 'LIST' },
-  apps: { type: 'string', description: 'connectors and MCP servers the bot may use: slack,drive,clickup,github,mcp:<id>; empty for none', placeholder: 'LIST' },
+  apps: { type: 'string', description: 'connectors, MCP servers and plugin tools the bot may use: slack,drive,clickup,github,mcp:<id>,plugin:<id>; empty for none', placeholder: 'LIST' },
   project: { type: 'string', multiple: true, description: 'project the bot works on, by name; an empty value clears them', placeholder: 'NAME' },
   role: { type: 'string', multiple: true, description: 'role that may use the bot; an empty value clears them', placeholder: 'ROLE' },
   instructions: { type: 'string', description: 'the bot instructions', placeholder: 'TEXT' },
@@ -75,8 +76,8 @@ function appsOpt(ctx: Context): string[] | undefined {
   const raw = stringOpt(ctx, 'apps')
   if (raw === undefined) return undefined
   const apps = raw.split(',').map((app) => app.trim()).filter((app) => app !== '')
-  const unknown = apps.find((app) => !(APPS as readonly string[]).includes(app) && !MCP_APP.test(app))
-  if (unknown !== undefined) throw new UsageError(`an app must be one of ${APPS.join(', ')}, mcp:<id>; got ${unknown}`)
+  const unknown = apps.find((app) => !(APPS as readonly string[]).includes(app) && !MCP_APP.test(app) && !PLUGIN_APP.test(app))
+  if (unknown !== undefined) throw new UsageError(`an app must be one of ${APPS.join(', ')}, mcp:<id>, plugin:<id>; got ${unknown}`)
   return apps
 }
 
@@ -365,7 +366,7 @@ async function listAsks(ctx: Context): Promise<void> {
   ]))
 }
 
-function policyText(value: unknown, names: Map<string, string>, servers: string[]): string {
+function policyText(value: unknown, names: Map<string, string>, servers: string[], plugins: string[]): string {
   const policy = isRecord(value) && isRecord(value.policy) ? value.policy : {}
   const member = (role: string): Json => (isRecord(policy[role]) ? policy[role] : {})
   const label = (access: unknown): string => typeof access === 'string' ? ACCESS_LABEL[access] ?? access : 'off'
@@ -374,7 +375,7 @@ function policyText(value: unknown, names: Map<string, string>, servers: string[
     const apps = member(role).apps
     return label(TOOLS.includes(tool as typeof TOOLS[number]) ? member(role)[tool] : isRecord(apps) ? apps[tool] : undefined)
   }
-  const matrix = table([...POLICY_TOOLS, ...servers.map((id) => `mcp:${id}`)], [
+  const matrix = table([...POLICY_TOOLS, ...servers.map((id) => `mcp:${id}`), ...plugins], [
     { header: 'TOOL', value: (tool) => tool },
     { header: 'ADMIN', value: (tool) => (tool === 'slack-post' ? ACCESS_LABEL.ask! : 'allowed') },
     ...MEMBER_ROLES.map((role) => ({ header: role.toUpperCase(), value: (tool: string) => cellFor(role, tool) })),
@@ -386,19 +387,23 @@ function policyText(value: unknown, names: Map<string, string>, servers: string[
   return `${matrix}\n${projects.join('')}`
 }
 
-function mcpRowsIn(value: unknown): string[] {
+function appRowsIn(value: unknown, pattern: RegExp): string[] {
   const policy = isRecord(value) && isRecord(value.policy) ? value.policy : {}
   const rows = MEMBER_ROLES.flatMap((role) => isRecord(policy[role]) && isRecord(policy[role].apps) ? Object.keys(policy[role].apps) : [])
-  return [...new Set(rows.filter((row) => MCP_APP.test(row)).map((row) => row.slice(4)))]
+  return [...new Set(rows.filter((row) => pattern.test(row)))]
+}
+
+const unlessRefused = (error: unknown): null => {
+  if (error instanceof ApiError && error.status === 403) return null
+  throw error
 }
 
 async function emitPolicy(ctx: Context, policy: unknown, projects?: Json[]): Promise<void> {
-  const [list, mcp] = await Promise.all([projects ?? projectList(ctx), ctx.client.get('/api/mcp').catch((error: unknown) => {
-    if (error instanceof ApiError && error.status === 403) return null
-    throw error
-  })])
-  const servers = mcp === null ? mcpRowsIn(policy) : records(mcp, 'servers').map((server) => String(server.id))
-  emit(ctx, policy, (value) => policyText(value, namesIn(list), servers))
+  const [list, mcp, installed] = await Promise.all([projects ?? projectList(ctx), ctx.client.get('/api/mcp').catch(unlessRefused), ctx.client.get('/api/plugins').catch(unlessRefused)])
+  const servers = mcp === null ? appRowsIn(policy, MCP_APP).map((row) => row.slice(4)) : records(mcp, 'servers').map((server) => String(server.id))
+  const offering = installed === null ? [] : records(installed, 'plugins').filter((plugin) => plugin.enabled === true && Array.isArray(plugin.tools) && plugin.tools.length > 0).map((plugin) => `plugin:${String(plugin.id)}`)
+  const plugins = [...new Set([...offering, ...appRowsIn(policy, PLUGIN_APP)])]
+  emit(ctx, policy, (value) => policyText(value, namesIn(list), servers, plugins))
 }
 
 async function showPolicy(ctx: Context): Promise<void> {

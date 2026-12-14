@@ -1,14 +1,18 @@
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test'
-import { mkdtemp, rm, stat, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, rm, stat, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { Elysia } from 'elysia'
 
+import type { JobRecord } from '../server/jobs'
 import { marketplaceDir } from '../server/plugins/marketplaces'
+import { pluginFolder, saveInstalled } from '../server/plugins/store'
+import { turnToken } from '../server/turn-tokens'
 import { pickRef } from '../server/plugins/link'
 import { pluginsRoutes } from '../server/routes/plugins'
 import { readConfig, writeConfig } from '../server/secrets'
 import { commitFixture, createPluginRepo, fileUrl, fixtureSha, isolatedManifest, TRIVIAL_SCREEN } from './support/plugin-fixtures'
+import { closeTeamApps, teamApp, type TeamApp } from './support/team-app'
 
 let configDir: string
 let fixtureRoot: string
@@ -78,7 +82,7 @@ describe('installed plugins', () => {
   })
 
   test('preview of an unsupported pluginApi reports the manifest errors', async () => {
-    const fixture = await makeFixture('future', isolatedManifest({ pluginApi: 3 }))
+    const fixture = await makeFixture('future', isolatedManifest({ pluginApi: 4 }))
     const response = await json('POST', '/api/plugins/preview', { repo: fixture.url, ref: 'v1.0.0' })
     expect(response.status).toBe(400)
     expect(await response.text()).toContain('This plugin needs a newer Shikidan')
@@ -406,5 +410,76 @@ describe('pickRef', () => {
     expect(pickRef(lsRemote)).toBe('v1.10.0')
     expect(pickRef('ref: refs/heads/trunk\tHEAD\naaa\tHEAD')).toBe('trunk')
     expect(pickRef('')).toBeNull()
+  })
+})
+
+const PROBE = 'who-probe'
+const PROBE_SERVER = `export default { methods: {
+  whoami: (_params, ctx) => ctx.who,
+  'tool:whoami': (_params, ctx) => ctx.who,
+  mark: async (_params, ctx) => { await Bun.write(ctx.data + '/marked', 'x'); return 'marked' },
+} }`
+
+async function installProbe(id = PROBE): Promise<void> {
+  await mkdir(join(pluginFolder(id), 'src'), { recursive: true })
+  await writeFile(join(pluginFolder(id), 'src', 'server.ts'), PROBE_SERVER)
+  const now = new Date().toISOString()
+  await saveInstalled({ id, name: 'Who probe', version: '1.0.0', description: 'Says who asked.', runtime: 'trusted', source: { repo: 'file:///probe', ref: 'v1.0.0' }, commit: 'probe', permissions: {}, settingsFields: [], server: 'src/server.ts', enabled: true, installedAt: now, updatedAt: now })
+}
+
+const probeCall = (team: TeamApp, method: string, auth: { cookie?: string; bearer?: string }) => team.call('POST', `/api/plugins/${PROBE}/call`, { ...auth, body: { method, params: {} } })
+
+describe('plugin calls say who is asking', () => {
+  afterEach(closeTeamApps)
+
+  test("a turn token can't call any plugin directly", async () => {
+    for (const on of [false, true]) {
+      const team = await teamApp({ on })
+      await installProbe()
+      const cookie = on ? await team.signIn('aiko@kumo.co', 'long-password-1') : undefined
+      const chat = await (await team.call('POST', '/api/jobs', { ...(cookie === undefined ? {} : { cookie }), body: { purpose: 'chat', engine: 'claude', cwd: team.home, prompt: 'fixture:hold' } })).json() as JobRecord
+      const bearer = turnToken(chat.id, team.bearer)
+      for (const method of ['mark', 'tool:whoami', 'people:list', 'vault:list']) {
+        const refused = await probeCall(team, method, { bearer })
+        expect(refused.status).toBe(403)
+        expect(await refused.json()).toEqual({ error: 'Bots reach plugins only through the tools they are given.' })
+      }
+      const unknown = await team.call('POST', '/api/plugins/not-installed/call', { bearer, body: { method: 'x' } })
+      expect(unknown.status).toBe(403)
+      expect(await Bun.file(join(team.dir, 'plugin-data', PROBE, 'files', 'marked')).exists()).toBe(false)
+      await team.call('POST', `/api/jobs/${chat.id}/kill`, { bearer: team.bearer })
+      await closeTeamApps()
+    }
+  }, 30000)
+
+  test("the screen and CLI can't call tool: methods", async () => {
+    const team = await teamApp()
+    await installProbe()
+    const cookie = await team.signIn('aiko@kumo.co', 'long-password-1')
+    for (const auth of [{ cookie }, { bearer: team.bearer }]) {
+      const refused = await probeCall(team, 'tool:whoami', auth)
+      expect(refused.status).toBe(403)
+      expect(await refused.json()).toEqual({ error: 'Bot tools run only inside a bot turn.' })
+    }
+  })
+
+  test('a screen call carries who', async () => {
+    const team = await teamApp()
+    await installProbe()
+    const aiko = await probeCall(team, 'whoami', { cookie: await team.signIn('aiko@kumo.co', 'long-password-1') })
+    expect(await aiko.json()).toEqual({ result: { userId: 'u-1', role: 'admin', team: true, via: 'screen' } })
+    const kenji = await probeCall(team, 'whoami', { cookie: await team.signIn('kenji@kumo.co', 'long-password-4') })
+    expect(await kenji.json()).toEqual({ result: { userId: 'u-4', role: 'admin', team: true, via: 'screen' } })
+    const cli = await probeCall(team, 'whoami', { bearer: team.bearer })
+    expect(await cli.json()).toEqual({ result: { userId: 'u-1', role: 'admin', team: true, via: 'cli' } })
+    const member = await probeCall(team, 'whoami', { cookie: await team.signIn('mai@kumo.co', 'long-password-2') })
+    expect(member.status).toBe(403)
+  })
+
+  test('team off: who names nobody and says team is off', async () => {
+    const team = await teamApp({ on: false })
+    await installProbe()
+    expect(await (await probeCall(team, 'whoami', {})).json()).toEqual({ result: { userId: null, role: 'admin', team: false, via: 'screen' } })
+    expect(await (await probeCall(team, 'whoami', { bearer: team.bearer })).json()).toEqual({ result: { userId: null, role: 'admin', team: false, via: 'cli' } })
   })
 })

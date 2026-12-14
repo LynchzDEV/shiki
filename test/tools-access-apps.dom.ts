@@ -51,6 +51,7 @@ type Sent = { method: string; url: string; body: Json }
 let policy: Json = structuredClone(START_POLICY)
 let connectors: Json[] = START_CONNECTORS()
 let servers: Json[] = START_SERVERS()
+let plugins: Json[] = []
 let mcpTest: (line: string) => Response = () => Response.json({ ok: true, tools: ['list_issues', 'get_issue', 'search', 'list_projects', 'resolve_issue'].map(tool) })
 let slackReply: (payload: Json) => Response = () => Response.json({ connector: connectors[0] })
 let sentryLog: string[] = []
@@ -129,6 +130,7 @@ beforeAll(async () => {
     if (url === '/api/mcp/sentry/log') return Response.json({ lines: sentryLog })
     if (url === '/api/mcp/sentry/restart') return restartReply()
     if (url.startsWith('/api/mcp/')) return Response.json({ server: servers[0] })
+    if (url === '/api/plugins') return Response.json({ plugins })
     if (url === '/api/bots') return Response.json({ bots: BOTS, recent: [], lastBotId: null, removed: [] })
     if (url === '/api/projects') return Response.json({ projects: [] })
     if (url === '/api/history') return Response.json({ items: [] })
@@ -148,6 +150,7 @@ beforeEach(async () => {
   policy = structuredClone(START_POLICY)
   connectors = START_CONNECTORS()
   servers = START_SERVERS()
+  plugins = []
   mcpTest = () => Response.json({ ok: true, tools: ['list_issues', 'get_issue', 'search', 'list_projects', 'resolve_issue'].map(tool) })
   slackReply = () => Response.json({ connector: connectors[0] })
   sentryLog = Array.from({ length: 30 }, (_, index) => `line ${index + 1}`)
@@ -238,6 +241,29 @@ test('the MCP group has one row per server, in added order and tones', () => {
   expect(cell('dev', 'mcp:army-db').textContent).toBe('Allowed')
   cell('dev', 'mcp:army-db').click()
   expect(menu()!.querySelector('.ta-menu-note')?.textContent).toBe('Used by 1 Dev bot, including Super Dev.')
+})
+
+test('a plugin that offers bot tools gets its own row, off for every member role until an admin turns it on', async () => {
+  plugins = [
+    { id: 'computer', name: 'Computer', enabled: true, runtime: 'trusted', tools: ['screenshot', 'click', 'type'].map(tool) },
+    { id: 'board', name: 'Board', enabled: true, runtime: 'isolated' },
+    { id: 'quiet', name: 'Quiet', enabled: false, runtime: 'trusted', tools: [tool('x')] },
+  ]
+  await show()
+  expect([...screen().querySelectorAll('.ta-group-label')].map(label => label.textContent)).toEqual(['Files and commands', 'Research', 'Connectors', 'MCP servers', 'Plugins'])
+  expect(rowOf('plugin:computer').querySelector('.ta-tool-name')?.textContent).toBe('Computer')
+  expect(rowOf('plugin:computer').querySelector('.ta-tool-sub')?.textContent).toBe('3 tools · screenshot, click')
+  expect(screen().querySelector('.ta-row[data-tool="plugin:board"]')).toBeNull()
+  expect(screen().querySelector('.ta-row[data-tool="plugin:quiet"]')).toBeNull()
+  expect(['biz', 'po', 'dev'].map(role => cell(role, 'plugin:computer').textContent)).toEqual(['Off', 'Off', 'Off'])
+  expect(cell('admin', 'plugin:computer').textContent).toBe('Always')
+  cell('dev', 'plugin:computer').click()
+  choice('Allowed').click()
+  await flush()
+  expect(posts('/api/policy', 'PUT')).toEqual([{ role: 'dev', tool: 'plugin:computer', access: 'allowed' }])
+  expect(cell('dev', 'plugin:computer').textContent).toBe('Allowed')
+  plugins = []
+  await show()
 })
 
 test('the tabs count connectors and MCP servers', () => {
