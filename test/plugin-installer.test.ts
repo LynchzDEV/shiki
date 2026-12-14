@@ -7,6 +7,7 @@ import { addMarketplace, syncMarketplace, type CatalogEntry, type CatalogPlugin 
 import * as jobWorktrees from '../server/job-worktrees'
 
 import { createInstaller } from '../server/plugins/installer'
+import { onPluginSocketsClosed } from '../server/plugins/socket-registry'
 import type { RequirementStep } from '../server/plugins/requirements'
 import { catalog } from '../server/plugins/marketplaces'
 import { getSetting, setSetting, settingsView } from '../server/plugins/settings'
@@ -360,6 +361,17 @@ describe('update', () => {
     const landed = await installer().update('fixture-plugin', { ref: 'v2.0.0', commit: await fixtureSha(source), accept: true })
     expect(landed.ok).toBe(true)
     expect('capabilities' in (await getInstalled('fixture-plugin'))!).toBe(false)
+  })
+
+  test('an update closes the open sockets of that plugin only', async () => {
+    const source = await repo('sockets', isolatedManifest({ pluginApi: 3, members: true }), { 'src/screen.ts': TRIVIAL_SCREEN })
+    await installer().install({ repo: fileUrl(source), ref: 'v1.0.0', commit: await fixtureSha(source), trust: true })
+    await commitFixture(source, { 'mc-plugin.json': `${JSON.stringify(isolatedManifest({ pluginApi: 3, version: '2.0.0' }), null, 2)}\n` }, { tag: 'v2.0.0' })
+    const closed: string[] = []
+    const stops = [onPluginSocketsClosed('fixture-plugin', () => closed.push('fixture-plugin')), onPluginSocketsClosed('other', () => closed.push('other'))]
+    expect((await installer().update('fixture-plugin', { ref: 'v2.0.0', commit: await fixtureSha(source) })).ok).toBe(true)
+    for (const stop of stops) stop()
+    expect(closed).toEqual(['fixture-plugin'])
   })
 
   test('an update that opens the screen to team members asks first, and one without it closes it again', async () => {

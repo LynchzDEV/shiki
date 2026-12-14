@@ -8,6 +8,7 @@ import { sameOrigin } from '../local-access'
 import { redactProviderText } from '../redact-text'
 import { errorMessage } from '../plugins/errors'
 import { PLUGIN_SOCKET_NAME } from '../plugins/manifest'
+import { onPluginSocketsClosed } from '../plugins/socket-registry'
 import { defaultRuntimes, type Runtimes } from '../plugins/runtimes'
 import type { SocketPeer, SocketSession } from '../plugins/runtime-trusted'
 import { getInstalled, type InstalledPlugin } from '../plugins/store'
@@ -19,6 +20,7 @@ import { NO_PLUGIN_CALLS } from './users'
 export const CLOSE_NORMAL = 1000
 export const CLOSE_PLUGIN_FAILED = 1011
 export const CLOSE_NO_SOCKET = 4404
+const PLUGIN_OFF_REASON = 'plugin turned off'
 export const MAX_CLOSE_REASON_BYTES = 123
 
 type SocketParams = { id: string; name: string }
@@ -111,7 +113,9 @@ export function pluginSockets(deps: { runtimes?: Runtimes } = {}) {
           return null
         },
       )
-      const stopWatching = watchSignOut(principal, () => end(CLOSE_SIGNED_OUT, 'signed out'))
+      const stopSignOut = watchSignOut(principal, () => end(CLOSE_SIGNED_OUT, 'signed out'))
+      const stopPlugin = onPluginSocketsClosed(id, () => end(CLOSE_NO_SOCKET, PLUGIN_OFF_REASON))
+      const stopWatching = () => { stopSignOut(); stopPlugin() }
       connections.set(ws.id, { session, end, ended: () => closed, finish: () => { closed = true; stopWatching() } })
     },
     message(ws, message) {

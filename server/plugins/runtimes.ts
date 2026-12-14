@@ -1,6 +1,7 @@
 import { errorMessage } from './errors'
 import { createIsolatedRuntime, needsBunUpgrade, UPGRADE_BUN_MESSAGE, type IsolatedRuntimeDeps } from './runtime-isolated'
 import { createTrustedRuntime, type TrustedRuntime, type TrustedRuntimeDeps } from './runtime-trusted'
+import { closePluginSockets } from './socket-registry'
 import { clearRestartFlags, getInstalled, offersTools, type InstalledPlugin, type ToolPlugin } from './store'
 
 export type RuntimeHandle = TrustedRuntime & { isStopped?: () => boolean }
@@ -62,6 +63,7 @@ export async function createRuntimes(deps: RuntimeDeps = {}): Promise<Runtimes> 
 }
 
 export async function invalidateRuntime(id: string): Promise<void> {
+  closePluginSockets(id)
   await Promise.all([...caches].map(cache => dropRuntime(cache, id)))
 }
 

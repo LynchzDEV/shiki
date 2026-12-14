@@ -84,6 +84,21 @@ describe('a plugin open to team members', () => {
     }
   })
 
+  test('turning the plugin off closes the socket a member holds', async () => {
+    const { team, mai, aiko } = await membersSetUp()
+    const server = team.app.listen({ hostname: '127.0.0.1', port: 0 })
+    const port = server.server!.port!
+    try {
+      const socket = new WebSocket(`ws://127.0.0.1:${port}/ws/plugin/${OPEN}/echo`, { headers: { host: `127.0.0.1:${port}`, origin: `http://127.0.0.1:${port}`, cookie: mai } } as unknown as string[])
+      const closed = new Promise<number>(resolve => socket.addEventListener('close', event => resolve(event.code)))
+      await new Promise(resolve => socket.addEventListener('open', resolve))
+      expect((await team.call('PATCH', `/api/plugins/${OPEN}`, { cookie: aiko, body: { enabled: false } })).status).toBe(200)
+      expect(await closed).toBe(4404)
+    } finally {
+      void server.stop(true)
+    }
+  })
+
   test('a member gets 403 on every route of a plugin that is not open to members', async () => {
     const { team, mai } = await membersSetUp()
     for (const response of [

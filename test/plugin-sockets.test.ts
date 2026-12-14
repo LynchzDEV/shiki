@@ -282,3 +282,37 @@ describe('close codes', () => {
     })
   })
 })
+
+describe('turning a plugin off', () => {
+  test.each([
+    ['turning it off', 'PATCH', { enabled: false }],
+    ['uninstalling it', 'DELETE', {}],
+  ] as const)('%s closes its open sockets with 4404 and ends their sessions', async (_label, method, body) => {
+    const team = await teamApp()
+    await installSocketProbe()
+    const cookie = await team.signIn('aiko@kumo.co', 'long-password-1')
+    await listening(team, async port => {
+      const live = [openSocket(port, `/ws/plugin/${PROBE}/echo`, { cookie }), openSocket(port, `/ws/plugin/${PROBE}/slow`, { cookie })]
+      await Promise.all(live.map(socket => socket.opened))
+      expect((await team.call(method, `/api/plugins/${PROBE}`, { cookie, body })).status).toBe(200)
+      expect((await Promise.all(live.map(socket => socket.closed))).map(closed => closed.code)).toEqual([4404, 4404])
+      await Bun.sleep(box().slowMs + 40)
+      expect(box().closed).toBe(2)
+    })
+  })
+
+  test('another plugin keeps its sockets', async () => {
+    const team = await teamApp()
+    await installSocketProbe()
+    await installSocketProbe('sock-other')
+    const cookie = await team.signIn('aiko@kumo.co', 'long-password-1')
+    await listening(team, async port => {
+      const other = openSocket(port, '/ws/plugin/sock-other/echo', { cookie })
+      await other.opened
+      await team.call('PATCH', `/api/plugins/${PROBE}`, { cookie, body: { enabled: false } })
+      other.socket.send('still here')
+      expect(await other.next()).toBe('still here')
+      other.socket.close()
+    })
+  })
+})
