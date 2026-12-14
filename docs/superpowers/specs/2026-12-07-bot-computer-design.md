@@ -1,6 +1,6 @@
 # Bot computer: each person's bots get their own PC
 
-Status: **design, waiting for the owner's approval**. Date: 2026-12-07.
+Status: **revised 2026-12-14 with the owner's changes** (section "Revision 2" below wins over anything it contradicts). First written 2026-12-07.
 
 - **Evidence:** `2026-12-07-bot-computer-spike/`. That folder holds the hands-on comparison (`RESULTS.md`), the throwaway desktop image (`minimal/`) and the runtime research (`RUNTIME-RESEARCH.md`).
 - **Scheduled tasks** are a separate feature, noted at the end.
@@ -23,7 +23,7 @@ The owner wants Shikidan bots to use a computer the way xAI's Grok Bot does: a f
 
 ## Non-goals (v1)
 
-- A password vault, "teach by recording", per-site approval rules, triggers.
+- "Teach by recording", per-site approval rules, triggers. (The password vault moved into v1: see Revision 2.)
 - Codex bots. Shikidan doesn't give attached tools to Codex today (`BRIDGE_ENGINES` is Claude and GLM).
 - Windows or macOS desktops, and GPU.
 - Scheduled tasks. They are the next feature.
@@ -35,6 +35,55 @@ The owner wants Shikidan bots to use a computer the way xAI's Grok Bot does: a f
 - Any new port open to the internet, or any viewer path that skips Shikidan's sign-in.
 - One person's logged-in sites being usable by another person's bots.
 - Any FSL or other non-open licence in the default path. Shikidan is MIT and open source.
+- A bot seeing a saved password, or a saved login being typed into a site other than the one it was saved for.
+- Saved logins readable at rest by the user Shikidan and its bots run as.
+
+## Revision 2 (2026-12-14): the owner's changes
+
+The owner reviewed the design and changed four things. This section wins wherever the rest of the document disagrees.
+
+### 1. Ship it as a plugin, local first
+
+- The computer and the vault live in their own plugin repo, `skd-plugin-computer`, not in Shikidan's core.
+- The plugin is built and accepted on the owner's Mac first. The kbot rollout (step 5 of the build order, root steps) waits until the owner says local is good.
+- **What core still needs.** Checked against the code on 2026-12-14: a plugin today has a server reached by `POST /api/plugins/:id/call`, a screen in an iframe, and its own settings (`server/plugins/manifest.ts`). It cannot give bots tools, is not told which person a call is for, and its screen has no live connection. So core gains a few generic extension points, each useful to any plugin, and nothing computer-specific:
+  1. **Images pass through the tool path** (`mcp-pool` `resultText`, `/api/apps/call`, the `shiki_apps` bridge). Unchanged from build step 1.
+  2. **Plugins can offer bot tools.** A manifest field `tools` (pluginApi 3). The tools go through `appGrantFor` and the `shiki_apps` bridge like built-in apps, appear as a row in **Tools and access**, and each call carries the turn's actor (`turnActor`) to the plugin. Ask-turn and group-chat rules stay in core.
+  3. **A plugin screen can open a WebSocket through Shikidan** (`/ws/plugin/:id/...`). Shikidan checks sign-in and the gate first, then passes bytes to the plugin's server. The plugin decides whose desktop a connection reaches from the principal Shikidan gives it.
+  4. **Per-person plugin data and a CLI path.** `shiki plugin call <id> <method>` covers CLI parity (`shiki computers ...` becomes a thin alias), and the admin per-person switch is stored by core next to connector records.
+- The plugin runs as **trusted** in v1: it needs the container runtime's local socket and child processes, which the isolated sandbox does not allow (network permissions are host names only).
+
+### 2. A narrow helper between Shikidan and the desktops
+
+- The plugin never talks to Podman or Docker directly. It talks to **`desk-helper`**, a small daemon in the plugin repo with a fixed list of verbs: `ensure`, `stop`, `remove`, `status`, `input` (xdotool), `screenshot`, `page` (the Playwright MCP calls), `vault_fill`, `vault_save`, `vault_list`, `vault_delete`.
+- It has **no** exec, shell, file read, volume read, cookie read or `vault_reveal` verb.
+- On kbot it runs as `kdesk` (which owns the rootless Podman socket), and Shikidan reaches it over a Unix socket. Shikidan's user `kbot` is **not** in `kdesk`'s group for the Podman socket.
+- **What this protects, said plainly.** Admin bots run as the same `kbot` user as Shikidan, so they can call `desk-helper` just as Shikidan does. The helper does not stop that. What it stops is everything beyond its verbs: a hijacked admin bot can drive desktops (as the computer tools already can, which the logs record), but it cannot copy anyone's cookies, files or saved passwords off the machine.
+- On the Mac (and any install without a second OS user), the helper runs as the same user and the settings page says "unfenced".
+
+### 3. A login vault, so bots can sign back in
+
+Cookies alone don't keep people signed in: the spike found Chromium drops session cookies on restart, and desktops restart after every idle stop.
+
+- **Session restore on.** Chromium starts with "continue where you left off", which keeps session cookies across restarts. A check proves it before rollout.
+- **Saved logins, per person.** A person saves a login (site address, username, password, and optionally a TOTP secret) in the plugin's screen, or with `shiki plugin call computer vault-save` reading the password from stdin. Never through chat, never on a command line.
+- **The bot never sees the secret.**
+  - The bot sees only `vault_list`: site and username for its actor's logins.
+  - It signs in by calling `vault_fill { login, field }`. `desk-helper` checks that the page's current origin matches the saved site exactly (checked by the helper over CDP, not taken from the bot), then types the value with xdotool.
+  - From `vault_fill` until the form is submitted or 30 s pass, the helper refuses the `page` verbs that can read field values, and screenshots mask password fields.
+- **At rest.** The vault file belongs to `desk-helper`'s user, encrypted with a key only that user can read. On kbot that is `kdesk`, so `kbot` (Shikidan and admin bots) cannot read it. A desktop escape lands as `kdesk` and could reach it; that is the same accepted kernel-escape risk as below, stated again in the residual risks.
+- **Fallbacks.** 2FA by text or app push, and captchas, go to **Take control**: the chat asks the person to step in.
+- **Removing a person** deletes their vault entries along with their desktop.
+
+### 4. Not changed
+
+The estimate and scrubbing kbot details before a push were waved through by the owner ("don't worry").
+
+### Local acceptance (the Mac)
+
+- Runtime: Docker through Colima (`colima start`), arm64. The arm64 desktop image is built first, since the spike never built one.
+- Shikidan runs from a throwaway HOME on a port other than 7777, with team mode both on and off.
+- "Local is good" means: a Claude bot in a one-bot chat opens a site, signs in with a saved login without the password appearing in the chat or the logs, the person watches live, takes control and gives it back, and the desktop sleeps and wakes still signed in.
 
 ## Constraints
 
@@ -183,11 +232,18 @@ The feature works fully with team mode off, which is the default for single-user
 
 ## Build order (each step is useful and testable on its own)
 
+Revised 2026-12-14. Steps 1–3 are in Shikidan core; steps 4–8 are in the `skd-plugin-computer` repo.
+
 1. **Images through the tool path.** pool, route and bridge.
-2. **The computer app, access row, per-person switch, actor resolution and CLI,** against the fake manager.
-3. **The real manager.** The Podman API, the queue, idle stop, the lock and the desktop image under `desktop/`.
-4. **The live view.** The proxy, the gate rows, the panel, Take control and Give back.
-5. **kbot rollout (owner's OK, root steps).** Create `kdesk`, install Podman and the nftables fence, then run the checks below.
+2. **Plugin bot tools.** The manifest `tools` field, the Tools and access row, the actor passed to the plugin, `shiki plugin call`, and the per-person plugin switch. Tested with a fake plugin, team mode on and off.
+3. **Plugin WebSocket.** `/ws/plugin/:id/...` behind sign-in and the gate.
+4. **The desktop image** under the plugin's `desktop/`, built for arm64 and amd64, with session restore on.
+5. **`desk-helper`** with its fixed verbs, against Docker or Podman: the queue, idle stop, the lock, adopting running desktops. A fake helper for offline tests.
+6. **The computer tools** (screenshot, input, `page`), wired to step 2.
+7. **The vault**: save, list, delete, `vault_fill` with the origin check and the read lock, encryption at rest, the vault screen.
+8. **The live view** in the plugin screen: noVNC over step 3, Take control and Give back.
+9. **Local acceptance on the Mac** (see Revision 2), then the owner's call.
+10. **kbot rollout (owner's OK, root steps).** Create `kdesk`, install Podman, `desk-helper` and the nftables fence, then run the checks below.
 
 ## Checks on kbot before turning it on
 
@@ -202,7 +258,9 @@ The feature works fully with team mode off, which is the default for single-user
 - **A Linux kernel bug could let a desktop escape to `kdesk`, then to the host.** One machine can't give each desktop its own virtual machine.
 - **All desktops run as `kdesk`.** An escape from one reaches the others.
 - **Chromium may have to run without its own sandbox** (check 5).
-- **Admin bots and terminals run as `kbot`.** They can reach `kdesk`'s Podman socket, and so every desktop's files and logins. The same holds for chats today: admins can't open others' chats in the app, but the files are on the same machine.
+- **Admin bots and terminals run as `kbot`.** They can call `desk-helper` as Shikidan does, so they can drive anyone's desktop. They cannot read its files, cookies or saved passwords, because the helper has no verb for that and the Podman socket and vault belong to `kdesk`.
+- **A desktop escape reaches the vault.** It lands as `kdesk`, which holds the vault key.
+- **A saved login can be used, not seen.** A bot that drives the desktop can still sign in as the person on the saved site and act there; the vault stops it learning the password, not using the account.
 - **Prompt injection.** A website can try to trick the bot. **ask** mode and watching live help; nothing removes it.
 
 ## Left to the builder
