@@ -702,7 +702,9 @@ or
 .BR false .
 .TP
 .BI "shiki plugin call " "id method" " \fR[\fB\-\-params\fR \fIJSON\fR|\fB\-\fR]"
-Call one of the plugin's own server methods and print its result.
+Call one of the plugin's own server methods and print its result. The plugin is told the call comes from the command line and who is asking; methods named
+.BI tool: name
+run only inside a bot turn and are refused here.
 .TP
 .BI "shiki marketplace list\fR, \fBshiki marketplace add " url "\fR, \fBshiki marketplace remove " url
 Manage marketplaces directly;
@@ -1097,7 +1099,7 @@ Removes a secret.
 Team mode makes people sign in with an email and password and gives each person a role. While it is off, anyone who can reach the server gets full access. The sign\-in plugin
 .RB ( skd\-plugin\-auth )
 keeps the user list and passwords; Shikidan keeps sessions, roles and every access check.
-Each person sees only their own chats, admins included; a group chat is seen only by the people in it. Anything else answers as if it didn't exist. Admins still manage people, bots, settings, Tools and access and terminals, and can stop anyone's running work without seeing it. Biz, PO and Dev see the bots shared with their role and their own personal bots; Dev also gets their own terminals while the Dev terminal switch is on. A terminal or a Full access shell can still read chat files on disk.
+Each person sees only their own chats, admins included; a group chat is seen only by the people in it. Anything else answers as if it didn't exist. Admins still manage people, bots, settings, Tools and access and terminals, and can stop anyone's running work without seeing it. Biz, PO and Dev see the bots shared with their role and their own personal bots; Dev also gets their own terminals while the Dev terminal switch is on. A plugin that opts in with \fBmembers\fR shows its screen to everyone with a role; other plugins stay admin only. A terminal or a Full access shell can still read chat files on disk.
 The owner is the first admin, made when team mode is first turned on: no one can demote or remove them, chats and bots from before team mode are theirs, and the CLI token acts as them.
 People change their own password from the account menu in the browser.
 .PP

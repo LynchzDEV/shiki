@@ -165,7 +165,8 @@ PO or Dev. It stays off until the owner turns it on (`shiki auth on`).
 - **Members** (Biz, PO, Dev) reach only an allowlist matched on Elysia's route template
   (`allowMember`): their own chats, bots shared with their role and their own personal bots, the
   project list and their own history to read, `/api/auth/me|logout|password`, and for Dev their own terminals while the Dev
-  terminal switch is on. Everything else answers 403, plugins, secrets, Studio, the queue and
+  terminal switch is on, plus the screen, icon, calls and sockets of plugins that opt in with
+  `members` (see Plugins). Everything else answers 403, other plugins, secrets, Studio, the queue and
   `/api/users*` included.
 - **Only your own chats.** A chat is seen only by its owner, admins and the CLI token included; a
   group chat only by the people in it whose role still fits. Anything started from a chat (agents,
@@ -214,6 +215,20 @@ PO or Dev. It stays off until the owner turns it on (`shiki auth on`).
   is read before it is refused.
 - `_auth.jsonl` grows with failed sign-ins, and each append reads the whole file.
 - Member turns don't read CLAUDE.md files.
+
+## Plugins: bot tools, who is asking, sockets, member screens (`server/plugins/`, `server/routes/plugin-sockets.ts`)
+Manifest fields below need `pluginApi: 3` (supported: 1, 2, 3).
+
+- **`tools`** (at most 40, trusted plugins only): `{ name, description, inputSchema, readOnly, engines? }`. `name` is `/^[a-z][a-z0-9_]{0,39}$/`; `engines` is a list of `claude`/`glm`, absent meaning every engine that bridges tools (Codex gets none). A bot sees a tool as `mcp__shiki_apps__p_<id>__<tool>` (a long id is shortened with a hash) and a call runs the plugin method `tool:<name>` with the tool input as params.
+- **Grant rules.** Each plugin is one `plugin:<id>` row in the tools table, off for every member role until an admin turns it on, and the bot must tick the plugin too. Admins' bots get it allowed; a member row of `ask` makes every tool ask. An ask turn (bot to bot) gets only `readOnly` tools. A group chat gets none. With team mode on, a call with no person behind it is refused with "Ask again so Shikidan knows whose …" and the plugin is never called. Plugin text and errors are fenced as external text. A bot turn token can't call `POST /api/plugins/:id/call` for any plugin, and the screen and CLI can't call `tool:*` methods (403). An update that adds a tool, or makes one able to change things, asks for consent like new permissions.
+- **Timeout.** `tool:` calls may wait up to 600 s (a person holding control, a queue); every other call keeps the 30 s limit.
+- **`who`** reaches every plugin method as `ctx.who` and every socket handler: `{ userId: string | null, role, team: boolean, via: 'screen' | 'cli' | 'bot' }`. `userId` is null with team mode off and for the CLI token, which has no person. A caller that passes no `who` (the ClickUp caller, the queue, the sign-in plugin) gets the powerless one: no user, role `biz`, team on, via `cli`, so a missing `who` never reads as an admin.
+- **`sockets`** (at most 20 names, `/^[a-z][a-z0-9-]{0,39}$/`, trusted plugins only): the browser opens `WS /ws/plugin/<id>/<name>` and Shikidan hands it to `default.sockets[name](peer, who, ctx)`, which returns `{ message(data), close() }`. `peer` is only `{ send, close }`; the handler never sees the request, URL or query. It is refused before the plugin sees it for a signed-out request (401), a turn token or another origin (403), and the sign-in plugin; 503 while sign-in is broken; a member needs a `members` plugin. Signing out, a role change or removal closes a person's open sockets with 4401.
+- **Close codes.** 4404: unknown, disabled or isolated plugin, or a socket the manifest doesn't list; also when the plugin is turned off, uninstalled or updated while open. 4401: the person signed out. 1011: the handler or a message threw (logged; the server keeps running). Codes a plugin closes with pass through. A reason is cut to 123 bytes, the most a close frame holds.
+- **Frames.** Send binary (`Uint8Array`): Elysia re-serializes a text frame that looks like JSON or a number before the plugin sees it, so text frames can arrive changed. Binary frames arrive as `Uint8Array`, byte for byte.
+- **`members: true`** opens a trusted, enabled plugin's screen to team members (asked for on install and update): the plugin shows in their sidebar with its screen module and icon, they can call its methods (`who.role` is their role, `via` is `screen`) and open its sockets. They can't reach its settings, install, update, removal, context or `tool:*` methods, or any plugin without the flag. Without `members`, plugins stay admin-only.
+- **Images in tool results.** A plugin or MCP tool may return `{ text, images: [{ data, mimeType }] }` beside text. Up to 4 images of 5 MB each (base64 decoded); over either cap the whole result becomes a text error and no image is passed on. An approved (card) call still returns text only.
+- **Removal.** Uninstalling a plugin deletes its `plugin:<id>` rows and bot ticks, so a later plugin with the same id starts off.
 
 ## Config and secrets (`server/secrets.ts`)
 
