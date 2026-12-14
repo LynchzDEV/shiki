@@ -117,9 +117,25 @@ function settleWithin<T>(work: Promise<T>, ms: number, late: Error, signal?: Abo
   })
 }
 
+export type ToolImage = { data: string; mimeType: string }
+export const MAX_IMAGE_BYTES = 5_000_000
+export const MAX_IMAGES = 4
+
+const isImage = (item: unknown): item is { type: 'image' } & ToolImage => {
+  const block = item as { type?: unknown; data?: unknown; mimeType?: unknown } | null
+  return block?.type === 'image' && typeof block.data === 'string' && typeof block.mimeType === 'string' && block.mimeType.startsWith('image/')
+}
+
 function resultText(content: unknown): string {
   if (!Array.isArray(content)) return ''
-  return content.map(item => item?.type === 'text' ? String(item.text) : `[${String(item?.type)}]`).join('\n')
+  return content.filter(item => !isImage(item)).map(item => item?.type === 'text' ? String(item.text) : `[${String(item?.type)}]`).join('\n')
+}
+
+function resultImages(content: unknown): ToolImage[] | string {
+  const images = Array.isArray(content) ? content.filter(isImage) : []
+  if (images.length > MAX_IMAGES) return `The tool returned too many images (more than ${MAX_IMAGES}), so none were passed on.`
+  if (images.some(image => image.data.length * 3 / 4 > MAX_IMAGE_BYTES)) return `The tool returned an image that is too large (over ${MAX_IMAGE_BYTES / 1_000_000} MB), so it was not passed on.`
+  return images.map(({ data, mimeType }) => ({ data, mimeType }))
 }
 
 export const MCP_START_MS = 20_000
@@ -296,13 +312,15 @@ export function createMcpPool(opts: McpPoolOptions) {
       return tools
     },
 
-    async call(id: string, tool: string, args: Record<string, unknown>): Promise<{ text: string; isError: boolean }> {
+    async call(id: string, tool: string, args: Record<string, unknown>): Promise<{ text: string; isError: boolean; images: ToolImage[] }> {
       const redact = redactor(await store.secrets(id))
-      const fenced = (text: string, isError: boolean) => ({ text: externalText(`mcp:${id}`, tool, redact(text)), isError })
+      const fenced = (text: string, isError: boolean, images: ToolImage[] = []) => ({ text: externalText(`mcp:${id}`, tool, redact(text)), isError, images })
       try {
         const result = await use(id, client => client.callTool({ name: tool, arguments: args }, undefined, { timeout: callMs }))
         await store.recordOk(id)
-        return fenced(resultText(result.content), result.isError === true)
+        const images = resultImages(result.content)
+        if (typeof images === 'string') return fenced(images, true)
+        return fenced(resultText(result.content), result.isError === true, images)
       } catch (error) {
         return fenced(firstLine(error), true)
       }

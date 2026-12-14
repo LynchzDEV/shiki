@@ -4,7 +4,7 @@ import { homedir, tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { AjvJsonSchemaValidator } from '@modelcontextprotocol/sdk/validation/ajv'
 import { externalText } from '../server/connectors/catalog'
-import { createMcpPool, serverEnv } from '../server/mcp-pool'
+import { MAX_IMAGES, MAX_IMAGE_BYTES, createMcpPool, serverEnv } from '../server/mcp-pool'
 import { createMcpStore, statusLabel, type McpSecret, type McpStore, type ServerSpec } from '../server/mcp-store'
 
 const FIXTURE = join(import.meta.dir, 'fixtures', 'fake-mcp-server.ts')
@@ -33,7 +33,7 @@ afterEach(async () => {
   await rm(dir, { recursive: true, force: true })
 })
 
-const reply = (id: string, tool: string, text: string, isError = false) => ({ text: externalText(`mcp:${id}`, tool, text), isError })
+const reply = (id: string, tool: string, text: string, isError = false) => ({ text: externalText(`mcp:${id}`, tool, text), isError, images: [] })
 const bodyOf = (result: { text: string }) => result.text.split('\n').slice(1, -2).join('\n')
 const addLowLevel = async (secrets: McpSecret[] = []) => (await store.add({ name: 'Low', line: LOWLEVEL, tools: [], by: 'u-1', secrets })).id
 const addFake = async (secrets: McpSecret[] = [], name = 'Fake') => (await store.add({ name, line: LINE, tools: [], by: 'u-1', secrets })).id
@@ -394,6 +394,42 @@ describe('the MCP pool', () => {
     expect(quick.running(id)).toBe(true)
     expect(statusLabel((await store.get(id))!)).toBe('Running')
     await quick.stopAll()
+  })
+
+  test('keeps image blocks beside the text', async () => {
+    const { url } = httpMcp(() => Response.json({ content: [{ type: 'text', text: 'hi' }, { type: 'image', data: 'iVBO', mimeType: 'image/png' }] }))
+    const id = (await store.add({ name: 'Shots', line: url, tools: [], by: 'u-1', secrets: [] })).id
+    const result = await pool.call(id, 'shot', {})
+    expect(result.images).toEqual([{ data: 'iVBO', mimeType: 'image/png' }])
+    expect(result.text).not.toContain('[image]')
+    expect(bodyOf(result)).toBe('hi')
+  })
+
+  test('refuses an image over the cap', async () => {
+    const data = 'A'.repeat(Math.ceil(MAX_IMAGE_BYTES * 4 / 3) + 8)
+    const { url } = httpMcp(() => Response.json({ content: [{ type: 'image', data, mimeType: 'image/png' }] }))
+    const id = (await store.add({ name: 'Huge', line: url, tools: [], by: 'u-1', secrets: [] })).id
+    const result = await pool.call(id, 'shot', {})
+    expect(result.isError).toBe(true)
+    expect(result.images).toEqual([])
+    expect(result.text).toContain('too large')
+  })
+
+  test('refuses more images than the cap', async () => {
+    const image = { type: 'image', data: 'iVBO', mimeType: 'image/png' }
+    const { url } = httpMcp(() => Response.json({ content: Array.from({ length: MAX_IMAGES + 1 }, () => image) }))
+    const id = (await store.add({ name: 'Many', line: url, tools: [], by: 'u-1', secrets: [] })).id
+    const result = await pool.call(id, 'shot', {})
+    expect(result.isError).toBe(true)
+    expect(result.images).toEqual([])
+    expect(result.text).toContain('too many')
+  })
+
+  test('an image block with no data or a non-image type is not passed on', async () => {
+    const { url } = httpMcp(() => Response.json({ content: [{ type: 'image', mimeType: 'image/png' }, { type: 'image', data: 'iVBO', mimeType: 'text/html' }] }))
+    const id = (await store.add({ name: 'Odd', line: url, tools: [], by: 'u-1', secrets: [] })).id
+    const result = await pool.call(id, 'shot', {})
+    expect(result.images).toEqual([])
   })
 
   test('an HTTP 500 on one call fails only that call', async () => {

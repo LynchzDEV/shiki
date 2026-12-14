@@ -282,6 +282,29 @@ describe('app calls', () => {
     expect(await body(sixth)).toEqual({ text: 'Too many posts are waiting for an OK.', isError: true })
   })
 
+  test('returns images from an app action', async () => {
+    const image = { data: 'iVBO', mimeType: 'image/png' }
+    const fake = fakes()
+    const team = await teamApp({ apps: { ...fake.apps, run: async () => ({ text: 'ok', images: [image] }) } })
+    await createMcpStore().add({ name: 'army', line: 'npx @kumo/army-mcp', by: null, secrets: [], tools: [{ name: 'shot', description: 'shot', inputSchema: { type: 'object', properties: {} }, readOnly: true }] })
+    await createBotStore().save({ ...researchBot(['admin']), apps: ['mcp:army'] } as Bot)
+    const chat = await startChat(team, await team.signIn('aiko@kumo.co', 'long-password-1'))
+    const response = await team.call('POST', '/api/apps/call', { ...viaBridge(team, chat.id), body: { tool: 'm_army__shot', input: {} } })
+    expect({ status: response.status, body: await body(response) }).toEqual({ status: 200, body: { text: 'ok', isError: false, images: [image] } })
+    await stopped(team, chat.id)
+  })
+
+  test('a plain text result carries no images field', async () => {
+    const fake = fakes()
+    const team = await teamApp({ apps: { ...fake.apps, run: async () => 'plain' } })
+    await createMcpStore().add({ name: 'army', line: 'npx @kumo/army-mcp', by: null, secrets: [], tools: [{ name: 'shot', description: 'shot', inputSchema: { type: 'object', properties: {} }, readOnly: true }] })
+    await createBotStore().save({ ...researchBot(['admin']), apps: ['mcp:army'] } as Bot)
+    const chat = await startChat(team, await team.signIn('aiko@kumo.co', 'long-password-1'))
+    const response = await team.call('POST', '/api/apps/call', { ...viaBridge(team, chat.id), body: { tool: 'm_army__shot', input: {} } })
+    expect(await body(response)).toEqual({ text: 'plain', isError: false })
+    await stopped(team, chat.id)
+  })
+
   test('MCP tools named __proto__, constructor and toString list and run like any other', async () => {
     const fake = fakes()
     const team = await teamApp({ apps: { ...fake.apps, run: async (app, action, input) => { fake.calls.push({ app, action, input }); return `ran ${action}` } } })

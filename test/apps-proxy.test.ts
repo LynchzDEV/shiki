@@ -224,6 +224,12 @@ describe('runAppTool', () => {
     expect(asked).toEqual([['mcp__shiki_apps__drive_search', { query: 'q' }], ['mcp__shiki_apps__drive_search', { query: 'q' }]])
   })
 
+  test('appsCall keeps images from the server answer', async () => {
+    const image = { data: 'iVBO', mimeType: 'image/png' }
+    const fake = fakeDeps([json({ text: 'ok', isError: false, images: [image] })])
+    expect(await appsCall(APPS, 'slack_read_channel', { channel: 'sales' }, fake.deps)).toEqual({ text: 'ok', isError: false, images: [image] })
+  })
+
   test('allow and approve tools never ask', async () => {
     const fake = fakeDeps([json({ text: 'x', isError: false })])
     fake.deps.ask = async () => { throw new Error('asked') }
@@ -270,6 +276,13 @@ describe('appsServer', () => {
     const { client } = await connected(fake.deps)
     expect(await client.callTool({ name: 'slack_read_channel', arguments: { channel: 'sales' } })).toEqual({ content: [{ type: 'text', text: 'x' }], isError: false })
     expect(fake.seen[0]!.body).toEqual({ tool: 'slack_read_channel', input: { channel: 'sales' } })
+    await client.close()
+  })
+
+  test('appsServer passes images to the engine', async () => {
+    const image = { data: 'iVBO', mimeType: 'image/png' }
+    const { client } = await connected(fakeDeps([json({ text: 'ok', isError: false, images: [image] })]).deps)
+    expect(await client.callTool({ name: 'slack_read_channel', arguments: { channel: 'sales' } })).toEqual({ content: [{ type: 'text', text: 'ok' }, { type: 'image', data: 'iVBO', mimeType: 'image/png' }], isError: false })
     await client.close()
   })
 })

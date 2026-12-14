@@ -7,7 +7,7 @@ import { attentionKey, type AttentionStore } from '../attention'
 import { SHIKIDAN_BOT, createBotStore } from '../bots'
 import { actionOf, actionTitle, channelName, taskIdOf } from '../connectors/catalog'
 import { askAgain, callerFor, turnActor, type Actor, type Caller, type TeamMode } from '../connectors/actor'
-import { toolErrorText, type PreCheck, type RunAction } from '../connectors/run'
+import { outputText, toolErrorText, type PreCheck, type RunAction } from '../connectors/run'
 import { gate, principalOf, staleOpen } from '../gate'
 import type { GroupStore } from '../groups'
 import type { JobManager, JobRecord } from '../jobs'
@@ -120,7 +120,9 @@ export function appsRoutes(deps: AppsDeps) {
         return opened
       }
       try {
-        return { text: redactProviderText(await deps.run(granted.app, granted.action, input, caller)), isError: false }
+        const output = await deps.run(granted.app, granted.action, input, caller)
+        const images = typeof output === 'string' ? [] : output.images
+        return { text: redactProviderText(outputText(output)), isError: false, ...(images.length === 0 ? {} : { images }) }
       } catch (error) {
         return { text: redactProviderText(toolErrorText(error)), isError: true }
       }

@@ -2,7 +2,7 @@ import { randomBytes } from 'node:crypto'
 
 import { CATALOG, actionOf, actionTitle } from './connectors/catalog'
 import { askAgain, type Actor, type Caller } from './connectors/actor'
-import { toolErrorText, type Connected, type RunAction } from './connectors/run'
+import { outputText, toolErrorText, type Connected, type RunAction } from './connectors/run'
 import { NoAnswerError } from './connectors/catalog'
 import { SEND_TIMEOUT_MS } from './apps-proxy'
 import { hasHiddenChars } from './hidden-chars'
@@ -113,7 +113,7 @@ export function createApprovals(options: ApprovalOptions): Approvals {
     const caller = options.whose(approval)
     if (caller === null) return leave(approval, 'failed', { error: askAgain(approval.app) })
     const send = async (): Promise<Settled> => (await options.connected(approval.app, caller))
-      ? { state: 'posted', result: await options.run(approval.app, approval.action, sent, caller) }
+      ? { state: 'posted', result: outputText(await options.run(approval.app, approval.action, sent, caller)) }
       : { state: 'failed', error: `${appName(approval.app)} is signed out.` }
     const settled = await Promise.race([
       send().catch((error: unknown): Settled => ({ state: noAnswer(error) ? 'unknown' : 'failed', error: toolErrorText(error) })),

@@ -3,7 +3,7 @@ import { readEnv } from '../env'
 import { fenceAttr } from '../fence'
 import { currentTeam } from '../gate'
 import { redactProviderText } from '../log-redaction'
-import type { McpPool } from '../mcp-pool'
+import type { McpPool, ToolImage } from '../mcp-pool'
 import { configDir } from '../secrets'
 import { SERVER, actorSlot, askAgain, chatCredential, connectFirst, type Caller, type CredentialOwner, type TeamMode } from './actor'
 import { ConnectorSignedOut, actionOf, actionTitle, channelName, externalText, type ConnectorId } from './catalog'
@@ -14,7 +14,10 @@ import { updatePersonal, type PersonalRecord } from './people-store'
 import { slackAction, slackPostCheck } from './slack'
 import { connectorViews, updateConnectorVersioned, type GitHubRecord, type SlackRecord } from './token-store'
 
-export type RunAction = (app: string, action: string, input: Record<string, unknown>, caller: Caller) => Promise<string>
+export type RunOutput = string | { text: string; images: ToolImage[] }
+export type RunAction = (app: string, action: string, input: Record<string, unknown>, caller: Caller) => Promise<RunOutput>
+
+export const outputText = (output: RunOutput): string => typeof output === 'string' ? output : output.text
 export type RunDeps = { fetch: typeof fetch; plugins: () => Promise<PluginCaller>; pool?: Pick<McpPool, 'call'>; dir?: string; mode?: () => TeamMode }
 
 export class FencedError extends Error {}
@@ -100,7 +103,7 @@ export function createRunAction(deps: RunDeps): RunAction {
       if (deps.pool === undefined) throw new Error('MCP servers aren’t available here.')
       const result = await deps.pool.call(app.slice(MCP_PREFIX.length), action, input)
       if (result.isError) throw new FencedError(result.text)
-      return result.text
+      return result.images.length === 0 ? result.text : { text: result.text, images: result.images }
     }
     const known = actionOf(app, action)
     if (known === undefined) throw new Error(`${app} has no action ${action}.`)

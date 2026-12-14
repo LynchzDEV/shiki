@@ -3,6 +3,7 @@ import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
 import { CallToolRequestSchema, ListToolsRequestSchema, type Tool } from '@modelcontextprotocol/sdk/types.js'
 
 import { logEvent } from './log-events'
+import type { ToolImage } from './mcp-pool'
 
 export const APPS_SERVER = 'shiki_apps'
 export const APP_TOOL_PREFIX = `mcp__${APPS_SERVER}__`
@@ -16,7 +17,7 @@ export const BRIDGE_WAIT_MS = (MAX_POLLS + MAX_SENDING_POLLS) * POLL_MS
 
 export type BridgeAppTool = { short: string; title: string; description: string; inputSchema: Record<string, unknown>; write: boolean; decision: 'allow' | 'ask' | 'approve' }
 export type BridgeApps = { url: string; token: string; key: string; test: boolean; tools: BridgeAppTool[] }
-export type AppResult = { text: string; isError: boolean }
+export type AppResult = { text: string; isError: boolean; images?: ToolImage[] }
 export type AppsDeps = { fetch: typeof fetch; waitMs: (ms: number) => Promise<void>; emit: (line: object) => void; ask: (name: string, input: Record<string, unknown>) => Promise<string | null> }
 
 export const APPS_KEY_HEADER = 'x-skd-apps'
@@ -81,7 +82,7 @@ export async function appsCall(apps: BridgeApps, short: string, input: Record<st
   if (response.status !== 200 && response.status !== 202) return { text: await errorText(response), isError: true }
   const body = await response.json().catch(() => null) as unknown
   if (response.status === 202 && isRecord(body) && isRecord(body.approval)) return await waitForPerson(apps, body.approval as Opened, { tool: `${APP_TOOL_PREFIX}${short}`, input }, deps)
-  if (isRecord(body) && typeof body.text === 'string') return { text: body.text, isError: body.isError === true }
+  if (isRecord(body) && typeof body.text === 'string') return { text: body.text, isError: body.isError === true, ...(Array.isArray(body.images) && body.images.length > 0 ? { images: body.images as ToolImage[] } : {}) }
   return { text: 'Shikidan sent an answer this tool can’t read.', isError: true }
 }
 
@@ -107,7 +108,8 @@ export function appsServer(apps: BridgeApps, deps: AppsDeps): McpSdkServerConfig
   instance.server.setRequestHandler(ListToolsRequestSchema, async () => ({ tools: apps.tools.map(listed) }))
   instance.server.setRequestHandler(CallToolRequestSchema, async (request) => {
     const result = await runAppTool(apps, request.params.name, request.params.arguments ?? {}, deps)
-    return { content: [{ type: 'text', text: result.text }], isError: result.isError }
+    const images = (result.images ?? []).map(({ data, mimeType }) => ({ type: 'image' as const, data, mimeType }))
+    return { content: [{ type: 'text', text: result.text }, ...images], isError: result.isError }
   })
   return { type: 'sdk', name: APPS_SERVER, timeout: APPS_TIMEOUT_MS, instance }
 }

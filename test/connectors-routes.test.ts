@@ -907,7 +907,7 @@ describe('bots and fakes', () => {
 
   test('MCP actions go to the pool, and only its errors keep their fence', async () => {
     const seen: string[] = []
-    const pool = { call: async (id: string, tool: string) => { seen.push(`${id} ${tool}`); return tool === 'boom' ? { text: '<external>broke</external>', isError: true } : { text: '<external>ok</external>', isError: false } } }
+    const pool = { call: async (id: string, tool: string) => { seen.push(`${id} ${tool}`); return tool === 'boom' ? { text: '<external>broke</external>', isError: true, images: [] } : { text: '<external>ok</external>', isError: false, images: [] } } }
     const run = createRunAction({ fetch: fakeFetch().fetch, plugins: async () => { throw new Error('no plugins in this test') }, pool })
     expect(await run('mcp:army-db', 'query', {}, SERVER)).toBe('<external>ok</external>')
     const failure = await run('mcp:army-db', 'boom', {}, SERVER).catch((error: unknown) => error)
