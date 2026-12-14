@@ -49,8 +49,8 @@ The owner reviewed the design and changed four things. This section wins whereve
 - **What core still needs.** Checked against the code on 2026-12-14: a plugin today has a server reached by `POST /api/plugins/:id/call`, a screen in an iframe, and its own settings (`server/plugins/manifest.ts`). It cannot give bots tools, is not told which person a call is for, and its screen has no live connection. So core gains a few generic extension points, each useful to any plugin, and nothing computer-specific:
   1. **Images pass through the tool path** (`mcp-pool` `resultText`, `/api/apps/call`, the `shiki_apps` bridge). Unchanged from build step 1.
   2. **Plugins can offer bot tools.** A manifest field `tools` (pluginApi 3). The tools go through `appGrantFor` and the `shiki_apps` bridge like built-in apps, appear as a row in **Tools and access**, and each call carries the turn's actor (`turnActor`) to the plugin. Ask-turn and group-chat rules stay in core.
-  3. **A plugin screen can open a WebSocket through Shikidan** (`/ws/plugin/:id/...`). Shikidan checks sign-in and the gate first, then passes bytes to the plugin's server. The plugin decides whose desktop a connection reaches from the principal Shikidan gives it.
-  4. **Per-person plugin data and a CLI path.** `shiki plugin call <id> <method>` covers CLI parity (`shiki computers ...` becomes a thin alias), and the admin per-person switch is stored by core next to connector records.
+  3. **A plugin screen can open a WebSocket through Shikidan** (`/ws/plugin/:id/:name`). Shikidan checks sign-in and the gate first, then hands the socket to the plugin's server with who is asking. The plugin decides whose desktop a connection reaches.
+  4. **Every plugin call says who is asking** (user id, role, team mode on or off), from the screen, the CLI or a bot turn. The plugin keeps the admin-only per-person switch itself and checks the role. `shiki plugin call computer <method>` already exists and covers CLI parity.
 - The plugin runs as **trusted** in v1: it needs the container runtime's local socket and child processes, which the isolated sandbox does not allow (network permissions are host names only).
 
 ### 2. A narrow helper between Shikidan and the desktops
@@ -70,7 +70,7 @@ Cookies alone don't keep people signed in: the spike found Chromium drops sessio
 - **The bot never sees the secret.**
   - The bot sees only `vault_list`: site and username for its actor's logins.
   - It signs in by calling `vault_fill { login, field }`. `desk-helper` checks that the page's current origin matches the saved site exactly (checked by the helper over CDP, not taken from the bot), then types the value with xdotool.
-  - From `vault_fill` until the form is submitted or 30 s pass, the helper refuses the `page` verbs that can read field values, and screenshots mask password fields.
+  - From a `vault_fill` until 30 s pass or the page's address changes, the helper refuses every `page` verb and every screenshot, so a "show password" button or a page script can't hand the value back to the bot.
 - **At rest.** The vault file belongs to `desk-helper`'s user, encrypted with a key only that user can read. On kbot that is `kdesk`, so `kbot` (Shikidan and admin bots) cannot read it. A desktop escape lands as `kdesk` and could reach it; that is the same accepted kernel-escape risk as below, stated again in the residual risks.
 - **Fallbacks.** 2FA by text or app push, and captchas, go to **Take control**: the chat asks the person to step in.
 - **Removing a person** deletes their vault entries along with their desktop.
@@ -235,8 +235,8 @@ The feature works fully with team mode off, which is the default for single-user
 Revised 2026-12-14. Steps 1–3 are in Shikidan core; steps 4–8 are in the `skd-plugin-computer` repo.
 
 1. **Images through the tool path.** pool, route and bridge.
-2. **Plugin bot tools.** The manifest `tools` field, the Tools and access row, the actor passed to the plugin, `shiki plugin call`, and the per-person plugin switch. Tested with a fake plugin, team mode on and off.
-3. **Plugin WebSocket.** `/ws/plugin/:id/...` behind sign-in and the gate.
+2. **Plugin bot tools and "who is asking".** The manifest `tools` field, the Tools and access row, and who is asking on every plugin call. Tested with a fake plugin, team mode on and off.
+3. **Plugin WebSocket.** `/ws/plugin/:id/:name` behind sign-in and the gate.
 4. **The desktop image** under the plugin's `desktop/`, built for arm64 and amd64, with session restore on.
 5. **`desk-helper`** with its fixed verbs, against Docker or Podman: the queue, idle stop, the lock, adopting running desktops. A fake helper for offline tests.
 6. **The computer tools** (screenshot, input, `page`), wired to step 2.
