@@ -31,6 +31,8 @@
 3. A third person's bot asking while 2 desktops are awake: it waits in FIFO order and the tool result says it waited, it does not start a third container. Test in Task 3.
 4. The helper restarted while desktops run: it adopts them by label and idle stop still applies. Test in Task 3.
 5. A vault file copied off the machine without its key, or with a flipped byte: reading fails closed with `vault can't be read`, never returns partial entries. Test in Task 5.
+6. The bot focuses the address bar, a plain text field, or a cross-origin iframe, then calls `vault_fill`: the value must not land there. The fill goes through CDP into the focused element only if it is an `input[type=password]` (for `password`) or an `input` in a form that has one (for `username`), in a frame whose origin matches exactly. Test in Task 5.
+7. `page` with a Playwright MCP tool outside the allowlist (`browser_evaluate`, `browser_run_code`, `browser_network_requests`, `browser_file_upload`, anything unknown): refused by the helper. Allowlist: `browser_navigate`, `browser_snapshot`, `browser_click`, `browser_type`, `browser_navigate_back`, `browser_wait_for`. Test in Task 4.
 
 ---
 
@@ -38,7 +40,7 @@
 
 **Files:**
 - Create: `skd-plugin.json`, `package.json`, `LICENSE`, `README.md`
-- Create: `desktop/Dockerfile`, `desktop/start.sh` (from the spike's `minimal/`, with the flags above), `desktop/bin/active-origin.mjs`
+- Create: `desktop/Dockerfile`, `desktop/start.sh` (from the spike's `minimal/`, with the flags above, adding `socat` to the packages), `desktop/bin/active-origin.mjs`, `desktop/bin/fill.mjs`
 - Test: `test/manifest.test.ts`
 
 **Interfaces:**
@@ -49,7 +51,8 @@
 - [ ] **Step 2: Run `bun test`** — FAIL.
 - [ ] **Step 3: Implement** the manifest (tools listed in Task 4, socket `view`, screen `plugin/screen.ts`, server `plugin/server.ts`), `imageTag`, and the image. Install Node 22 and `@playwright/mcp` pinned to one version in the image.
 - [ ] **Step 4: Run `bun test`** — PASS. Then `colima start` and `docker build -t skd-desk:dev desktop/` on the Mac (arm64): the build succeeds, and `docker run --rm skd-desk:dev chromium --version` prints a version.
-- [ ] **Step 5: Commit** `feat: the plugin manifest and the desktop image`
+- [ ] **Step 5: Smoke-test one real container before building on fakes.** Record each in `scripts/accept-local.md`: Chromium starts (with `--no-sandbox` if the sandbox is refused, and say so); `vncconfig ... AcceptKeyEvents=0` blocks typing from a VNC client; `socat STDIO TCP:127.0.0.1:5901` carries RFB; `/json/list` lists the active tab first; a session cookie survives `docker stop` + `start` with `--restore-last-session`. If one fails, change the plan task that depends on it before going on.
+- [ ] **Step 6: Commit** `feat: the plugin manifest and the desktop image`
 
 ### Task 2: The runtime seam
 
@@ -93,7 +96,7 @@
 - Produces: plugin tools `screenshot`, `click`, `double_click`, `right_click`, `move`, `drag`, `scroll`, `type`, `key`, `wait`, `browser_navigate`, `browser_snapshot`, `browser_click`, `browser_type`, `vault_list`, `vault_fill`. Each tool method is `tool:<name>` in `plugin/server.ts`. Slot = `who.userId` when `who.team`, else `owner`. Input tools take `screenshot_after?: boolean`; when true the result is `{ text, images: [png] }`.
 - Produces: `plugin/people.ts` keeps `{ [userId]: { on: boolean } }` in `ctx.data/people.json`. Methods `people:list`, `people:set` (both refuse unless `who.role === 'admin'` or `!who.team`), and a tool call for a person whose switch is off answers `Your computer is off. Ask an admin to turn it on.`.
 
-- [ ] **Step 1: Write the failing tests:** helper › `unknown verb answers 404` (`/exec`, `/read_file`); › `input builds the xdotool argv` (no shell, `text` passed as one argv item). Plugin › `a tool for a person with the switch off is refused`; › `team off uses the owner slot`; › `screenshot returns an image`; › `wait caps at 10 s`; › `a call while the person is in control waits, then answers "the person is using the computer"` (with `controlWaitMs` set to 50 in the test).
+- [ ] **Step 1: Write the failing tests:** helper › `unknown verb answers 404` (`/exec`, `/read_file`); › `page refuses a tool outside the allowlist`; › `input builds the xdotool argv` (no shell, `text` passed as one argv item). Plugin › `a tool for a person with the switch off is refused`; › `team off uses the owner slot`; › `screenshot returns an image`; › `wait caps at 10 s`; › `a call while the person is in control waits, then answers "the person is using the computer"` (with `controlWaitMs` set to 50 in the test).
 - [ ] **Step 2: Run** — FAIL. **Step 3: Implement.** **Step 4: Run `bun test`** — PASS.
 - [ ] **Step 5: Commit** `feat: bots drive their person's desktop through the helper`
 
@@ -107,10 +110,10 @@
 **Interfaces:**
 - Produces: `createVault(file: string, keyFile: string): Vault` with `list(slot): Promise<Array<{ id: string; origin: string; username: string; totp: boolean }>>`, `save(slot, { origin, username, password, totp? }): Promise<string>`, `remove(slot, id)`, `removeAll(slot)`, `secret(slot, id, field: 'username' | 'password' | 'totp'): Promise<string>` (helper-internal, never a verb). File: AES-256-GCM, a fresh 12-byte IV per write, key 32 random bytes in `keyFile` created with mode 0600. `origin` is stored as `new URL(input).origin`.
 - Produces: `totp(secretBase32: string, at: number): string`, RFC 6238, 30 s step, 6 digits, SHA-1.
-- Produces: helper `vault_fill { slot, id, field }` → runs `node /opt/skd/active-origin.mjs` in the container, compares to the entry's origin exactly, types the value with `xdotool type --file -` reading from stdin, then sets the fill lock. While the lock holds, `screenshot` and `page` answer `Paused for 30 s after signing in.`. The lock lifts after `fillLockMs` or when a later `active-origin` differs.
+- Produces: helper `vault_fill { slot, id, field }` → runs `node /opt/skd/fill.mjs <field-kind>` in the container with the value on stdin. `fill.mjs` connects to CDP, finds the focused element across frames, and refuses unless the element and its frame meet Review Focus 6 and the frame's origin equals the saved origin (passed as argv). It sets the value with `Input.insertText`. Then the helper sets the fill lock. While the lock holds, `screenshot` and `page` answer `Paused for 30 s after signing in.`. The lock lifts after `fillLockMs` or when a later `active-origin` differs.
 - Produces: CLI parity: `shiki plugin call computer vault:save` reads `{ origin, username, password, totp? }` as JSON from stdin.
 
-- [ ] **Step 1: Write the failing tests:** totp › RFC 6238 SHA-1 vectors (`59` → `287082`, `1111111109` → `081804`, secret `GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ`). Vault › `save then list never returns the password`; › `a flipped byte fails closed`; › `a missing key file fails closed`. Fill › `refuses a lookalike origin` (the three cases in Review Focus 1); › `types the password through stdin, not argv` (assert on `FakeRuntime` calls); › `screenshot is refused during the fill lock and works after it`; › `vault_list shows only the actor's own entries`.
+- [ ] **Step 1: Write the failing tests:** totp › RFC 6238 SHA-1 vectors (`59` → `287082`, `1111111109` → `081804`, secret `GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ`). Vault › `save then list never returns the password`; › `a flipped byte fails closed`; › `a missing key file fails closed`. Fill › `refuses a lookalike origin` (the three cases in Review Focus 1); › `refuses when focus is not a password field in a matching frame` (fill.mjs unit tests with a fake CDP target list); › `passes the password through stdin, not argv` (assert on `FakeRuntime` calls); › `screenshot is refused during the fill lock and works after it`; › `vault_list shows only the actor's own entries`.
 - [ ] **Step 2: Run** — FAIL. **Step 3: Implement.** **Step 4: Run `bun test`** — PASS.
 - [ ] **Step 5: Commit** `feat: a login vault the bot can use without seeing the password`
 
@@ -122,7 +125,7 @@
 - Test: `test/view.test.ts`, `test/screen.test.ts`
 
 **Interfaces:**
-- Consumes: plugin `sockets` contract (core plan Task 3); the vault screen design from the owner-approved mockup.
+- Consumes: plugin `sockets` contract (core plan Task 3). No approved mockup exists: match the nearest existing plugin screen and `public/quiet.css` tokens, and list the screen on the decide-later list in the report.
 - Produces: socket `view`: opens a helper stream that runs `socat STDIO TCP:127.0.0.1:5901` inside the container and pipes raw RFB both ways. TigerVNC runs with `SecurityTypes None` and listens on the container's loopback only. View-only by default: the helper sets `vncconfig -display :1 -set AcceptPointerEvents=0 -set AcceptKeyEvents=0`; `control { on: true }` waits for the slot lock, then sets both to 1 and calls `desks.setControl(slot, true)`.
 - Produces: screen states, exact copy: `Asleep`, `Waking…`, `Waiting for a free computer`, `Bot working`, `You're in control`, `Awake`. Buttons `Take control` / `Give back`, a `Logins` tab (list, add, delete), and an admin `People` tab (switch per person, `Stop`, `Delete computer`). Admins never get a view of another person's desktop.
 

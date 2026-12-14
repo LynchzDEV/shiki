@@ -27,6 +27,9 @@
 3. A plugin tool call when the turn has no person actor (team mode on, `{ kind: 'none' }`): refused with `askAgain` text, plugin never called. Test in Task 2.
 4. A socket opened with a turn token, from another origin, or by a signed-out person: refused before the plugin sees it. Test in Task 3.
 5. A plugin socket handler that throws: the socket closes with code 1011, the server keeps running. Test in Task 3.
+6. A plugin tool that waits longer than 30 s (a person holding control, the wake queue): it must not die at `RPC_TIMEOUT_MS`. `tool:` calls get `PLUGIN_TOOL_TIMEOUT_MS = 600000`. Test in Task 2.
+7. A group chat (`root.group !== undefined`): no plugin tool is granted. Test in Task 2.
+8. A bot turn calling `POST /api/plugins/:id/call` directly with its turn token, to reach `tool:*`, `people:*` or `vault:*` without a grant: refused 403 for every plugin. Test in Task 2.
 
 ---
 
@@ -82,6 +85,9 @@
   - `app-grant.test.ts` › `drops non-read-only plugin tools in an ask turn`.
   - `app-grant.test.ts` › `a Codex bot gets no plugin tools` and › `a GLM bot gets no tool whose engines list is ["claude"]`.
   - `apps-routes.test.ts` › `a plugin tool runs with the actor as who` (team mode on, one-bot chat: plugin receives `who.userId === <owner id>`, `via: 'bot'`) and › `a plugin tool with no person actor is refused` (plugin never called).
+  - `app-grant.test.ts` › `a group chat gets no plugin tools` (add `groupChat: boolean` to `GrantInput`; the caller sets it from the chat root).
+  - `plugin-runtime-trusted.test.ts` › `a tool: call outlives the 30 s screen timeout` (inject `rpcTimeoutMs: 20`, `toolTimeoutMs: 200`, a 100 ms tool resolves).
+  - `plugins-routes.test.ts` › `a turn token can't call any plugin directly` (403, replaces today's ClickUp-only rule) and › `the screen and CLI can't call tool: methods` (403 `Bot tools run only inside a bot turn.`).
   - `plugins-routes.test.ts` › `a screen call carries who` (team on: member session → `who.role === 'biz'`, `via: 'screen'`; CLI token → `via: 'cli'`; team off → `team: false`).
 - [ ] **Step 2: Run `bun test test/plugin-manifest.test.ts test/app-grant.test.ts test/apps-routes.test.ts test/plugins-routes.test.ts`** — new tests FAIL.
 - [ ] **Step 3: Implement.** `pluginTools` mirrors `serverTools` (same decision rules, same ask-turn drop). `effectiveApps` counts `plugin:<id>` as usable when the plugin is installed and enabled; admin access is `{ read: 'allowed', write: 'allowed' }`, members use `memberAccess` with row `plugin:<id>` (default off). `createRunAction` dispatches `plugin:` to the runtime pool's `call('tool:' + action, input, who)` and throws `FencedError` on `{ ok: false }`. Text from a plugin goes through `externalText('plugin:' + id, action, text)` like MCP text.
