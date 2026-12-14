@@ -71,6 +71,7 @@ export type PluginManifest = {
   capabilities?: string[]
   tools?: PluginTool[]
   sockets?: string[]
+  members?: boolean
 }
 
 export const PERSONAL_TOKEN = 'personal-token'
@@ -116,6 +117,7 @@ const manifestSchema = z.object({
     engines: z.array(z.enum(PLUGIN_TOOL_ENGINES)).min(1).optional(),
   })).max(MAX_PLUGIN_TOOLS, `tools can list at most ${MAX_PLUGIN_TOOLS}`).optional(),
   sockets: z.array(z.string()).max(20).optional(),
+  members: z.boolean().optional(),
 })
 
 function insideRepoPath(value: string): boolean {
@@ -153,6 +155,7 @@ export function parseManifest(raw: unknown): ParseManifestResult {
   for (const error of contributionErrors(value.contributes, value.pluginApi)) add(error)
   for (const error of requirementErrors(value.requires, value.id)) add(error)
   for (const error of toolAndSocketErrors(value)) add(error)
+  if (value.members !== undefined && value.pluginApi < TOOLS_PLUGIN_API) add(`members needs pluginApi ${TOOLS_PLUGIN_API}`)
   const settingKeys = new Set<string>()
   for (const field of value.settings ?? []) {
     if (settingKeys.has(field.key)) add(`settings: the key "${field.key}" is declared more than once`)
@@ -246,3 +249,6 @@ export function toolsAdded(old: PluginTool[] | undefined, next: PluginTool[] | u
     return was.readOnly && !tool.readOnly ? [`Let bots change things with ${tool.name}`] : []
   })
 }
+
+export const membersAdded = (old: boolean | undefined, next: boolean | undefined): string[] =>
+  old !== true && next === true ? ['Let team members use its screen'] : []

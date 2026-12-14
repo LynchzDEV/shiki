@@ -2,7 +2,7 @@ export type Role = 'admin' | 'biz' | 'po' | 'dev'
 export type Viewer = { teamMode: boolean; role: Role; user: { id: string; name: string; email: string } | null; terminal: boolean; listen: string }
 
 export const ROLE_LABELS: Record<Role, string> = { admin: 'Admin', biz: 'Biz', po: 'PO', dev: 'Dev' }
-export const ADMIN_SCREENS: ReadonlySet<string> = new Set(['studio', 'plugin', 'marketplace', 'queue', 'queue-review', 'tools-access', 'users'])
+export const ADMIN_SCREENS: ReadonlySet<string> = new Set(['studio', 'marketplace', 'queue', 'queue-review', 'tools-access', 'users'])
 export const FOR_ADMINS = 'That page is for admins.'
 
 const isRole = (value: unknown): value is Role => typeof value === 'string' && value in ROLE_LABELS

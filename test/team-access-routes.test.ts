@@ -7,7 +7,7 @@ import { Elysia } from 'elysia'
 
 import { createAttentionStore } from '../server/attention'
 import { createBotStore } from '../server/bots'
-import { allowMember, allowMemberTurn, gate } from '../server/gate'
+import { allowMember, allowMemberTurn, gate, memberPluginRoute } from '../server/gate'
 import { LOGS_DIR, TEAM_MODE_CHANGED, type JobRecord } from '../server/jobs'
 import { closeUser, liveSignal } from '../server/live-connections'
 import { createQueueStore } from '../server/queue-store'
@@ -74,7 +74,7 @@ describe('team mode on: every entry point is gated', () => {
     const team = await teamApp()
     const allowed = new Map<string, string[]>()
     for (const route of [...team.app.routes].sort((a, b) => routeKey(a).localeCompare(routeKey(b)))) {
-      const who = [...(['biz', 'dev', 'po'] as const).filter(role => allowMember(route.path, route.method, role)), ...(allowMemberTurn(route.path, route.method) ? ['turn'] : [])]
+      const who = [...(['biz', 'dev', 'po'] as const).filter(role => allowMember(route.path, route.method, role)), ...(allowMemberTurn(route.path, route.method) ? ['turn'] : []), ...(memberPluginRoute(route.path, route.method) ? ['members-plugin'] : [])]
       if (who.length > 0) allowed.set(routeKey(route), who)
     }
     expect([...allowed].map(([key, who]) => `${key} ${who.join(',')}`).sort()).toEqual([
@@ -111,6 +111,8 @@ describe('team mode on: every entry point is gated', () => {
     'GET /api/models biz,dev,po',
     'GET /api/pages biz,dev,po',
     'GET /api/pages/:id biz,dev,po',
+    'GET /api/plugins biz,dev,po',
+    'GET /api/plugins/:id/icon members-plugin',
     'GET /api/policy biz,dev,po',
     'GET /api/projects biz,dev,po',
     'GET /api/providers biz,dev,po',
@@ -120,6 +122,7 @@ describe('team mode on: every entry point is gated', () => {
     'GET /api/terminals/:id/thread dev',
     'GET /connect/drive/finish biz,dev,po',
     'GET /connect/slack/finish biz,dev,po',
+    'GET /plugin-module/:id/screen.js members-plugin',
     'PATCH /api/jobs/:id biz,dev,po',
     'PATCH /api/terminals/:id dev',
     'POST /api/apps/approvals/:id biz,dev,po',
@@ -142,11 +145,13 @@ describe('team mode on: every entry point is gated', () => {
     'POST /api/jobs/:id/reply biz,dev,po',
     'POST /api/looks biz,dev,po',
     'POST /api/looks/make biz,dev,po',
+    'POST /api/plugins/:id/call members-plugin',
     'POST /api/terminals dev',
     'POST /api/terminals/drops dev',
     'PUT /api/bots/:id biz,dev,po',
     'PUT /api/groups/:id biz,dev,po',
     'PUT /api/roster biz,dev,po',
+    'WS /ws/plugin/:id/:name members-plugin',
     'WS /ws/terminal/:id dev',
     ].sort())
   })

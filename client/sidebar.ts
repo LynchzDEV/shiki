@@ -702,8 +702,8 @@ if (typeof document !== 'undefined') {
   })
   guardDragClicks()
   void poll()
+  if (!isPane()) void loadPlugins()
   if (isAdmin() && !isPane()) {
-    void loadPlugins()
     openQueueStream(() => paint(historyItems))
     addEventListener('quiet:plugins-changed', () => void loadPlugins())
   }

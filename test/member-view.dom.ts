@@ -16,7 +16,7 @@ virtualConsole.on('jsdomError', () => {})
 const { window } = new JSDOM(ShellPage({ workspaceDir: '/work', viewer: VIEWERS[AS]! }), { url: `http://127.0.0.1:7777${START}`, pretendToBeVisual: true, virtualConsole })
 const doc = window.document
 
-const ADMIN_ONLY = ['/api/plugins', '/api/quota', '/api/chat/home', '/api/attention', '/api/queue', '/api/studio', '/api/outcomes', '/api/meta', '/api/roles', '/api/secrets', '/api/flow-approval', '/api/users', '/api/auth/status']
+const ADMIN_ONLY = ['/api/plugins/', '/api/quota', '/api/chat/home', '/api/attention', '/api/queue', '/api/studio', '/api/outcomes', '/api/meta', '/api/roles', '/api/secrets', '/api/flow-approval', '/api/users', '/api/auth/status']
 const NOW = Date.now()
 const chat = (id: string, title: string, bot: string, minutes: number) => ({ kind: 'chat', id, title, updatedAt: NOW - minutes * 60_000, project: null, running: false, agents: [], bot, owner: VIEWERS[AS]!.user!.id })
 const history = [
@@ -28,6 +28,7 @@ const history = [
 const bot = (id: string, name: string, kind: string, look: [string, string], unavailable = false) => ({ id, name, description: `${name} helps`, kind, look: { kind: look[0], palette: look[1] }, unavailable: unavailable ? 'This bot is no longer available' : null, usable: !unavailable, engine: 'claude', model: null, allowedModels: [], projects: [], presetId: null, roles: ['biz'] })
 const bots = [bot('shikidan', 'Shiki', 'general', ['mochi', 'lilac']), bot('biz-grill', 'Biz grill bot', 'preset', ['kitsune', 'peach']), bot('deal-desk', 'Deal desk bot', 'personal', ['kumo', 'sky']), bot('retired', 'Retired bot', 'preset', ['tama', 'mint'], true)]
 
+const memberPlugins = [{ id: 'computer', name: 'Computer', version: '0.1.0', description: 'A desktop.', runtime: 'trusted', commit: 'c1', screen: 'plugin/screen.ts', enabled: true, updatedAt: '2026-12-15T00:00:00Z', state: 'ok' }]
 const requests: string[] = []
 const streams: string[] = []
 const toasts: string[] = []
@@ -106,6 +107,7 @@ beforeAll(async () => {
     if (url === '/api/auth/me') return meReply()
     if (url === '/test/role') return Response.json({ error: 'Admins only.' }, { status: 403, headers: { 'x-skd-auth': 'role' } })
     if (role !== 'admin' && ADMIN_ONLY.some(prefix => url.startsWith(prefix))) return Response.json({ error: 'Admins only.' }, { status: 403, headers: { 'x-skd-auth': 'role' } })
+    if (url === '/api/plugins') return Response.json({ plugins: memberPlugins })
     if (url === '/api/history') return Response.json({ items: history })
     if (url === '/api/bots') return Response.json({ bots, recent: ['biz-grill'], lastBotId: 'biz-grill' })
     if (url === '/api/roster') return Response.json({ pinned: [] })
@@ -160,17 +162,15 @@ test.if(isBiz)('the account row names the person and tints their initials by rol
 })
 
 test.if(isBiz)('quiet:show tools-access as biz is refused with the toast', () => {
-  for (const screen of ['tools-access', 'studio', 'queue', 'queue-review', 'marketplace', 'plugin', 'users']) {
+  for (const screen of ['tools-access', 'studio', 'queue', 'queue-review', 'marketplace', 'users']) {
     const before = forAdmins()
     dispatchEvent(new window.CustomEvent('quiet:show', { detail: screen }))
     expect(forAdmins(), screen).toBe(before + 1)
     expect(doc.getElementById(screen)?.hidden ?? true, screen).toBe(true)
   }
   const before = forAdmins()
-  dispatchEvent(new window.CustomEvent('quiet:show-plugin', { detail: 'clickup-board' }))
   dispatchEvent(new window.CustomEvent('quiet:open-terminal', { detail: { restore: false } }))
-  expect(forAdmins()).toBe(before + 2)
-  expect(requests.some(request => request.includes('/api/plugins'))).toBe(false)
+  expect(forAdmins()).toBe(before + 1)
   dispatchEvent(new window.CustomEvent('quiet:show', { detail: 'bots' }))
   expect(byId('bots').hidden).toBe(false)
   dispatchEvent(new window.CustomEvent('quiet:show', { detail: 'welcome' }))
@@ -312,8 +312,18 @@ test.if(isBiz)('⌘1–5 never opens an admin screen for a member', async () => 
   removeEventListener('quiet:open-chat', listener)
   expect(opened.length).toBeGreaterThan(0)
   expect(forAdmins()).toBe(before)
+})
+
+test.if(isBiz)('a member sees the plugins open to members in the sidebar, and one that is not open says so', async () => {
+  expect(requests).toContain('GET /api/plugins')
+  const row = doc.querySelector<HTMLElement>('[data-kind="plugin"][data-key="plugin:computer"]')
+  expect(row?.textContent).toContain('Computer')
+  const before = forAdmins()
   dispatchEvent(new window.CustomEvent('quiet:show-plugin', { detail: 'clickup-board' }))
-  expect(forAdmins()).toBe(before + 1)
+  await flush(4)
+  expect(toasts.at(-1)).toBe('That plugin is not available')
+  expect(forAdmins()).toBe(before)
+  expect(byId('plugin').hidden).toBe(true)
 })
 
 test.if(isBiz)('a member’s composer shows the bot chip, not the AI and model chips', () => {

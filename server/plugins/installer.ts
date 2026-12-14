@@ -10,7 +10,7 @@ import { errorMessage } from './errors'
 import { PluginBusyError, withPluginLock } from './locks'
 import { checkFlows, contributionTargets, cliCommand, removeContributions, syncContributions } from './contributions'
 import { catalog } from './marketplaces'
-import { contributionsAdded, parseManifest, permissionsAdded, toolsAdded, type PluginManifest } from './manifest'
+import { contributionsAdded, membersAdded, parseManifest, permissionsAdded, toolsAdded, type PluginManifest } from './manifest'
 import { isAllowedRepoUrl } from './repo-url'
 import { dependentsOf, joinNames, outcomeOf, resolveRequirements, withRequirements, type CheckoutPreview, type Dependent, type NeedsRequirementsFailure, type RequirementActions, type RequirementConsent, type RequirementListing, type RequirementStep, type ResolverPorts } from './requirements'
 import { invalidateRuntime } from './runtimes'
@@ -256,6 +256,7 @@ export function createInstaller(overrides: Partial<InstallerDeps> = {}) {
       ...(manifest.capabilities !== undefined ? { capabilities: manifest.capabilities } : {}),
       ...(manifest.tools !== undefined ? { tools: manifest.tools } : {}),
       ...(manifest.sockets !== undefined ? { sockets: manifest.sockets } : {}),
+      ...(manifest.members === true ? { members: true as const } : {}),
       enabled: true,
       installedAt,
       updatedAt: now,
@@ -514,6 +515,7 @@ export function createInstaller(overrides: Partial<InstallerDeps> = {}) {
             ...permissionsAdded(installed.permissions, manifest.manifest.permissions),
             ...contributionsAdded(installed.contributes, manifest.manifest.contributes),
             ...toolsAdded(installed.tools, manifest.manifest.tools),
+            ...membersAdded(installed.members, manifest.manifest.members),
           ]
           if (added.length > 0 && body.accept !== true) return { ok: false, status: 409, needsConsent: true, added }
           const sha = await headSha(tmp)

@@ -362,6 +362,19 @@ describe('update', () => {
     expect('capabilities' in (await getInstalled('fixture-plugin'))!).toBe(false)
   })
 
+  test('an update that opens the screen to team members asks first, and one without it closes it again', async () => {
+    const source = await repo('members', isolatedManifest({ pluginApi: 3 }), { 'src/screen.ts': TRIVIAL_SCREEN })
+    await installOk(fileUrl(source), await fixtureSha(source))
+    await commitFixture(source, { 'mc-plugin.json': `${JSON.stringify(isolatedManifest({ pluginApi: 3, version: '2.0.0', members: true }), null, 2)}\n` }, { tag: 'v2.0.0' })
+    const v2sha = await fixtureSha(source)
+    expect(await installer().update('fixture-plugin', { ref: 'v2.0.0', commit: v2sha })).toEqual({ ok: false, status: 409, needsConsent: true, added: ['Let team members use its screen'] })
+    expect((await installer().update('fixture-plugin', { ref: 'v2.0.0', commit: v2sha, accept: true })).ok).toBe(true)
+    expect((await getInstalled('fixture-plugin'))!.members).toBe(true)
+    await commitFixture(source, { 'mc-plugin.json': `${JSON.stringify(isolatedManifest({ pluginApi: 3, version: '3.0.0' }), null, 2)}\n` }, { tag: 'v3.0.0' })
+    expect((await installer().update('fixture-plugin', { ref: 'v3.0.0', commit: await fixtureSha(source) })).ok).toBe(true)
+    expect('members' in (await getInstalled('fixture-plugin'))!).toBe(false)
+  })
+
   test('an update may not change the plugin id', async () => {
     const source = await repo('change-id', isolatedManifest(), { 'src/screen.ts': TRIVIAL_SCREEN })
     await installOk(fileUrl(source), await fixtureSha(source))

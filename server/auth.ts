@@ -35,7 +35,7 @@ export async function verifyBearerToken(header: string | null): Promise<boolean>
   return timingSafeEqual(providedBuf, expectedBuf)
 }
 
-export type GuardContext = { request: Request; set: { status?: number | string; headers: Record<string, string | number> }; server?: PeerServer | null; route?: string }
+export type GuardContext = { request: Request; set: { status?: number | string; headers: Record<string, string | number> }; server?: PeerServer | null; route?: string; params?: Record<string, string | undefined> }
 
 export async function requireLocal(context: GuardContext) {
   if (localRequestAllowed(context.request, peerAddress(context.server, context.request))) return

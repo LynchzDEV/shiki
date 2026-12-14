@@ -26,6 +26,7 @@ export type InstalledPlugin = {
   capabilities?: string[]
   tools?: PluginTool[]
   sockets?: string[]
+  members?: true
   enabled: boolean
   restartRequired?: boolean
   installedAt: string
@@ -36,6 +37,9 @@ export type ToolPlugin = InstalledPlugin & { tools: PluginTool[] }
 
 export const offersTools = (installed: InstalledPlugin | null): installed is ToolPlugin =>
   installed !== null && installed.enabled && installed.runtime === 'trusted' && (installed.tools?.length ?? 0) > 0
+
+export const opensToMembers = (installed: InstalledPlugin | null): installed is InstalledPlugin =>
+  installed !== null && installed.enabled && installed.runtime === 'trusted' && installed.members === true
 
 export function pluginsRoot(): string {
   return join(configDir(), 'plugins')

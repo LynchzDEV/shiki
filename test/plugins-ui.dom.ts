@@ -341,6 +341,25 @@ test('a plugin that adds agents, skills or flows lists them and needs trust befo
   expect(sent.find(request => request.url === '/api/plugins/install')!.body).toMatchObject({ commit: 'abc125', trust: true })
 })
 
+test('a trusted plugin that opens its screen to team members says so in the install prompt', async () => {
+  for (const members of [true, undefined]) {
+    addLinkReply = { status: 200, body: { kind: 'plugin', ref: 'v0.1.0', manifest: { id: 'computer', name: 'Computer', version: '0.1.0', ...(members === undefined ? {} : { members }) }, commit: 'abc126', permissions: {}, runtime: 'trusted' } }
+    dispatchEvent(new CustomEvent('quiet:show', { detail: 'marketplace' }))
+    await flush(4)
+    buttonNamed('Add from a link', byId('marketplace')).click()
+    await flush()
+    const link = byId('marketplace').querySelector('input[aria-label="Plugin or marketplace link"]') as HTMLInputElement
+    link.value = 'https://github.com/LynchzDEV/skd-plugin-computer'
+    buttonNamed('Add', byId('marketplace')).click()
+    await flush(4)
+    const dialog = byId('marketplace').querySelector('.mk-dialog') as HTMLElement
+    expect(dialog.textContent).toContain('This plugin gets full access.')
+    expect([...dialog.querySelectorAll('li')].some(line => line.textContent === 'Let team members use its screen')).toBe(members === true)
+    buttonNamed('Cancel', dialog).click()
+    await flush()
+  }
+})
+
 test('a marketplace link is added and its listing loads; a bad link says why', async () => {
   addLinkReply = { status: 200, body: { kind: 'marketplace' } }
   dispatchEvent(new CustomEvent('quiet:show', { detail: 'marketplace' }))

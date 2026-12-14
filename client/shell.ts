@@ -40,7 +40,6 @@ function refuseFor(intent: string, refused: (detail: unknown) => boolean): void 
   }, true)
 }
 refuseFor('quiet:show', detail => !isAdmin() && ADMIN_SCREENS.has(String(detail)))
-refuseFor('quiet:show-plugin', () => !isAdmin())
 refuseFor('quiet:open-terminal', () => !canOpenTerminal())
 if (!isAdmin() && adminLink(new URL(location.href), canOpenTerminal())) {
   history.replaceState(null, '', '/')

@@ -29,7 +29,7 @@ import { PLUGIN_APP, removeAppEverywhere } from '../app-grant'
 import { setSetting, settingsView } from '../plugins/settings'
 import { refreshContributions } from '../plugins/contributions'
 import { syncEngineAssets } from '../engine-assets'
-import { getInstalled, listInstalled, pluginFolder } from '../plugins/store'
+import { getInstalled, listInstalled, opensToMembers, pluginFolder, type InstalledPlugin } from '../plugins/store'
 
 function failureBody(result: { ok: false; status: number }): Record<string, unknown> {
   const { ok: _ok, status: _status, ...body } = result
@@ -62,6 +62,9 @@ export async function whoOf(request: Request, team: boolean): Promise<Who> {
   const cli = principal.via === 'token' || await verifyBearerToken(request.headers.get('authorization'))
   return { userId: team ? principal.userId : null, role: principal.role, team, via: cli ? 'cli' : 'screen' }
 }
+
+const memberView = ({ id, name, version, description, runtime, commit, icon, screen, enabled, updatedAt }: InstalledPlugin) =>
+  ({ id, name, version, description, runtime, commit, ...(icon === undefined ? {} : { icon }), ...(screen === undefined ? {} : { screen }), enabled, updatedAt })
 
 const PUBLIC_DIR = resolve(import.meta.dir, '..', '..', 'public')
 
@@ -96,9 +99,10 @@ export function pluginsRoutes(deps: { installer?: Installer; runtimes?: Runtimes
   const runtimesPromise = deps.runtimes === undefined ? defaultRuntimes() : Promise.resolve(deps.runtimes)
   return new Elysia()
     .onBeforeHandle(gateExceptFrameAssets)
-    .get('/api/plugins', async () => {
+    .get('/api/plugins', async ({ request }) => {
       const pool = await runtimesPromise
       const plugins = await listInstalled()
+      if (principalOf(request).role !== 'admin') return { plugins: plugins.filter(opensToMembers).map(plugin => ({ ...memberView(plugin), state: pool.stateOf(plugin) })) }
       return { plugins: plugins.map(plugin => ({ ...plugin, state: pool.stateOf(plugin) })) }
     })
     .get('/api/plugins/marketplaces', async () => ({ marketplaces: await listMarketplaces() }))

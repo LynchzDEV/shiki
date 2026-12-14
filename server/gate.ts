@@ -4,6 +4,7 @@ import { SIGN_IN_UNAVAILABLE, type PublicUser } from './auth-plugin'
 import type { Role } from './bots'
 import { localRequestAllowed, loopbackPeer, peerAddress, proxied, type PeerServer } from './local-access'
 import { clearedCookie, cookieToken, loginOf, TOUCH_MS, type Session } from './sessions'
+import { getInstalled, opensToMembers } from './plugins/store'
 import type { Team } from './team'
 import { turnPrincipal, type TurnPrincipal } from './turn-tokens'
 
@@ -60,7 +61,19 @@ const MEMBER_ROUTES: readonly MemberRow[] = [
   { methods: ['GET'], routes: ['/api/terminals/:id/thread', '/api/terminals/sessions'], roles: DEV },
   { methods: ['POST'], routes: ['/api/terminals/drops'], roles: DEV },
   { methods: ['WS'], routes: ['/ws/terminal/:id'], roles: DEV },
+  { methods: ['GET'], routes: ['/api/plugins'], roles: MEMBERS },
 ]
+
+const MEMBER_PLUGIN_ROUTES: ReadonlyArray<readonly [string, string]> = [['GET', '/plugin-module/:id/screen.js'], ['GET', '/api/plugins/:id/icon'], ['POST', '/api/plugins/:id/call'], ['WS', '/ws/plugin/:id/:name']]
+
+export function memberPluginRoute(route: string, method: string): boolean {
+  return MEMBER_PLUGIN_ROUTES.some(([allowedMethod, allowedRoute]) => allowedMethod === method && allowedRoute === route)
+}
+
+async function allowMemberPlugin(context: GuardContext, route: string, method: string): Promise<boolean> {
+  const id = context.params?.id
+  return id !== undefined && memberPluginRoute(route, method) && opensToMembers(await getInstalled(id))
+}
 
 const MEMBER_TURN_ROUTES: ReadonlyArray<readonly [string, string]> = [['POST', '/api/bots/ask'], ['GET', '/api/bots/asks'], ['GET', '/api/bots/asks/:turn'], ['POST', '/api/apps/call'], ['GET', '/api/apps/approvals/:id']]
 
@@ -158,7 +171,7 @@ async function admit(context: GuardContext, method: string): Promise<void | Refu
   if (signedIn === 'signin' || signedIn === 'replaced') return refuse(context, 401, SIGN_IN_FIRST, 'signin')
   if (signedIn === 'ended' || signedIn === 'invalid') return refuse(context, 401, SIGN_IN_FIRST, 'signin', true)
   if (signedIn === 'unavailable') return refuse(context, 503, SIGN_IN_UNAVAILABLE, 'unavailable')
-  if (signedIn.role !== 'admin' && !allowMember(route, method, signedIn.role)) return refuse(context, 403, ADMINS_ONLY, 'role')
+  if (signedIn.role !== 'admin' && !allowMember(route, method, signedIn.role) && !(await allowMemberPlugin(context, route, method))) return refuse(context, 403, ADMINS_ONLY, 'role')
   principals.set(request, signedIn)
 }
 

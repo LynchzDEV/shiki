@@ -64,6 +64,7 @@ export type InstalledPlugin = {
   screen?: string
   queueSource?: true
   requires?: PluginRequirement[]
+  members?: true
   enabled: boolean
   restartRequired?: boolean
   installedAt: string

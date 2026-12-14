@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test'
 
-import { contributionsAdded, parseManifest, permissionsAdded, toolsAdded, type PluginManifest } from '../server/plugins/manifest'
+import { contributionsAdded, membersAdded, parseManifest, permissionsAdded, toolsAdded, type PluginManifest } from '../server/plugins/manifest'
 
 const CLICKUP_MANIFEST: PluginManifest = {
   id: 'clickup-board',
@@ -266,5 +266,21 @@ describe('toolsAdded', () => {
     expect(toolsAdded([look], [{ ...look, readOnly: false }])).toEqual(['Let bots change things with look'])
     expect(toolsAdded([{ ...look, readOnly: false }], [look])).toEqual([])
     expect(toolsAdded([look], [])).toEqual([])
+  })
+})
+
+describe('opening a plugin screen to team members', () => {
+  test('members needs pluginApi 3', () => {
+    expect(parseManifest({ ...TOOLS_MANIFEST, members: true })).toEqual({ ok: true, manifest: { ...TOOLS_MANIFEST, members: true } })
+    expect(parseManifest({ ...CLICKUP_MANIFEST, members: true })).toEqual({ ok: false, errors: ['members needs pluginApi 3'] })
+    expect(parseManifest({ ...TOOLS_MANIFEST, members: 'yes' }).ok).toBe(false)
+  })
+
+  test('consent lists it only when it is newly turned on', () => {
+    expect(membersAdded(undefined, true)).toEqual(['Let team members use its screen'])
+    expect(membersAdded(false, true)).toEqual(['Let team members use its screen'])
+    expect(membersAdded(true, true)).toEqual([])
+    expect(membersAdded(true, undefined)).toEqual([])
+    expect(membersAdded(undefined, undefined)).toEqual([])
   })
 })

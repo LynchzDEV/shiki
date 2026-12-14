@@ -5,7 +5,11 @@ type Listing = { plugin: CatalogPlugin; marketplace?: string }
 
 type Selection = { kind: 'installed'; id: string } | { kind: 'listing'; listing: Listing } | null
 
-type Preview = { manifest: { id: string; name: string; version: string }; commit: string; permissions: PluginPermissions; runtime: 'trusted' | 'isolated'; contributions: string[]; requires: RequirementStep[] }
+type Preview = { manifest: { id: string; name: string; version: string }; commit: string; permissions: PluginPermissions; runtime: 'trusted' | 'isolated'; contributions: string[]; requires: RequirementStep[]; members?: true }
+
+const MEMBERS_LINE = 'Let team members use its screen'
+
+const membersOf = (manifest: unknown): { members?: true } => (manifest as { members?: unknown } | undefined)?.members === true ? { members: true } : {}
 
 const CONTRIBUTION_LINES = [
   { key: 'agents', line: (path: string) => `Add the agent ${path} to your engines` },
@@ -449,7 +453,7 @@ function addLinkForm(): HTMLElement {
       const runtime = result.data.runtime === 'trusted' ? 'trusted' : 'isolated'
       installDraft = {
         listing: { plugin: { id: manifest.id, repo: link, ref: String(result.data.ref), name: manifest.name, description: manifest.description ?? '', runtime } },
-        preview: { manifest: { id: manifest.id, name: manifest.name, version: manifest.version }, commit: String(result.data.commit ?? ''), permissions: result.data.permissions as PluginPermissions, runtime, contributions: contributionLines(result.data.manifest), requires: stepsFrom(result.data.requires) },
+        preview: { manifest: { id: manifest.id, name: manifest.name, version: manifest.version }, commit: String(result.data.commit ?? ''), permissions: result.data.permissions as PluginPermissions, runtime, contributions: contributionLines(result.data.manifest), requires: stepsFrom(result.data.requires), ...membersOf(result.data.manifest) },
         error: '',
       }
       render()
@@ -488,6 +492,7 @@ async function previewListing(listing: Listing): Promise<Preview | null> {
     runtime: result.data.runtime === 'trusted' ? 'trusted' : 'isolated',
     contributions: contributionLines(result.data.manifest),
     requires: stepsFrom(result.data.requires),
+    ...membersOf(result.data.manifest),
   }
 }
 
@@ -495,10 +500,14 @@ function contributionWarning(lines: string[]): HTMLElement[] {
   const warn = document.createElement('div')
   warn.className = 'mk-warn'
   warn.innerHTML = `${icon('mk-warn')}<div><strong>It adds work to your engines.</strong> Agents and skills run with your full access when a session or flow uses them.</div>`
+  return [warn, lineList(lines)]
+}
+
+function lineList(lines: string[]): HTMLElement {
   const list = document.createElement('ul')
   list.className = 'mk-perm'
   for (const line of lines) list.append(Object.assign(document.createElement('li'), { textContent: line }))
-  return [warn, list]
+  return list
 }
 
 function trustedWarning(): HTMLElement {
@@ -536,6 +545,7 @@ function installDialog(): HTMLElement {
   } else {
     card.append(trustedWarning())
   }
+  if (preview.members === true) card.append(lineList([MEMBERS_LINE]))
   const needs = requirementsSection(preview.requires)
   if (needs !== null) card.append(needs)
   const trusting = trustNames(preview)
