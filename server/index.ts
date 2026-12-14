@@ -65,6 +65,7 @@ import { humanSettingsRoutes } from './routes/human-settings'
 import { queueTree } from './queue-tree'
 import { prepareRepoWorkspace, registerQueueWorkspaces } from './repo-workspace'
 import { terminalsRoutes } from './routes/terminals'
+import { pluginSockets } from './routes/plugin-sockets'
 import { outcomesRoutes } from './routes/outcomes'
 import { attentionRoutes } from './routes/attention'
 import { attentionKey, createAttentionStore, type AttentionStore } from './attention'
@@ -614,6 +615,7 @@ export async function createApp(options: AppOptions = {}): Promise<Elysia> {
     .use(historyRoutes({ manager: jobManager, registry: terminalRegistry, attention, groups, approvals }))
     .use(pagesRoutes({ manager: jobManager, index: pages, groups }))
     .use(terminalsRoutes(terminalRegistry))
+    .use(pluginSockets())
     .use(outcomesRoutes(outcomeLedger))
     .use(attentionRoutes(attention, jobManager.getJob, groups))
     .use(studioRoutes(workflowStore, workflowRunner, workflowBuilder, runEvents, () => jobManager.listJobs()))

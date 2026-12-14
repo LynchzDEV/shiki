@@ -34,8 +34,15 @@ export type ServerContext = {
 
 export type CallOutcome = { ok: true; result: unknown } | { ok: false; status: number; error: string }
 
+export type SocketPeer = { send(data: string | Uint8Array): void; close(code?: number, reason?: string): void }
+
+export type SocketSession = { message(data: string | Uint8Array): void; close(): void }
+
+export type SocketHandler = (peer: SocketPeer, who: Who, ctx: ServerContext) => SocketSession | Promise<SocketSession>
+
 export type TrustedRuntime = {
   call(method: string, params: unknown, who?: Who): Promise<CallOutcome>
+  openSocket?(name: string, peer: SocketPeer, who: Who): Promise<SocketSession | null>
   dispose(): Promise<void>
 }
 
@@ -54,20 +61,26 @@ export function createServerContext(installed: InstalledPlugin): Omit<ServerCont
 
 type PluginMethod = (params: unknown, ctx: ServerContext) => unknown
 
-// Never cleared: a trusted module is loaded once per process; updates take effect only after a restart.
-const retainedMethods = new Map<string, Record<string, PluginMethod>>()
+type ServerPart = { methods: Record<string, PluginMethod>; sockets: Record<string, SocketHandler> }
 
-async function methodsFor(installed: InstalledPlugin): Promise<Record<string, PluginMethod>> {
-  const retained = retainedMethods.get(installed.id)
+// Never cleared: a trusted module is loaded once per process; updates take effect only after a restart.
+const retainedParts = new Map<string, ServerPart>()
+
+async function serverPartFor(installed: InstalledPlugin): Promise<ServerPart> {
+  const retained = retainedParts.get(installed.id)
   if (retained !== undefined) return retained
   if (installed.server === undefined) throw new Error('The plugin has no server part')
   const mod = await import(pathToFileURL(join(pluginFolder(installed.id), installed.server)).href)
-  const methods = (mod as { default?: { methods?: unknown } }).default?.methods
-  if (typeof methods !== 'object' || methods === null) throw new Error('The plugin server part exports no methods')
-  const handlers = methods as Record<string, PluginMethod>
-  retainedMethods.set(installed.id, handlers)
-  return handlers
+  const exported = (mod as { default?: { methods?: unknown; sockets?: unknown } }).default
+  if (typeof exported?.methods !== 'object' || exported.methods === null) throw new Error('The plugin server part exports no methods')
+  const sockets = typeof exported.sockets === 'object' && exported.sockets !== null ? exported.sockets : {}
+  const part = { methods: exported.methods as ServerPart['methods'], sockets: sockets as ServerPart['sockets'] }
+  retainedParts.set(installed.id, part)
+  return part
 }
+
+const ownFunction = <T>(record: Record<string, T>, key: string): T | undefined =>
+  Object.hasOwn(record, key) && typeof record[key] === 'function' ? record[key] : undefined
 
 type SettledCall = { kind: 'value'; value: unknown } | { kind: 'error'; error: unknown } | { kind: 'timeout' }
 
@@ -96,18 +109,29 @@ export async function createTrustedRuntime(
   ctxFactory: (installed: InstalledPlugin) => Omit<ServerContext, 'who'> = createServerContext,
   deps: TrustedRuntimeDeps = {},
 ): Promise<TrustedRuntime> {
-  const handlers = await methodsFor(installed)
+  const part = await serverPartFor(installed)
 
-  async function call(method: string, params: unknown, who: Who = NOBODY): Promise<CallOutcome> {
-    const handler = Object.hasOwn(handlers, method) ? handlers[method] : undefined
-    if (typeof handler !== 'function') return { ok: false, status: 404, error: `No method ${method}` }
+  async function contextFor(who: Who): Promise<ServerContext> {
     const ctx = { ...ctxFactory(installed), who }
     await mkdir(ctx.data, { recursive: true, mode: DIR_MODE })
+    return ctx
+  }
+
+  async function call(method: string, params: unknown, who: Who = NOBODY): Promise<CallOutcome> {
+    const handler = ownFunction(part.methods, method)
+    if (handler === undefined) return { ok: false, status: 404, error: `No method ${method}` }
+    const ctx = await contextFor(who)
     const outcome = await raceCall(() => handler(params, ctx), callTimeoutMs(method, deps))
     if (outcome.kind === 'timeout') return { ok: false, status: 504, error: 'The plugin did not answer' }
     if (outcome.kind === 'error') return { ok: false, status: 500, error: redactProviderText(errorMessage(outcome.error)) }
     return { ok: true, result: outcome.value }
   }
 
-  return { call, dispose: async () => {} }
+  async function openSocket(name: string, peer: SocketPeer, who: Who): Promise<SocketSession | null> {
+    const handler = ownFunction(part.sockets, name)
+    if (handler === undefined) return null
+    return handler(peer, who, await contextFor(who))
+  }
+
+  return { call, openSocket, dispose: async () => {} }
 }

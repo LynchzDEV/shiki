@@ -13,7 +13,7 @@ import { configDir } from '../secrets'
 import { sentTurnToken } from '../turn-tokens'
 
 const CLICKUP_TOOLS_ONLY = 'Bots reach ClickUp only through the ClickUp tools.'
-const PLUGIN_TOOLS_ONLY = 'Bots reach plugins only through the tools they are given.'
+export const PLUGIN_TOOLS_ONLY = 'Bots reach plugins only through the tools they are given.'
 const BOT_TOOLS_IN_TURNS = 'Bot tools run only inside a bot turn.'
 const CLICKUP_SETTINGS_PEOPLE_ONLY = "Bots can't change the ClickUp plugin's settings."
 import { peerAddress, trustedHostRequest } from '../local-access'
@@ -57,7 +57,7 @@ function consentList(value: unknown): RequirementConsent[] | undefined {
   })
 }
 
-async function whoOf(request: Request, team: boolean): Promise<Who> {
+export async function whoOf(request: Request, team: boolean): Promise<Who> {
   const principal = principalOf(request)
   const cli = principal.via === 'token' || await verifyBearerToken(request.headers.get('authorization'))
   return { userId: team ? principal.userId : null, role: principal.role, team, via: cli ? 'cli' : 'screen' }

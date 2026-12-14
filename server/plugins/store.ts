@@ -25,6 +25,7 @@ export type InstalledPlugin = {
   requires?: PluginRequirement[]
   capabilities?: string[]
   tools?: PluginTool[]
+  sockets?: string[]
   enabled: boolean
   restartRequired?: boolean
   installedAt: string

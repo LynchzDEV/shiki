@@ -255,6 +255,7 @@ export function createInstaller(overrides: Partial<InstallerDeps> = {}) {
       ...(manifest.requires !== undefined ? { requires: manifest.requires } : {}),
       ...(manifest.capabilities !== undefined ? { capabilities: manifest.capabilities } : {}),
       ...(manifest.tools !== undefined ? { tools: manifest.tools } : {}),
+      ...(manifest.sockets !== undefined ? { sockets: manifest.sockets } : {}),
       enabled: true,
       installedAt,
       updatedAt: now,
