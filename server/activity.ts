@@ -207,7 +207,18 @@ function codexItemEvents(item: unknown, ts: number | undefined, limits: Limits):
     const detail = clip(asString(item.message), limits.result)
     return [withTs({ kind: 'error', title: 'ERROR', detail }, ts)]
   }
+  if (type === 'mcp_tool_call') return [withTs(codexToolEvent(item, limits), ts)]
   return []
+}
+
+function codexToolEvent(item: Record<string, unknown>, limits: Limits): ActivityEvent {
+  const name = `mcp__${asString(item.server)}__${asString(item.tool)}`
+  const base: ActivityEvent = { kind: 'tool', title: name, detail: toolDetail(name, item.arguments) }
+  if (!limits.full) return base
+  const failure = isRecord(item.error) ? asString(item.error.message) : asString(item.error)
+  const textParts = isRecord(item.result) && Array.isArray(item.result.content) ? item.result.content.filter(block => isRecord(block) && block.type === 'text') : []
+  const input = formatToolInput(item.arguments)
+  return { ...base, toolUseId: asString(item.id), ...(input === '' ? {} : { input }), result: failure === '' ? toolResultText(textParts).trim() : failure, resultIsError: failure !== '' || item.status === 'failed' }
 }
 
 function eventsFrom(raw: Record<string, unknown>, limits: Limits): ActivityEvent[] {

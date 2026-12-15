@@ -82,6 +82,14 @@ describe('parseActivity', () => {
     ])
   })
 
+  test('reads a codex tool server call as a tool row with its result', () => {
+    const done = { type: 'item.completed', item: { id: 'item_5', type: 'mcp_tool_call', server: 'shiki_apps', tool: 'p_computer__look', arguments: { zoom: 2 }, result: { content: [{ type: 'text', text: 'The desk shows PINEAPPLE.' }, { type: 'image', data: 'iVBORw0K', mimeType: 'image/png' }], structured_content: null }, error: null, status: 'completed' } }
+    expect(parseActivity(line(JSON.stringify(done)))).toEqual([{ kind: 'tool', title: 'mcp__shiki_apps__p_computer__look', detail: toolDetail('mcp__shiki_apps__p_computer__look', { zoom: 2 }) }])
+    expect(parseThread(line(JSON.stringify(done)))).toEqual([{ kind: 'tool', title: 'mcp__shiki_apps__p_computer__look', detail: toolDetail('mcp__shiki_apps__p_computer__look', { zoom: 2 }), toolUseId: 'item_5', input: JSON.stringify({ zoom: 2 }, null, 2), result: 'The desk shows PINEAPPLE.', resultIsError: false }])
+    const failed = { type: 'item.completed', item: { ...done.item, result: null, error: { message: 'tool call timed out' }, status: 'failed' } }
+    expect(parseThread(line(JSON.stringify(failed)))[0]).toMatchObject({ result: 'tool call timed out', resultIsError: true })
+  })
+
   test('marks a failed result as an error event', () => {
     const failed = parseActivity(
       line('{"type":"result","subtype":"error_during_execution","is_error":true,"result":"boom"}'),
