@@ -3,7 +3,7 @@ import { readFile } from 'node:fs/promises'
 
 import { query as sdkQuery } from '@anthropic-ai/claude-agent-sdk'
 
-import { fakeQuery, runBridge, type BridgeControl, type BridgeLaunch, type BridgeQuery } from './chat-bridge-core'
+import { fakeQuery, parseControl, runBridge, type BridgeControl, type BridgeLaunch, type BridgeQuery } from './chat-bridge-core'
 import { readEnv } from './env'
 
 function writeLine(line: object): void {
@@ -25,21 +25,10 @@ async function* stdinLines(): AsyncGenerator<string> {
   if (buffer !== '') yield buffer
 }
 
-function isControl(value: unknown): value is BridgeControl {
-  if (!value || typeof value !== 'object') return false
-  const control = value as Record<string, unknown>
-  return control.type === 'permission' && typeof control.requestId === 'string' && ['allow_once', 'allow_always', 'deny'].includes(String(control.decision))
-}
-
 async function* controlStream(lines: AsyncIterable<string>): AsyncIterable<BridgeControl> {
   for await (const line of lines) {
-    if (line.trim() === '') continue
-    try {
-      const parsed: unknown = JSON.parse(line)
-      if (isControl(parsed)) yield parsed
-    } catch {
-      // unreadable control lines are dropped; the pending ask then times out
-    }
+    const control = line.trim() === '' ? null : parseControl(line)
+    if (control !== null) yield control
   }
 }
 

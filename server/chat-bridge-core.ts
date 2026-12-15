@@ -59,7 +59,24 @@ export type BridgeLaunch = {
 
 export type SettingSource = 'user' | 'project' | 'local'
 
-export type BridgeControl = { type: 'permission'; requestId: string; decision: 'allow_once' | 'allow_always' | 'deny' }
+export type BridgePermission = { type: 'permission'; requestId: string; decision: 'allow_once' | 'allow_always' | 'deny' }
+export type BridgeMessage = { type: 'message'; id: string; text: string }
+export type BridgeControl = BridgePermission | BridgeMessage
+
+const DECISIONS: readonly string[] = ['allow_once', 'allow_always', 'deny']
+
+export function parseControl(line: string): BridgeControl | null {
+  let parsed: unknown
+  try {
+    parsed = JSON.parse(line)
+  } catch {
+    return null
+  }
+  if (!isRecord(parsed)) return null
+  if (parsed.type === 'permission' && typeof parsed.requestId === 'string' && DECISIONS.includes(String(parsed.decision))) return { type: 'permission', requestId: parsed.requestId, decision: parsed.decision as BridgePermission['decision'] }
+  if (parsed.type === 'message' && typeof parsed.id === 'string' && parsed.id !== '' && typeof parsed.text === 'string' && parsed.text.trim() !== '') return { type: 'message', id: parsed.id, text: parsed.text }
+  return null
+}
 
 export type BridgeQuery = (params: { prompt: AsyncIterable<SDKUserMessage>; options: Options; tools?: BridgeTools }) => AsyncIterable<SDKMessage> & Pick<Query, 'interrupt' | 'supportedCommands' | 'getContextUsage'>
 
@@ -84,6 +101,8 @@ const DENY_MESSAGES = {
   restart: 'Shikidan restarted; approvals are unavailable for this reply',
   timeout: 'No answer within 10 minutes.',
 } as const
+
+const SESSION_STATE_ENV = { CLAUDE_CODE_EMIT_SESSION_STATE_EVENTS: '1', CLAUDE_CODE_SDK_READS_SESSION_STATE: '1' }
 
 const PERMISSION_MODES: readonly PermissionMode[] = ['default', 'acceptEdits', 'plan', 'bypassPermissions', 'dontAsk', 'auto']
 
@@ -149,13 +168,15 @@ export function alwaysAllowRules(toolName: string, input: Record<string, unknown
   return []
 }
 
-type ControlOutcome = BridgeControl | 'eof' | 'aborted' | 'timeout'
+type ControlOutcome = BridgePermission | 'eof' | 'aborted' | 'timeout'
 
-type ControlHub = { wait(requestId: string): Promise<ControlOutcome> }
+type ControlHub = { wait(requestId: string): Promise<ControlOutcome>; nextMessage(): Promise<BridgeMessage> }
 
 function createControlHub(controls: AsyncIterable<BridgeControl>, signal: AbortSignal): ControlHub {
   const waiters = new Map<string, (outcome: ControlOutcome) => void>()
-  const buffered: BridgeControl[] = []
+  const buffered: BridgePermission[] = []
+  const inbox: BridgeMessage[] = []
+  const messageWaiters: Array<(message: BridgeMessage) => void> = []
   let ended: 'eof' | 'aborted' | null = null
   const settleAll = (outcome: 'eof' | 'aborted'): void => {
     if (ended !== null) return
@@ -167,6 +188,12 @@ function createControlHub(controls: AsyncIterable<BridgeControl>, signal: AbortS
     try {
       for await (const control of controls) {
         if (ended !== null) break
+        if (control.type === 'message') {
+          const waiter = messageWaiters.shift()
+          if (waiter === undefined) inbox.push(control)
+          else waiter(control)
+          continue
+        }
         const resolve = waiters.get(control.requestId)
         if (resolve === undefined) buffered.push(control)
         else {
@@ -184,9 +211,14 @@ function createControlHub(controls: AsyncIterable<BridgeControl>, signal: AbortS
   return {
     wait(requestId) {
       const index = buffered.findIndex((control) => control.requestId === requestId)
-      if (index >= 0) return Promise.resolve(buffered.splice(index, 1)[0] as BridgeControl)
+      if (index >= 0) return Promise.resolve(buffered.splice(index, 1)[0] as BridgePermission)
       if (ended !== null) return Promise.resolve(ended)
       return new Promise((resolve) => waiters.set(requestId, resolve))
+    },
+    nextMessage() {
+      const queued = inbox.shift()
+      if (queued !== undefined) return Promise.resolve(queued)
+      return new Promise((resolve) => { messageWaiters.push(resolve) })
     },
   }
 }
@@ -326,7 +358,8 @@ function launchOptions(launch: BridgeLaunch, abortController: AbortController, c
     systemPrompt: { type: 'preset', preset: 'claude_code' as const, append: launch.appendSystemPrompt },
     disallowedTools: [...launch.disallowedTools, 'AskUserQuestion'],
     includePartialMessages: true,
-    env: { ...process.env },
+    env: { ...process.env, ...SESSION_STATE_ENV },
+    extraArgs: { 'replay-user-messages': null },
     pathToClaudeCodeExecutable: launch.claudePath,
     abortController,
     canUseTool,
@@ -376,12 +409,20 @@ export async function runBridge(launch: BridgeLaunch, deps: BridgeDeps): Promise
   let exitCode = 1
 
   const consume = async (): Promise<void> => {
+    let over = false
     let released!: () => void
-    const release = new Promise<void>((resolve) => { released = resolve })
+    const release = new Promise<void>((resolve) => { released = () => { over = true; resolve() } })
+    const slipped = new Map<string, string>()
+    let reportsState = false
     async function* promptStream(): AsyncIterable<SDKUserMessage> {
       const content: Array<Record<string, unknown>> = [...await imageBlocks(launch, deps.readFile), { type: 'text', text: launch.prompt }]
       yield { type: 'user', message: { role: 'user', content }, parent_tool_use_id: null } as unknown as SDKUserMessage
-      await release
+      for (;;) {
+        const next = await Promise.race([hub.nextMessage(), release.then(() => null)])
+        if (next === null || over) return
+        slipped.set(next.id, next.text)
+        yield { type: 'user', message: { role: 'user', content: next.text }, parent_tool_use_id: null, priority: 'next', uuid: next.id } as unknown as SDKUserMessage
+      }
     }
     const options = launchOptions(launch, abortController, canUseTool, (spawnOptions) => {
       child = spawner(spawnOptions)
@@ -391,8 +432,18 @@ export async function runBridge(launch: BridgeLaunch, deps: BridgeDeps): Promise
     const pendingInfo: Array<Promise<void>> = []
     let initSeen = false
     for await (const message of q) {
+      if (message.type === 'user' && 'isReplay' in message && message.isReplay === true) {
+        const text = slipped.get(asString(message.uuid))
+        if (text !== undefined) write({ type: logEvent('user_message'), skd: true, id: message.uuid, text })
+        slipped.delete(asString(message.uuid))
+        continue
+      }
       write(message as object)
       if (isRecord(message)) {
+        if (message.type === 'system' && message.subtype === 'session_state_changed') {
+          reportsState = true
+          if (message.state === 'idle') released()
+        }
         if (!initSeen && message.type === 'system' && message.subtype === 'init') {
           initSeen = true
           pendingInfo.push(raceInfo(q.supportedCommands(), waitMs, (commands) => write({
@@ -409,7 +460,7 @@ export async function runBridge(launch: BridgeLaunch, deps: BridgeDeps): Promise
             totalTokens: usage.totalTokens,
             maxTokens: usage.maxTokens,
           }))
-          released()
+          if (!reportsState) released()
           exitCode = message.is_error === true ? 1 : 0
         }
       }

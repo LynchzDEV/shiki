@@ -9,6 +9,7 @@ import {
   guardHookFor,
   fakeQuery,
   makeSpawner,
+  parseControl,
   runBridge,
   settingsPermissionMode,
   type BridgeControl,
@@ -684,5 +685,143 @@ describe('app tools', () => {
       expect(hits).toEqual([])
       expect(results(h)).toEqual([expect.objectContaining({ is_error: true })])
     })
+  })
+})
+
+const IDLE = { type: 'system', subtype: 'session_state_changed', state: 'idle' } as SDKMessage
+const RUNNING = { type: 'system', subtype: 'session_state_changed', state: 'running' } as SDKMessage
+const echoOf = (message: SDKUserMessage): SDKMessage => ({ type: 'user', message: message.message, parent_tool_use_id: null, isReplay: true, uuid: message.uuid } as SDKMessage)
+const said = (text: string): SDKMessage => ({ type: 'assistant', message: { role: 'assistant', content: [{ type: 'text', text }] }, parent_tool_use_id: null } as SDKMessage)
+
+type SdkScript = (read: () => Promise<SDKUserMessage | undefined>, captured: SDKUserMessage[]) => AsyncGenerator<SDKMessage>
+
+function scriptedQuery(script: SdkScript, captured: SDKUserMessage[] = [], options: { options?: Options } = {}): BridgeQuery {
+  return ({ prompt, options: given }) => {
+    options.options = given
+    const input = prompt[Symbol.asyncIterator]()
+    const read = async () => {
+      const next = await input.next()
+      if (next.done) return undefined
+      captured.push(next.value)
+      return next.value
+    }
+    return {
+      [Symbol.asyncIterator]: () => script(read, captured),
+      interrupt: async () => undefined,
+      supportedCommands: async () => [],
+      getContextUsage: async () => ({ percentage: 1, totalTokens: 1, maxTokens: 2 }) as never,
+    }
+  }
+}
+
+describe('messages sent while a reply runs', () => {
+  test('a message line reaches the running reply as a next-priority prompt, and its echo logs it where the bot read it', async () => {
+    const h = harness()
+    const captured: SDKUserMessage[] = []
+    const run = bridgeRun(baseLaunch({ prompt: 'first' }), h, scriptedQuery(async function* (read) {
+      yield echoOf((await read())!)
+      yield INIT
+      yield RUNNING
+      yield said('working on it')
+      h.controls.push({ type: 'message', id: 'm-1', text: 'also add tests' })
+      const slipped = (await read())!
+      yield said('still going')
+      yield echoOf(slipped)
+      yield said('done, with tests')
+      yield resultLine(false)
+      yield IDLE
+      await read()
+    }, captured))
+    expect(await run).toBe(0)
+    expect(captured[1]).toMatchObject({ type: 'user', message: { role: 'user', content: 'also add tests' }, priority: 'next', uuid: 'm-1' })
+    const order = h.lines.map((line) => line.type === 'assistant' ? `said:${((line.message as { content: Array<{ text: string }> }).content[0].text)}` : String(line.type))
+    expect(order.filter((entry) => entry.startsWith('said:') || entry === 'skd_user_message')).toEqual(['said:working on it', 'said:still going', 'skd_user_message', 'said:done, with tests'])
+    expect(byType(h, 'skd_user_message')).toEqual([{ type: 'skd_user_message', skd: true, id: 'm-1', text: 'also add tests' }])
+    expect(h.lines.some((line) => line.isReplay === true)).toBe(false)
+  })
+
+  test('the input stays open past a result until the SDK goes idle, so a message landing as a reply ends gets its own answer', async () => {
+    const h = harness()
+    const run = bridgeRun(baseLaunch({ prompt: 'first' }), h, scriptedQuery(async function* (read) {
+      await read()
+      yield INIT
+      yield RUNNING
+      yield said('ALPHA')
+      yield resultLine(false)
+      h.controls.push({ type: 'message', id: 'm-late', text: 'now say BETA' })
+      const late = await read()
+      if (late === undefined) return
+      yield echoOf(late)
+      yield said('BETA')
+      yield resultLine(false)
+      yield IDLE
+      await read()
+    }))
+    expect(await run).toBe(0)
+    expect(byType(h, 'result')).toHaveLength(2)
+    expect(byType(h, 'skd_user_message').map((line) => line.id)).toEqual(['m-late'])
+  })
+
+  test('a message after idle is never read, so it stays queued for the next turn', async () => {
+    const h = harness()
+    let afterIdle: SDKUserMessage | undefined | 'unread' = 'unread'
+    const run = bridgeRun(baseLaunch({ prompt: 'first' }), h, scriptedQuery(async function* (read) {
+      await read()
+      yield INIT
+      yield RUNNING
+      yield resultLine(false)
+      yield IDLE
+      h.controls.push({ type: 'message', id: 'm-after', text: 'too late' })
+      afterIdle = await read()
+    }))
+    expect(await run).toBe(0)
+    expect(afterIdle).toBeUndefined()
+    expect(byType(h, 'skd_user_message')).toEqual([])
+  })
+
+  test('an SDK that never reports its state closes the input at the result, as before', async () => {
+    const h = harness()
+    let afterResult: SDKUserMessage | undefined | 'unread' = 'unread'
+    const run = bridgeRun(baseLaunch({ prompt: 'first' }), h, scriptedQuery(async function* (read) {
+      await read()
+      yield INIT
+      yield resultLine(false)
+      afterResult = await read()
+    }))
+    expect(await run).toBe(0)
+    expect(afterResult).toBeUndefined()
+  })
+
+  test('an echo of a message Shikidan did not slip in, such as the first prompt, logs nothing extra', async () => {
+    const h = harness()
+    await bridgeRun(baseLaunch({ prompt: 'first' }), h, scriptedQuery(async function* (read) {
+      yield echoOf((await read())!)
+      yield INIT
+      yield resultLine(false)
+    }))
+    expect(byType(h, 'skd_user_message')).toEqual([])
+    expect(h.lines.filter((line) => line.type === 'user')).toEqual([])
+  })
+
+  test('the launch asks the SDK to echo user messages and report idle', async () => {
+    const h = harness()
+    const seen: { options?: Options } = {}
+    await bridgeRun(baseLaunch(), h, scriptedQuery(async function* (read) {
+      await read()
+      yield resultLine(false)
+    }, [], seen))
+    expect(seen.options?.extraArgs).toEqual({ 'replay-user-messages': null })
+    expect((seen.options?.env as Record<string, string>).CLAUDE_CODE_EMIT_SESSION_STATE_EVENTS).toBe('1')
+  })
+})
+
+describe('parseControl', () => {
+  test('reads permission answers and messages, and drops anything else', () => {
+    expect(parseControl('{"type":"permission","requestId":"r1","decision":"deny"}')).toEqual({ type: 'permission', requestId: 'r1', decision: 'deny' })
+    expect(parseControl('{"type":"message","id":"m-1","text":"hi"}')).toEqual({ type: 'message', id: 'm-1', text: 'hi' })
+    expect(parseControl('{"type":"message","id":"","text":"hi"}')).toBeNull()
+    expect(parseControl('{"type":"message","id":"m-1","text":"  "}')).toBeNull()
+    expect(parseControl('{"type":"permission","requestId":"r1","decision":"maybe"}')).toBeNull()
+    expect(parseControl('not json')).toBeNull()
   })
 })
