@@ -126,6 +126,15 @@ if (new URLSearchParams(location.search).has('open')) waitFor()
     }, 30_000)
   }
 
+  test('the overlay goes real full screen, and closing it leaves full screen', async () => {
+    const page = await viewer({ width: 1280, height: 800, mobile: false })
+    await page.waitForFunction(() => document.fullscreenElement === document.documentElement, undefined, { timeout: 5000 })
+    await page.click('.page-viewer-close')
+    await page.waitForFunction(() => document.fullscreenElement === null)
+    expect(await page.evaluate(() => (document.getElementById('page-viewer') as HTMLDialogElement).open)).toBe(false)
+    await page.close()
+  }, 30_000)
+
   for (const width of [320, 390]) {
     test(`the overlay title keeps its first words at ${width}px`, async () => {
       const page = await viewer({ width, height: 640, mobile: true }, { title: 'Quarterly sales board' })

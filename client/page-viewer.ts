@@ -20,6 +20,7 @@ type Parts = { dialog: HTMLDialogElement; title: HTMLElement; run: HTMLButtonEle
 let parts: Parts | null = null
 let opener: HTMLElement | null = null
 let refocus: (() => HTMLElement | null) | undefined
+let wentFullscreen = false
 
 function build(): Parts {
   const dialog = document.createElement('dialog')
@@ -55,6 +56,8 @@ function build(): Parts {
   close.onclick = () => dialog.close()
   dialog.addEventListener('cancel', (event) => { event.preventDefault(); dialog.close() })
   dialog.addEventListener('close', () => {
+    if (wentFullscreen && document.fullscreenElement === document.documentElement) void document.exitFullscreen()
+    wentFullscreen = false
     body.replaceChildren()
     const back = opener?.isConnected === true ? opener : refocus?.() ?? document.getElementById('message')
     back?.focus()
@@ -132,6 +135,7 @@ export function openPageViewer(view: PageView, from: HTMLElement, back?: () => H
     show(view.startOn === 'code')
   }
   if (!viewer.dialog.open) viewer.dialog.showModal()
+  if (document.fullscreenElement === null) void document.documentElement.requestFullscreen?.().then(() => { wentFullscreen = viewer.dialog.open }, () => {})
   ;(view.needsRun ? viewer.run : viewer.toggle).focus()
 }
 
