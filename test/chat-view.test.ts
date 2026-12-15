@@ -677,3 +677,17 @@ describe('an allowed call keeps its tool row', () => {
     })
   }
 })
+
+describe('messages slipped into a running reply', () => {
+  test('stay on the turn they went into, in the order the bot read them, without changing its prompt', () => {
+    const thread = [
+      { role: 'user', kind: 'prompt', jobId: 't1', ts: 1, text: 'Write the parser', web: false },
+      { role: 'assistant', kind: 'text', jobId: 't1', text: 'Started.' },
+      { role: 'user', kind: 'slipped', jobId: 't1', text: 'Also add tests' },
+      { role: 'user', kind: 'slipped', jobId: 't1', text: 'And docs' },
+      { role: 'assistant', kind: 'text', jobId: 't1', text: 'All done.' },
+    ] as const
+    const [turn] = turnsFrom(thread as never, [{ id: 't1', status: 'done', startedAt: 1, endedAt: 2 }] as never)
+    expect([turn!.prompt, turn!.slipped, turn!.text]).toEqual(['Write the parser', ['Also add tests', 'And docs'], 'Started.\n\nAll done.'])
+  })
+})

@@ -445,7 +445,7 @@ const askActions: AskCardActions = {
   spirit: (host, look, size, state) => { setSpirit(host, look, size, state) },
 }
 
-type QueuedItem = { id: string; text: string; queuedAt: number; by?: string | null }
+type QueuedItem = { id: string; text: string; queuedAt: number; by?: string | null; live?: boolean }
 const queued = $('queued')
 let queuedItems: QueuedItem[] = []
 function paintQueue(items: QueuedItem[]): void {
@@ -454,20 +454,20 @@ function paintQueue(items: QueuedItem[]): void {
   for (const row of messages.querySelectorAll<HTMLElement>(':scope > .pending')) if (!waiting.includes(row)) row.remove()
   syncQuestionCards()
   const group = shownGroup()
-  const signature = JSON.stringify([group?.id ?? null, items.map(item => [item.id, item.by])])
+  const signature = JSON.stringify([group?.id ?? null, items.map(item => [item.id, item.by, item.live === true])])
   if (queued.dataset.sig === signature) return
   queued.dataset.sig = signature
   queued.replaceChildren(...items.map(item => {
     const row = document.createElement('div'); row.className = 'msg user queued-row'
     const bubble = document.createElement('div'); bubble.className = 'user-message'; bubble.textContent = item.text
     const meta = document.createElement('div'); meta.className = 'queued-meta'
-    meta.append(Object.assign(document.createElement('small'), { textContent: 'Queued · sends when the reply finishes' }))
+    meta.append(Object.assign(document.createElement('small'), { textContent: item.live === true ? 'Sent · the bot reads it at its next step' : 'Queued · sends when the reply finishes' }))
     const cancel = document.createElement('button'); cancel.type = 'button'; cancel.className = 'round queued-x'; cancel.setAttribute('aria-label', 'Remove this queued message'); cancel.insertAdjacentHTML('afterbegin', '<svg><use href="#close-icon"/></svg>')
     cancel.onclick = () => void cancelQueued(item.id)
     const column = document.createElement('div'); column.className = 'queued-column'; column.append(bubble, meta)
     const sender = senderOf(item.by, group, viewer.userId)
     if (sender !== null) column.prepend(Object.assign(document.createElement('span'), { className: 'chat-sender', textContent: sender }))
-    if (group === null || item.by === viewer.userId) meta.append(cancel)
+    if (item.live !== true && (group === null || item.by === viewer.userId)) meta.append(cancel)
     row.append(column)
     return row
   }))
@@ -682,6 +682,16 @@ function branchDivider(turn: Turn): HTMLElement {
   right.className = 'branch-rule'
   divider.append(left, pill, right)
   return divider
+}
+
+function slippedRow(text: string): HTMLElement {
+  const row = document.createElement('div')
+  row.className = 'msg user'
+  const stack = document.createElement('div')
+  stack.className = 'u-stack'
+  stack.append(Object.assign(document.createElement('div'), { className: 'user-message', textContent: text }))
+  row.append(stack)
+  return row
 }
 
 function userRow(turn: Turn): HTMLElement {
@@ -1474,6 +1484,13 @@ function paint(turns: Turn[], project: string | null): void {
     prompt.dataset.part = 'prompt'
     prompt.dataset.vsig = vsig
     if (turn.promptless !== true) ordered.push(prompt)
+    turn.slipped?.forEach((text, index) => {
+      const key = `${turn.id}:slipped-${index}`
+      const kept = existing.get(key)
+      const row = kept !== undefined && kept.textContent === text ? kept : slippedRow(text)
+      Object.assign(row.dataset, { turn: turn.id, part: `slipped-${index}` })
+      ordered.push(row)
+    })
     if ((turn.skipped?.length ?? 0) > 0) {
       const skips = existing.get(`${turn.id}:skipped`) ?? skippedRow(turn, group?.bots ?? [])
       Object.assign(skips.dataset, { turn: turn.id, part: 'skipped' })

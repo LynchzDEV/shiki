@@ -1,7 +1,7 @@
 import { showHiddenChars } from './hidden-chars'
 import { isLogEvent } from './log-events'
 
-export type ActivityKind = 'tool' | 'text' | 'thinking' | 'result' | 'error' | 'permission' | 'approval'
+export type ActivityKind = 'tool' | 'text' | 'thinking' | 'result' | 'error' | 'permission' | 'approval' | 'user'
 
 export type ApprovalState = 'pending' | 'posted' | 'skipped' | 'failed' | 'unknown' | 'expired' | 'test'
 export type ApprovalDetail = { approvalId: string; app: string; title: string; target: string; text: string; editable: boolean; editFields: string[]; fields: Record<string, string>; hasHidden: Record<string, true>; approver: string | null; tool: string; input: string; test: boolean; state: ApprovalState; error?: string }
@@ -383,6 +383,10 @@ function parseStream(logText: string, max: number, limits: Limits): ActivityEven
     }
     if (isLogEvent(asString(parsed.type), 'permission_resolved')) {
       resolvePermissionEvent(events, parsed)
+      continue
+    }
+    if (isLogEvent(asString(parsed.type), 'user_message')) {
+      if (limits.full) events.push(withTs({ kind: 'user', title: 'YOU', detail: asString(parsed.text) }, readTimestamp(parsed)))
       continue
     }
     if (isLogEvent(asString(parsed.type), 'app_approval')) {

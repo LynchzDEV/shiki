@@ -560,6 +560,20 @@ test('a finished reply keeps its summary line at the top', async () => {
   expect(body.querySelector('.msg-meta + .activity-line')).not.toBeNull()
 })
 
+test('a message sent into the running reply says so and has no ×, and once read it shows as your message under the turn it went into', async () => {
+  chats['c-idle']!.queue = [{ id: 'q-live', text: 'Also add tests', queuedAt: 1, live: true }, { id: 'q-wait', text: 'Then deploy', queuedAt: 2 }]
+  await openChat('c-idle')
+  const rows = [...doc.querySelectorAll<HTMLElement>('#queued .queued-row')]
+  expect(rows.map(row => row.querySelector('.queued-meta small')?.textContent)).toEqual(['Sent · the bot reads it at its next step', 'Queued · sends when the reply finishes'])
+  expect(rows.map(row => row.querySelector('.queued-x') !== null)).toEqual([false, true])
+  chats['c-idle']!.queue = []
+  chats['c-slip'] = { thread: [prompt('c-slip', 'Write the parser'), { role: 'assistant', kind: 'text', jobId: 'c-slip', text: 'Started.' }, { role: 'user', kind: 'slipped', jobId: 'c-slip', text: 'Also add tests' }, { role: 'assistant', kind: 'text', jobId: 'c-slip', text: 'Parser and tests done.' }], jobs: [job('c-slip', 'c-slip', 'done')] }
+  await openChat('c-slip')
+  const said = [...doc.querySelectorAll<HTMLElement>('#messages .msg.user')].map(row => [row.querySelector('.user-message')?.textContent, row.querySelector('.u-actions') !== null])
+  expect(said).toEqual([['Write the parser', true], ['Also add tests', false]])
+  expect(doc.querySelector('#messages .msg.user + .msg.user')?.querySelector('.user-message')?.textContent).toBe('Also add tests')
+})
+
 test('the × of a queued message sits beside its Queued line and removes only that message', async () => {
   chats['c-idle']!.queue = [{ id: 'q-1', text: 'First queued', queuedAt: 1 }, { id: 'q-2', text: 'Second queued', queuedAt: 2 }]
   await openChat('c-idle')

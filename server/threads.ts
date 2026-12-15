@@ -18,6 +18,7 @@ export type ThreadMessagePermission = {
 export type ThreadMessage =
   | { role: 'user'; kind: 'prompt'; jobId: string; ts: number; text: string; images?: string[]; web: boolean; by?: string | null }
   | { role: 'system'; kind: 'skipped'; jobId: string; bots: string[] }
+  | { role: 'user'; kind: 'slipped'; jobId: string; text: string }
   | { role: 'assistant'; kind: 'thinking'; jobId: string; text: string; partial?: true }
   | { role: 'assistant'; kind: 'text'; jobId: string; text: string; partial?: true }
   | {
@@ -119,6 +120,7 @@ export function eventToMessage(event: ActivityEvent, jobId: string): ThreadMessa
     }
   }
   if (event.kind === 'approval' && event.approval !== undefined) return { role: 'assistant', kind: 'approval', jobId, ...event.approval }
+  if (event.kind === 'user') return { role: 'user', kind: 'slipped', jobId, text: event.detail }
   if (event.kind === 'thinking') return { role: 'assistant', kind: 'thinking', jobId, text: event.detail, ...(event.partial ? { partial: true } : {}) }
   if (event.kind === 'text') return { role: 'assistant', kind: 'text', jobId, text: event.detail, ...(event.partial ? { partial: true } : {}) }
   if (event.kind === 'result') {

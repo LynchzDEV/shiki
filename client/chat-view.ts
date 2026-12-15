@@ -69,6 +69,7 @@ export function mentionMarks(path: string, query: string): number[] {
 
 export type ThreadMessage =
   | { role: 'user'; kind: 'prompt'; jobId: string; ts: number; text: string; images?: string[]; web?: boolean; by?: string | null }
+  | { role: 'user'; kind: 'slipped'; jobId: string; text: string }
   | { role: 'system'; kind: 'skipped'; jobId: string; bots: string[] }
   | { role: 'assistant'; kind: 'thinking' | 'text'; jobId: string; text: string; partial?: true; strictPreview?: boolean }
   | { role: 'assistant'; kind: 'permission'; jobId: string } & PermissionView
@@ -78,7 +79,7 @@ export type ThreadMessage =
 
 export type TurnJob = { id: string; engine?: string; ranOn?: string; limit?: { resetsAt?: number }; status: string; startedAt: number; endedAt: number | null; source?: 'user' | 'agent'; stoppedAt?: number | null; versionOf?: string | null; branchFrom?: string | null; images?: { path: string }[] }
 export type AgentJob = { id: string; engine: string; model: string | null; label: string; reason?: string; status: string; startedAt: number; endedAt: number | null; chatTurn?: string; chatId?: string; reviewOf: string | null; reviewedAt: number | null; landedAt?: number | null; stoppedAt?: number | null; currentActivity?: string | null; diffStat: string | null }
-export type Turn = { id: string; source: 'user' | 'agent'; prompt: string; text: string; tools: number; edits: string[]; steps: string[]; cards: ToolCard[]; permissions: PermissionView[]; approvals: ApprovalView[]; settings?: SettingsCardView[]; images: string[]; imagePaths?: string[]; thinking: boolean; started: number; ended: number | null; running: boolean; failed: boolean; stopped: boolean; error: string; errorDetail: string; versionOf: string | null; branchFrom: string | null; web: boolean; ranOn?: string; limit?: { resetsAt?: number }; speaker?: string; by?: string | null; skipped?: string[]; strict?: true; promptless?: true }
+export type Turn = { id: string; source: 'user' | 'agent'; prompt: string; slipped?: string[]; text: string; tools: number; edits: string[]; steps: string[]; cards: ToolCard[]; permissions: PermissionView[]; approvals: ApprovalView[]; settings?: SettingsCardView[]; images: string[]; imagePaths?: string[]; thinking: boolean; started: number; ended: number | null; running: boolean; failed: boolean; stopped: boolean; error: string; errorDetail: string; versionOf: string | null; branchFrom: string | null; web: boolean; ranOn?: string; limit?: { resetsAt?: number }; speaker?: string; by?: string | null; skipped?: string[]; strict?: true; promptless?: true }
 export type TeamState = 'running' | 'reviewing' | 'done' | 'landed' | 'needs-you' | 'retried' | 'stopped'
 export type TeamRow = { id: string; engine: string; model: string | null; label: string; reason: string; state: TeamState; activity: string; started: number; ended: number | null }
 
@@ -137,7 +138,8 @@ export function turnsFrom(thread: readonly ThreadMessage[], jobs: readonly TurnJ
     if (!turn || turn.id !== message.jobId || askedAway(message)) continue
     if (message.role === 'assistant' && 'strictPreview' in message && message.strictPreview === true) turn.strict = true
     turn.thinking = turn.running && message.kind === 'thinking' && message.partial === true
-    if (message.kind === 'permission') turn.permissions.push({ requestId: message.requestId, toolName: message.toolName, title: message.title, description: message.description, command: message.command, target: message.target, plan: message.plan, suppressAlways: message.suppressAlways, state: message.state })
+    if (message.kind === 'slipped') (turn.slipped ??= []).push(message.text)
+    else if (message.kind === 'permission') turn.permissions.push({ requestId: message.requestId, toolName: message.toolName, title: message.title, description: message.description, command: message.command, target: message.target, plan: message.plan, suppressAlways: message.suppressAlways, state: message.state })
     else if (message.kind === 'approval') turn.approvals.push(message)
     else if (message.kind === 'text') turn.text = turn.text ? `${turn.text}\n\n${message.text}` : message.text
     else if (message.kind === 'tool' && !carded.has(message)) { turn.tools += 1; turn.steps.push(stepText(message.title, message.detail, message.input)); turn.cards.push(toolCard({ title: message.title, detail: message.detail, input: message.input, result: message.result, resultIsError: message.resultIsError, ...(message.toolUseId === undefined ? {} : { toolUseId: message.toolUseId }), undone: message.undone === true }, turn.running, turn.cards.length)); if (EDIT_TOOLS.includes(message.title) && message.detail) turn.edits.push(message.detail) }

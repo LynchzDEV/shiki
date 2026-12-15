@@ -1,6 +1,7 @@
 import { describe, expect, test } from 'bun:test'
 import { readFile } from 'node:fs/promises'
 import { join } from 'node:path'
+import { logMessages } from '../server/threads'
 
 import {
   DETAIL_PREVIEW_CHARS,
@@ -223,5 +224,20 @@ describe('partial messages', () => {
 
   test('parseActivity ignores stream_event lines', async () => {
     expect(parseActivity(await readFile(PARTIAL_FIXTURE, 'utf8'))).toEqual([])
+  })
+})
+
+describe('a message the bot read during its reply', () => {
+  test('becomes your message at that point of the turn', () => {
+    const log = [
+      '{"type":"assistant","message":{"content":[{"type":"text","text":"Started."}]}}',
+      '{"type":"skd_user_message","skd":true,"id":"m-1","text":"Also add tests"}',
+      '{"type":"assistant","message":{"content":[{"type":"text","text":"Done."}]}}',
+    ].join('\n')
+    expect(logMessages('t1', log)).toEqual([
+      { role: 'assistant', kind: 'text', jobId: 't1', text: 'Started.' },
+      { role: 'user', kind: 'slipped', jobId: 't1', text: 'Also add tests' },
+      { role: 'assistant', kind: 'text', jobId: 't1', text: 'Done.' },
+    ])
   })
 })
