@@ -88,10 +88,9 @@ export function effectiveApps(bot: ResolvedBot, role: Role, policy: Policy, avai
   const working = available.mcp.filter(server => server.lastError === null).map(server => `mcp:${server.id}`)
   const plugins = (available.plugins ?? []).map(plugin => `${PLUGIN_APP}${plugin.id}`)
   const usable = new Set([...available.connectors.filter(view => view.status === 'connected' || view.personal === true).map(view => view.id), ...working, ...plugins])
-  const bridged = bridgedEngine(bot.engine)
   const ids = [...new Set([...CATALOG.map(entry => entry.id), ...servers, ...plugins, ...bot.apps])]
   const accessOf = (id: string): AppAccess => {
-    if (!bridged || !bot.apps.includes(id) || !usable.has(id)) return OFF
+    if (!bot.apps.includes(id) || !usable.has(id)) return OFF
     if (role !== 'admin') return memberAccess(id, policy[role].apps)
     return id.startsWith('mcp:') || id.startsWith(PLUGIN_APP) ? { read: 'allowed', write: 'allowed' } : { read: 'allowed', write: 'ask' }
   }
@@ -148,14 +147,14 @@ function grantNotes(bot: ResolvedBot, connectors: readonly ConnectorView[], mcp:
 
 export function appGrantFor(input: GrantInput): AppGrant {
   const { bot, role, connectors, mcp, askTurn } = input
-  if (!bridgedEngine(bot.engine)) return { tools: [], notes: [] }
   const plugins = input.groupChat ? [] : input.plugins
   const access = effectiveApps(bot, role, input.policy, { connectors, mcp, plugins })
   const fromConnectors = CATALOG.flatMap(entry => connectorTools(entry.id, access[entry.id] ?? OFF, askTurn))
   const writesAsk = role !== 'admin' && fromConnectors.some(entry => entry.kind === 'read')
   const fromServers = mcp.flatMap(server => serverTools(server, access[`mcp:${server.id}`] ?? OFF, writesAsk, askTurn))
   const fromPlugins = plugins.flatMap(plugin => pluginTools(plugin, access[`${PLUGIN_APP}${plugin.id}`] ?? OFF, writesAsk, askTurn, bot.engine))
-  return { tools: [...fromConnectors, ...fromServers, ...fromPlugins], notes: grantNotes(bot, connectors, mcp, input.person ?? null) }
+  const tools = [...fromConnectors, ...fromServers, ...fromPlugins]
+  return { tools: bridgedEngine(bot.engine) ? tools : tools.map(entry => entry.decision === 'ask' ? { ...entry, decision: 'approve' as const } : entry), notes: grantNotes(bot, connectors, mcp, input.person ?? null) }
 }
 
 export function removeAppEverywhere(id: string, dir = configDir()): Promise<void> {

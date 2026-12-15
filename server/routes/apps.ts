@@ -1,8 +1,11 @@
+import { appendFile } from 'node:fs/promises'
 import { Elysia } from 'elysia'
 import { z } from 'zod'
 
 import { TURN_STOPPED, redactedInput, type Approval, type Approvals } from '../app-approvals'
-import { APPS_KEY_HEADER, APP_TOOL_PREFIX } from '../apps-proxy'
+import { APPS_KEY_HEADER, APP_TOOL_PREFIX, approvalDoneLine, approvalLine } from '../apps-proxy'
+import { bridgedEngine } from '../jobs-engine-iface'
+import { ranOnOf } from '../turn-engine'
 import { attentionKey, type AttentionStore } from '../attention'
 import { SHIKIDAN_BOT, createBotStore } from '../bots'
 import { actionOf, actionTitle, channelName, taskIdOf } from '../connectors/catalog'
@@ -20,7 +23,7 @@ import { appsKeyMatches, turnPrincipal } from '../turn-tokens'
 import { readApiToken } from '../secrets'
 
 export type AppsDeps = {
-  manager: Pick<JobManager, 'getJob'>
+  manager: Pick<JobManager, 'getJob' | 'logPath'>
   approvals: Approvals
   run: RunAction
   preCheck: PreCheck
@@ -68,6 +71,9 @@ const botNameOf = async (job: JobRecord): Promise<string> =>
 
 export function appsRoutes(deps: AppsDeps) {
   const { manager, approvals } = deps
+  const shownDone = new Set<string>()
+  const writesItsOwnCards = (job: JobRecord): boolean => bridgedEngine(ranOnOf(job))
+  const note = (job: JobRecord, line: object) => appendFile(manager.logPath(job.id), `${JSON.stringify(line)}\n`).catch(() => {})
 
   function approverOf(turn: JobRecord, root: JobRecord): string | null {
     if (root.group !== undefined) return groupAsker(turn, root, manager.getJob)
@@ -116,7 +122,10 @@ export function appsRoutes(deps: AppsDeps) {
       if (caller === null) return { text: askAgain(granted.app), isError: true }
       if (granted.decision === 'approve') {
         const opened = await openApproval(job, granted.app, granted.action, input, set, actor, caller)
-        if ('approval' in opened) set.status = 202
+        const shown = 'approval' in opened ? opened.approval : undefined
+        if (shown === undefined) return opened
+        set.status = 202
+        if (!writesItsOwnCards(job)) await note(job, approvalLine(shown, { tool: granted.name, input: parsed.data.input }, approvals.get(shown.id)?.test === true))
         return opened
       }
       try {
@@ -132,7 +141,13 @@ export function appsRoutes(deps: AppsDeps) {
       if (turn === 'invalid') return failed(set, 401, NO_LONGER_VALID)
       const approval = approvals.get(params.id)
       if (turn === null || approval === null || approval.jobId !== turn.turn) return failed(set, 404, 'There’s no request with that id.')
-      return approvalOutcome(approval)
+      const outcome = approvalOutcome(approval)
+      const job = manager.getJob(approval.jobId)
+      if (job !== undefined && !writesItsOwnCards(job) && outcome.state !== 'pending' && outcome.state !== 'sending' && !shownDone.has(approval.id)) {
+        shownDone.add(approval.id)
+        await note(job, approvalDoneLine(approval, outcome.state, outcome))
+      }
+      return outcome
     })
     .post('/api/apps/approvals/:id', async ({ params, body, request, set }) => {
       if ((await turnPrincipal(request, manager.getJob)) !== null) return failed(set, 403, OWN_REQUEST)

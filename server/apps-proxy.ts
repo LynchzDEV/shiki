@@ -1,4 +1,5 @@
 import type { McpSdkServerConfigWithInstance } from '@anthropic-ai/claude-agent-sdk'
+import { join } from 'node:path'
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
 import { CallToolRequestSchema, ListToolsRequestSchema, type Tool } from '@modelcontextprotocol/sdk/types.js'
 
@@ -22,8 +23,8 @@ export type AppsDeps = { fetch: typeof fetch; waitMs: (ms: number) => Promise<vo
 
 export const APPS_KEY_HEADER = 'x-skd-apps'
 
-type Opened = { id: string; app: string; title: string; target: string; text: string; editable: boolean; editFields: string[]; fields: Record<string, string>; hasHidden: Record<string, true>; approver: string | null }
-type Outcome = { state: string; text?: string; fields?: Record<string, string>; result?: string; error?: string }
+export type Opened = { id: string; app: string; title: string; target: string; text: string; editable: boolean; editFields: string[]; fields: Record<string, string>; hasHidden: Record<string, true>; approver: string | null }
+export type Outcome = { state: string; text?: string; fields?: Record<string, string>; result?: string; error?: string }
 
 const NOT_SENT = 'Shikidan didn’t answer, so this may or may not have run. Check before trying again.'
 const MAY_HAVE_POSTED: AppResult = { text: 'It may have been posted. Check before posting again.', isError: true }
@@ -48,10 +49,16 @@ function resultOf(outcome: Outcome): AppResult {
   }
 }
 
+export const approvalLine = (opened: Opened, call: { tool: string; input: Record<string, unknown> }, test: boolean) =>
+  ({ type: logEvent('app_approval'), skd: true, approvalId: opened.id, app: opened.app, title: opened.title, target: opened.target, text: opened.text, editable: opened.editable, editFields: opened.editFields, fields: opened.fields, hasHidden: opened.hasHidden, approver: opened.approver ?? null, tool: call.tool, input: call.input, test })
+
+export const approvalDoneLine = (opened: Pick<Opened, 'id' | 'text' | 'fields'>, state: string, sent: Pick<Outcome, 'text' | 'fields' | 'error'>) =>
+  ({ type: logEvent('app_approval_done'), skd: true, approvalId: opened.id, state, text: sent.text ?? opened.text, fields: sent.fields ?? opened.fields, ...(sent.error === undefined ? {} : { error: sent.error }) })
+
 async function waitForPerson(apps: BridgeApps, opened: Opened, call: { tool: string; input: Record<string, unknown> }, deps: AppsDeps): Promise<AppResult> {
-  deps.emit({ type: logEvent('app_approval'), skd: true, approvalId: opened.id, app: opened.app, title: opened.title, target: opened.target, text: opened.text, editable: opened.editable, editFields: opened.editFields, fields: opened.fields, hasHidden: opened.hasHidden, approver: opened.approver ?? null, tool: call.tool, input: call.input, test: apps.test })
+  deps.emit(approvalLine(opened, call, apps.test))
   const done = (state: string, sent: Pick<Outcome, 'text' | 'fields' | 'error'>, result: AppResult): AppResult => {
-    deps.emit({ type: logEvent('app_approval_done'), skd: true, approvalId: opened.id, state, text: sent.text ?? opened.text, fields: sent.fields ?? opened.fields, ...(sent.error === undefined ? {} : { error: sent.error }) })
+    deps.emit(approvalDoneLine(opened, state, sent))
     return result
   }
   let polls = 0
@@ -103,7 +110,7 @@ const listed = (tool: BridgeAppTool): Tool => ({
   _meta: { 'anthropic/alwaysLoad': true },
 })
 
-export function appsServer(apps: BridgeApps, deps: AppsDeps): McpSdkServerConfigWithInstance {
+export function appsMcpServer(apps: BridgeApps, deps: AppsDeps): McpServer {
   const instance = new McpServer({ name: APPS_SERVER, version: '1.0.0' }, { capabilities: { tools: {} } })
   instance.server.setRequestHandler(ListToolsRequestSchema, async () => ({ tools: apps.tools.map(listed) }))
   instance.server.setRequestHandler(CallToolRequestSchema, async (request) => {
@@ -111,7 +118,30 @@ export function appsServer(apps: BridgeApps, deps: AppsDeps): McpSdkServerConfig
     const images = (result.images ?? []).map(({ data, mimeType }) => ({ type: 'image' as const, data, mimeType }))
     return { content: [{ type: 'text', text: result.text }, ...images], isError: result.isError }
   })
-  return { type: 'sdk', name: APPS_SERVER, timeout: APPS_TIMEOUT_MS, instance }
+  return instance
+}
+
+export const appsServer = (apps: BridgeApps, deps: AppsDeps): McpSdkServerConfigWithInstance =>
+  ({ type: 'sdk', name: APPS_SERVER, timeout: APPS_TIMEOUT_MS, instance: appsMcpServer(apps, deps) })
+
+export const APPS_TURN_ENV = 'APPS_TURN'
+const TURN_ENV_NAME = `SKD_${APPS_TURN_ENV}`
+
+export const toolServerEntry = () => ({ name: APPS_SERVER, command: process.execPath, args: [join(import.meta.dir, 'apps-tool-server.ts')] })
+
+export const toolServerEnv = (apps: BridgeApps): Record<string, string> => ({ [TURN_ENV_NAME]: JSON.stringify(apps) })
+
+
+export function codexToolServerArgs(): string[] {
+  const { command, args } = toolServerEntry()
+  const key = `mcp_servers.${APPS_SERVER}.`
+  return [
+    `command=${JSON.stringify(command)}`,
+    `args=${JSON.stringify(args)}`,
+    `env_vars=${JSON.stringify([TURN_ENV_NAME])}`,
+    `tool_timeout_sec=${APPS_TIMEOUT_MS / 1000}`,
+    'startup_timeout_sec=30',
+  ].flatMap(setting => ['-c', `${key}${setting}`])
 }
 
 export const preAllowedApps = (apps: BridgeApps | null): string[] => apps?.tools.map(tool => `${APP_TOOL_PREFIX}${tool.short}`) ?? []

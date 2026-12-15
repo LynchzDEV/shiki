@@ -12,7 +12,7 @@ export const PLUGIN_SOCKET_NAME = /^[a-z][a-z0-9-]{0,39}$/
 
 export const MAX_PLUGIN_TOOLS = 40
 
-export const PLUGIN_TOOL_ENGINES = ['claude', 'glm'] as const
+export const PLUGIN_TOOL_ENGINES = ['claude', 'glm', 'codex'] as const
 
 export const PLUGIN_ID_PATTERN = /^[a-z0-9](?:[a-z0-9-]{1,38}[a-z0-9])$/
 

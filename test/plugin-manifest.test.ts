@@ -45,7 +45,7 @@ describe('plugin tools in the manifest', () => {
   test.each([
     ['the same tool twice', { tools: [SCREENSHOT, SCREENSHOT] }, 'more than once'],
     ['more than 40 tools', { tools: Array.from({ length: 41 }, (_, index) => ({ ...CLICK, name: `t${index}` })) }, 'at most 40'],
-    ['an engine that is not bridged', { tools: [{ ...SCREENSHOT, engines: ['codex'] }] }, 'engines'],
+    ['an engine Shikidan doesn’t know', { tools: [{ ...SCREENSHOT, engines: ['grok'] }] }, 'engines'],
     ['a socket name with capitals', { sockets: ['View'] }, 'View'],
     ['the same socket twice', { sockets: ['view', 'view'] }, 'more than once'],
   ])('refuses %s', (_label, change, fragment) => {

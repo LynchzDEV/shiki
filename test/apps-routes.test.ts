@@ -363,6 +363,35 @@ describe('app calls', () => {
   })
 })
 
+describe('an AI outside the Claude and GLM bridge', () => {
+  test('Codex starts with the tool server, and Shikidan itself writes the card into the chat once', async () => {
+    const fake = fakes()
+    const team = await teamApp({ on: false, apps: fake.apps, spawnAs: spawn => ({ ...spawn, cmd: 'sleep', args: ['30'] }) })
+    await slackReady()
+    await createBotStore().save({ ...researchBot(['admin']), engine: 'codex', tools: { read: true, edit: true, web: true } })
+    const chat = await startChat(team, undefined, { engine: 'codex' })
+    const launch = team.resolved.at(-1)!
+    const { args } = launch
+    expect(args).toContain(`mcp_servers.shiki_apps.env_vars=${JSON.stringify(['SKD_APPS_TURN'])}`)
+    expect(args.join(' ')).not.toContain(appsKey(chat.id, team.bearer))
+    expect(JSON.parse(launch.env.SKD_APPS_TURN!)).toMatchObject({ key: appsKey(chat.id, team.bearer), tools: expect.arrayContaining([expect.objectContaining({ short: 'slack_post_message', decision: 'approve' })]) })
+
+    const opened = await team.call('POST', '/api/apps/call', { ...viaBridge(team, chat.id), body: post() })
+    expect(opened.status).toBe(202)
+    const { approval } = await body(opened)
+    const logLines = async () => (await Bun.file(join(team.dir, 'logs', `${chat.id}.log`)).text()).split('\n').filter(entry => entry.includes('app_approval'))
+    expect((await logLines()).map(entry => JSON.parse(entry))).toEqual([expect.objectContaining({ approvalId: approval.id, title: 'Post to #sales in Slack', tool: 'mcp__shiki_apps__slack_post_message', input: { channel: 'sales', text: 'Acme is at 38 seats' } })])
+
+    expect((await team.call('POST', `/api/apps/approvals/${approval.id}`, { body: { decision: 'skip' } })).status).toBe(200)
+    for (let poll = 0; poll < 2; poll += 1) await team.call('GET', `/api/apps/approvals/${approval.id}`, { bearer: turnToken(chat.id, team.bearer) })
+    const lines = (await logLines()).map(entry => JSON.parse(entry))
+    expect(lines).toHaveLength(2)
+    expect(lines[1]).toMatchObject({ approvalId: approval.id, state: 'skipped' })
+    expect(fake.calls).toEqual([])
+    await stopped(team, chat.id)
+  })
+})
+
 describe('answering approvals', () => {
   async function opened(options: Parameters<typeof fakes>[0] = {}, on = true) {
     const setup = await setupAiko(options, on)

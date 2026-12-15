@@ -50,6 +50,7 @@ import { modelDiscovery } from './model-discovery'
 import { chatEnv, ensureChatProfile } from './chat-profile'
 import { ensureWorkerProfiles } from './worker-profile'
 import type { BridgeLaunch } from './chat-bridge-core'
+import { codexToolServerArgs, toolServerEnv } from './apps-proxy'
 import { join } from 'node:path'
 import { readEnv } from './env'
 import { workerPluginSettings } from './worker-plugin-guard'
@@ -165,6 +166,8 @@ const resolveSpawn: EngineResolver = async ({ engine, prompt, resumeSessionId, m
     : engineArgs(name, promptArg, resumeSessionId, model)
   if (coreRules) args.unshift(...(name === 'codex' ? ['-c', `developer_instructions=${JSON.stringify(coreRules)}`] : ['--append-system-prompt', coreRules]))
   if (purpose === 'chat' && name === 'codex') args.unshift('-c', `model_auto_compact_token_limit=${BOT_CHAT_COMPACT_TOKENS}`)
+  const codexApps = purpose === 'chat' && name === 'codex' && apps !== undefined && apps !== null && apps.tools.length > 0 ? apps : null
+  if (codexApps !== null) args.unshift(...codexToolServerArgs())
   if (purpose === 'chat' && edit === false && name !== 'codex') args.push('--disallowedTools', 'Edit,Write,MultiEdit,NotebookEdit')
   if (disallowedTools?.length) args.push('--disallowedTools', disallowedTools.join(','))
   if (purpose === 'chat' && name !== 'codex') args.push('--include-partial-messages')
@@ -173,5 +176,6 @@ const resolveSpawn: EngineResolver = async ({ engine, prompt, resumeSessionId, m
   const env = purpose === 'chat'
     ? { ...(await buildEnv(name, { worker: false })), ...(await chatTurnEnv(name)) }
     : await buildEnv(name, { worker: !readOnly })
-  return { cmd: resolveBinary(resolveEngine(name).cmd), args, env: step === true && purpose !== 'chat' ? { ...env, ...stepEnv(name) } : env, ...(viaStdin ? { stdin: prompt } : {}) }
+  const withStep = step === true && purpose !== 'chat' ? { ...env, ...stepEnv(name) } : env
+  return { cmd: resolveBinary(resolveEngine(name).cmd), args, env: codexApps === null ? withStep : { ...withStep, ...toolServerEnv(codexApps) }, ...(viaStdin ? { stdin: prompt } : {}) }
 }

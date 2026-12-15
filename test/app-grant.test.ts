@@ -102,11 +102,16 @@ describe('the turn grant', () => {
     expect(decisions(grant)).toEqual({ 'mcp__shiki_apps__clickup_read_task': 'ask', 'mcp__shiki_apps__clickup_comment': 'approve', 'mcp__shiki_apps__clickup_create_task': 'approve' })
   })
 
-  test('off rows, apps the bot has off, unconnected apps and Codex bots get nothing', () => {
+  test('off rows, apps the bot has off and unconnected apps get nothing', () => {
     expect(grantOf({ role: 'biz', policy: DEFAULT_POLICY }).tools).toEqual([])
     expect(grantOf({ bot: bot([]) }).tools).toEqual([])
     expect(grantOf({ connectors: [view('slack', 'not-connected')] }).tools).toEqual([])
-    expect(grantOf({ bot: bot(['slack'], 'codex') })).toEqual({ tools: [], notes: [] })
+  })
+
+  test('a Codex bot gets the same tools, and anything that would ask waits for a person in Shikidan instead', () => {
+    expect(decisions(grantOf({ bot: bot(['slack'], 'codex') }))).toMatchObject({ 'mcp__shiki_apps__slack_read_channel': 'allow', 'mcp__shiki_apps__slack_post_message': 'approve' })
+    const asked = grantOf({ bot: bot(['clickup'], 'codex'), role: 'biz', policy: withApps('biz', { clickup: 'ask' }), connectors: [view('clickup')] })
+    expect(decisions(asked)).toEqual({ 'mcp__shiki_apps__clickup_read_task': 'approve', 'mcp__shiki_apps__clickup_comment': 'approve', 'mcp__shiki_apps__clickup_create_task': 'approve' })
   })
 
   test('look-alike tool names get distinct short names, and the grant keeps the original', () => {
@@ -152,7 +157,7 @@ describe('the turn grant', () => {
 })
 
 describe('plugin tools in the grant', () => {
-  const pluginTool = (name: string, readOnly: boolean, engines?: Array<'claude' | 'glm'>) => ({ ...tool(name, readOnly), ...(engines === undefined ? {} : { engines }) })
+  const pluginTool = (name: string, readOnly: boolean, engines?: Array<'claude' | 'glm' | 'codex'>) => ({ ...tool(name, readOnly), ...(engines === undefined ? {} : { engines }) })
   const COMPUTER = { id: 'computer', name: 'Computer', tools: [pluginTool('screenshot', true, ['claude']), pluginTool('click', false, ['claude']), pluginTool('wait', true)] }
   const computerGrant = (input: Partial<Parameters<typeof appGrantFor>[0]> = {}) => grantOf({ bot: bot(['plugin:computer']), connectors: [], plugins: [COMPUTER], ...input })
 
@@ -194,8 +199,10 @@ describe('plugin tools in the grant', () => {
     expect(mixed.tools.length).toBeGreaterThan(0)
   })
 
-  test('a Codex bot gets no plugin tools', () => {
-    expect(computerGrant({ bot: bot(['plugin:computer'], 'codex') }).tools).toEqual([])
+  test('a Codex bot gets the plugin tools its engines list allows', () => {
+    expect(computerGrant({ bot: bot(['plugin:computer'], 'codex') }).tools.map(entry => entry.action)).toEqual(['wait'])
+    const open = { ...COMPUTER, tools: [pluginTool('screenshot', true, ['claude', 'codex']), pluginTool('click', false)] }
+    expect(computerGrant({ bot: bot(['plugin:computer'], 'codex'), plugins: [open] }).tools.map(entry => entry.action)).toEqual(['screenshot', 'click'])
   })
 
   test('a GLM bot gets no tool whose engines list is ["claude"]', () => {

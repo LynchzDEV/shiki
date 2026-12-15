@@ -141,10 +141,9 @@ describe('effective access per app', () => {
     expect(effectiveApps(resolved({ apps: ['slack'] }), 'admin', DEFAULT_POLICY, ALL_CONNECTED).github).toEqual(OFF)
   })
 
-  test('Codex bots get nothing', () => {
-    const apps = effectiveApps(resolved({ engine: 'codex', apps: ['slack', 'drive', 'clickup', 'github', 'mcp:army-db'] }), 'admin', DEFAULT_POLICY, ALL_CONNECTED)
-    expect(Object.values(apps)).toHaveLength(5)
-    for (const entry of Object.values(apps)) expect(entry).toEqual(OFF)
+  test('access does not depend on which AI runs the bot', () => {
+    const ticked = ['slack', 'drive', 'clickup', 'github', 'mcp:army-db']
+    expect(effectiveApps(resolved({ engine: 'codex', apps: ticked }), 'admin', DEFAULT_POLICY, ALL_CONNECTED)).toEqual(effectiveApps(resolved({ apps: ticked }), 'admin', DEFAULT_POLICY, ALL_CONNECTED))
   })
 })
 
