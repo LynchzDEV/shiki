@@ -247,10 +247,11 @@ function paintButton(pages: number): void {
   button.hidden = pages === 0 && !panel.open
   button.replaceChildren()
   button.insertAdjacentHTML('afterbegin', PAGE_ICON)
-  const label = tag('span', 'chat-pages-label', String(pages))
-  label.append(tag('span', 'chat-pages-word', pages === 1 ? ' page' : ' pages'))
-  button.append(label)
+  const count = tag('span', 'chat-chats-count', String(pages))
+  count.setAttribute('aria-hidden', 'true')
+  button.append(count)
   button.setAttribute('aria-label', `Pages, ${plural(pages)}`)
+  button.title = plural(pages)
 }
 
 async function recount(): Promise<void> {

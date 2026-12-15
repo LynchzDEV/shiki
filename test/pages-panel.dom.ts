@@ -90,7 +90,8 @@ describe.skipIf(AS_BIZ)('the header button', () => {
     requests.length = 0
     await scope(SCOPE)
     expect(requests).toEqual(['/api/pages?limit=1&bot=ana'])
-    expect([pagesButton().hidden, pagesButton().textContent, pagesButton().getAttribute('aria-label')]).toEqual([false, '2 pages', 'Pages, 2 pages'])
+    expect([pagesButton().hidden, pagesButton().textContent, pagesButton().getAttribute('aria-label'), pagesButton().title]).toEqual([false, '2', 'Pages, 2 pages', '2 pages'])
+    expect(pagesButton().querySelector('.chat-chats-count')?.textContent).toBe('2')
     list = () => Response.json({ pages: [], total: 0, indexing: false })
     await scope({ chat: 'c7', bot: null, group: 'g1', live: false })
     expect(requests.at(-1)).toBe('/api/pages?limit=1&group=g1')
