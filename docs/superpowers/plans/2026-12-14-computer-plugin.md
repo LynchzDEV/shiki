@@ -13,7 +13,7 @@
 ## Global Constraints
 
 - Repo: `~/Desktop/kingpinggroup/skd-plugin-computer`, local only, licence MIT. Not pushed or published without the owner's go.
-- Manifest `skd-plugin.json`: `id: "computer"`, `runtime: "trusted"`, `pluginApi: 3`, every tool `engines: ["claude"]`.
+- Manifest `mc-plugin.json`: `id: "computer"`, `runtime: "trusted"`, `pluginApi: 3`, every tool `engines: ["claude"]`.
 - Desktop: Ubuntu 24.04, TigerVNC `:1` fixed 1280×800, XFCE, Chromium from the xtradeb PPA, xdotool, scrot, noVNC served by the plugin (not the image), user `bot` uid 1000, no sudo. Chromium flags include `--restore-last-session` and the profile under `/home/bot/chrome-profile`; CDP on `127.0.0.1:9222` inside the container only.
 - Container run flags: `--cpus 1 --memory 1536m --pids-limit 512 --shm-size 512m --init --dns 1.1.1.1 --cap-drop ALL`, label `skd.computer=<user slot>`, name `skd-desk-<slot>`, volume `skd-desk-<slot>` on `/home/bot`, **no published ports**.
 - Defaults: `maxAwake` 2, `idleMinutes` 15, `controlWaitMs` 120000, `fillLockMs` 30000, `waitMaxMs` 10000, image rebuild when older than 7 days.
@@ -39,7 +39,7 @@
 ### Task 1: Repo, manifest and desktop image
 
 **Files:**
-- Create: `skd-plugin.json`, `package.json`, `LICENSE`, `README.md`
+- Create: `mc-plugin.json`, `package.json`, `LICENSE`, `README.md`
 - Create: `desktop/Dockerfile`, `desktop/start.sh` (from the spike's `minimal/`, with the flags above, adding `socat` to the packages), `desktop/bin/active-origin.mjs`, `desktop/bin/fill.mjs`
 - Test: `test/manifest.test.ts`
 
