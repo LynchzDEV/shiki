@@ -8,6 +8,7 @@ import { type LaunchProvider } from './shell-launch'
 import { POWER, botCardParts, readFeed, type BotAsk, type BotLook, type BotsFeed, type PickerBot } from './bot-picker'
 import { createOutcomeStrip } from './outcome-strip'
 import { BOT_GONE, EARLIER_STEP, SHIKIDAN_BOT_ID, chatBot, drawnStart, foldLine, toolFold, turnStatus, type ChatBot, chatModeChoice, chatSignal, costText, filterSlashCommands, groupMentions, headStatus, historyAction, historyDay, historyLabel, historyOpen, PRIVATE_TERMINAL, botMentions, liveStep, mentionMarks, mentionToken, parseAgentReport, runningLabel, WAITING_FOR_OK, slashQuery, teamRows, titleFrom, turnTime, turnsFrom, type AgentJob, type ChatCommand, type HistoryItem, type PermissionView, type TeamRow, type ThreadMessage, type Turn, type TurnJob } from './chat-view'
+import { taskCard, taskDivider } from './chat-tasks'
 import { ansiHtml, capOutput, type ToolCard, type ToolCardKind } from './tool-cards'
 import { collectRowStates, followList, listStateOf, rowScrollOf, setListState, setRowScroll, trackListScroll, trackRowScroll, type ListState, type RowState } from './tool-row-scroll'
 import { createLiveFeed, steadyLiveText, type LiveFeed } from './live-text'
@@ -1479,7 +1480,7 @@ function paint(turns: Turn[], project: string | null): void {
     if (turn.branchFrom !== null) ordered.push(existing.get(`${turn.id}:branch`) ?? branchDivider(turn))
     const vsig = JSON.stringify([threadVersions[turn.id] ?? null, readOnly(), askedBy, askedBy === null ? null : askCardBot(feed, askedBy.id), phone.matches, group === null ? null : [group.id, senderOf(turn.by, group, viewer.userId)]])
     const kept = existing.get(`${turn.id}:prompt`)
-    const prompt = kept !== undefined && kept.dataset.vsig === vsig ? kept : (turn.source === 'agent' ? agentRow(turn) : askedBy !== null ? askerRow(turn, askCardBot(feed, askedBy.id), askActions.spirit) : userRow(turn))
+    const prompt = kept !== undefined && kept.dataset.vsig === vsig ? kept : (turn.source === 'agent' ? agentRow(turn) : askedBy !== null ? askerRow(turn, askCardBot(feed, askedBy.id), askActions.spirit) : turn.task !== undefined ? taskDivider(turn) : userRow(turn))
     prompt.dataset.turn = turn.id
     prompt.dataset.part = 'prompt'
     prompt.dataset.vsig = vsig
@@ -1521,6 +1522,11 @@ function paint(turns: Turn[], project: string | null): void {
       rebuilt.push({ reply, rowStates, listState })
     } else if (patchReply(reply, turn)) grew = true
     ordered.push(reply)
+    turn.tasks?.forEach((id) => {
+      const card = existing.get(`${turn.id}:task-${id}`) ?? taskCard(id)
+      Object.assign(card.dataset, { turn: turn.id, part: `task-${id}` })
+      ordered.push(card)
+    })
   }
   ordered.push(...messages.querySelectorAll<HTMLElement>(':scope > .chat-loading'))
   ordered.push(...unanswered(turns.map(turn => ({ id: turn.id, text: turn.prompt }))))

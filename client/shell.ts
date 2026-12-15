@@ -16,6 +16,7 @@ import { initUsersScreen } from './users-screen'
 import { initPageViewer } from './page-viewer'
 import { initPagesPanel } from './pages-panel'
 import { initChatPluginButtons } from './plugin-chat-buttons'
+import { initChatTasks } from './chat-tasks'
 
 initBotPicker()
 initBotsScreen()
@@ -25,6 +26,7 @@ initUsersScreen()
 initPageViewer()
 initPagesPanel()
 initChatPluginButtons()
+initChatTasks()
 
 const $ = (id: string): HTMLElement => document.getElementById(id) as HTMLElement
 const screens = ['welcome', 'history', 'conversation', 'studio', 'plugin', 'marketplace', 'queue', 'queue-review', 'bots', 'bot-config', 'tools-access', 'users'] as const
