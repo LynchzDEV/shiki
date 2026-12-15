@@ -20,3 +20,10 @@ Plan decisions C4 and C17 stand:
 Approvals protect against guarded bots and against members.
 
 With team mode off, a request from 127.0.0.1 with no token counts as the owner. A bot whose shell runs without asking can therefore act as the owner, including approving its own requests. It could already read `secrets.json`, so this is the same accepted limit: the team-bots spec's non-goal "A sandbox for non-admin shells" and the limit its Turn tokens section states. In team mode, such a bot has the owner's power only by reading `secrets.json`.
+
+## AIs outside the bridge (2026-12-15)
+
+- Codex gets app tools through `server/apps-tool-server.ts`, a stdio MCP server Codex starts itself. Its apps key reaches it in `SKD_APPS_TURN`, so on Codex the key is in the agent's environment. Added ACP and OpenCode connections can't run bot chats (`engineSupportsResume`), so they need no tool server.
+- That stays inside the accepted limit above. A guarded turn can't run on Codex (`jobs-engine-iface.ts` refuses it), so every turn that holds the key has a free shell, which could derive the key from `secrets.json` anyway.
+- No card runs inside Codex, so the grant turns every `ask` tool into `approve` for any AI outside the bridge (`appGrantFor`). Since only admin turns run there today, this guards a future member turn rather than a current one. The server holds the approval, and it writes the card lines into the turn log, since no bridge emits them.
+
