@@ -803,6 +803,9 @@ body[data-chat-group] #attach-files { display: none; }
   .stage:has(> #conversation:not([hidden])) { padding: 20px 14px; }
   #chat-head-name { font-size: 16px; }
   .chat-head-l2, .chat-chats:not([data-pane-history]) { display: none; }
+  .chat-head-tags { display: none; }
+  .chat-head-text { overflow: hidden; }
+  #chat-head-name { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .chat-head:has(> .chat-ai:not([hidden])) .chat-head-text { flex-basis: calc(100% - 300px); }
   .chat-ai { order: 1; min-height: 44px; margin-left: 120px; font-size: 16px; }
   .chat-ai select { max-width: 200px; }
