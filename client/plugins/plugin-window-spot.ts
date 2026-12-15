@@ -11,3 +11,9 @@ export function clampSpot(spot: Spot, size: Size, viewport: Size): Spot {
 
 export const spotUnder = (button: { left: number; right: number }, headBottom: number, size: Size, viewport: Size): Spot =>
   clampSpot({ left: button.right - size.width, top: headBottom + BELOW_HEAD }, size, viewport)
+
+export const MIN_WIDTH = 460
+const MAX_SHARE = 0.6
+
+export const windowWidth = (wanted: number, viewport: Size): number =>
+  Math.max(MIN_WIDTH, Math.min(wanted, Math.floor(viewport.width * MAX_SHARE), Math.floor(viewport.height * MAX_SHARE * 16 / 10)))

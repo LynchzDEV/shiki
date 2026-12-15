@@ -3,7 +3,7 @@ import { expose } from 'comlink'
 import { createScreenApi } from './host-api'
 import { openPluginLaunch } from './launch-dialog'
 import { createFrameEndpoint } from './plugin-screen'
-import { clampSpot, spotUnder, type Spot } from './plugin-window-spot'
+import { clampSpot, spotUnder, windowWidth, type Spot } from './plugin-window-spot'
 import type { InstalledPlugin, PluginBadge, ScreenApi, ScreenContext } from './types'
 
 type WindowModule = { default: { mount(root: HTMLElement, mc: ScreenApi, context?: ScreenContext): void | Promise<void> } }
@@ -52,7 +52,8 @@ export function createPluginWindow(installed: InstalledPlugin, onBadge: (badge: 
   head.append(botFace(), title, toolbar, Object.assign(document.createElement('span'), { className: 'pw-sep' }), full, close)
   const body = document.createElement('div')
   body.className = 'pw-body'
-  frame.append(head, body)
+  const grip = Object.assign(document.createElement('span'), { className: 'pw-grip', title: 'Drag to resize' })
+  frame.append(head, body, grip)
   document.body.append(frame)
 
   let spot: Spot | null = null
@@ -81,9 +82,38 @@ export function createPluginWindow(installed: InstalledPlugin, onBadge: (badge: 
     setOpen(false)
   }
 
+  const sizeKey = `skd-pw-width:${installed.id}`
+  const resizeTo = (wanted: number): void => {
+    const right = frame.offsetLeft + frame.offsetWidth
+    frame.style.width = `${windowWidth(Math.min(wanted, right - 8), viewport())}px`
+    if (spot !== null) place({ left: right - frame.offsetWidth, top: spot.top })
+  }
+  const saved = Number(localStorage.getItem(sizeKey))
+  if (saved > 0) resizeTo(saved)
+  let sizing: { x: number; width: number } | null = null
+  const startSizing = (event: PointerEvent, target: HTMLElement): void => {
+    sizing = { x: event.clientX, width: frame.offsetWidth }
+    target.setPointerCapture(event.pointerId)
+    frame.toggleAttribute('data-resizing', true)
+  }
+  const stopSizing = (): void => {
+    if (sizing === null) return
+    sizing = null
+    frame.removeAttribute('data-resizing')
+    localStorage.setItem(sizeKey, String(frame.offsetWidth))
+  }
+  grip.addEventListener('pointerdown', (event) => { if (!frame.hasAttribute('data-full') && event.button === 0) startSizing(event, grip) })
+  for (const target of [grip, head]) {
+    target.addEventListener('pointermove', (event) => { if (sizing !== null) resizeTo(sizing.width + sizing.x - event.clientX) })
+    target.addEventListener('pointerup', stopSizing)
+    target.addEventListener('pointercancel', stopSizing)
+  }
+  head.addEventListener('contextmenu', (event) => event.preventDefault())
+
   let drag: { dx: number; dy: number } | null = null
   head.addEventListener('pointerdown', (event) => {
     if (frame.hasAttribute('data-full') || (event.target as Element).closest('button, a, input, select, label') !== null) return
+    if (event.button === 2) return startSizing(event, head)
     drag = { dx: event.clientX - frame.offsetLeft, dy: event.clientY - frame.offsetTop }
     head.setPointerCapture(event.pointerId)
     frame.toggleAttribute('data-dragging', true)
@@ -92,7 +122,7 @@ export function createPluginWindow(installed: InstalledPlugin, onBadge: (badge: 
   const drop = (): void => { drag = null; frame.removeAttribute('data-dragging') }
   head.addEventListener('pointerup', drop)
   head.addEventListener('pointercancel', drop)
-  addEventListener('resize', () => { if (spot !== null && !frame.hidden) place(spot) })
+  addEventListener('resize', () => { if (frame.hidden || spot === null) return; frame.style.width = `${windowWidth(frame.offsetWidth, viewport())}px`; place(spot) })
 
   const context: ScreenContext = { toolbar, setBadge: onBadge }
   void (async () => {
