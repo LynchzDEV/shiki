@@ -691,3 +691,25 @@ describe('messages slipped into a running reply', () => {
     expect([turn!.prompt, turn!.slipped, turn!.text]).toEqual(['Write the parser', ['Also add tests', 'And docs'], 'Started.\n\nAll done.'])
   })
 })
+
+describe('scheduled tasks in a chat', () => {
+  const made = (result: string, resultIsError = false) => ({ role: 'assistant', kind: 'tool', jobId: 't1', title: 'mcp__shiki__schedule_task', detail: '', input: '{}', result, resultIsError })
+
+  test('a task the bot made shows as its task, not as a tool row; a refused one stays a tool row', () => {
+    const thread = [
+      { role: 'user', kind: 'prompt', jobId: 't1', ts: 1, text: 'every monday at 9, page stats', web: false },
+      made('Made task 4b1c2d3e-0000-4000-8000-000000000001 "Page stats": Mondays 9:00.'),
+      made('No task made: Pick when the task runs.', true),
+    ]
+    const [turn] = turnsFrom(thread as never, [{ id: 't1', status: 'done', startedAt: 1, endedAt: 2 }] as never)
+    expect(turn!.tasks).toEqual(['4b1c2d3e-0000-4000-8000-000000000001'])
+    expect(turn!.cards).toHaveLength(1)
+    expect(turn!.cards[0]!.status).toBe('failed')
+  })
+
+  test('a run of a task carries the task, so the chat can show it as that task\'s run', () => {
+    const thread = [{ role: 'user', kind: 'prompt', jobId: 't2', ts: 1, text: 'Report last week.', web: false }]
+    const [turn] = turnsFrom(thread as never, [{ id: 't2', status: 'done', startedAt: 1, endedAt: 2, task: { id: 'x', name: 'Page stats', late: true } }] as never)
+    expect(turn!.task).toEqual({ id: 'x', name: 'Page stats', late: true })
+  })
+})
