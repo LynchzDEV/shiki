@@ -187,14 +187,13 @@ test('member rows use the member copy and the preset limits', async () => {
   expect(groupRows('MCP servers')).toEqual([])
 })
 
-test('Codex bots show the reason', async () => {
+test('Codex bots can turn connectors and MCP servers on like any other bot', async () => {
   await open({ id: 'codex-preset' })
   for (const id of ['slack', 'drive', 'clickup', 'mcp:figma', 'mcp:army-db']) {
-    expect(switchOf(row(id)).disabled, id).toBe(true)
-    expect(isOn(id), id).toBe(false)
-    expect(whyOf(id), id).toBe('Codex bots can’t use connectors yet.')
+    expect(switchOf(row(id)).disabled, id).toBe(false)
+    expect(whyOf(id), id).not.toBe('Codex bots can’t use connectors yet.')
   }
-  expect(byId('cfg-power').parentElement!.textContent).toMatch(/· Web$/)
+  expect(byId('cfg-power').parentElement!.textContent).toMatch(/· Web, Slack$/)
 })
 
 test('connectors that aren’t connected are hidden', async () => {

@@ -540,14 +540,14 @@ function paintTools(): void {
     { id: 'edit', name: 'Edit projects and run commands', iconId: 'terminal-icon', tone: 'peach', desc: 'Change files and run commands. Shows as Full access.', on: form.tools.edit, disabled: (blockedBy('edit').length > 0 && !form.tools.edit) || fullOnly(), why: allOn ? allOnWhy : policyWhy('edit'), ask: false, run: flip('edit') },
   ]
   const web: ToolRow = { id: 'web', name: 'Web search and pages', iconId: 'search-icon', tone: 'sky', desc: 'Search the web and read pages it finds.', on: allOn || form.tools.web, disabled: allOn || (personal ? !inPreset('web') : dimmedOff('web')), why: allOn ? allOnWhy : personal ? presetWhy('web') : policyWhy('web'), ask: !allOn && !personal && asks('web'), run: flip('web') }
-  const appOn = (app: App): boolean => !allOn && form.apps.includes(app.id)
+  const appOn = (app: App): boolean => form.apps.includes(app.id)
   const appRow = (app: App): ToolRow => {
     const blocked = appBlockedBy(app)
     const notInPreset = personal && !from?.apps.includes(app.id)
-    const why = allOn ? `${fullName} bots can’t use connectors yet.` : notInPreset ? `Not in the ${from?.name ?? 'preset'}` : blocked.length > 0 ? `Off for ${roleNames(blocked)} in Tools and access` : app.why
+    const why = notInPreset ? `Not in the ${from?.name ?? 'preset'}` : blocked.length > 0 ? `Off for ${roleNames(blocked)} in Tools and access` : app.why
     const signInLink = why === SIGNED_OUT && isAdmin() ? button('cfg-link', 'Sign in again', () => $('open-connectors').click()) : undefined
     const asks = appOn(app) && app.writes || sharedRoles().some(role => app.rows.some(row => policy[role]?.apps?.[row] === 'ask'))
-    const disabled = allOn || notInPreset || (blocked.length > 0 && !appOn(app))
+    const disabled = notInPreset || (blocked.length > 0 && !appOn(app))
     return { id: app.id, name: app.name, mono: app.mono, tone: app.tone, desc: app.copy?.[personal ? 1 : 0] ?? '', on: appOn(app), disabled, why, ...(signInLink ? { whyLink: signInLink } : {}), ask: !disabled && asks, run: () => { form.apps = form.apps.includes(app.id) ? form.apps.filter(entry => entry !== app.id) : [...form.apps, app.id]; paint() } }
   }
   const group = (label: string, list: ToolRow[]): HTMLElement[] => list.length === 0 ? [] : [el('div', 'cfg-group', el('span', 'cfg-group-label', label), ...list.map(toolRow))]
