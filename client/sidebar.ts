@@ -10,6 +10,7 @@ import { chatDragSource, type PaneSource } from './chat-split'
 import { panePointer, startPaneDrag } from './pane-drag'
 import { isAdmin, isPane } from './viewer'
 import { knowOwners, me, people, seesEveryone, type Me, type Person } from './people'
+import { livesInBotChat } from './plugin-apps'
 
 type PinField = 'pinned' | 'terminals'
 type DragBox = PinField | 'groups'
@@ -96,10 +97,12 @@ type PluginLink = { id: string; name: string; icon?: string; queueSource?: true 
 let pluginRows: PluginLink[] = []
 
 async function loadPlugins(): Promise<void> {
-  const feed = await getJson('/api/plugins')
+  const [feed, botFeed] = await Promise.all([getJson('/api/plugins'), getJson('/api/bots')])
   if (!feed.ok) return
+  const botList = botFeed.ok ? readArray(botFeed.data.bots) : []
   pluginRows = readArray(feed.data.plugins)
     .filter(plugin => plugin.enabled === true && typeof plugin.screen === 'string' && typeof plugin.id === 'string')
+    .filter(plugin => !livesInBotChat({ id: String(plugin.id), queueSource: plugin.queueSource }, botList))
     .map(plugin => ({ id: String(plugin.id), name: typeof plugin.name === 'string' && plugin.name !== '' ? plugin.name : String(plugin.id), ...(typeof plugin.icon === 'string' ? { icon: plugin.icon } : {}), ...(plugin.queueSource === true ? { queueSource: true as const } : {}) }))
   signature = ''
   paint(historyItems)
