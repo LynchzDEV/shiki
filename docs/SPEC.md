@@ -448,6 +448,18 @@ resumable. Product intent is in `docs/decisions/system-chat.md`; this section is
   chat (`queue.take`), so nothing sent while the chat was busy is lost or reordered; if the spawn
   fails the pulled items are put back (`queue.restore`). `GET /api/jobs/:id/queue` (resolves `:id` to
   its thread root) lists queued items; `DELETE /api/jobs/:id/queue/:itemId` removes one.
+- **Messages into a running reply** (`server/chat-slip.ts`, `chat-bridge-core.ts`): when the
+  running reply is a chat on the Claude bridge (claude or glm) and the message is the same person's
+  (the reply's actor; the open chat with team mode off), asks no other AI and no other permission
+  mode, and no update holds turns, the queued item is marked `live` and also written to the
+  bridge's stdin as `{type:'message', id, text}`. The bridge passes it to the SDK with priority
+  `next` and `uuid = id`, keeps its input open until the SDK reports `idle`
+  (`CLAUDE_CODE_EMIT_SESSION_STATE_EVENTS`), and on the SDK's echo (`replay-user-messages`) logs
+  `skd_user_message {id, text}`. The job manager reports that line (`onUserMessageRead`) and the
+  item leaves the queue; the thread shows it as a `slipped` user message of that turn. A message
+  the SDK never read stays queued and drains as the next turn, as before. During a tool step the
+  message folds into the same answer; while the bot only writes, it is answered right after, in the
+  same job, so one job's log can hold several results.
 - **Reports** (`createChatFlusher` in `server/chat-reports.ts`, replacing the earlier
   `createReportPoster`): whether a chat agent needs reporting is a property of the job record, not
   of in-memory state — `needsReport(job)` is true when it has a `chatId`, is settled
