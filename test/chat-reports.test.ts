@@ -317,6 +317,13 @@ describe('createChatFlusher', () => {
     await settled(manager, started.jobId)
   })
 
+  test('a task in a deleted chat finds its chat gone, so the scheduler drops it', async () => {
+    const manager = createJobManager({ home: homedir() })
+    const root = await settled(manager, (await chatRoot(manager)).id)
+    await manager.updateJob(root.id, { deletedAt: Date.now() })
+    expect(await flusherFor(manager).startTask(root.id, 'x', { id: 't1', name: 'Inbox' })).toEqual({ ok: false, error: 'The chat this task belongs to is gone.' })
+  })
+
   test('an agent that asks a question notifies that it needs you', async () => {
     const manager = createJobManager({ home: homedir() })
     const root = await settled(manager, (await chatRoot(manager)).id)

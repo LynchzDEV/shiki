@@ -351,7 +351,7 @@ export function createChatFlusher(manager: JobManager, resolver: EngineResolver,
 
   const startTask = async (chatId: string, prompt: string, task: TaskRun): Promise<StartResult> => {
     const root = chatRootFor(chatId)
-    if (root === undefined) return { ok: false, error: TASK_CHAT_GONE }
+    if (root === undefined || root.deletedAt !== undefined) return { ok: false, error: TASK_CHAT_GONE }
     if (root.group !== undefined) return { ok: false, error: TASK_GROUP_CHAT }
     const firstAdmin = firstAdminNow()
     const owner = ownerOf(root, firstAdmin)
