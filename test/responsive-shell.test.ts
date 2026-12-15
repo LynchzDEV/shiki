@@ -467,10 +467,10 @@ describe('terminal on touch layouts', () => {
     expect(touch).toContain('min-height: 44px; padding: 0 16px;')
   })
 
-  test('drop zones, the dot background, Save as workflow and the Git tree hide, and the composer paperclip shows at 44px on touch layouts', () => {
+  test('drop zones, the dot background, Save as workflow and the Git tree hide, and the composer paperclip and send button are both 44px on touch layouts', () => {
     expect(touch).toContain('.drop-zone, #backdrop, #flow-save, .q-layout [data-layout="tree"] { display: none; }')
     expect(touch).toContain('.touch-only { display: inline-flex; }')
-    expect(touch).toContain('.composer #attach-files { width: 44px; flex-basis: 44px; min-height: 44px; }')
+    expect(touch).toContain('.composer .round { width: 44px; flex-basis: 44px; min-height: 44px; }')
   })
 
   test('on a phone the status is a dot whose label stays readable to screen readers', () => {
