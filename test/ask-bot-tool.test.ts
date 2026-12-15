@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test'
 
-import { ASK_PAUSE_CAP_MS, ASK_TOOL_TIMEOUT_MS, askBotCall, askToolDescription, type BridgeAsk } from '../server/ask-bot-tool'
+import { ASK_PAUSE_CAP_MS, ASK_TOOL_TIMEOUT_MS, askBotCall, askToolDescription, scheduleTaskCall, taskToolDescription, type BridgeAsk } from '../server/ask-bot-tool'
 import { botSchema } from '../server/bots'
 
 const ASK: BridgeAsk = { url: 'http://127.0.0.1:7812', token: 'skt_token', bots: [] }
@@ -80,4 +80,28 @@ describe('askToolDescription', () => {
 test("the ask tool waits longer than the longest answer plus the most time spent waiting for a person's OK", () => {
   const longestAnswerMinutes = botSchema.shape.limits.shape.maxRunMinutes.maxValue!
   expect(ASK_TOOL_TIMEOUT_MS).toBeGreaterThan(longestAnswerMinutes * 60_000 + ASK_PAUSE_CAP_MS)
+})
+
+describe('scheduleTaskCall', () => {
+  const args = { name: 'Page stats', prompt: 'Report last week.', repeat: 'weekly' as const, time: '09:00', days: [1] }
+
+  test('sends the task with its turn token and names the task it made', async () => {
+    const nextAt = new Date(2026, 11, 21, 9).getTime()
+    const fake = fakeFetch([Response.json({ task: { id: 'task-1', name: 'Page stats', when: 'Mondays 9:00', nextAt } })])
+    const result = await scheduleTaskCall(ASK, args, { fetch: fake.fetch })
+    expect(fake.seen[0]).toMatchObject({ method: 'POST', url: 'http://127.0.0.1:7812/api/bots/tasks' })
+    expect(fake.seen[0]!.headers.get('authorization')).toBe('Bearer skt_token')
+    expect(JSON.parse(fake.seen[0]!.body)).toEqual({ name: 'Page stats', prompt: 'Report last week.', timetable: { repeat: 'weekly', time: '09:00', days: [1] } })
+    expect(result).toEqual({ text: 'Made task task-1 "Page stats": Mondays 9:00. Next run: Mon Dec 21 2026 09:00.', isError: false })
+  })
+
+  test('a refused or unanswered task says no task was made', async () => {
+    expect(await scheduleTaskCall(ASK, args, { fetch: fakeFetch([Response.json({ error: 'Pick when the task runs.' }, { status: 400 })]).fetch }))
+      .toEqual({ text: 'No task made: Pick when the task runs.', isError: true })
+    expect((await scheduleTaskCall(ASK, args, { fetch: fakeFetch([new Error('down')]).fetch })).isError).toBe(true)
+  })
+
+  test('the description gives today and the time zone, so a once task gets the right date', () => {
+    expect(taskToolDescription(new Date(2026, 11, 15, 14))).toContain('today is 2026-12-15')
+  })
 })

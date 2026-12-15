@@ -511,6 +511,15 @@ describe('query options', () => {
     expect(captured.options?.includePartialMessages).toBe(true)
   })
 
+  test('a chat that may make tasks is offered schedule_task, and ask_bot only when there are bots to ask', async () => {
+    const tasksOnly: { options?: Options } = {}
+    await bridgeRun(baseLaunch({ ask: { url: 'http://127.0.0.1:1', token: 't', bots: [], tasks: true } }), harness(), recordingQuery([INIT, resultLine(false)], tasksOnly))
+    expect(tasksOnly.options?.allowedTools).toEqual(['mcp__shiki__schedule_task'])
+    const askOnly: { options?: Options } = {}
+    await bridgeRun(baseLaunch({ ask: { url: 'http://127.0.0.1:1', token: 't', bots: [{ id: 'dev', name: 'Dev', description: '' }] } }), harness(), recordingQuery([INIT, resultLine(false)], askOnly))
+    expect(askOnly.options?.allowedTools).toEqual(['mcp__shiki__ask_bot'])
+  })
+
   test('map the chat permission modes onto SDK modes', async () => {
     const ask: { options?: Options } = {}
     await bridgeRun(baseLaunch({ permissionMode: 'ask' }), harness(), recordingQuery([INIT, resultLine(false)], ask))

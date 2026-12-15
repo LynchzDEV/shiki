@@ -822,11 +822,12 @@ export function createJobManager(options: JobManagerOptions = {}): JobManager {
   }
 
   async function chatAsk(params: CreateJobParams, id: string, turn: BotTurn | null, role: Role | null): Promise<BridgeAsk | undefined> {
-    if (params.purpose !== 'chat' || turn === null || role === null) return undefined
+    if (params.purpose !== 'chat' || role === null) return undefined
     const root = params.threadRoot === undefined ? undefined : jobs.get(params.threadRoot)
     if (hiddenThread({ ephemeral: params.ephemeral === true || root?.ephemeral === true ? true : undefined, askChat: askChatOf(params) })) return undefined
-    const bots = await askableBots(dir, turn.bot, role)
-    return bots.length === 0 ? undefined : { url: `http://127.0.0.1:${listenTarget().port}`, token: turnToken(id, await readApiToken()), bots }
+    const bots = turn === null ? [] : await askableBots(dir, turn.bot, role)
+    const tasks = params.task === undefined && params.group === undefined && root?.group === undefined && BRIDGE_ENGINES.some(engine => engine === params.engine)
+    return bots.length === 0 && !tasks ? undefined : { url: `http://127.0.0.1:${listenTarget().port}`, token: turnToken(id, await readApiToken()), bots, ...(tasks ? { tasks: true as const } : {}) }
   }
 
   function strictChat(params: CreateJobParams, turn: BotTurn | null): boolean {

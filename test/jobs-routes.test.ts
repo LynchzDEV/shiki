@@ -2887,11 +2887,21 @@ describe('bot turn tokens', () => {
     expect(turnOf(`Bearer ${calls[0]!.ask!.token}`, await readApiToken())).toBe(root.id)
   })
 
-  test('a bot with nothing to ask gets no ask tool', async () => {
+  test('a bot with nothing to ask gets no bots to ask, only the task tool', async () => {
     await createBotStore().save(bizGrill())
     const calls: EngineResolverParams[] = []
     await startChat(createJobManager({ home: homedir() }), capturingResolver(calls), { bot: 'biz-grill' })
-    expect(calls[0]!.ask).toBeUndefined()
+    expect(calls[0]!.ask).toMatchObject({ bots: [], tasks: true })
+  })
+
+  test('a task run never gets the task tool, so a task cannot make more tasks', async () => {
+    await createBotStore().save(bizGrill())
+    const calls: EngineResolverParams[] = []
+    const manager = createJobManager({ home: homedir() })
+    const root = await startChat(manager, capturingResolver(calls), { bot: 'biz-grill' })
+    while (manager.getJob(root.id)?.status === 'running') await new Promise(resolve => setTimeout(resolve, 20))
+    await manager.createJob({ engine: root.engine, cwd: root.cwd, prompt: 'Report.', label: root.label, purpose: 'chat', threadRoot: root.id, parentJobId: root.id, task: { id: 't1', name: 'Stats' } }, capturingResolver(calls))
+    expect(calls[1]!.ask).toBeUndefined()
   })
 
   test('a bot-to-bot turn never gets the ask tool', async () => {

@@ -20,7 +20,7 @@ import type {
 import { createSdkMcpServer, tool } from '@anthropic-ai/claude-agent-sdk'
 import { z } from 'zod'
 import { APPS_SERVER, APP_TOOL_PREFIX, appsServer, preAllowedApps, runAppTool, type BridgeApps } from './apps-proxy'
-import { ASK_SERVER, ASK_TOOL, ASK_TOOL_NAME, ASK_TOOL_TIMEOUT_MS, askBotCall, askToolDescription, type BridgeAsk, type BridgeTools } from './ask-bot-tool'
+import { ASK_SERVER, ASK_TOOL, ASK_TOOL_NAME, ASK_TOOL_TIMEOUT_MS, askBotCall, askToolDescription, scheduleTaskCall, TASK_TOOL, TASK_TOOL_NAME, taskToolDescription, type BridgeAsk, type BridgeTools } from './ask-bot-tool'
 import { logEvent } from './log-events'
 import { decideTool, type ToolGuard } from './tool-guard'
 import { createTailWithoutSplitRun, headWithoutSplitRun } from './text-delta-redaction'
@@ -321,29 +321,45 @@ export function guardHookFor(guard: ToolGuard): HookCallback {
 // Native Claude Code hides Grep and Glob unless they are named in allowedTools; the guard hook still decides each call.
 const SEARCH_TOOLS = ['Grep', 'Glob']
 
-function allowedToolsFor(guard: ToolGuard | null, launchAllowed: string[], asking: boolean): string[] {
-  const ask = asking ? [ASK_TOOL] : []
+function allowedToolsFor(guard: ToolGuard | null, launchAllowed: string[], shiki: string[]): string[] {
+  const ask = shiki
   if (guard === null || guard.webOnly) return [...launchAllowed, ...ask]
   return [...(guard.tools.read === 'off' ? [] : SEARCH_TOOLS), ...ask]
 }
 
-function askServer(ask: BridgeAsk, call: NonNullable<BridgeTools['ask_bot']>) {
-  return createSdkMcpServer({
-    name: ASK_SERVER,
-    alwaysLoad: true,
-    timeout: ASK_TOOL_TIMEOUT_MS,
-    tools: [tool(ASK_TOOL_NAME, askToolDescription(ask.bots), { bot: z.string(), question: z.string() }, async (args) => {
-      const result = await call(args)
-      return { content: [{ type: 'text', text: result.text }], isError: result.isError }
-    })],
-  })
+const TASK_ARGS = {
+  name: z.string(),
+  prompt: z.string(),
+  repeat: z.enum(['once', 'daily', 'weekdays', 'weekly', 'monthly']),
+  time: z.string(),
+  days: z.array(z.number().int()).optional(),
+  day: z.number().int().optional(),
+  date: z.string().optional(),
+}
+
+const toolText = (result: { text: string; isError: boolean }) => ({ content: [{ type: 'text' as const, text: result.text }], isError: result.isError })
+
+function shikiTools(ask: BridgeAsk, tools: BridgeTools) {
+  return [
+    ...(ask.bots.length === 0 || tools.ask_bot === undefined ? [] : [tool(ASK_TOOL_NAME, askToolDescription(ask.bots), { bot: z.string(), question: z.string() }, async (args) => toolText(await tools.ask_bot!(args)))]),
+    ...(ask.tasks !== true || tools.schedule_task === undefined ? [] : [tool(TASK_TOOL_NAME, taskToolDescription(), TASK_ARGS, async (args) => toolText(await tools.schedule_task!(args)))]),
+  ]
+}
+
+function shikiToolNames(ask: BridgeAsk | null, tools: BridgeTools): string[] {
+  if (ask === null) return []
+  return [...(ask.bots.length === 0 || tools.ask_bot === undefined ? [] : [ASK_TOOL]), ...(ask.tasks !== true || tools.schedule_task === undefined ? [] : [TASK_TOOL])]
+}
+
+function askServer(ask: BridgeAsk, tools: BridgeTools) {
+  return createSdkMcpServer({ name: ASK_SERVER, alwaysLoad: true, timeout: ASK_TOOL_TIMEOUT_MS, tools: shikiTools(ask, tools) })
 }
 
 type AppsMcp = ReturnType<typeof appsServer>
 
 function launchOptions(launch: BridgeLaunch, abortController: AbortController, canUseTool: CanUseTool, spawnClaudeCodeProcess: (options: SpawnOptions) => SpawnedProcess, tools: BridgeTools, appsMcp: AppsMcp | null): Options {
-  const server = launch.ask === null || tools.ask_bot === undefined ? null : askServer(launch.ask, tools.ask_bot)
-  const asking = server !== null
+  const shiki = shikiToolNames(launch.ask, tools)
+  const server = launch.ask === null || shiki.length === 0 ? null : askServer(launch.ask, tools)
   const guarded = launch.toolGuard !== null && launch.toolGuard.webOnly !== true
   const servers = { ...(server === null ? {} : { [ASK_SERVER]: server }), ...(appsMcp === null ? {} : { [APPS_SERVER]: appsMcp }) }
   return {
@@ -363,7 +379,7 @@ function launchOptions(launch: BridgeLaunch, abortController: AbortController, c
     pathToClaudeCodeExecutable: launch.claudePath,
     abortController,
     canUseTool,
-    allowedTools: [...allowedToolsFor(launch.toolGuard, launch.allowedTools, asking), ...(guarded ? [] : preAllowedApps(launch.apps))],
+    allowedTools: [...allowedToolsFor(launch.toolGuard, launch.allowedTools, shiki), ...(guarded ? [] : preAllowedApps(launch.apps))],
     ...(launch.toolGuard === null ? {} : { hooks: { PreToolUse: [{ hooks: [guardHookFor(launch.toolGuard)] }] } }),
     spawnClaudeCodeProcess,
   }
@@ -402,7 +418,7 @@ export async function runBridge(launch: BridgeLaunch, deps: BridgeDeps): Promise
   }
   const appsDeps = { fetch, waitMs, emit: write, ask: askPerson }
   const tools: BridgeTools = deps.tools ?? {
-    ...(ask === null ? {} : { ask_bot: (args) => askBotCall(ask, args, { fetch, waitMs }) }),
+    ...(ask === null ? {} : { ask_bot: (args) => askBotCall(ask, args, { fetch, waitMs }), schedule_task: (args) => scheduleTaskCall(ask, args, { fetch }) }),
     ...(apps === null ? {} : { apps: (short, input) => runAppTool(apps, short, input, appsDeps) }),
   }
   const appsMcp = apps === null ? null : appsServer(apps, appsDeps)
@@ -509,6 +525,10 @@ export function fakeQuery(dir: string): BridgeQuery {
             yield* fakeAsk(parsed, options, tools ?? {})
             continue
           }
+          if (parsed.fake === 'task') {
+            yield* fakeTask(parsed, options, tools ?? {})
+            continue
+          }
           if (parsed.fake === 'app') {
             yield* fakeApp(parsed, options, tools ?? {})
             continue
@@ -573,6 +593,15 @@ async function* fakePermission(parsed: Record<string, unknown>, options: Options
   })
   const allowed = decision?.behavior === 'allow'
   yield fakeToolResult(toolUseId, allowed ? 'ok' : (decision?.behavior === 'deny' ? decision.message : 'Cancelled.'), !allowed)
+}
+
+async function* fakeTask(parsed: Record<string, unknown>, options: Options, tools: BridgeTools): AsyncGenerator<SDKMessage> {
+  const input = parsed.input as Parameters<NonNullable<BridgeTools['schedule_task']>>[0]
+  const toolUseId = `toolu_fake_${crypto.randomUUID().slice(0, 8)}`
+  yield freshFakeLine({ type: 'assistant', message: { role: 'assistant', content: [{ type: 'tool_use', id: toolUseId, name: TASK_TOOL, input }] }, uuid: '' }) as SDKMessage
+  const offered = (options.allowedTools ?? []).includes(TASK_TOOL)
+  const result = !offered || tools.schedule_task === undefined ? { text: `No such tool available: ${TASK_TOOL}`, isError: true } : await tools.schedule_task(input)
+  yield fakeToolResult(toolUseId, result.text, result.isError)
 }
 
 async function* fakeAsk(parsed: Record<string, unknown>, options: Options, tools: BridgeTools): AsyncGenerator<SDKMessage> {
