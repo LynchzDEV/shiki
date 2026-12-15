@@ -32,7 +32,7 @@ select.addEventListener('change', () => { if (shown !== null) pickAi(shown.chat,
 
 function draw(view: Shown, ais: ChatAi[]): void {
   box.hidden = ais.length < 2
-  if (drawn !== ais) select.replaceChildren(...ais.map(ai => Object.assign(document.createElement('option'), { value: ai.engine, textContent: ai.isDefault ? `${ai.name} (default)` : ai.name })))
+  if (drawn !== ais) select.replaceChildren(...ais.map(ai => Object.assign(document.createElement('option'), { value: ai.engine, textContent: ai.name, title: ai.isDefault ? 'Default' : '' })))
   drawn = ais
   const wanted = pickedAi(view.chat) ?? view.ranOn
   const value = ais.some(ai => ai.engine === wanted) ? wanted! : ais[0]?.engine ?? ''

@@ -166,10 +166,17 @@ function headChip(icon: string, label: string, tone: string): HTMLElement {
   return chip
 }
 
-function aboutParts(bot: ChatBot): HTMLElement[] {
-  const text = bot.description
-  const chips = bot.power === null ? [] : [headChip(POWER[bot.power].icon, POWER[bot.power].label, 'paper'), ...(bot.web ? [headChip('search-icon', 'Web', 'sky')] : [])]
-  return [...(text === '' ? [] : [Object.assign(document.createElement('span'), { className: 'chat-head-desc', textContent: text })]), ...chips]
+const headChips = (bot: ChatBot): HTMLElement[] => bot.power === null ? [] : [headChip(POWER[bot.power].icon, POWER[bot.power].label, 'paper'), ...(bot.web ? [headChip('search-icon', 'Web', 'sky')] : [])]
+
+const aboutParts = (bot: ChatBot): HTMLElement[] => bot.description === '' ? [] : [Object.assign(document.createElement('span'), { className: 'chat-head-desc', textContent: bot.description })]
+
+function paintChatsButton(count: number): void {
+  const button = $('chat-chats')
+  const label = `${count} chat${count === 1 ? '' : 's'}`
+  button.hidden = count === 0
+  button.setAttribute('aria-label', label)
+  button.title = label
+  button.innerHTML = `<svg aria-hidden="true"><use href="#history-icon"/></svg><span class="chat-chats-count" aria-hidden="true">${count}</span>`
 }
 
 function paintGroupNotice(group: GroupHead): void {
@@ -233,13 +240,12 @@ function paintGroupHead(group: GroupHead): void {
   line.textContent = castSubline(group.bots.length, group.people.map(person => person.id), viewer.userId, Object.fromEntries(group.people.map(person => [person.id, person.name])), !viewer.teamMode)
   line.dataset.tone = 'group'
   $('chat-head-about').replaceChildren()
+  $('chat-head-tags').replaceChildren()
   const cast = castElement({ bots: group.bots, answering, lastSpeaker: newest?.speaker ?? null, lastAnsweredAt: newest?.ended ?? null, now, phone: phone.matches, canAdd })
   cast.querySelector('.cast-add')?.addEventListener('click', () => dispatchEvent(new CustomEvent('quiet:group-add-bot', { detail: group.id })))
   $('chat-cast').replaceChildren(cast)
   $('chat-cast').hidden = false
-  const button = $('chat-chats')
-  button.hidden = group.chats === 0
-  button.innerHTML = `<svg aria-hidden="true"><use href="#history-icon"/></svg>${group.chats} chat${group.chats === 1 ? '' : 's'}<svg class="caret-sm" aria-hidden="true"><use href="#chevron-icon"/></svg>`
+  paintChatsButton(group.chats)
   paintGroupNotice(group)
 }
 
@@ -332,9 +338,8 @@ function paintBotHead(): void {
   line.textContent = status
   line.dataset.tone = bot.unavailable ? 'gone' : asked !== null ? 'settled' : heading.tone
   $('chat-head-about').replaceChildren(...aboutParts(bot))
-  const button = $('chat-chats')
-  button.hidden = chats === 0
-  button.innerHTML = `<svg aria-hidden="true"><use href="#history-icon"/></svg>${chats} chat${chats === 1 ? '' : 's'}<svg class="caret-sm" aria-hidden="true"><use href="#chevron-icon"/></svg>`
+  $('chat-head-tags').replaceChildren(...headChips(bot))
+  paintChatsButton(chats)
 }
 
 function repaint(): void {

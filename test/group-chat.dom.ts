@@ -146,7 +146,7 @@ describe(`a group chat as ${AS}`, () => {
     const boxes = [...head.querySelectorAll<HTMLElement>('.cast-bot')]
     expect(boxes.map(box => [box.dataset.bot, box.title])).toEqual([['m', 'Answered 2 min ago'], ['b', 'Writing an answer'], ['s', 'Not available']])
     expect(head.querySelector<HTMLElement>('.cast-bot[data-bot="b"] .cast-box')!.style.width).toBe('56px')
-    expect(byId('chat-chats').textContent).toBe('1 chat')
+    expect(byId('chat-chats').getAttribute('aria-label')).toBe('1 chat')
   })
 
   test.if(member)('Add bot shows for the owner when a bot can be added, and asks for the picker', () => {
@@ -493,7 +493,7 @@ describe(`a group chat as ${AS}`, () => {
     expect(byId('conversation').hidden).toBe(false)
     expect(byId('chat-head-name').textContent).toBe('Q3 launch review')
     expect(byId('bot-chip').querySelector('.bot-chip-name')!.textContent).toBe('Q3 launch review')
-    expect(byId('chat-chats').textContent).toBe('1 chat')
+    expect(byId('chat-chats').getAttribute('aria-label')).toBe('1 chat')
     newChatReply = () => Response.json({ error: 'A group message is at most 4000 characters.' }, { status: 400 })
     const message = byId<HTMLTextAreaElement>('message')
     message.value = 'x'.repeat(4001)

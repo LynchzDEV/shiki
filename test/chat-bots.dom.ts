@@ -202,7 +202,9 @@ test('What this bot can do opens the detail card', () => {
 test('the N chats menu lists the bot\'s chats and opens one', async () => {
   const button = byId('chat-chats')
   expect(button.hidden).toBe(false)
-  expect(button.textContent).toBe('2 chats')
+  expect(button.getAttribute('aria-label')).toBe('2 chats')
+  expect(button.title).toBe('2 chats')
+  expect(button.querySelector('.chat-chats-count')?.textContent).toBe('2')
   button.click()
   expect(button.getAttribute('aria-expanded')).toBe('true')
   expect(chatRows().map(row => row.querySelector('.chats-title')?.textContent)).toEqual(['Pricing page objections', 'Grill the Q3 pitch'])
@@ -263,7 +265,7 @@ test('an old chat shows the Shiki header', async () => {
   expect(head().getAttribute('style')).toContain('--tone: var(--tone-lilac)')
   const spirit = byId('chat-head-tile').querySelector('shiki-spirit')!
   expect([spirit.getAttribute('kind'), spirit.getAttribute('palette')]).toEqual(['mochi', 'lilac'])
-  expect([...head().querySelectorAll('.chat-head-chip')].map(chip => chip.textContent)).toEqual(['Full access', 'Web'])
+  expect([...head().querySelectorAll('.chat-head-l1 .chat-head-chip')].map(chip => chip.textContent)).toEqual(['Full access', 'Web'])
   expect(head().querySelector('.chat-head-desc')).toBeNull()
   expect(byId('composer').hidden).toBe(false)
   expect(byId('chat-notice').hidden).toBe(true)
@@ -514,7 +516,8 @@ test('a one-bot chat whose bot lists several AIs shows the AI picker on the AI t
   await openChat('c-ai')
   expect(aiPick().hidden).toBe(false)
   expect(aiSelect().getAttribute('aria-label')).toBe('AI')
-  expect([...aiSelect().options].map(option => [option.value, option.textContent])).toEqual([['claude', 'Claude (default)'], ['claude:palm', 'Claude · palm'], ['glm', 'GLM']])
+  expect([...aiSelect().options].map(option => [option.value, option.textContent])).toEqual([['claude', 'Claude'], ['claude:palm', 'Claude · palm'], ['glm', 'GLM']])
+  expect(aiSelect().options[0]!.title).toBe('Default')
   expect(aiSelect().value).toBe('glm')
 })
 
