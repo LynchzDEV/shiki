@@ -615,6 +615,7 @@ function paint(items: HistoryItem[]): void {
   document.getElementById('sidebar-mini')!.replaceChildren(...pluginRows.map(plugin => pluginRow(plugin, 'sb-mini')), ...queueRail(sourced, pluginRows.some(plugin => plugin.queueSource === true)), ...minis.map(row => opensRow(botMiniElement(row), row)))
   for (const [key, dot] of dotElements()) blendColor(dot, dots.get(key))
   markSelected()
+  dispatchEvent(new Event('quiet:sidebar-drawn'))
 }
 
 function patchTimes(list: HTMLElement, labels: ReadonlyMap<string, string>): void {

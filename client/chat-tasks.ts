@@ -437,7 +437,6 @@ export function initChatTasks(): void {
     chatsOfBot = groups
     void loadCounts()
   })
-  const sidebar = document.getElementById('sidebar-list')
-  if (sidebar !== null) new MutationObserver(paintSidebar).observe(sidebar, { childList: true, subtree: true })
+  addEventListener('quiet:sidebar-drawn', paintSidebar)
   for (const name of ['quiet:chat-open', 'quiet:new-chat', 'quiet:screen']) addEventListener(name, closePopover)
 }
