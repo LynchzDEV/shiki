@@ -303,6 +303,20 @@ describe('createChatFlusher', () => {
     expect(agentTurns(manager)).toHaveLength(1)
   })
 
+  test('a task starts its own turn in an idle chat, as the chat owner, carrying the task', async () => {
+    const manager = createJobManager({ home: homedir() })
+    const root = await settled(manager, (await chatRoot(manager)).id)
+    const flusher = flusherFor(manager)
+    expect(flusher.busy(root.id)).toBe(false)
+    const started = await flusher.startTask(root.id, 'Summarise my inbox.', { id: 't1', name: 'Inbox', late: true })
+    if (!started.ok) throw new Error(started.error)
+    const turn = manager.getJob(started.jobId)
+    expect(turn).toMatchObject({ prompt: 'Summarise my inbox.', threadRoot: root.id, parentJobId: root.id, source: 'user', task: { id: 't1', name: 'Inbox', late: true } })
+    expect(flusher.busy(root.id)).toBe(true)
+    expect(await flusher.startTask('missing', 'x', { id: 't1', name: 'Inbox' })).toEqual({ ok: false, error: 'The chat this task belongs to is gone.' })
+    await settled(manager, started.jobId)
+  })
+
   test('an agent that asks a question notifies that it needs you', async () => {
     const manager = createJobManager({ home: homedir() })
     const root = await settled(manager, (await chatRoot(manager)).id)

@@ -7,7 +7,8 @@ import { queuedTextActor, type Actor } from './connectors/actor'
 import { OWNER_SLOT } from './connectors/people-store'
 import { flushGroup, type GroupFlushDeps } from './group-flush'
 import { createGroupStore } from './groups'
-import { hiddenThread, type JobManager, type JobRecord } from './jobs'
+import { hiddenThread, type CreateJobParams, type JobManager, type JobRecord, type TaskRun } from './jobs'
+import { TASK_CHAT_GONE, TASK_GROUP_CHAT, TASK_NO_SESSION, type StartResult } from './tasks'
 import { deepRedactor, logSecrets, redactAll, redactedHead } from './log-redaction'
 import type { EngineResolver } from './jobs-engine-iface'
 import { firstAdminNow, ownerOf, ownerReader, type Reader } from './ownership'
@@ -59,6 +60,8 @@ export type ChatFlusher = {
   onRunSettled(run: WorkflowRun): Promise<void>
   onSessionStep(run: WorkflowRun): Promise<void>
   recoverAll(): Promise<void>
+  busy(chatId: string): boolean
+  startTask(chatId: string, prompt: string, task: TaskRun): Promise<StartResult>
 }
 
 function outcome(job: JobRecord, failed: boolean): string {
@@ -150,6 +153,28 @@ type Reported = { pending: Pending; report: AgentReport }
 function turnPrompt(users: readonly ChatQueueItem[], reports: readonly Reported[], catchingUp: boolean): string {
   const block = reports.length === 0 ? '' : `${catchingUp ? `${RESTART_CATCH_UP}\n` : ''}${reports.map(({ report }) => report.message).join('\n\n')}`
   return [users.map((item) => item.text).join('\n\n'), block].filter((part) => part !== '').join('\n\n')
+}
+
+type TurnFields = Pick<CreateJobParams, 'prompt' | 'source' | 'askedMode' | 'actor' | 'task'>
+
+function turnParams(root: JobRecord, last: JobRecord, sessionId: string, memory: string, fields: TurnFields, pick?: string): CreateJobParams {
+  return {
+    engine: root.engine,
+    cwd: root.cwd,
+    label: root.label,
+    parentJobId: last.id,
+    threadRoot: root.id,
+    resumeSessionId: sessionId,
+    prevTurnId: last.id,
+    purpose: 'chat',
+    edit: root.edit ?? false,
+    project: root.project ?? null,
+    memory,
+    ...fields,
+    ...(last.model === null || last.model === undefined || (pick !== undefined && familyOf(pick) !== familyOf(ranOnOf(last))) ? {} : { model: last.model }),
+    ...(last.permissionMode === null || last.permissionMode === undefined ? {} : { permissionMode: last.permissionMode }),
+    ...(pick === undefined ? {} : { ai: pick }),
+  }
 }
 
 export function createChatFlusher(manager: JobManager, resolver: EngineResolver, opts: ChatFlusherOptions): ChatFlusher {
@@ -306,26 +331,12 @@ export function createChatFlusher(manager: JobManager, resolver: EngineResolver,
     const chatOwner = ownerOf(root, firstAdmin) ?? OWNER_SLOT
     const actor: Actor | undefined = users.length === 0 ? { kind: 'person', id: chatOwner } : queuedTextActor(users.map(item => item.by), chatOwner)
     const ai = users.findLast(item => item.ai !== undefined)?.ai
-    const start = (pick: string | undefined) => manager.createJob({
-      engine: root.engine,
-      cwd: root.cwd,
+    const start = (pick: string | undefined) => manager.createJob(turnParams(root, last, sessionId, memory, {
       prompt: turnPrompt(users, reports, reports.some(({ pending }) => settledBeforeBoot(pending))),
-      label: root.label,
-      parentJobId: last.id,
-      threadRoot: chatId,
-      resumeSessionId: sessionId,
-      prevTurnId: last.id,
-      purpose: 'chat',
       source: users.length > 0 ? 'user' : 'agent',
-      edit: root.edit ?? false,
-      project: root.project ?? null,
-      memory,
-      ...(last.model === null || last.model === undefined || (pick !== undefined && familyOf(pick) !== familyOf(ranOnOf(last))) ? {} : { model: last.model }),
-      ...(last.permissionMode === null || last.permissionMode === undefined ? {} : { permissionMode: last.permissionMode }),
       ...(sentMode === undefined ? {} : { askedMode: sentMode }),
       ...(actor === undefined ? {} : { actor }),
-      ...(pick === undefined ? {} : { ai: pick }),
-    }, resolver)
+    }, pick), resolver)
     const picked = await start(ai)
     const created = picked.ok || ai === undefined ? picked : await start(undefined)
     if (!created.ok) {
@@ -338,9 +349,28 @@ export function createChatFlusher(manager: JobManager, resolver: EngineResolver,
     await needsYouNotice(root, reports)
   }
 
+  const startTask = async (chatId: string, prompt: string, task: TaskRun): Promise<StartResult> => {
+    const root = chatRootFor(chatId)
+    if (root === undefined) return { ok: false, error: TASK_CHAT_GONE }
+    if (root.group !== undefined) return { ok: false, error: TASK_GROUP_CHAT }
+    const firstAdmin = firstAdminNow()
+    const owner = ownerOf(root, firstAdmin)
+    const reader = await ownerReader(owner)
+    const readLog = await opts.logReader()
+    const memory = root.project ? await projectMemory(manager.listJobs(), root.project, chatId, readLog, root.bot ?? SHIKIDAN_BOT_ID, owner, firstAdmin, reader?.job ?? (() => false)) : ''
+    const tree = buildTurnTree(chatId, manager.listJobs())
+    const last = tree.turns[tree.turns.length - 1]
+    const sessionId = last === undefined ? null : nearestSessionId(tree, last.id)
+    if (sessionId === null || last === undefined) return { ok: false, error: TASK_NO_SESSION }
+    const created = await manager.createJob(turnParams(root, last, sessionId, memory, { prompt, source: 'user', task, actor: { kind: 'person', id: owner ?? OWNER_SLOT } }), resolver)
+    return created.ok ? { ok: true, jobId: created.job.id } : { ok: false, error: created.error }
+  }
+
   return {
     kick,
     endRound,
+    startTask,
+    busy: (chatId) => updateHeld() || threadIsRunning(threadChain(manager.listJobs(), chatId)),
     onAgentSettled(record) {
       if (!record.chatId || record.workflowRunId) return Promise.resolve()
       return kick(record.chatId)

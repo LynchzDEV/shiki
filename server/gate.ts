@@ -62,6 +62,10 @@ const MEMBER_ROUTES: readonly MemberRow[] = [
   { methods: ['POST'], routes: ['/api/terminals/drops'], roles: DEV },
   { methods: ['WS'], routes: ['/ws/terminal/:id'], roles: DEV },
   { methods: ['GET'], routes: ['/api/plugins'], roles: MEMBERS },
+  { methods: ['GET'], routes: ['/api/tasks'], roles: MEMBERS },
+  { methods: ['GET', 'POST'], routes: ['/api/jobs/:id/tasks'], roles: MEMBERS },
+  { methods: ['PATCH', 'DELETE'], routes: ['/api/tasks/:id'], roles: MEMBERS },
+  { methods: ['POST'], routes: ['/api/tasks/:id/run'], roles: MEMBERS },
 ]
 
 const MEMBER_PLUGIN_ROUTES: ReadonlyArray<readonly [string, string]> = [['GET', '/plugin-module/:id/screen.js'], ['GET', '/api/plugins/:id/icon'], ['POST', '/api/plugins/:id/call'], ['WS', '/ws/plugin/:id/:name']]
@@ -75,7 +79,7 @@ async function allowMemberPlugin(context: GuardContext, route: string, method: s
   return id !== undefined && memberPluginRoute(route, method) && opensToMembers(await getInstalled(id))
 }
 
-const MEMBER_TURN_ROUTES: ReadonlyArray<readonly [string, string]> = [['POST', '/api/bots/ask'], ['GET', '/api/bots/asks'], ['GET', '/api/bots/asks/:turn'], ['POST', '/api/apps/call'], ['GET', '/api/apps/approvals/:id']]
+const MEMBER_TURN_ROUTES: ReadonlyArray<readonly [string, string]> = [['POST', '/api/bots/ask'], ['POST', '/api/bots/tasks'], ['GET', '/api/bots/asks'], ['GET', '/api/bots/asks/:turn'], ['POST', '/api/apps/call'], ['GET', '/api/apps/approvals/:id']]
 
 const APP_MEMBER_ROUTES: typeof MEMBER_ROUTES = [
   { methods: ['GET'], routes: ['/api/connectors', '/api/connectors/mine', '/connect/slack/finish', '/connect/drive/finish'], roles: MEMBERS },

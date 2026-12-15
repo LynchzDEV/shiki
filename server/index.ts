@@ -29,6 +29,8 @@ import { compressJson } from './compress-json'
 import { attentionEvents } from './attention-events'
 import { createChatFlusher } from './chat-reports'
 import { chatQueuePath, createChatQueue } from './chat-queue'
+import { createTaskScheduler, createTaskStore, TASK_TICK_MS, tasksPath } from './tasks'
+import { tasksRoutes } from './routes/tasks'
 import { groupRootOf, threadRootOf } from './threads'
 import { logSecrets, readRedactedLog, redactedTailReader } from './log-redaction'
 import { createTerminalRegistry } from './terminals'
@@ -506,6 +508,14 @@ export async function createApp(options: AppOptions = {}): Promise<Elysia> {
   await workflowBuilder.recover()
   await attention.prune(jobId => jobManager.getJob(jobId)?.status === 'running')
   void chatFlusher.recoverAll().catch(error => console.error('Chat catch-up failed', error))
+  const taskStore = createTaskStore(tasksPath())
+  const taskScheduler = createTaskScheduler({
+    store: taskStore,
+    start: (task, late) => chatFlusher.startTask(task.chatId, task.prompt, { id: task.id, name: task.name, ...(late ? { late: true as const } : {}) }),
+    busy: chatFlusher.busy,
+    now: Date.now,
+  })
+  setInterval(() => { void taskScheduler.tick().catch(error => console.error('Task check failed', error)) }, TASK_TICK_MS).unref()
   const selfUpdate = createSelfUpdate({
     repoDir: ROOT,
     ref: readEnv('UPDATE_REF') ?? null,
@@ -611,6 +621,7 @@ export async function createApp(options: AppOptions = {}): Promise<Elysia> {
     .use(looksRoutes({ manager: jobManager, maker: lookMaker }))
     .use(settingsApprovalsRoutes({ approvals: settingsApprovals, getJob: jobManager.getJob }))
     .use(botAsksRoutes(jobManager, botAsks, groups))
+    .use(tasksRoutes({ manager: jobManager, store: taskStore, scheduler: taskScheduler }))
     .use(chatRoutes({ knownDirectories, manager: jobManager, groups }))
     .use(projectsRoutes({ knownDirectories, getJob: jobManager.getJob, approvals: settingsApprovals }))
     .use(historyRoutes({ manager: jobManager, registry: terminalRegistry, attention, groups, approvals }))

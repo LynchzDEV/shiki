@@ -52,6 +52,8 @@ export const SESSION_SCAN_MAX_CHARS = 65_536
 
 export type JobStatus = 'running' | 'done' | 'failed'
 
+export type TaskRun = { id: string; name: string; late?: true }
+
 export type JobRecord = {
   id: string
   engine: string
@@ -92,6 +94,7 @@ export type JobRecord = {
   project?: string | null
   titleLocked?: boolean
   source?: 'user' | 'agent'
+  task?: TaskRun
   edit?: boolean
   web?: boolean
   stoppedAt?: number
@@ -170,6 +173,7 @@ export type CreateJobParams = {
   reason?: string
   project?: string | null
   source?: 'user' | 'agent'
+  task?: TaskRun
   edit?: boolean
   memory?: string
   images?: import('./chat-bridge-core').BridgeImage[]
@@ -917,6 +921,7 @@ export function createJobManager(options: JobManagerOptions = {}): JobManager {
       ...(params.chatTurn ? { chatTurn: params.chatTurn } : {}),
       ...(params.reason ? { reason: params.reason } : {}),
       ...(isChat ? { edit: edit ?? false, web, source: params.source ?? 'user' } : {}),
+      ...(isChat && params.task !== undefined ? { task: params.task } : {}),
       ...(isChat && params.threadRoot === undefined ? { project: params.project ?? null, titleLocked: false, bot: params.bot ?? SHIKIDAN_BOT_ID } : {}),
       ...(isChat && params.speaker !== undefined ? { speaker: params.speaker } : {}),
       ...(isChat && params.said !== undefined ? { said: params.said } : {}),
