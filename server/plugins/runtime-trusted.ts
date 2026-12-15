@@ -82,6 +82,11 @@ async function serverPartFor(installed: InstalledPlugin): Promise<ServerPart> {
 const ownFunction = <T>(record: Record<string, T>, key: string): T | undefined =>
   Object.hasOwn(record, key) && typeof record[key] === 'function' ? record[key] : undefined
 
+function refusalStatus(error: unknown): number {
+  const status = (error as { status?: unknown } | null)?.status
+  return typeof status === 'number' && Number.isInteger(status) && status >= 400 && status < 500 ? status : 500
+}
+
 type SettledCall = { kind: 'value'; value: unknown } | { kind: 'error'; error: unknown } | { kind: 'timeout' }
 
 const TIMED_OUT: SettledCall = { kind: 'timeout' }
@@ -123,7 +128,7 @@ export async function createTrustedRuntime(
     const ctx = await contextFor(who)
     const outcome = await raceCall(() => handler(params, ctx), callTimeoutMs(method, deps))
     if (outcome.kind === 'timeout') return { ok: false, status: 504, error: 'The plugin did not answer' }
-    if (outcome.kind === 'error') return { ok: false, status: 500, error: redactProviderText(errorMessage(outcome.error)) }
+    if (outcome.kind === 'error') return { ok: false, status: refusalStatus(outcome.error), error: redactProviderText(errorMessage(outcome.error)) }
     return { ok: true, result: outcome.value }
   }
 

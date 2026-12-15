@@ -230,6 +230,8 @@ Manifest fields below need `pluginApi: 3` (supported: 1, 2, 3).
 - **Images in tool results.** A plugin or MCP tool may return `{ text, images: [{ data, mimeType }] }` beside text. Up to 4 images of 5 MB each (base64 decoded); over either cap the whole result becomes a text error and no image is passed on. An approved (card) call still returns text only.
 - **Removal.** Uninstalling a plugin deletes its `plugin:<id>` rows and bot ticks, so a later plugin with the same id starts off.
 
+- A trusted plugin method that throws an error with a `status` from 400 to 499 answers with that status (for example 403 for "only an admin can"); any other thrown error is a 500.
+
 ## Config and secrets (`server/secrets.ts`)
 
 `~/.config/shikidan/secrets.json` (0600): `{ zaiAuthToken, zaiBaseUrl, apiToken }`. The API

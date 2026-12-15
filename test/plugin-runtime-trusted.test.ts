@@ -47,6 +47,12 @@ function serverModule(version: string): string {
     boom: () => {
       throw new Error('boom')
     },
+    refuse: () => {
+      throw Object.assign(new Error('Only an admin can do that.'), { status: 403 })
+    },
+    badStatus: () => {
+      throw Object.assign(new Error('odd'), { status: 200 })
+    },
     never: () => new Promise(() => {}),
     version: () => ${JSON.stringify(version)},
     saveSetting: async (params, ctx) => {
@@ -143,6 +149,15 @@ describe('call route', () => {
       process.env.SKD_CONFIG_DIR = configDir
       await rm(restarted, { recursive: true, force: true })
     }
+  })
+
+  test('a method can refuse with a 4xx status, and any other status stays 500', async () => {
+    await installTrusted('refuse')
+    const refused = await call('refuse')
+    expect(refused.status).toBe(403)
+    expect(await refused.json()).toEqual({ error: 'Only an admin can do that.' })
+    const odd = await call('badStatus')
+    expect(odd.status).toBe(500)
   })
 
   test('a throwing method is a 500 with its message', async () => {
