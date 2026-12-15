@@ -1065,6 +1065,37 @@ describe('chat jobs', () => {
     await pollUntilDone(app, root.id)
   })
 
+  const controlledChat = (seen: string) => (): ReturnType<EngineResolver> => ({ cmd: '/bin/sh', args: ['-c', `echo '${SESSION_LINE}'; cat > '${seen}'`], env: {}, stdin: 'LAUNCH', control: true })
+
+  test('a reply while the chat is replying goes straight into the running reply, and stays listed until the bot reads it', async () => {
+    const seen = join(configDir, 'controls.txt')
+    const manager = createJobManager({ home: homedir() })
+    const app = buildApp(manager, controlledChat(seen))
+    const root = await runningChat(app, manager)
+    const reply = await replyTo(app, root.id, 'also add tests')
+    expect(reply.status).toBe(202)
+    const { item } = await reply.json()
+    expect(item).toMatchObject({ text: 'also add tests', live: true })
+    await waitFor(async () => (await readFile(seen, 'utf8').catch(() => '')).includes('also add tests'))
+    expect((await readFile(seen, 'utf8')).trim().split('\n')).toEqual(['LAUNCH', JSON.stringify({ type: 'message', id: item.id, text: 'also add tests' })])
+    expect((await (await queueOf(app, root.id)).json()).items.map((listed: { id: string }) => listed.id)).toEqual([item.id])
+    await manager.killJob(root.id)
+    await pollUntilDone(app, root.id)
+  })
+
+  test('a reply asking another AI waits in the queue instead of going into the running reply', async () => {
+    const seen = join(configDir, 'controls.txt')
+    const manager = createJobManager({ home: homedir() })
+    const app = buildApp(manager, controlledChat(seen))
+    const root = await runningChat(app, manager)
+    const reply = await app.handle(new Request(`http://127.0.0.1:7777/api/jobs/${root.id}/reply`, { method: 'POST', headers: { host: '127.0.0.1:7777', 'content-type': 'application/json' }, body: JSON.stringify({ message: 'then on GLM', ai: 'glm' }) }))
+    expect((await reply.json()).item.live).toBeUndefined()
+    await new Promise((resolveWait) => setTimeout(resolveWait, 100))
+    expect((await readFile(seen, 'utf8').catch(() => '')).trim()).toBe('LAUNCH')
+    await manager.killJob(root.id)
+    await pollUntilDone(app, root.id)
+  })
+
   test('a reply queued behind a running turn keeps its AI pick', async () => {
     const resolver: EngineResolver = () => ({ cmd: '/bin/sh', args: ['-c', `echo '${SESSION_LINE}'; sleep 30`], env: {} })
     const manager = createJobManager({ home: homedir() })
@@ -1301,6 +1332,17 @@ describe('POST /api/jobs/:id/permission', () => {
     await appendFile(manager.logPath(id), '{"type":"skd_permission_resolved","skd":true,"requestId":"r1","decision":"allow_once"}\n')
     expect((await app.handle(post(`/api/jobs/${id}/permission`, { requestId: 'r1', decision: 'deny' }))).status).toBe(409)
     await manager.killJob(id)
+  })
+
+  test('the job manager reports each message the bot has read, once', async () => {
+    const read: Array<[string, string]> = []
+    const manager = createJobManager({ onUserMessageRead: (record, id) => { read.push([record.id, id]) } })
+    const line = '{"type":"skd_user_message","skd":true,"id":"m-1","text":"also add tests"}'
+    const resolver: EngineResolver = () => ({ cmd: '/bin/sh', args: ['-c', `echo '${line}'; echo '${line}'; echo '{"type":"result","subtype":"success","is_error":false,"result":"ok"}'`], env: {} })
+    const app = new Elysia().use(jobsRoutes(manager, resolver))
+    const { id } = (await (await app.handle(post('/api/jobs', { engine: 'claude', cwd: repo, prompt: 'hi', label: 'slip-read' }))).json()) as { id: string }
+    await pollUntilDone(app, id)
+    expect(read).toEqual([[id, 'm-1']])
   })
 
   test('a job asking permission puts it on the Waiting-on-you list, and answering clears it', async () => {

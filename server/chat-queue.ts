@@ -8,11 +8,11 @@ import { atomicJson } from './workflows'
 
 export const CHAT_QUEUE_FILE = 'chat-queue.json'
 
-export type ChatQueueItem = { id: string; chatId: string; text: string; queuedAt: number; by?: string | null; mode?: PromptingMode; ai?: string }
+export type ChatQueueItem = { id: string; chatId: string; text: string; queuedAt: number; by?: string | null; mode?: PromptingMode; ai?: string; live?: true }
 
 export type ChatQueue = {
   list(chatId: string): ChatQueueItem[]
-  add(chatId: string, text: string, by?: string | null, mode?: PromptingMode, ai?: string): Promise<ChatQueueItem>
+  add(chatId: string, text: string, by?: string | null, mode?: PromptingMode, ai?: string, live?: boolean): Promise<ChatQueueItem>
   remove(chatId: string, id: string): Promise<boolean>
   take(chatId: string): Promise<ChatQueueItem[]>
   takeOne(chatId: string): Promise<ChatQueueItem | null>
@@ -57,8 +57,8 @@ export function createChatQueue(path: string): ChatQueue {
 
   return {
     list: ofChat,
-    async add(chatId, text, by, mode, ai) {
-      const item = { id: crypto.randomUUID(), chatId, text, queuedAt: Date.now(), ...(by === undefined ? {} : { by }), ...(mode === undefined ? {} : { mode }), ...(ai === undefined ? {} : { ai }) }
+    async add(chatId, text, by, mode, ai, live) {
+      const item: ChatQueueItem = { id: crypto.randomUUID(), chatId, text, queuedAt: Date.now(), ...(by === undefined ? {} : { by }), ...(mode === undefined ? {} : { mode }), ...(ai === undefined ? {} : { ai }), ...(live === true ? { live: true as const } : {}) }
       items = [...items, item]
       await save()
       return item

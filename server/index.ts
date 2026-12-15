@@ -336,6 +336,7 @@ export async function createApp(options: AppOptions = {}): Promise<Elysia> {
       void attentionOn.permission(record, request).catch(error => console.error('Attention raise failed', error))
       try { if (await pingsServerOwner(record, jobManager.getJob)) notifyOn.permission(record, request) } catch (error) { console.error('Webhook check failed', error) }
     },
+    onUserMessageRead: (record, id) => { void chatQueue.remove(threadRootOf(record), id).then(removed => { if (removed) runEvents.changed() }) },
     onJobStarted: (record) => { log(jobLine('started', record)); runEvents.changed(); void attentionOn.started(record).catch(() => {}) },
     onJobProgress: () => runEvents.changed(),
     onJobStopping: (record) => approvals.stopJob(record.id),

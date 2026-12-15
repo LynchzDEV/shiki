@@ -36,6 +36,14 @@ describe('createChatQueue', () => {
     expect(createChatQueue(tampered).list('c1').map(item => [item.text, item.mode])).toEqual([['bypass', undefined], ['settings', undefined], ['yolo', undefined], ['ask', 'ask']])
   })
 
+  test('a message sent to the running reply is marked live and stays so in a new instance', async () => {
+    const queue = createChatQueue(path)
+    const sent = await queue.add('c1', 'also this', 'u1', undefined, undefined, true)
+    await queue.add('c1', 'later')
+    expect(sent.live).toBe(true)
+    expect(createChatQueue(path).list('c1').map(item => [item.text, item.live])).toEqual([['also this', true], ['later', undefined]])
+  })
+
   test('the most guarded mode is plan, then ask, then acceptEdits, and settings or bypass count as none', () => {
     expect(mostGuardedMode(['acceptEdits', 'plan', 'ask'])).toBe('plan')
     expect(mostGuardedMode(['acceptEdits', 'ask', undefined])).toBe('ask')

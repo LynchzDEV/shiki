@@ -357,6 +357,7 @@ export type JobManagerOptions = {
   onJobStarted?: (record: JobRecord) => void
   onJobProgress?: (record: JobRecord) => void
   onPermissionRequest?: (record: JobRecord, request: { requestId: string; title: string; body: string }) => void
+  onUserMessageRead?: (record: JobRecord, id: string) => void
   processInfo?: ProcessInfoReader
   ownerRole?: OwnerRole
   ownerName?: (owner: string | undefined) => Promise<string | null>
@@ -409,6 +410,26 @@ export function createJobManager(options: JobManagerOptions = {}): JobManager {
   const pendingActivityTimers = new Map<string, ReturnType<typeof setTimeout>>()
   const subAgentCalls = new Map<string, Set<string>>()
   const notifiedPermissions = new Set<string>()
+  const readMessages = new Map<string, Set<string>>()
+
+  function notifyReadMessages(id: string, chunk: string): void {
+    const record = jobs.get(id)
+    if (record === undefined || options.onUserMessageRead === undefined) return
+    for (const line of chunk.split('\n')) {
+      if (!mentionsLogEvent(line, 'user_message')) continue
+      let parsed: Record<string, unknown>
+      try {
+        parsed = JSON.parse(line) as Record<string, unknown>
+      } catch {
+        continue
+      }
+      if (!isLogEvent(parsed.type, 'user_message') || typeof parsed.id !== 'string' || parsed.id === '') continue
+      const seen = readMessages.get(id) ?? readMessages.set(id, new Set()).get(id)!
+      if (seen.has(parsed.id)) continue
+      seen.add(parsed.id)
+      options.onUserMessageRead(record, parsed.id)
+    }
+  }
 
   function notifyPendingPermissions(id: string, chunk: string): void {
     const record = jobs.get(id)
@@ -502,6 +523,7 @@ export function createJobManager(options: JobManagerOptions = {}): JobManager {
       if (end >= 0) {
         const progress = parseJobProgress(pending.slice(0, end))
         notifyPendingPermissions(id, pending.slice(0, end))
+        notifyReadMessages(id, pending.slice(0, end))
         pending = pending.slice(end + 1)
         turns += progress.turns
         const calls = subAgentCalls.get(id) ?? subAgentCalls.set(id, new Set()).get(id)!
@@ -696,6 +718,7 @@ export function createJobManager(options: JobManagerOptions = {}): JobManager {
     closeControl(id)
     sessionScans.delete(id)
     subAgentCalls.delete(id)
+    readMessages.delete(id)
     clearPendingActivityTimer(id)
     tails.delete(id)
     const diffStat = status === 'done' ? await captureDiffStat(current.cwd) : null

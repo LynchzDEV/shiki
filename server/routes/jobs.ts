@@ -24,6 +24,7 @@ import { projectMemory } from '../chat-reports'
 import type { ChatQueue } from '../chat-queue'
 import { chatQueuePath, createChatQueue } from '../chat-queue'
 import { admittedActor, queuedTextActor } from '../connectors/actor'
+import { slipsIn } from '../chat-slip'
 import { attentionKey, type AttentionStore } from '../attention'
 import { returnedOriginals } from '../drops'
 import { UPDATING, updateHeld } from '../self-update'
@@ -1220,7 +1221,13 @@ export function jobsRoutes(manager: JobManager, resolver: EngineResolver, option
           return { error: 'message is required' }
         }
         const viewer = principalOf(request)
-        const item = await queue.add(rootId, queuedText, viewer.via === 'open' ? null : viewer.userId, queuedMode(body, viewer), askedAi(body))
+        const sender = viewer.via === 'open' ? null : viewer.userId
+        const mode = queuedMode(body, viewer)
+        const running = updateHeld() ? undefined : chain.findLast(job => job.status === 'running')
+        const live = running !== undefined && slipsIn({ running, sender, mode, ai: askedAi(body) })
+        const queued = await queue.add(rootId, queuedText, sender, mode, askedAi(body), live)
+        const sent = live && manager.sendControl(running.id, { type: 'message', id: queued.id, text: queuedText })
+        const item = live && !sent ? (await queue.remove(rootId, queued.id), await queue.add(rootId, queuedText, sender, mode, askedAi(body))) : queued
         set.status = 202
         return { queued: true, item }
       }
