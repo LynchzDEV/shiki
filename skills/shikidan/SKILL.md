@@ -188,6 +188,18 @@ Each person connects their own Slack, Google Drive, ClickUp and GitHub, and a bo
 - **Signed out.** When a connector stops accepting a person's token, their bots can't use it until they connect again in My connections; for the shared connection, until an admin signs in again in Tools and access.
 - Chats whose turns held connectors or MCP servers show HTML previews in strict mode: no scripts and no network. They open on the page; Code shows the source.
 
+### Plugin tools and bot computers
+
+A plugin can give bots tools. Switch them on per bot like a connector: `shiki bots edit <id> --apps plugin:<plugin id>` or the bot's Tools card; inside a turn they are named `p_<plugin>__<tool>`. Plugin tools never run in group chats, Ask turns get only the ones that change nothing, Codex bots get none, and a plugin may limit its tools to some AIs. A plugin may also show a screen in the sidebar under Plugins, and open that screen to Biz, PO and Dev in team mode.
+
+The **Computer** plugin (`computer`, from `skd-plugin-computer`) gives each person a Linux desktop with Chromium that their Claude bots see and drive. It is not installed by default, and no bot uses it until it is switched on for that bot.
+
+- **Setup (owner, ask first).** Docker or Podman, then start the desk helper from the plugin folder (`scripts/run-helper.sh`; it prints its socket), install with `shiki plugin add file://<plugin folder> --yes` (a trusted plugin: full access), point it at the helper with `shiki plugin set computer helperSocket <socket path>`, and switch it on for a bot with `--apps plugin:computer`. `shiki plugin call computer computer:status` checks it.
+- **Tools.** `screenshot`, `click`, `double_click`, `right_click`, `move`, `drag`, `scroll`, `type`, `key`, `wait`; for web pages `browser_navigate`, `browser_snapshot`, `browser_click`, `browser_type`; for sign-ins `vault_list` and `vault_fill`. Claude bots only.
+- **Watching and taking over.** Sidebar → Plugins → Computer: Wake starts the desktop, the live view shows it, Take control pauses the bot so the person can type (a captcha, a code sent by text), Give back hands it back. A desktop sleeps after 15 idle minutes and wakes on the next tool call, still signed in; at most 2 are awake at once and others wait in line.
+- **Logins.** The Logins tab saves a site's username, password and optional one-time-code secret, encrypted. The bot never sees them: it clicks into the field and calls `vault_fill`, which fills only on the exact site the login was saved for, then pauses screenshots until the field is cleared. Never ask a person to paste a password in chat; tell them to save it in Logins.
+- **Team mode.** An admin switches each person's computer on in the People tab; each person has one desktop, and only they can watch it. With team mode off there is one computer, the owner's.
+
 ### Pages
 
 Every finished html block a bot wrote in a chat you can read is a page. Pages in one chat group by title, with versions (v1, v2…). In the app: the Pages button at the top right of a chat opens a panel with that bot's pages (or that group's), this chat's first, with Full screen, Go to chat, Copy and Download. From the CLI: `shiki pages [--bot <id>] [--group <id>] [--search <text>] [--limit n] [--offset n]` lists them (`--bot shiki` for Shiki); `shiki pages show <id> [--page-version n]` prints the facts and then the html; `shiki pages save <id> [file] [--page-version n]` writes the html and never overwrites a file. While older chats are still being indexed, ids and version numbers can shift.
