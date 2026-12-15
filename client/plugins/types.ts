@@ -32,6 +32,13 @@ export type ScreenApi = {
   onTheme(cb: (theme: ThemeName) => void): Promise<void>
 }
 
+export type PluginBadge = 'working' | 'awake' | 'asleep' | 'waking' | 'control' | 'signin'
+
+export type ScreenContext = {
+  toolbar: HTMLElement
+  setBadge(badge: PluginBadge | null): void
+}
+
 export type PluginRequirement = { id: string; version?: string }
 
 export type RequirementContributions = { agents?: string[]; skills?: string[]; flows?: string[] }

@@ -15,6 +15,7 @@ import { ADMIN_SCREENS, FOR_ADMINS, adminLink, canOpenTerminal, isAdmin } from '
 import { initUsersScreen } from './users-screen'
 import { initPageViewer } from './page-viewer'
 import { initPagesPanel } from './pages-panel'
+import { initChatPluginButtons } from './plugin-chat-buttons'
 
 initBotPicker()
 initBotsScreen()
@@ -23,6 +24,7 @@ initToolsAccess()
 initUsersScreen()
 initPageViewer()
 initPagesPanel()
+initChatPluginButtons()
 
 const $ = (id: string): HTMLElement => document.getElementById(id) as HTMLElement
 const screens = ['welcome', 'history', 'conversation', 'studio', 'plugin', 'marketplace', 'queue', 'queue-review', 'bots', 'bot-config', 'tools-access', 'users'] as const

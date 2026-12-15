@@ -1,0 +1,130 @@
+import { expose } from 'comlink'
+
+import { createScreenApi } from './host-api'
+import { openPluginLaunch } from './launch-dialog'
+import { createFrameEndpoint } from './plugin-screen'
+import { clampSpot, spotUnder, type Spot } from './plugin-window-spot'
+import type { InstalledPlugin, PluginBadge, ScreenApi, ScreenContext } from './types'
+
+type WindowModule = { default: { mount(root: HTMLElement, mc: ScreenApi, context?: ScreenContext): void | Promise<void> } }
+
+export type PluginWindow = { readonly open: boolean; toggle(button: HTMLElement): void; close(): void; remove(): void }
+
+const icon = (id: string): string => `<svg aria-hidden="true"><use href="#${id}"/></svg>`
+
+function roundButton(iconId: string, label: string, className: string): HTMLButtonElement {
+  const button = document.createElement('button')
+  button.type = 'button'
+  button.className = `round ${className}`
+  button.title = label
+  button.setAttribute('aria-label', label)
+  button.innerHTML = icon(iconId)
+  return button
+}
+
+function botFace(): HTMLElement {
+  const face = document.createElement('span')
+  face.className = 'pw-face'
+  const spirit = document.querySelector('#chat-head-tile shiki-spirit')?.cloneNode() as HTMLElement | undefined
+  if (spirit !== undefined) {
+    spirit.setAttribute('size', '24')
+    spirit.removeAttribute('track')
+    face.append(spirit)
+  }
+  return face
+}
+
+const viewport = (): { width: number; height: number } => ({ width: innerWidth, height: innerHeight })
+
+export function createPluginWindow(installed: InstalledPlugin, onBadge: (badge: PluginBadge | null) => void, onToggle: (open: boolean) => void): PluginWindow {
+  const frame = document.createElement('section')
+  frame.className = 'plugin-window'
+  frame.hidden = true
+  frame.setAttribute('role', 'dialog')
+  frame.setAttribute('aria-label', installed.name)
+  const head = document.createElement('header')
+  head.className = 'pw-head'
+  const title = Object.assign(document.createElement('strong'), { className: 'pw-title', textContent: `${installed.name}'s screen` })
+  const toolbar = document.createElement('span')
+  toolbar.className = 'pw-tools'
+  const full = roundButton('expand-icon', 'Full screen', 'pw-full')
+  const close = roundButton('close-icon', 'Close', 'pw-close')
+  head.append(botFace(), title, toolbar, Object.assign(document.createElement('span'), { className: 'pw-sep' }), full, close)
+  const body = document.createElement('div')
+  body.className = 'pw-body'
+  frame.append(head, body)
+  document.body.append(frame)
+
+  let spot: Spot | null = null
+  const place = (next: Spot): void => {
+    spot = clampSpot(next, { width: frame.offsetWidth, height: frame.offsetHeight }, viewport())
+    frame.style.left = `${spot.left}px`
+    frame.style.top = `${spot.top}px`
+  }
+  const setOpen = (open: boolean): void => {
+    frame.hidden = !open
+    onToggle(open)
+  }
+
+  full.onclick = () => {
+    if (document.fullscreenElement === frame) void document.exitFullscreen()
+    else void frame.requestFullscreen?.().catch(() => {})
+  }
+  document.addEventListener('fullscreenchange', () => {
+    const on = document.fullscreenElement === frame
+    frame.toggleAttribute('data-full', on)
+    full.title = on ? 'Leave full screen' : 'Full screen'
+    full.setAttribute('aria-label', full.title)
+  })
+  close.onclick = () => {
+    if (document.fullscreenElement === frame) void document.exitFullscreen()
+    setOpen(false)
+  }
+
+  let drag: { dx: number; dy: number } | null = null
+  head.addEventListener('pointerdown', (event) => {
+    if (frame.hasAttribute('data-full') || (event.target as Element).closest('button, a, input, select, label') !== null) return
+    drag = { dx: event.clientX - frame.offsetLeft, dy: event.clientY - frame.offsetTop }
+    head.setPointerCapture(event.pointerId)
+    frame.toggleAttribute('data-dragging', true)
+  })
+  head.addEventListener('pointermove', (event) => { if (drag !== null) place({ left: event.clientX - drag.dx, top: event.clientY - drag.dy }) })
+  const drop = (): void => { drag = null; frame.removeAttribute('data-dragging') }
+  head.addEventListener('pointerup', drop)
+  head.addEventListener('pointercancel', drop)
+  addEventListener('resize', () => { if (spot !== null && !frame.hidden) place(spot) })
+
+  const context: ScreenContext = { toolbar, setBadge: onBadge }
+  void (async () => {
+    const mc = createScreenApi(installed, openPluginLaunch)
+    if (installed.runtime === 'trusted') {
+      const mod = await import(`/plugin-module/${encodeURIComponent(installed.id)}/screen.js`) as WindowModule
+      await mod.default.mount(body, mc, context)
+      return
+    }
+    const iframe = document.createElement('iframe')
+    iframe.setAttribute('sandbox', 'allow-scripts')
+    iframe.src = `/plugin-frame/${encodeURIComponent(installed.id)}/`
+    iframe.className = 'pw-frame'
+    body.append(iframe)
+    expose(mc, createFrameEndpoint(iframe).endpoint)
+  })()
+
+  return {
+    get open() { return !frame.hidden },
+    toggle(button: HTMLElement) {
+      if (!frame.hidden) return setOpen(false)
+      setOpen(true)
+      const head = document.getElementById('chat-head')?.getBoundingClientRect().bottom ?? 0
+      place(spotUnder(button.getBoundingClientRect(), head, { width: frame.offsetWidth, height: frame.offsetHeight }, viewport()))
+    },
+    close() {
+      if (document.fullscreenElement === frame) void document.exitFullscreen()
+      if (!frame.hidden) setOpen(false)
+    },
+    remove() {
+      this.close()
+      frame.remove()
+    },
+  }
+}
