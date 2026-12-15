@@ -535,6 +535,29 @@ resumable. Product intent is in `docs/decisions/system-chat.md`; this section is
     settled; asks made without a turn token show under the chat's newest turn. The card opens the
     thread read-only in the chat area. While an ask runs the header reads `Asking <name>…`, the turn
     `Waiting for <name>`, and the roster row `Asking <name>…`.
+- **Scheduled tasks** (`server/tasks.ts`, `server/task-timetable.ts`, `server/routes/tasks.ts`,
+  `client/chat-tasks.ts`). A task belongs to one one-bot chat and its owner: `{id, chatId, owner, name,
+  prompt, timetable, on, nextAt, firedAt?, startError?}`, kept in `tasks.json` (20 per chat). The
+  timetable is `daily|weekdays {time}`, `weekly {time, days 0-6}`, `monthly {time, day 1-31}` (clamped
+  to the month's last day) or `once {time, date}`, in the computer's local time.
+  - **Running.** A 30-second tick starts each due task that is on and whose chat is idle; `firedAt` is
+    saved before the start, missed runs collapse into one, and a run more than 2 minutes late is
+    marked `late`. A busy chat waits for the next tick. The run is its own chat turn (`task: {id,
+    name, late?}` on the job, `source: 'user'`, the owner as actor), never merged with queued
+    messages. A chat that is gone or deleted removes the task; a once task turns off after it runs.
+    "Failed" means the turn failed, stopped or couldn't start (`startError`); a bot that answers it
+    couldn't do the work is not detected.
+  - **Routes** (members too, own chats only): `GET /api/tasks` (`{chats: {id: {count, failed}}}`),
+    `GET|POST /api/jobs/:id/tasks`, `PATCH|DELETE /api/tasks/:id`, `POST /api/tasks/:id/run` (409 when
+    the chat is busy). Turn tokens are refused there.
+  - **From chat.** Claude and GLM chats get `mcp__shiki__schedule_task` (`{name, prompt, repeat, time,
+    days?, day?, date?}`), which posts `/api/bots/tasks` with the turn token; the task's chat and owner
+    come from the token. Group chats, ask threads and task runs never get it. Codex, Grok and custom
+    bots have no tool; their tasks are made in the app.
+  - **Client:** a clock button in the chat header with the chat's task count (red when one needs you)
+    opens "Tasks in this chat" (list, task view with recent runs, New task dialog); a successful
+    `schedule_task` call shows as a live task card; a run starts with a `<name> · <time>` divider; the
+    bot's sidebar row shows a clock mark with the total across its chats.
 
 ## Terminals (`server/terminals.ts`, `server/routes/terminals.ts`) — live sessions
 

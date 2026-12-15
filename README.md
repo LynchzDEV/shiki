@@ -81,6 +81,7 @@ Every chat is with a bot. New chat opens with your last bot picked and the curso
 - **Full markdown**: links, tables, code blocks, lists. Model output is sanitized before it reaches the page.
 - **Agents**: when the work is bigger than a reply, the chat spawns agents. The reply grows a team card with one row per agent (AI, model, why it was picked, and its state: Running, In review, Landed, Needs you). Agents report back into the chat on their own; their reports show as a compact row with a **Show report** toggle.
 - **Write while it replies**: a message you send while a Claude or GLM bot is replying goes straight into that reply, and the bot reads it at its next step. Otherwise (another AI, another mode, a group chat, someone else's reply) it waits under the conversation and sends when the reply is done.
+- **Scheduled tasks**: ask a bot "every Monday at 9, send me the page stats", or use the clock button at the top of the chat, and the bot does it on its own at that time. Results arrive in the same chat. Tasks run while Shikidan is on; one that was missed runs once when Shikidan starts.
 - **Safety net**: every code change is reviewed by a different AI family before it lands, a failed step is retried up to three times on different AIs, and the chat never pushes or deploys.
 
 ### Agents and Flow
