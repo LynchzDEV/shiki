@@ -1227,6 +1227,7 @@ export function jobsRoutes(manager: JobManager, resolver: EngineResolver, option
         const live = running !== undefined && slipsIn({ running, sender, mode, ai: askedAi(body) })
         const queued = await queue.add(rootId, queuedText, sender, mode, askedAi(body), live)
         const sent = live && manager.sendControl(running.id, { type: 'message', id: queued.id, text: queuedText })
+        if (sent) for (const ask of await options.asks?.asksOfChat(rootId) ?? []) for (const { requestId } of ask.permissions) manager.sendControl(ask.turn, { type: 'permission', requestId, decision: 'deny' })
         const item = live && !sent ? (await queue.remove(rootId, queued.id), await queue.add(rootId, queuedText, sender, mode, askedAi(body))) : queued
         set.status = 202
         return { queued: true, item }

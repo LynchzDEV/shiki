@@ -1083,6 +1083,27 @@ describe('chat jobs', () => {
     await pollUntilDone(app, root.id)
   })
 
+  test('a reply that goes into the running reply declines the cards waiting in bots this chat asked', async () => {
+    const seen = join(configDir, 'controls.txt')
+    const askSeen = join(configDir, 'ask-controls.txt')
+    const manager = createJobManager({ home: homedir() })
+    const asked = await manager.createJob({ purpose: 'chat', engine: 'claude', cwd: homedir(), prompt: 'q', label: 'Asked Moni' }, controlledChat(askSeen))
+    if (!asked.ok) throw new Error(asked.error)
+    let askedChat = ''
+    const asks = { asksOfChat: async (chatId: string) => { askedChat = chatId; return [{ turn: asked.job.id, permissions: [{ requestId: 'r-1' }, { requestId: 'r-2' }] }] as never } }
+    const app = new Elysia().use(jobsRoutes(manager, controlledChat(seen), { asks }))
+    const root = await runningChat(app, manager)
+    expect((await (await replyTo(app, root.id, 'skip that')).json()).item.live).toBe(true)
+    await waitFor(async () => (await readFile(askSeen, 'utf8').catch(() => '')).includes('r-2'))
+    expect(askedChat).toBe(root.id)
+    expect((await readFile(askSeen, 'utf8')).trim().split('\n').slice(1).map(line => JSON.parse(line))).toEqual([
+      { type: 'permission', requestId: 'r-1', decision: 'deny' },
+      { type: 'permission', requestId: 'r-2', decision: 'deny' },
+    ])
+    for (const id of [root.id, asked.job.id]) await manager.killJob(id)
+    await pollUntilDone(app, root.id)
+  })
+
   test('a reply asking another AI waits in the queue instead of going into the running reply', async () => {
     const seen = join(configDir, 'controls.txt')
     const manager = createJobManager({ home: homedir() })

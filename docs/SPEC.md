@@ -463,6 +463,9 @@ resumable. Product intent is in `docs/decisions/system-chat.md`; this section is
   same job, so one job's log can hold several results. A message that arrives while a permission
   card waits cancels every waiting card (`skd_permission_resolved` decision `cancelled`, reason
   `message`) and tells the bot the user sent a new message instead, so the bot reads it at once.
+  The reply route also declines every card still waiting in a bot this chat asked, so an answer the
+  running reply waits on can't hold the message back. As Grok Bot puts it, a new message instead of
+  an answer closes any open card in that chat.
 - **Reports** (`createChatFlusher` in `server/chat-reports.ts`, replacing the earlier
   `createReportPoster`): whether a chat agent needs reporting is a property of the job record, not
   of in-memory state — `needsReport(job)` is true when it has a `chatId`, is settled
