@@ -7,7 +7,7 @@ import { PHONE_QUERY, copyButton, enterIntent, errorText, getJson, openChatHome,
 import { type LaunchProvider } from './shell-launch'
 import { POWER, botCardParts, readFeed, type BotAsk, type BotLook, type BotsFeed, type PickerBot } from './bot-picker'
 import { createOutcomeStrip } from './outcome-strip'
-import { BOT_GONE, EARLIER_STEP, SHIKIDAN_BOT_ID, chatBot, drawnStart, foldLine, toolFold, turnStatus, type ChatBot, chatModeChoice, chatSignal, costText, filterSlashCommands, groupMentions, headStatus, historyAction, historyDay, historyLabel, historyOpen, PRIVATE_TERMINAL, botMentions, liveStep, mentionMarks, mentionToken, parseAgentReport, runningLabel, WAITING_FOR_OK, slashQuery, teamRows, titleFrom, turnTime, turnsFrom, type AgentJob, type ChatCommand, type HistoryItem, type PermissionView, type TeamRow, type ThreadMessage, type Turn, type TurnJob } from './chat-view'
+import { BOT_GONE, EARLIER_STEP, SHIKIDAN_BOT_ID, chatBot, drawnStart, foldLine, toolFold, turnStatus, type ChatBot, chatModeChoice, chatSignal, costText, filterSlashCommands, groupMentions, headStatus, historyAction, historyDay, historyLabel, historyOpen, PRIVATE_TERMINAL, botMentions, liveStep, mentionMarks, mentionToken, parseAgentReport, runningLabel, WAITING_FOR_OK, slashQuery, teamRows, titleFrom, turnTime, turnsFrom, replyParts, type AgentJob, type ChatCommand, type HistoryItem, type PermissionView, type TeamRow, type ThreadMessage, type Turn, type TurnJob } from './chat-view'
 import { taskCard, taskDivider } from './chat-tasks'
 import { ansiHtml, capOutput, type ToolCard, type ToolCardKind } from './tool-cards'
 import { collectRowStates, followList, listStateOf, rowScrollOf, setListState, setRowScroll, trackListScroll, trackRowScroll, type ListState, type RowState } from './tool-row-scroll'
@@ -1405,7 +1405,7 @@ const readerActive = (): boolean => readerHolds || performance.now() < readerUnt
 const following = (): boolean => stick && !readerActive() && !$('conversation').hidden
 const readerInput = (ms = READER_INPUT_MS): void => { readerUntil = performance.now() + ms; endJump() }
 
-function assistantRow(turn: Turn, rows: TeamRow[], project: string | null, newest: boolean): HTMLElement {
+function assistantRow(turn: Turn, rows: TeamRow[], project: string | null, newest: boolean, last = true): HTMLElement {
   const row = ($('assistant-row') as HTMLTemplateElement).content.firstElementChild!.cloneNode(true) as HTMLElement
   row.querySelector('time')!.textContent = turnTime(turn.started, Date.now())
   paintAvatar(row, turn)
@@ -1419,9 +1419,9 @@ function assistantRow(turn: Turn, rows: TeamRow[], project: string | null, newes
   const apart = document.createElement('div'); apart.className = 'tool-blocked'
   body.append(card, apart)
   paintTools(body, turn)
-  const md = document.createElement('div'); md.className = 'md'; md.append(renderMarkdown(turn.text, turnMarkdownOptions(turn))); body.append(md)
+  const md = document.createElement('div'); md.className = 'md'; md.append(renderMarkdown(turn.text, last ? turnMarkdownOptions(turn) : { htmlPreview: turn.web ? 'auto' : 'click', strict: turn.strict === true, chatTitle: () => chatTitle })); body.append(md)
   if (turn.running) body.append(activityNode(turn))
-  for (const group of turnAsks(turn)) body.append(askCard(group, askCardBot(feed, group.bot), askActions))
+  if (last) for (const group of turnAsks(turn)) body.append(askCard(group, askCardBot(feed, group.bot), askActions))
   const waiting = turn.permissions.filter(permission => permission.state === 'pending').map(permission => permissionCard(turn.id, permission, rootCwd, senderOf(turn.by, shownGroup(), viewer.userId)))
   if (waiting.length > 1) {
     const stack = document.createElement('div'); stack.className = 'chat-perm-stack'
@@ -1475,7 +1475,7 @@ function paint(turns: Turn[], project: string | null): void {
   const group = shownGroup()
   const botKey = JSON.stringify([shownBot(), phone.matches, group?.bots ?? null, newestAnswer(turns)?.id ?? null])
   if (start > 0) ordered.push(earlier)
-  for (const turn of turns.slice(start)) {
+  for (let turn of turns.slice(start)) {
     const rows = teamRows(agents, turn.id)
     if (turn.branchFrom !== null) ordered.push(existing.get(`${turn.id}:branch`) ?? branchDivider(turn))
     const vsig = JSON.stringify([threadVersions[turn.id] ?? null, readOnly(), askedBy, askedBy === null ? null : askCardBot(feed, askedBy.id), phone.matches, group === null ? null : [group.id, senderOf(turn.by, group, viewer.userId)]])
@@ -1485,19 +1485,27 @@ function paint(turns: Turn[], project: string | null): void {
     prompt.dataset.part = 'prompt'
     prompt.dataset.vsig = vsig
     if (turn.promptless !== true) ordered.push(prompt)
-    turn.slipped?.forEach((text, index) => {
-      const key = `${turn.id}:slipped-${index}`
-      const kept = existing.get(key)
-      const row = kept !== undefined && kept.textContent === text ? kept : slippedRow(text)
-      Object.assign(row.dataset, { turn: turn.id, part: `slipped-${index}` })
-      ordered.push(row)
-    })
     if ((turn.skipped?.length ?? 0) > 0) {
       const skips = existing.get(`${turn.id}:skipped`) ?? skippedRow(turn, group?.bots ?? [])
       Object.assign(skips.dataset, { turn: turn.id, part: 'skipped' })
       ordered.push(skips)
     }
-    const newest = turn === turns.at(-1)
+    const parts = replyParts(turn)
+    turn.slipped?.forEach(({ text }, index) => {
+      const earlier = parts[index]!
+      const earlierSig = signature(earlier, [], botKey, false)
+      let before = existing.get(`${turn.id}:reply-${index}`)
+      if (before?.dataset.sig !== earlierSig) before = assistantRow(earlier, [], project, false, false)
+      Object.assign(before.dataset, { turn: turn.id, part: `reply-${index}`, sig: earlierSig })
+      if (earlier.text !== '' || earlier.cards.length > 0 || earlier.permissions.length > 0 || earlier.approvals.length > 0) ordered.push(before)
+      const kept = existing.get(`${turn.id}:slipped-${index}`)
+      const row = kept !== undefined && kept.textContent === text ? kept : slippedRow(text)
+      Object.assign(row.dataset, { turn: turn.id, part: `slipped-${index}` })
+      ordered.push(row)
+    })
+    const whole = turn
+    turn = parts.at(-1)!
+    const newest = whole === turns.at(-1)
     const sig = signature(turn, rows, botKey, newest)
     let reply = existing.get(`${turn.id}:reply`)
     if (!reply || reply.dataset.sig !== sig) {
@@ -1715,7 +1723,7 @@ function paintLiveFrame(): void {
     const md = reply?.querySelector('.md')
     if (turn === undefined || md === undefined || md === null) continue
     reply!.dataset.live = '1'
-    const text = steadyLiveText(liveShown.get(jobId), feed.text(turn.text))
+    const text = steadyLiveText(liveShown.get(jobId), feed.text(replyParts(turn).at(-1)!.text))
     liveShown.set(jobId, text)
     if (liveRendered.get(md) === text) continue
     growText(md, text)

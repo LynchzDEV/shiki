@@ -80,7 +80,9 @@ export type ThreadMessage =
 export type TaskMark = { id: string; name: string; late?: true }
 export type TurnJob = { task?: TaskMark; id: string; engine?: string; ranOn?: string; limit?: { resetsAt?: number }; status: string; startedAt: number; endedAt: number | null; source?: 'user' | 'agent'; stoppedAt?: number | null; versionOf?: string | null; branchFrom?: string | null; images?: { path: string }[] }
 export type AgentJob = { id: string; engine: string; model: string | null; label: string; reason?: string; status: string; startedAt: number; endedAt: number | null; chatTurn?: string; chatId?: string; reviewOf: string | null; reviewedAt: number | null; landedAt?: number | null; stoppedAt?: number | null; currentActivity?: string | null; diffStat: string | null }
-export type Turn = { id: string; source: 'user' | 'agent'; prompt: string; slipped?: string[]; text: string; tools: number; edits: string[]; steps: string[]; cards: ToolCard[]; permissions: PermissionView[]; approvals: ApprovalView[]; settings?: SettingsCardView[]; images: string[]; imagePaths?: string[]; thinking: boolean; started: number; ended: number | null; running: boolean; failed: boolean; stopped: boolean; error: string; errorDetail: string; versionOf: string | null; branchFrom: string | null; web: boolean; ranOn?: string; limit?: { resetsAt?: number }; speaker?: string; by?: string | null; skipped?: string[]; strict?: true; promptless?: true; task?: TaskMark; tasks?: string[] }
+export type SlipMark = { text: number; cards: number; edits: number; permissions: number; approvals: number }
+export type Slip = { text: string; at: SlipMark }
+export type Turn = { id: string; source: 'user' | 'agent'; prompt: string; slipped?: Slip[]; text: string; tools: number; edits: string[]; steps: string[]; cards: ToolCard[]; permissions: PermissionView[]; approvals: ApprovalView[]; settings?: SettingsCardView[]; images: string[]; imagePaths?: string[]; thinking: boolean; started: number; ended: number | null; running: boolean; failed: boolean; stopped: boolean; error: string; errorDetail: string; versionOf: string | null; branchFrom: string | null; web: boolean; ranOn?: string; limit?: { resetsAt?: number }; speaker?: string; by?: string | null; skipped?: string[]; strict?: true; promptless?: true; task?: TaskMark; tasks?: string[] }
 export type TeamState = 'running' | 'reviewing' | 'done' | 'landed' | 'needs-you' | 'retried' | 'stopped'
 export type TeamRow = { id: string; engine: string; model: string | null; label: string; reason: string; state: TeamState; activity: string; started: number; ended: number | null }
 
@@ -144,7 +146,7 @@ export function turnsFrom(thread: readonly ThreadMessage[], jobs: readonly TurnJ
     turn.thinking = turn.running && message.kind === 'thinking' && message.partial === true
     const taskId = madeTask(message)
     if (taskId !== null) (turn.tasks ??= []).push(taskId)
-    else if (message.kind === 'slipped') (turn.slipped ??= []).push(message.text)
+    else if (message.kind === 'slipped') (turn.slipped ??= []).push({ text: message.text, at: { text: turn.text.length, cards: turn.cards.length, edits: turn.edits.length, permissions: turn.permissions.length, approvals: turn.approvals.length } })
     else if (message.kind === 'permission') turn.permissions.push({ requestId: message.requestId, toolName: message.toolName, title: message.title, description: message.description, command: message.command, target: message.target, plan: message.plan, suppressAlways: message.suppressAlways, state: message.state })
     else if (message.kind === 'approval') turn.approvals.push(message)
     else if (message.kind === 'text') turn.text = turn.text ? `${turn.text}\n\n${message.text}` : message.text
@@ -206,6 +208,21 @@ function usedLine(ran: readonly ToolCard[]): string {
 export function settledLine(cards: readonly ToolCard[]): string {
   const blocked = cards.filter(card => card.blocked !== null).length
   return ['Answered', usedLine(cards.filter(card => card.blocked === null)), blocked > 0 ? `${count(blocked, 'action')} blocked` : ''].filter(part => part !== '').join(' · ')
+}
+
+const START: SlipMark = { text: 0, cards: 0, edits: 0, permissions: 0, approvals: 0 }
+
+export function replyParts(turn: Turn): Turn[] {
+  const slips = turn.slipped ?? []
+  if (slips.length === 0) return [turn]
+  return [START, ...slips.map(slip => slip.at)].map((from, index) => {
+    const to: Partial<SlipMark> = slips[index]?.at ?? {}
+    const cards = turn.cards.slice(from.cards, to.cards)
+    const part: Turn = { ...turn, text: turn.text.slice(from.text, to.text).replace(/^\n\n/, ''), cards, steps: turn.steps.slice(from.cards, to.cards), tools: cards.length, edits: turn.edits.slice(from.edits, to.edits), permissions: turn.permissions.slice(from.permissions, to.permissions), approvals: turn.approvals.slice(from.approvals, to.approvals) }
+    if (index === slips.length) return part
+    const { limit: _limit, settings: _settings, tasks: _tasks, ...settled } = part
+    return { ...settled, running: false, thinking: false, failed: false, stopped: false, error: '', errorDetail: '' }
+  })
 }
 
 export function turnStatus(turn: Turn, now: number, asking?: string): string {

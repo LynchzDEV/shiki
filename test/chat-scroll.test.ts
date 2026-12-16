@@ -887,4 +887,35 @@ describe('the chat follows a fast stream only while the reader stays at the bott
       }
     }, 20_000)
   })
+
+  test('a message read mid-reply sits between what the bot did before and after it, and the live text grows only the part after', async () => {
+    if (browser === null) return
+    const page = await browser.newPage({ viewport: { width: 1000, height: 700 } })
+    await page.addInitScript(() => {
+      const sources: Array<{ onmessage: ((event: { data: string }) => void) | null }> = []
+      Object.assign(window, {
+        sources,
+        EventSource: class { onmessage = null; onerror = null; constructor() { sources.push(this) } close(): void {} },
+        push: (text: string) => sources.at(-1)?.onmessage?.({ data: JSON.stringify({ type: 'stream_event', event: { type: 'content_block_delta', delta: { type: 'text_delta', text } } }) }),
+      })
+    })
+    const id = 'c-slip-live'
+    const messages = [
+      { role: 'user', kind: 'prompt', jobId: id, ts: 1000, text: 'ok go with the test number' },
+      { role: 'assistant', kind: 'tool', jobId: id, title: 'Bash', detail: 'Place the call', input: '{}', result: 'queued', resultIsError: false },
+      { role: 'assistant', kind: 'text', jobId: id, text: 'Placing the call now.' },
+      { role: 'user', kind: 'slipped', jobId: id, text: 'its call, but silence call' },
+    ]
+    await page.route(`**/api/jobs/${id}/thread*`, route => route.fulfill({ json: { messages, versions: {}, branchPoints: [], running: true, live: { jobId: id, offset: 0, partial: false } } }))
+    await page.route(`**/api/jobs?chat=${id}`, route => route.fulfill({ json: { jobs: [{ id, threadRoot: id, purpose: 'chat', engine: 'claude', cwd: '/tmp', label: 'call', status: 'running', startedAt: 1000, endedAt: null }] } }))
+    await page.route(`**/api/jobs/${id}/queue`, route => route.fulfill({ json: { items: [] } }))
+    await page.goto(`${base}/?chat=${id}`)
+    await page.waitForFunction(() => (window as unknown as { sources: unknown[] }).sources.length > 0)
+    await page.evaluate(() => (window as unknown as { push(text: string): void }).push('Silent means the audio never reached you.'))
+    await page.waitForFunction(() => document.querySelector('[data-part="reply"] .md')?.textContent?.includes('Silent means'))
+    const rows = await page.evaluate(() => [...document.querySelectorAll<HTMLElement>('#messages > [data-turn]')].map(row => `${row.dataset.part}: ${(row.querySelector('.user-message, .md')?.textContent ?? '').trim()}`))
+    expect(rows).toEqual(['prompt: ok go with the test number', 'reply-0: Placing the call now.', 'slipped-0: its call, but silence call', 'reply: Silent means the audio never reached you.'])
+    if (process.env.SKD_SHOT !== undefined) await page.screenshot({ path: process.env.SKD_SHOT })
+    await page.close()
+  }, 20_000)
 })

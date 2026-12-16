@@ -571,7 +571,8 @@ test('a message sent into the running reply says so and has no ×, and once read
   await openChat('c-slip')
   const said = [...doc.querySelectorAll<HTMLElement>('#messages .msg.user')].map(row => [row.querySelector('.user-message')?.textContent, row.querySelector('.u-actions') !== null])
   expect(said).toEqual([['Write the parser', true], ['Also add tests', false]])
-  expect(doc.querySelector('#messages .msg.user + .msg.user')?.querySelector('.user-message')?.textContent).toBe('Also add tests')
+  const order = [...doc.querySelectorAll<HTMLElement>('#messages > [data-turn="c-slip"]')].map(row => row.querySelector('.user-message, .md')?.textContent?.trim())
+  expect(order).toEqual(['Write the parser', 'Started.', 'Also add tests', 'Parser and tests done.'])
 })
 
 test('the × of a queued message sits beside its Queued line and removes only that message', async () => {

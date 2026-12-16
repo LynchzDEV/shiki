@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'bun:test'
 import { join } from 'node:path'
 import { askGroups } from '../client/ask-groups'
-import { TOOLS_SHOWN_INLINE, liveStep, chatBot, chatModeChoice, chatSignal, costText, drawnStart, foldLine, settledLine, toolFold, turnStatus, filterSlashCommands, botMentions, groupMentions, headStatus, historyAction, historyDay, historyLabel, historyOpen, mentionMarks, mentionToken, parseAgentReport, runningLabel, slashQuery, stepText, teamRows, titleFrom, turnTime, turnsFrom } from '../client/chat-view'
+import { TOOLS_SHOWN_INLINE, liveStep, chatBot, chatModeChoice, chatSignal, costText, drawnStart, foldLine, settledLine, toolFold, turnStatus, filterSlashCommands, botMentions, groupMentions, headStatus, historyAction, historyDay, historyLabel, historyOpen, mentionMarks, mentionToken, parseAgentReport, runningLabel, slashQuery, stepText, teamRows, titleFrom, turnTime, turnsFrom, replyParts } from '../client/chat-view'
 
 // Own process: client/shell.ts and chat.ts bind to the shell markup when they load, so they need their own DOM and module cache.
 test('bot header, tool cards, Blocked card and the unavailable notice in an open chat (own process)', () => {
@@ -688,7 +688,37 @@ describe('messages slipped into a running reply', () => {
       { role: 'assistant', kind: 'text', jobId: 't1', text: 'All done.' },
     ] as const
     const [turn] = turnsFrom(thread as never, [{ id: 't1', status: 'done', startedAt: 1, endedAt: 2 }] as never)
-    expect([turn!.prompt, turn!.slipped, turn!.text]).toEqual(['Write the parser', ['Also add tests', 'And docs'], 'Started.\n\nAll done.'])
+    expect([turn!.prompt, turn!.slipped?.map(slip => slip.text), turn!.text]).toEqual(['Write the parser', ['Also add tests', 'And docs'], 'Started.\n\nAll done.'])
+  })
+
+  test('split the reply where the bot read them: earlier parts are settled, the last part carries the turn state', () => {
+    const tool = (title: string) => ({ role: 'assistant', kind: 'tool', jobId: 't1', title, detail: title, input: '{}', result: 'ok', resultIsError: false })
+    const thread = [
+      { role: 'user', kind: 'prompt', jobId: 't1', ts: 1, text: 'Call me', web: false },
+      tool('Bash'),
+      { role: 'assistant', kind: 'text', jobId: 't1', text: 'Placing the call.' },
+      { role: 'user', kind: 'slipped', jobId: 't1', text: 'it rang, but silent' },
+      tool('Read'),
+      { role: 'assistant', kind: 'text', jobId: 't1', text: 'Checking the audio.' },
+    ]
+    const [turn] = turnsFrom(thread as never, [{ id: 't1', status: 'running', startedAt: 1 }] as never)
+    const parts = replyParts(turn!)
+    expect(parts.map(part => [part.text, part.steps, part.tools, part.running])).toEqual([
+      ['Placing the call.', [stepText('Bash', 'Bash', '{}')], 1, false],
+      ['Checking the audio.', [stepText('Read', 'Read', '{}')], 1, true],
+    ])
+  })
+
+  test('a message read before the bot said anything leaves an empty first part, and a turn without one is one part', () => {
+    const thread = [
+      { role: 'user', kind: 'prompt', jobId: 't1', ts: 1, text: 'Go', web: false },
+      { role: 'user', kind: 'slipped', jobId: 't1', text: 'wait' },
+      { role: 'assistant', kind: 'text', jobId: 't1', text: 'Waiting.' },
+    ]
+    const [turn] = turnsFrom(thread as never, [{ id: 't1', status: 'done', startedAt: 1, endedAt: 2 }] as never)
+    expect(replyParts(turn!).map(part => part.text)).toEqual(['', 'Waiting.'])
+    const [plain] = turnsFrom(thread.filter(message => message.kind !== 'slipped') as never, [{ id: 't1', status: 'done', startedAt: 1, endedAt: 2 }] as never)
+    expect(replyParts(plain!)).toEqual([plain!])
   })
 })
 

@@ -463,7 +463,9 @@ resumable. Product intent is in `docs/decisions/system-chat.md`; this section is
   and passes the message with priority `now`: a running command is cut off and the bot answers the
   message at once (measured on the real SDK: about a second, against the rest of the step). The
   interrupted step's error result is not logged, so the turn doesn't read as failed. Priority
-  alone (`next` or `now`) never cuts a running command. One job's log can hold several results. A message that arrives while a permission
+  alone (`next` or `now`) never cuts a running command. One job's log can hold several results.
+  The chat draws the reply in parts split at each read message (`replyParts`): the work before it,
+  the message as the user's bubble, then the rest; live text and the turn's state go to the last part. A message that arrives while a permission
   card waits cancels every waiting card (`skd_permission_resolved` decision `cancelled`, reason
   `message`) and tells the bot the user sent a new message instead, so the bot reads it at once.
   The reply route also declines every card still waiting in a bot this chat asked, so an answer the
