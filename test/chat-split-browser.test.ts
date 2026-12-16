@@ -476,6 +476,61 @@ describe.skipIf(chromiumPath === undefined)('splitting chats side by side in Chr
     }
   }, 60000)
 
+  test('Flow and Agents follow the chat pane that was used last', async () => {
+    const page = await openChat()
+    const asked: string[] = []
+    page.on('request', request => { const url = new URL(request.url()); if (url.pathname === '/api/studio/events' || (url.pathname === '/api/jobs' && url.searchParams.has('chat'))) asked.push(`${url.pathname}${url.search}`) })
+    const latest = async (path: string, chat: string): Promise<void> => {
+      const wanted = `${path}?chat=${encodeURIComponent(chat)}`
+      for (let i = 0; i < 100 && asked.filter(entry => entry.startsWith(`${path}?`)).at(-1) !== wanted; i++) await page.waitForTimeout(50)
+      expect(asked.filter(entry => entry.startsWith(`${path}?`)).at(-1)).toBe(wanted)
+    }
+    await page.locator('#toggle-flow').click()
+    await latest('/api/studio/events', chats.moni!)
+    await drag(page, row(page, 'Kumo helper'), '.chat-container', 0.85, 0.4)
+    await latest('/api/studio/events', chats.kumo!)
+    await page.frameLocator('#live-stage .chat-pane iframe').first().locator('#message').click()
+    await latest('/api/studio/events', chats.moni!)
+    await page.locator('#open-agents').click()
+    await latest('/api/jobs', chats.moni!)
+    await page.frameLocator('#live-stage .chat-pane iframe').nth(1).locator('#message').click()
+    await latest('/api/studio/events', chats.kumo!)
+    await latest('/api/jobs', chats.kumo!)
+    expect(await page.locator('#flow').isVisible()).toBe(true)
+    await page.context().close()
+  }, 60000)
+
+  test('Flow follows Open beside and moves between a terminal pane and a chat pane both ways', async () => {
+    const terminal = await call('POST', '/api/terminals', { engine: 'claude', cwd: join(home, 'work'), title: 'Flow terminal' })
+    const page = await openChat()
+    const streams: string[] = []
+    page.on('request', request => { const url = new URL(request.url()); if (url.pathname === '/api/studio/events') streams.push(url.search) })
+    const latest = async (wanted: string): Promise<void> => {
+      for (let i = 0; i < 100 && streams.at(-1) !== wanted; i++) await page.waitForTimeout(50)
+      expect(streams.at(-1)).toBe(wanted)
+    }
+    try {
+      await page.locator('#toggle-flow').click()
+      await page.locator('#chat-chats').press('Enter')
+      await page.getByRole('button', { name: 'Actions for Second topic' }).press('Enter')
+      await page.getByRole('menuitem', { name: 'Open beside' }).press('Enter')
+      await latest(`?chat=${chats['Second topic']}`)
+      await page.frameLocator(`[data-id="chat:${chats.moni}"] iframe`).locator('#message').click()
+      await latest(`?chat=${chats.moni}`)
+      await drag(page, row(page, 'Flow terminal', '.sb-terms'), '#drop-stage', 0.3, 0.85)
+      await page.locator(`#live-stage [data-id="${String(terminal.id)}"]`).click()
+      await latest(`?terminal=${String(terminal.id)}`)
+      await page.frameLocator(`[data-id="chat:${chats.moni}"] iframe`).locator('#message').click()
+      await latest(`?chat=${chats.moni}`)
+      await page.locator(`#live-stage [data-id="${String(terminal.id)}"]`).click()
+      await latest(`?terminal=${String(terminal.id)}`)
+      expect(await page.locator('#flow').isVisible()).toBe(true)
+    } finally {
+      await page.context().close()
+      await call('DELETE', `/api/terminals/${String(terminal.id)}`)
+    }
+  }, 60000)
+
   test('dropping a bot row on the right of an open chat puts both chats side by side, each with its own strip', async () => {
     const page = await openChat()
     await drag(page, row(page, 'Kumo helper'), '.chat-container', 0.85, 0.4)

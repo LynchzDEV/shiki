@@ -362,6 +362,10 @@ addEventListener('quiet:activity-scope', (event) => {
   else setActivityScope(null)
 })
 addEventListener('quiet:chat-agents', syncChatScope)
+addEventListener('quiet:pane-chat', (event) => {
+  const chat = (event as CustomEvent<string>).detail
+  if (scope?.kind !== 'chat' || scope.chat !== chat) setActivityScope({ kind: 'chat', chat })
+})
 addEventListener('quiet:screen', syncChatScope)
 syncChatScope()
 ;($('agent-reply') as HTMLFormElement).onsubmit = async (event) => {

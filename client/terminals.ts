@@ -196,14 +196,19 @@ export class TerminalView {
   }
 }
 
+function scopeActivity(id: string | null): void {
+  const chat = id === null ? null : chatOfPane(id)
+  if (chat !== null) dispatchEvent(new CustomEvent('quiet:pane-chat', { detail: chat }))
+  else dispatchEvent(new CustomEvent('quiet:activity-scope', { detail: id === null ? null : views.get(id)?.session ?? null }))
+}
+
 function visible(on: boolean): void {
   const changed = (canvas.dataset.live === 'true') !== on
   canvas.dataset.live = String(on)
   document.body.dataset.live = String(on)
   if (on) reveal($('live'), true)
   else $('live').hidden = true
-  const active = on && activeId ? views.get(activeId)?.session ?? null : null
-  if (changed) dispatchEvent(new CustomEvent('quiet:activity-scope', { detail: active }))
+  if (changed) scopeActivity(on ? panes.active() ?? activeId : null)
   history.replaceState(null, '', liveUrl(on))
   if (on) requestAnimationFrame(() => {
     const active = panes.active()
@@ -371,7 +376,11 @@ function focusPane(id: string): void {
   deliverPaneFocus(id)
 }
 
-panes.onActive(id => { if (id !== activeId && views.has(id)) setActiveState(id); paintActive() })
+panes.onActive(id => {
+  if (id !== activeId && views.has(id)) setActiveState(id)
+  else if (canvas.dataset.live === 'true') scopeActivity(id)
+  paintActive()
+})
 panes.onHide(id => {
   readyPanes.delete(id)
   if (pendingFocus === id) pendingFocus = null

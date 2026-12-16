@@ -897,7 +897,9 @@ function mountFlowDrawer(): void {
   save.onclick = () => void saveRun(current?.id)
   addEventListener('quiet:flow-open', (event) => { open = (event as CustomEvent<boolean>).detail; if (!open) { hideNotice(); forgetReminder(); stopWatching(true) } connect() })
   addEventListener('quiet:activity-scope', (event) => { const session = (event as CustomEvent<{ id: string; cwd: string } | null>).detail; stopWatching(false); setScope(session ? `terminal=${encodeURIComponent(session.id)}` : null) })
-  addEventListener('quiet:chat-agents', (event) => { const chat = (event as CustomEvent<string | null>).detail; if (!chat) return; stopWatching(false); setScope(`chat=${encodeURIComponent(chat)}`) })
+  const followChat = (event: Event): void => { const chat = (event as CustomEvent<string | null>).detail; if (!chat) return; stopWatching(false); setScope(`chat=${encodeURIComponent(chat)}`) }
+  addEventListener('quiet:chat-agents', followChat)
+  addEventListener('quiet:pane-chat', followChat)
   addEventListener('quiet:flow-watch', (event) => {
     const { runId, jobId } = (event as CustomEvent<{ runId: string; jobId?: string }>).detail
     if (watching === null) scopeBeforeWatch = scopeQuery
