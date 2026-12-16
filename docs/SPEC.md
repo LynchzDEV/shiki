@@ -458,9 +458,12 @@ resumable. Product intent is in `docs/decisions/system-chat.md`; this section is
   (`CLAUDE_CODE_EMIT_SESSION_STATE_EVENTS`), and on the SDK's echo (`replay-user-messages`) logs
   `skd_user_message {id, text}`. The job manager reports that line (`onUserMessageRead`) and the
   item leaves the queue; the thread shows it as a `slipped` user message of that turn. A message
-  the SDK never read stays queued and drains as the next turn, as before. During a tool step the
-  message folds into the same answer; while the bot only writes, it is answered right after, in the
-  same job, so one job's log can hold several results. A message that arrives while a permission
+  the SDK never read stays queued and drains as the next turn, as before. While the bot is working
+  (state `running`, or an assistant message since the last result) the bridge calls `interrupt()`
+  and passes the message with priority `now`: a running command is cut off and the bot answers the
+  message at once (measured on the real SDK: about a second, against the rest of the step). The
+  interrupted step's error result is not logged, so the turn doesn't read as failed. Priority
+  alone (`next` or `now`) never cuts a running command. One job's log can hold several results. A message that arrives while a permission
   card waits cancels every waiting card (`skd_permission_resolved` decision `cancelled`, reason
   `message`) and tells the bot the user sent a new message instead, so the bot reads it at once.
   The reply route also declines every card still waiting in a bot this chat asked, so an answer the

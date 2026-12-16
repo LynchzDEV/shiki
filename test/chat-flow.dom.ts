@@ -564,7 +564,7 @@ test('a message sent into the running reply says so and has no ×, and once read
   chats['c-idle']!.queue = [{ id: 'q-live', text: 'Also add tests', queuedAt: 1, live: true }, { id: 'q-wait', text: 'Then deploy', queuedAt: 2 }]
   await openChat('c-idle')
   const rows = [...doc.querySelectorAll<HTMLElement>('#queued .queued-row')]
-  expect(rows.map(row => row.querySelector('.queued-meta small')?.textContent)).toEqual(['Sent · the bot reads it at its next step', 'Queued · sends when the reply finishes'])
+  expect(rows.map(row => row.querySelector('.queued-meta small')?.textContent)).toEqual(['Sent · the bot stops and reads it now', 'Queued · sends when the reply finishes'])
   expect(rows.map(row => row.querySelector('.queued-x') !== null)).toEqual([false, true])
   chats['c-idle']!.queue = []
   chats['c-slip'] = { thread: [prompt('c-slip', 'Write the parser'), { role: 'assistant', kind: 'text', jobId: 'c-slip', text: 'Started.' }, { role: 'user', kind: 'slipped', jobId: 'c-slip', text: 'Also add tests' }, { role: 'assistant', kind: 'text', jobId: 'c-slip', text: 'Parser and tests done.' }], jobs: [job('c-slip', 'c-slip', 'done')] }

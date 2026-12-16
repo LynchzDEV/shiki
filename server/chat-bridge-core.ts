@@ -437,6 +437,9 @@ export async function runBridge(launch: BridgeLaunch, deps: BridgeDeps): Promise
     const release = new Promise<void>((resolve) => { released = () => { over = true; resolve() } })
     const slipped = new Map<string, string>()
     let reportsState = false
+    let working = false
+    let cutting = false
+    let interruptReply = (): void => undefined
     async function* promptStream(): AsyncIterable<SDKUserMessage> {
       const content: Array<Record<string, unknown>> = [...await imageBlocks(launch, deps.readFile), { type: 'text', text: launch.prompt }]
       yield { type: 'user', message: { role: 'user', content }, parent_tool_use_id: null } as unknown as SDKUserMessage
@@ -444,7 +447,11 @@ export async function runBridge(launch: BridgeLaunch, deps: BridgeDeps): Promise
         const next = await Promise.race([hub.nextMessage(), release.then(() => null)])
         if (next === null || over) return
         slipped.set(next.id, next.text)
-        yield { type: 'user', message: { role: 'user', content: next.text }, parent_tool_use_id: null, priority: 'next', uuid: next.id } as unknown as SDKUserMessage
+        if (working) {
+          cutting = true
+          interruptReply()
+        }
+        yield { type: 'user', message: { role: 'user', content: next.text }, parent_tool_use_id: null, priority: 'now', uuid: next.id } as unknown as SDKUserMessage
       }
     }
     const options = launchOptions(launch, abortController, canUseTool, (spawnOptions) => {
@@ -452,6 +459,7 @@ export async function runBridge(launch: BridgeLaunch, deps: BridgeDeps): Promise
       return child
     }, tools, appsMcp)
     const q = deps.query({ prompt: promptStream(), options, tools })
+    interruptReply = () => { void q.interrupt().catch(() => undefined) }
     const pendingInfo: Array<Promise<void>> = []
     let initSeen = false
     for await (const message of q) {
@@ -461,10 +469,20 @@ export async function runBridge(launch: BridgeLaunch, deps: BridgeDeps): Promise
         slipped.delete(asString(message.uuid))
         continue
       }
+      if (message.type === 'result') {
+        working = false
+        if (cutting && message.is_error === true) {
+          cutting = false
+          continue
+        }
+        cutting = false
+      }
+      if (message.type === 'assistant') working = true
       write(message as object)
       if (isRecord(message)) {
         if (message.type === 'system' && message.subtype === 'session_state_changed') {
           reportsState = true
+          working = message.state === 'running'
           if (message.state === 'idle') released()
         }
         if (!initSeen && message.type === 'system' && message.subtype === 'init') {

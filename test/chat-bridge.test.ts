@@ -715,7 +715,7 @@ const said = (text: string): SDKMessage => ({ type: 'assistant', message: { role
 
 type SdkScript = (read: () => Promise<SDKUserMessage | undefined>, captured: SDKUserMessage[]) => AsyncGenerator<SDKMessage>
 
-function scriptedQuery(script: SdkScript, captured: SDKUserMessage[] = [], options: { options?: Options } = {}): BridgeQuery {
+function scriptedQuery(script: SdkScript, captured: SDKUserMessage[] = [], options: { options?: Options; interrupts?: number } = {}): BridgeQuery {
   return ({ prompt, options: given }) => {
     options.options = given
     const input = prompt[Symbol.asyncIterator]()
@@ -727,7 +727,7 @@ function scriptedQuery(script: SdkScript, captured: SDKUserMessage[] = [], optio
     }
     return {
       [Symbol.asyncIterator]: () => script(read, captured),
-      interrupt: async () => undefined,
+      interrupt: async () => { options.interrupts = (options.interrupts ?? 0) + 1; return undefined },
       supportedCommands: async () => [],
       getContextUsage: async () => ({ percentage: 1, totalTokens: 1, maxTokens: 2 }) as never,
     }
@@ -735,7 +735,7 @@ function scriptedQuery(script: SdkScript, captured: SDKUserMessage[] = [], optio
 }
 
 describe('messages sent while a reply runs', () => {
-  test('a message line reaches the running reply as a next-priority prompt, and its echo logs it where the bot read it', async () => {
+  test('a message line reaches the running reply as a now-priority prompt, and its echo logs it where the bot read it', async () => {
     const h = harness()
     const captured: SDKUserMessage[] = []
     const run = bridgeRun(baseLaunch({ prompt: 'first' }), h, scriptedQuery(async function* (read) {
@@ -753,11 +753,58 @@ describe('messages sent while a reply runs', () => {
       await read()
     }, captured))
     expect(await run).toBe(0)
-    expect(captured[1]).toMatchObject({ type: 'user', message: { role: 'user', content: 'also add tests' }, priority: 'next', uuid: 'm-1' })
+    expect(captured[1]).toMatchObject({ type: 'user', message: { role: 'user', content: 'also add tests' }, priority: 'now', uuid: 'm-1' })
     const order = h.lines.map((line) => line.type === 'assistant' ? `said:${((line.message as { content: Array<{ text: string }> }).content[0].text)}` : String(line.type))
     expect(order.filter((entry) => entry.startsWith('said:') || entry === 'skd_user_message')).toEqual(['said:working on it', 'said:still going', 'skd_user_message', 'said:done, with tests'])
     expect(byType(h, 'skd_user_message')).toEqual([{ type: 'skd_user_message', skd: true, id: 'm-1', text: 'also add tests' }])
     expect(h.lines.some((line) => line.isReplay === true)).toBe(false)
+  })
+
+  test('a message sent while the bot works interrupts the step, and the cut-off result is not logged', async () => {
+    const h = harness()
+    const seen: { interrupts?: number } = {}
+    let interruptsAtRead = -1
+    const run = bridgeRun(baseLaunch({ prompt: 'first' }), h, scriptedQuery(async function* (read) {
+      yield echoOf((await read())!)
+      yield INIT
+      yield RUNNING
+      yield said('running the slow command')
+      h.controls.push({ type: 'message', id: 'm-1', text: 'stop, say PINEAPPLE' })
+      const slipped = (await read())!
+      interruptsAtRead = seen.interrupts ?? 0
+      yield resultLine(true)
+      yield echoOf(slipped)
+      yield said('PINEAPPLE')
+      yield resultLine(false)
+      yield IDLE
+      await read()
+    }, [], seen))
+    expect(await run).toBe(0)
+    expect(interruptsAtRead).toBe(1)
+    expect(seen.interrupts).toBe(1)
+    expect(byType(h, 'result')).toEqual([expect.objectContaining({ is_error: false })])
+  })
+
+  test('a message that lands between answers, when nothing is running, does not interrupt', async () => {
+    const h = harness()
+    const seen: { interrupts?: number } = {}
+    const run = bridgeRun(baseLaunch({ prompt: 'first' }), h, scriptedQuery(async function* (read) {
+      await read()
+      yield INIT
+      yield RUNNING
+      yield said('ALPHA')
+      yield resultLine(false)
+      h.controls.push({ type: 'message', id: 'm-late', text: 'now say BETA' })
+      const late = (await read())!
+      yield echoOf(late)
+      yield said('BETA')
+      yield resultLine(false)
+      yield IDLE
+      await read()
+    }, [], seen))
+    expect(await run).toBe(0)
+    expect(seen.interrupts ?? 0).toBe(0)
+    expect(byType(h, 'result')).toHaveLength(2)
   })
 
   test('the input stays open past a result until the SDK goes idle, so a message landing as a reply ends gets its own answer', async () => {

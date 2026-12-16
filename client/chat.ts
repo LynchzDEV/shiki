@@ -462,7 +462,7 @@ function paintQueue(items: QueuedItem[]): void {
     const row = document.createElement('div'); row.className = 'msg user queued-row'
     const bubble = document.createElement('div'); bubble.className = 'user-message'; bubble.textContent = item.text
     const meta = document.createElement('div'); meta.className = 'queued-meta'
-    meta.append(Object.assign(document.createElement('small'), { textContent: item.live === true ? 'Sent · the bot reads it at its next step' : 'Queued · sends when the reply finishes' }))
+    meta.append(Object.assign(document.createElement('small'), { textContent: item.live === true ? 'Sent · the bot stops and reads it now' : 'Queued · sends when the reply finishes' }))
     const cancel = document.createElement('button'); cancel.type = 'button'; cancel.className = 'round queued-x'; cancel.setAttribute('aria-label', 'Remove this queued message'); cancel.insertAdjacentHTML('afterbegin', '<svg><use href="#close-icon"/></svg>')
     cancel.onclick = () => void cancelQueued(item.id)
     const column = document.createElement('div'); column.className = 'queued-column'; column.append(bubble, meta)
