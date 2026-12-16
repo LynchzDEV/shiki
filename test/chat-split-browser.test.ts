@@ -500,6 +500,36 @@ describe.skipIf(chromiumPath === undefined)('splitting chats side by side in Chr
     await page.context().close()
   }, 60000)
 
+  test('after a reload brings the split back, Flow shows the active chat pane and stays on it', async () => {
+    const context = await browser.newContext(DESKTOP)
+    await context.addInitScript(() => {
+      const Original = window.EventSource
+      const opened: EventSource[] = []
+      ;(window as unknown as { flowStreams: () => string[] }).flowStreams = () => opened.filter(source => source.readyState !== 2 && source.url.includes('/api/studio/events')).map(source => new URL(source.url).search)
+      window.EventSource = class extends Original { constructor(url: string | URL, init?: EventSourceInit) { super(url, init); opened.push(this) } } as typeof EventSource
+    })
+    const page = await context.newPage()
+    const open = async (): Promise<string[]> => await page.evaluate(() => (window as unknown as { flowStreams: () => string[] }).flowStreams())
+    const settles = async (wanted: string): Promise<void> => {
+      for (let i = 0; i < 60 && JSON.stringify(await open()) !== JSON.stringify([wanted]); i++) await page.waitForTimeout(50)
+      await page.waitForTimeout(1500)
+      expect(await open()).toEqual([wanted])
+    }
+    await page.goto(`${base}/?chat=${chats.moni}`, { waitUntil: 'load' })
+    await row(page, 'Kumo helper').waitFor()
+    await drag(page, row(page, 'Kumo helper'), '.chat-container', 0.85, 0.4)
+    await page.locator('#toggle-flow').click()
+    await settles(`?chat=${chats.kumo}`)
+    await page.reload({ waitUntil: 'load' })
+    await page.locator('#live-stage .chat-pane iframe').nth(1).waitFor()
+    await page.locator('#toggle-flow').click()
+    await page.frameLocator('#live-stage .chat-pane iframe').first().locator('#message').click()
+    await settles(`?chat=${chats.moni}`)
+    await page.frameLocator('#live-stage .chat-pane iframe').nth(1).locator('#message').click()
+    await settles(`?chat=${chats.kumo}`)
+    await context.close()
+  }, 60000)
+
   test('Flow follows Open beside and moves between a terminal pane and a chat pane both ways', async () => {
     const terminal = await call('POST', '/api/terminals', { engine: 'claude', cwd: join(home, 'work'), title: 'Flow terminal' })
     const page = await openChat()
