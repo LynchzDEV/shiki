@@ -570,7 +570,11 @@ test('a message sent into the running reply says so and has no ×, and once read
   chats['c-slip'] = { thread: [prompt('c-slip', 'Write the parser'), { role: 'assistant', kind: 'text', jobId: 'c-slip', text: 'Started.' }, { role: 'user', kind: 'slipped', jobId: 'c-slip', text: 'Also add tests' }, { role: 'assistant', kind: 'text', jobId: 'c-slip', text: 'Parser and tests done.' }], jobs: [job('c-slip', 'c-slip', 'done')] }
   await openChat('c-slip')
   const said = [...doc.querySelectorAll<HTMLElement>('#messages .msg.user')].map(row => [row.querySelector('.user-message')?.textContent, row.querySelector('.u-actions') !== null])
-  expect(said).toEqual([['Write the parser', true], ['Also add tests', false]])
+  expect(said).toEqual([['Write the parser', true], ['Also add tests', true]])
+  const slipActions = [...doc.querySelectorAll<HTMLElement>('#messages .msg.user')][1]!.querySelectorAll<HTMLButtonElement>('.u-act')
+  expect([...slipActions].map(button => button.title)).toEqual(['Edit message', 'Copy', 'Branch from this message'])
+  slipActions[0]!.click()
+  expect(doc.querySelector<HTMLTextAreaElement>('#message')!.value).toBe('Write the parser\n\nAlso add tests')
   const order = [...doc.querySelectorAll<HTMLElement>('#messages > [data-turn="c-slip"]')].map(row => row.querySelector('.user-message, .md')?.textContent?.trim())
   expect(order).toEqual(['Write the parser', 'Started.', 'Also add tests', 'Parser and tests done.'])
 })

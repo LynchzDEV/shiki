@@ -583,8 +583,8 @@ function userActionButton(iconId: string, title: string, action: () => void): HT
   return button
 }
 
-function startEdit(turn: Turn): void {
-  message.value = turn.prompt
+function startEdit(turn: Turn, text = turn.prompt): void {
+  message.value = text
   message.dispatchEvent(new Event('input', { bubbles: true }))
   pendingFrom = { turnId: turn.id, mode: 'replace' }
   paintComposerBanner()
@@ -608,14 +608,14 @@ function paintComposerBanner(): void {
   $('composer-banner-text').textContent = pendingFrom.mode === 'replace' ? 'Editing a message — sends as a new version' : 'New branch after this reply'
 }
 
-function userActions(turn: Turn): HTMLElement {
+function userActions(turn: Turn, said = turn.prompt, editText = turn.prompt): HTMLElement {
   const actions = document.createElement('div')
   actions.className = 'u-actions'
   const time = document.createElement('span')
   time.className = 'u-time'
   time.textContent = turnTime(turn.started, Date.now())
   const copy = userActionButton('copy-icon', 'Copy', () => {
-    void navigator.clipboard.writeText(turn.prompt).then(() => {
+    void navigator.clipboard.writeText(said).then(() => {
       copy.classList.add('copied')
       setTimeout(() => copy.classList.remove('copied'), 1200)
     })
@@ -623,7 +623,7 @@ function userActions(turn: Turn): HTMLElement {
   copy.dataset.flash = 'Copied'
   const branch = userActionButton('branch-icon', 'Branch from this message', () => startBranch(turn))
   if (pendingFrom?.turnId === turn.id && pendingFrom.mode === 'after') branch.classList.add('hot')
-  const edit = userActionButton('pencil-icon', 'Edit message', () => startEdit(turn))
+  const edit = userActionButton('pencil-icon', 'Edit message', () => startEdit(turn, editText))
   if (pendingFrom?.turnId === turn.id && pendingFrom.mode === 'replace') edit.classList.add('hot')
   actions.append(time, ...(readOnly() || shownGroup() !== null ? [copy] : [edit, copy, branch]))
   return actions
@@ -685,12 +685,14 @@ function branchDivider(turn: Turn): HTMLElement {
   return divider
 }
 
-function slippedRow(text: string): HTMLElement {
+function slippedRow(turn: Turn, text: string): HTMLElement {
   const row = document.createElement('div')
   row.className = 'msg user'
   const stack = document.createElement('div')
   stack.className = 'u-stack'
+  stack.tabIndex = -1
   stack.append(Object.assign(document.createElement('div'), { className: 'user-message', textContent: text }))
+  if (document.body.dataset.chatEngine !== 'codex') stack.append(userActions(turn, text, `${turn.prompt}\n\n${text}`))
   row.append(stack)
   return row
 }
@@ -1499,7 +1501,8 @@ function paint(turns: Turn[], project: string | null): void {
       Object.assign(before.dataset, { turn: turn.id, part: `reply-${index}`, sig: earlierSig })
       if (earlier.text !== '' || earlier.cards.length > 0 || earlier.permissions.length > 0 || earlier.approvals.length > 0) ordered.push(before)
       const kept = existing.get(`${turn.id}:slipped-${index}`)
-      const row = kept !== undefined && kept.textContent === text ? kept : slippedRow(text)
+      const row = kept !== undefined && kept.dataset.vsig === vsig && kept.querySelector('.user-message')?.textContent === text ? kept : slippedRow(turn, text)
+      row.dataset.vsig = vsig
       Object.assign(row.dataset, { turn: turn.id, part: `slipped-${index}` })
       ordered.push(row)
     })
