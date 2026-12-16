@@ -177,7 +177,7 @@ export function createBotAsks(deps: AskDeps) {
     const thread = manager.listJobs().find(job => job.askChat === input.chatId && job.threadRoot === job.id && job.bot === input.targetId && job.deletedAt === undefined && job.engine === baseEngine(asked.engine))
     if (thread !== undefined && threadRunning(thread.id)) return fail(409, `Wait for ${asked.name}'s answer first.`)
     const common: Omit<CreateJobParams, 'cwd' | 'label'> = {
-      purpose: 'chat', engine: baseEngine(asked.engine), prompt: question, askChat: input.chatId, askerName: asker.name, permissionMode: 'ask',
+      purpose: 'chat', engine: baseEngine(asked.engine), prompt: question, askChat: input.chatId, askerName: asker.name,
       askDeadline: now() + asked.limits.maxRunMinutes * 60_000,
       ...(input.askTurn === null ? {} : { askTurn: input.askTurn }),
       ...(root.owner === undefined ? {} : { owner: root.owner }),

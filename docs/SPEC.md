@@ -521,7 +521,7 @@ resumable. Product intent is in `docs/decisions/system-chat.md`; this section is
     the same chat resumes it. `hiddenThread()` keeps it out of the job list, history, meta, the
     roster and project memory. People can't reply in it (409 `Only the bot that asked writes in this
     thread.`).
-  - **The asked turn** runs with the owner's role and its own guarded tools, `permissionMode: 'ask'`,
+  - **The asked turn** runs with the owner's role and its own guarded tools, in the same permission mode as the owner's own chat with that bot (a bot with limited tools asks, a full-access bot follows Claude settings or never ask),
     `askRules` (no `CHAT_RULES`, no ask tool, no project memory), no `SKD_CHAT_ID`, and `neverAlways` on
     the bridge launch, so its permission cards offer only Allow once and Deny. Its permission
     requests point attention at the owner's chat (`chatOfJob` returns `askChat`).

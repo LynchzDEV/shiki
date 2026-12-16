@@ -2822,13 +2822,13 @@ describe('bot turn tokens', () => {
     }
   })
 
-  test('a Full access asked bot runs in ask mode', async () => {
+  test('a Full access asked bot follows Claude settings like its own chats', async () => {
     await createBotStore().save(superDev({ id: 'ops', name: 'Ops', tools: { read: true, edit: true, web: true } }))
     const calls: EngineResolverParams[] = []
     const manager = createJobManager({ home: homedir() })
     const root = await startChat(manager, echoResolver)
     await askThread(manager, capturingResolver(calls), root.id, { bot: 'ops', permissionMode: undefined })
-    expect(calls[0]!.permissionMode).toBe('ask')
+    expect(calls[0]!.permissionMode).toBeUndefined()
     expect(calls[0]!.toolGuard).toBeUndefined()
   })
 

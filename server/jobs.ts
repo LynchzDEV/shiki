@@ -1016,13 +1016,13 @@ export function createJobManager(options: JobManagerOptions = {}): JobManager {
       const guarded = turn.guard !== null && !turn.guard.webOnly
       const asking = (root?.askChat ?? input.askChat) !== undefined
       const runsOn = turn.builtIn && scope !== null ? input.engine : turn.overrides.engine
-      const neverAsk = !guarded && !asking && role === 'admin' && ownerAnswer === 'admin'
+      const neverAsk = !guarded && role === 'admin' && ownerAnswer === 'admin'
         && BRIDGE_ENGINES.some(engine => engine === runsOn)
         && (await readConfig()).chatCommandPrompts === 'never-ask'
         && (scope === null || chatOwner === scope.asker || await ownerRole(chatOwner) === 'admin')
       if (!turn.builtIn || guarded || asking) {
         const { permissionMode: _mode, model: _model, ...rest } = input
-        params = { ...rest, ...turn.overrides, ...(guarded || asking ? { permissionMode: 'ask' as const } : {}) }
+        params = { ...rest, ...turn.overrides, ...(guarded ? { permissionMode: 'ask' as const } : {}) }
       }
       if (neverAsk) {
         const explicit = input.askedMode ?? input.permissionMode
