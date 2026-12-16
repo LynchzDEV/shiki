@@ -460,7 +460,9 @@ resumable. Product intent is in `docs/decisions/system-chat.md`; this section is
   item leaves the queue; the thread shows it as a `slipped` user message of that turn. A message
   the SDK never read stays queued and drains as the next turn, as before. During a tool step the
   message folds into the same answer; while the bot only writes, it is answered right after, in the
-  same job, so one job's log can hold several results.
+  same job, so one job's log can hold several results. A message that arrives while a permission
+  card waits cancels every waiting card (`skd_permission_resolved` decision `cancelled`, reason
+  `message`) and tells the bot the user sent a new message instead, so the bot reads it at once.
 - **Reports** (`createChatFlusher` in `server/chat-reports.ts`, replacing the earlier
   `createReportPoster`): whether a chat agent needs reporting is a property of the job record, not
   of in-memory state — `needsReport(job)` is true when it has a `chatId`, is settled

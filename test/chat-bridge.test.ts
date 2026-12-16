@@ -338,6 +338,17 @@ describe('permission round trip through the fake engine', () => {
     expect(JSON.stringify(toolResult)).toContain('declined this in Shikidan')
   })
 
+  test('a message sent while a card waits cancels the card and tells the bot why', async () => {
+    const h = harness()
+    const running = bridgeRun(baseLaunch({ prompt: 'fixture:permission' }), h, fakeQuery(FIXTURES))
+    await waitFor(() => byType(h, 'skd_permission_request').length > 0)
+    h.controls.push({ type: 'message', id: 'm-1', text: 'skip that, read the logs' })
+    await running
+    expect(byType(h, 'skd_permission_resolved')).toEqual([expect.objectContaining({ decision: 'cancelled', reason: 'message' })])
+    const toolResult = h.lines.find((line) => line.type === 'user' && JSON.stringify(line).includes('tool_result'))
+    expect(JSON.stringify(toolResult)).toContain('sent a new message instead')
+  })
+
   test('in a bot chat the approval title names the bot: web tools in plain words, Claude Code\'s own title with the bot for "Claude", else "wants to use"', async () => {
     const titleOf = async (toolName: string, botName: string | null, title?: string): Promise<unknown> => {
       const h = harness()

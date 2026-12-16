@@ -100,6 +100,7 @@ const DENY_MESSAGES = {
   cancelled: 'Cancelled.',
   restart: 'Shikidan restarted; approvals are unavailable for this reply',
   timeout: 'No answer within 10 minutes.',
+  message: 'The user sent a new message instead of answering. Read it before trying this again.',
 } as const
 
 const SESSION_STATE_ENV = { CLAUDE_CODE_EMIT_SESSION_STATE_EVENTS: '1', CLAUDE_CODE_SDK_READS_SESSION_STATE: '1' }
@@ -168,7 +169,7 @@ export function alwaysAllowRules(toolName: string, input: Record<string, unknown
   return []
 }
 
-type ControlOutcome = BridgePermission | 'eof' | 'aborted' | 'timeout'
+type ControlOutcome = BridgePermission | 'eof' | 'aborted' | 'timeout' | 'message'
 
 type ControlHub = { wait(requestId: string): Promise<ControlOutcome>; nextMessage(): Promise<BridgeMessage> }
 
@@ -189,6 +190,8 @@ function createControlHub(controls: AsyncIterable<BridgeControl>, signal: AbortS
       for await (const control of controls) {
         if (ended !== null) break
         if (control.type === 'message') {
+          for (const resolve of waiters.values()) resolve('message')
+          waiters.clear()
           const waiter = messageWaiters.shift()
           if (waiter === undefined) inbox.push(control)
           else waiter(control)
@@ -272,6 +275,10 @@ export function createPermissionHandler(write: (line: object) => void, hub: Cont
       if (outcome === 'eof') {
         resolved(options.requestId, 'cancelled', 'restart')
         return { behavior: 'deny', message: DENY_MESSAGES.restart }
+      }
+      if (outcome === 'message') {
+        resolved(options.requestId, 'cancelled', 'message')
+        return { behavior: 'deny', message: DENY_MESSAGES.message }
       }
       if (outcome === 'timeout') {
         resolved(options.requestId, 'cancelled', 'timeout')
