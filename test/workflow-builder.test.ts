@@ -4,7 +4,7 @@ import { mkdtemp, rm } from 'node:fs/promises'
 import { homedir, tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { createJobManager, type JobManager } from '../server/jobs'
-import { createWorkflowStore } from '../server/workflows'
+import { createWorkflowStore, workflowSchema } from '../server/workflows'
 import { classicWorkflow } from './support/classic-workflow'
 import { createWorkflowBuilder, readWorkflowDraft } from '../server/workflow-builder'
 import { realEngineResolver, type EngineResolver } from '../server/jobs-engine-iface'
@@ -82,6 +82,19 @@ test('native drafting uses read-only Codex and disables Claude tools',async()=>{
   const claude=await realEngineResolver({engine:'claude',prompt:'Design only',readOnly:true})
   expect(claude.args[claude.args.indexOf('--tools')+1]).toBe('')
   expect(claude.args).toContain('--strict-mcp-config')
+})
+
+test('an AI draft cannot add a setup command the saved workflows lack',()=>{
+  const step=(id:string,kind:string,more={})=>({id,title:id,kind,instructions:'Do it',...more})
+  const nodes=(setup:unknown[])=>[step('plan','plan'),step('verify','verify-plan'),step('split','task',{setup}),step('a','implement'),step('b','implement'),step('join','join'),step('review','review')]
+  const edges=[['plan','verify'],['verify','split'],['split','a'],['split','b'],['a','join'],['b','join'],['join','review']].map(([source,target])=>({source,outcome:'pass',target}))
+  const draft=(setup:unknown[])=>log({...answer(),workflow:{id:'draft',name:'Fork',entry:'plan',nodes:nodes(setup),edges}})
+  const command={command:'bun',args:['install']}
+  expect(()=>readWorkflowDraft(draft([command]),['codex'])).toThrow('new tool, skill, or executable check')
+  const approved=readWorkflowDraft(draft([]),['codex']).workflow.nodes
+  expect(readWorkflowDraft(draft([]),['codex'],approved).workflow.nodes).toHaveLength(7)
+  const withSetup=workflowSchema.parse({id:'saved',name:'Saved',entry:'plan',nodes:nodes([command]),edges}).nodes
+  expect(readWorkflowDraft(draft([command]),['codex'],withSetup).workflow.nodes).toHaveLength(7)
 })
 
 test('an AI-drafted flow with land stages is rejected', () => {

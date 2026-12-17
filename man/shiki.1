@@ -482,6 +482,21 @@ Saved workflows; the default is marked with
 .BI "shiki workflow revisions " id
 Revision history of one workflow.
 .TP
+.BI "shiki workflow show " id " \fR[\fB\-\-revision\fR \fIREV\fR]"
+One workflow, with who does each step: a role, a bot and the AI it runs on, or an AI. With
+.B \-\-json
+it prints the whole workflow, ready for
+.BR "workflow save" .
+.TP
+.BI "shiki workflow save " "file" " \fR[\fB\-\-expected\fR \fIREV\fR]"
+Save a workflow from a JSON file (\fB\-\fR reads stdin) as a new revision. A step can name a bot with
+.B agent.bot
+and one of that bot's AIs with
+.BR agent.engine ;
+without an AI it runs on the bot's default. From a bot's turn, a save that adds a tool, skill, check or land stage no saved workflow already has is refused.
+.B \-\-expected
+refuses the save if that revision is no longer the latest.
+.TP
 .B shiki runs \fR[\fB\-\-chat\fR \fIID\fR] [\fB\-\-terminal\fR \fIID\fR]
 Workflow runs, optionally only those of one chat or terminal.
 .TP

@@ -42,7 +42,7 @@ description: Use when the user wants to set up, start, check, configure or opera
 | Answer a bot's question card (```ask block) | `shiki job ask <chat>` shows it; `shiki job ask <chat> <number\|text>` answers |
 | Permission request | `shiki job permission <id> allow_once\|allow_always\|deny` |
 | Stop, land, mark reviewed | `shiki job kill <id>`, `shiki job land <id>`, `shiki job reviewed <id>` |
-| Workflows | `shiki workflows`, `shiki run start <workflowId> "<request>"`, `shiki runs`, `shiki run show <id>`, `shiki run approve\|reject\|retry\|stop <id>` |
+| Workflows | `shiki workflows`, `shiki workflow show <id> [--revision REV]`, `shiki workflow save <file\|->` (a step can be done by a bot: `"agent":{"role":"execute","bot":"<bot id>","engine":"<one of its AIs, optional>"}`; `shiki bots show <id>` lists its AIs), `shiki run start <workflowId> "<request>"`, `shiki runs`, `shiki run show <id>`, `shiki run approve\|reject\|retry\|stop <id>` |
 | Build queue | `shiki queue list`, `shiki queue add <source> <externalId> --repo <dir>`, `shiki queue report <id>`, `shiki queue requeue <id>` (any `<id>` may be a unique prefix of 4+ characters) |
 | ClickUp design pick, operator | `shiki queue pick <id> <option>\|none\|keep [--feedback TEXT] [--note TEXT]` (`keep`, alias `now`/`nochange`, keeps the current design), `shiki queue say <id> <text>`, `shiki queue reread <id>`, `shiki queue repost <id>`, `shiki queue ask-to [userId\|--clear]`, `shiki queue none-phrases [phrase...\|--clear]`, `shiki queue keep-phrases [phrase...\|--clear]` |
 | Fix a stuck card (card toolbox) | `shiki queue show <id>`, `shiki queue history <id>`, `shiki queue claim\|release <id>`, `shiki queue resume <id> --at <step> [--note TEXT]`, `shiki queue note <id> <text>\|--file F`, `shiki queue answer\|stop <id>`, `shiki queue limits [action n]`, `shiki queue limits reset <id>`. See section 6. |
@@ -57,7 +57,7 @@ From a bot's turn you can make, rename and describe projects, nothing more. Addi
 
 Run `shiki` for every command and `shiki <group> --help` for options. Add `--json` when you parse the output (`job follow` prints NDJSON). Exit codes: `0` ok, `1` API error, `2` usage error, `3` unreachable. Target another instance with `--url` or `SKD_URL`. Non-local URLs need `SKD_TOKEN`.
 
-The browser handles what the CLI can't: revealing or rotating secrets, editing workflows and policy, attaching to a live terminal, and splitting the screen (drag a bot, group, terminal, or main-page chat history row to the right or bottom edge. On desktop, **Open beside** is also available from the **N chats** menu on the main page and inside panes. Up to three chats can share a saved split with terminals, and phones show existing panes as chips). A stuck queue card does not need the browser or a source change: section 6 fixes it from the CLI.
+The browser handles what the CLI can't: revealing or rotating secrets, editing the policy and arranging workflows on the canvas, attaching to a live terminal, and splitting the screen (drag a bot, group, terminal, or main-page chat history row to the right or bottom edge. On desktop, **Open beside** is also available from the **N chats** menu on the main page and inside panes. Up to three chats can share a saved split with terminals, and phones show existing panes as chips). A stuck queue card does not need the browser or a source change: section 6 fixes it from the CLI.
 
 ## 4. Rules
 

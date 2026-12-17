@@ -37,6 +37,50 @@ function workflowsText(value: unknown): string {
   ])
 }
 
+function whoText(agent: Record<string, unknown>): string {
+  const engine = typeof agent.engine === 'string' ? agent.engine : undefined
+  if (typeof agent.bot === 'string') return `bot ${agent.bot} on ${engine ?? 'its default AI'}`
+  if (engine === 'session') return 'In Session'
+  return engine === undefined ? `role ${cell(agent.role)}` : `AI ${engine}`
+}
+
+function workflowText(value: unknown): string {
+  const workflow = (value ?? {}) as Record<string, unknown>
+  const nodes = Array.isArray(workflow.nodes) ? workflow.nodes as Array<Record<string, unknown>> : []
+  const edges = Array.isArray(workflow.edges) ? workflow.edges as Array<Record<string, unknown>> : []
+  const steps = table(nodes, [
+    { header: 'STEP', value: (node) => `${cell(node.id)}${node.id === workflow.entry ? ' *' : ''}` },
+    { header: 'KIND', value: (node) => cell(node.kind) },
+    { header: 'TITLE', value: (node) => cell(node.title) },
+    { header: 'DONE BY', value: (node) => whoText((node.agent ?? {}) as Record<string, unknown>) },
+  ])
+  const routes = edges.map((edge) => `  ${cell(edge.source)} -${cell(edge.outcome)}-> ${cell(edge.target)}\n`).join('')
+  return `${cell(workflow.name)} (${cell(workflow.id)}, revision ${cell(workflow.revision)})\n${steps}${routes === '' ? '' : `Routes:\n${routes}`}`
+}
+
+async function showWorkflow(ctx: Context): Promise<void> {
+  const id = arg(ctx, 'id')
+  const revision = stringOpt(ctx, 'revision')
+  const found = revision === undefined
+    ? records(await ctx.client.get('/api/studio/workflows'), 'workflows').find((workflow) => workflow.id === id)
+    : records(await ctx.client.get(`/api/studio/workflows/${segment(id)}/revisions`), 'revisions').find((item) => item.revision === revision)
+  if (found === undefined) throw new UsageError(revision === undefined ? `no workflow ${id}` : `workflow ${id} has no revision ${revision}`)
+  emit(ctx, found, workflowText)
+}
+
+async function saveWorkflow(ctx: Context): Promise<void> {
+  const source = arg(ctx, 'file')
+  let parsed: unknown
+  try {
+    parsed = JSON.parse(source === '-' ? await ctx.stdin() : await readFile(source, 'utf8'))
+  } catch (error) {
+    throw new UsageError(`could not read a JSON workflow from ${source}: ${error instanceof Error ? error.message : String(error)}`)
+  }
+  const workflow = typeof parsed === 'object' && parsed !== null && 'workflow' in parsed ? (parsed as { workflow: unknown }).workflow : parsed
+  const expectedRevision = stringOpt(ctx, 'expected')
+  emit(ctx, await ctx.client.post('/api/studio/workflows', { workflow, ...(expectedRevision === undefined ? {} : { expectedRevision }) }), workflowText)
+}
+
 function optionalFields(ctx: Context, pairs: Array<[string, string]>): Record<string, string> {
   const fields: Record<string, string> = {}
   for (const [option, field] of pairs) {
@@ -118,6 +162,20 @@ export const studioCommands: Command[] = [
     args: ['id'],
     summary: 'Revision history of one workflow',
     run: async (ctx) => emit(ctx, await ctx.client.get(`/api/studio/workflows/${segment(arg(ctx, 'id'))}/revisions`), keyValue),
+  },
+  {
+    path: ['workflow', 'show'],
+    args: ['id'],
+    options: { revision: { type: 'string', description: 'an older revision (default: the latest)', placeholder: 'REV' } },
+    summary: 'One workflow: steps with who does each (role, bot and its AI, or an AI); --json prints it whole',
+    run: showWorkflow,
+  },
+  {
+    path: ['workflow', 'save'],
+    args: ['file'],
+    options: { expected: { type: 'string', description: 'revision you edited; the save is refused if it is no longer the latest', placeholder: 'REV' } },
+    summary: 'Save a workflow from a JSON file (- for stdin), as a new revision; the same shape as `workflow show --json`',
+    run: saveWorkflow,
   },
   { path: ['policy'], summary: 'The policy template every workflow step gets', run: async (ctx) => emit(ctx, await ctx.client.get('/api/studio/policy'), keyValue) },
   {

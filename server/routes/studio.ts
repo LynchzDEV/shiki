@@ -1,16 +1,17 @@
 import { Elysia } from 'elysia'
 import { z } from 'zod'
-import { gate, openNow, principalOf, staleOpen } from '../gate'
-import { CHAT_OWNER_ONLY, GROUP_NO_AGENTS, canWriteChat, chatFree, requestReader, runSource, runStartSource, sourceLink, stopsUnseen, terminalLinkOf } from '../ownership'
+import { gate, openNow, principalOf, staleOpen, type Principal } from '../gate'
+import { botUsableBy } from '../bots'
+import { botOwnerOf, firstAdminNow, CHAT_OWNER_ONLY, GROUP_NO_AGENTS, canWriteChat, chatFree, requestReader, runSource, runStartSource, sourceLink, stopsUnseen, terminalLinkOf } from '../ownership'
 import { liveSignal } from '../live-connections'
 import { fromBrowser } from '../local-access'
 import { BUILTIN_AGENTS, CONNECTION_PRESETS, connectionSchema, createConnectionStore, type AgentConnection } from '../agent-connections'
 import { modelDiscovery, spawnBridge, type ModelDiscovery } from '../model-discovery'
 import { listModels } from '../models'
 import { modelsCache } from './models'
-import { composeWorkflowPrompt, identifier, type WorkflowStore } from '../workflows'
-import type { WorkflowBuilder } from '../workflow-builder'
-import { RUN_LABEL_MAX, RunActionError, type ApprovalContext, type WorkflowRun, type WorkflowRunner } from '../workflow-runner'
+import { composeWorkflowPrompt, identifier, workflowSchema, type WorkflowStore } from '../workflows'
+import { addsAttachments, type WorkflowBuilder } from '../workflow-builder'
+import { RUN_LABEL_MAX, RunActionError, type ApprovalContext, type BotGuard, type WorkflowRun, type WorkflowRunner } from '../workflow-runner'
 import { type AppConfig, readConfig } from '../secrets'
 import { eventStreamResponse, type RunEvents } from '../run-events'
 import { scopeSnapshot, versionView } from '../run-view'
@@ -71,8 +72,25 @@ async function saveConnection(connections: ReturnType<typeof createConnectionSto
   return saved
 }
 
+export const botStartable = (principal: Principal): BotGuard => bot =>
+  botUsableBy(bot, principal.role) && (bot.kind !== 'personal' || openNow(principal) || botOwnerOf(bot, firstAdminNow()) === principal.userId)
+
 export function studioRoutes(store: WorkflowStore, runner: WorkflowRunner, builder?: WorkflowBuilder, events?: RunEvents, jobs?: () => JobRecord[], discovery: ModelDiscovery = modelDiscovery()) {
   const connections = createConnectionStore()
+  async function refuseNewCommands(workflow: unknown): Promise<void> {
+    const parsed = workflowSchema.safeParse(workflow)
+    if (!parsed.success) return
+    const saved = await store.list()
+    const current = saved.find(item => item.id === parsed.data.id)
+    if (JSON.stringify(parsed.data.land) !== JSON.stringify(current?.land ?? [])) throw new Error('Land stages can only be added in Studio')
+    const loosened = current?.nodes.some(before => {
+      const after = parsed.data.nodes.find(node => node.id === before.id)
+      return after !== undefined && ((before.denyTools ?? []).some(tool => !(after.denyTools ?? []).includes(tool)) || (before.toolless === true && after.toolless !== true))
+    })
+    if (loosened) throw new Error('Tool limits on a saved workflow can only be loosened in Studio')
+    const approved = saved.flatMap(item => item.nodes)
+    if (parsed.data.nodes.some(node => addsAttachments(node, approved))) throw new Error('A new tool, skill or check can only be added in Studio. Reuse ones that a saved workflow already has.')
+  }
   const runAccess = async ({ params, request, route, set }: { params?: Record<string, string | undefined>; request: Request; route: string; set: { status?: number | string } }) => {
     if (params?.id === undefined || !route.startsWith('/api/studio/runs/:id')) return
     const principal = principalOf(request)
@@ -105,8 +123,9 @@ export function studioRoutes(store: WorkflowStore, runner: WorkflowRunner, build
     .get('/api/studio/drafts/:id', ({ params }) => { if (!builder) throw new Error('Workflow designer unavailable'); return builder.get(params.id) })
     .post('/api/studio/drafts/:id/stop', ({ params }) => { if (!builder) throw new Error('Workflow designer unavailable'); return builder.stop(params.id) })
     .get('/api/studio/workflows', async () => ({ workflows: await store.list(), selected: await store.selected(), design: await store.design() }))
-    .post('/api/studio/workflows', async ({ body }) => {
+    .post('/api/studio/workflows', async ({ body, request }) => {
       const input = z.object({ workflow: z.unknown(), expectedRevision: z.string().optional() }).parse(body)
+      if (!fromBrowser(request)) await refuseNewCommands(input.workflow)
       return store.save(input.workflow, input.expectedRevision)
     })
     .get('/api/studio/workflows/:id/revisions', async ({ params }) => ({ revisions: await store.revisions(params.id) }))
@@ -188,7 +207,7 @@ export function studioRoutes(store: WorkflowStore, runner: WorkflowRunner, build
       const source = reader === null ? {} : runStartSource(root, terminal)
       if (source === 'conflict') { set.status = 409; return { error: "Start the run from that terminal's own chat." } }
       if (principal === null && updateHeld()) { set.status = 503; return { error: UPDATING } }
-      const run = await runner.start(await labelledFromRequest(body), { startedByUser: fromBrowser(request), ...source })
+      const run = await runner.start(await labelledFromRequest(body), { startedByUser: fromBrowser(request), canUseBot: botStartable(person), ...source })
       if (!staleOpen(request)) return publicRun(run)
       set.status = 404
       return { error: 'job not found' }

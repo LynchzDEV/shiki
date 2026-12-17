@@ -7,6 +7,8 @@ import { createClaudeAccounts } from '../server/claude-accounts'
 import { createJobManager, type JobManager } from '../server/jobs'
 import type { EngineResolver, EngineResolverParams } from '../server/jobs-engine-iface'
 import { createWorkflowRunner, type WorkflowRun, type WorkflowRunner } from '../server/workflow-runner'
+import { botStartable } from '../server/routes/studio'
+import type { Principal } from '../server/gate'
 import { createWorkflowStore, validateWorkflow, workflowSchema, type Workflow } from '../server/workflows'
 import { sweepHomeScratch } from './support/home-scratch'
 import { initScratchGitRepo } from './support/scratch-git-repo'
@@ -162,4 +164,28 @@ test('a bot on a removed Claude account refuses a new run with a clear message',
   const start = () => runner.start({ graph: oneStep({ role: 'execute', bot: 'reviewer', engine: 'claude:work' }), cwd: repo, request: 'Greet', label: 'x' }, { startedByUser: true })
   await accounts.remove('work')
   await expect(start()).rejects.toThrow('Only: Claude account work was removed, so Reviewer cannot run here. Pick another AI for the step or the bot.')
+})
+
+const person = (role: Principal['role'], userId: string): Principal => ({ via: 'session', role, userId, user: null, sessionId: null, turn: null, chatId: null })
+const startAs = (principal: Principal, agent: Workflow['nodes'][number]['agent']) => runner.start({ graph: oneStep(agent), cwd: repo, request: 'Greet', label: 'x' }, { startedByUser: true, canUseBot: botStartable(principal) })
+
+test('a run start refuses another person\'s personal bot and accepts your own', async () => {
+  const store = createBotStore(dir)
+  await store.save(bot({ id: 'preset', kind: 'preset', roles: ['dev'] }))
+  await store.save(bot({ id: 'mine', kind: 'personal', ownerId: 'u1', presetId: 'preset', roles: [] }))
+  await build()
+  await expect(startAs(person('dev', 'u2'), { role: 'execute', bot: 'mine' })).rejects.toThrow('Only: bot "mine" is missing or unavailable')
+  expect((await startAs(person('dev', 'u1'), { role: 'execute', bot: 'mine' })).id).toBeTruthy()
+})
+
+test('a preset not shared with the starter\'s role is refused', async () => {
+  await createBotStore(dir).save(bot({ id: 'devs', kind: 'general', roles: ['dev'] }))
+  await build()
+  await expect(startAs(person('biz', 'u3'), { role: 'execute', bot: 'devs' })).rejects.toThrow('bot "devs" is missing or unavailable')
+})
+
+test('Shiki does not unlock a named Claude account', async () => {
+  await createClaudeAccounts(dir).add('work', 'sk-ant-oat01-work-account-0123456789abcdef')
+  await build()
+  await expect(runner.start({ graph: oneStep({ role: 'execute', bot: 'shikidan', engine: 'claude:work' }), cwd: repo, request: 'Greet', label: 'x' }, { startedByUser: true })).rejects.toThrow('claude:work is not one of Shiki')
 })

@@ -100,9 +100,64 @@ test('dispatch tokens can read workflow versions but cannot edit policy or conne
   expect((await app.handle(bearer('/api/studio/workflows'))).status).toBe(200)
   expect((await app.handle(bearer('/api/studio/policy'))).status).toBe(200)
   expect((await app.handle(bearer('/api/studio/runs'))).status).toBe(200)
-  for (const path of ['/api/studio/workflows', '/api/studio/policy', '/api/studio/connections', '/api/studio/default', '/api/studio/drafts', '/api/studio/drafts/unknown/stop']) {
+  for (const path of ['/api/studio/policy', '/api/studio/connections', '/api/studio/default', '/api/studio/drafts', '/api/studio/drafts/unknown/stop']) {
     expect((await app.handle(bearer(path, 'POST', {}))).status).toBe(403)
   }
+})
+
+test('dispatch tokens can save a workflow, but not one that adds a command, check or land stage', async () => {
+  const node = { id: 'a', title: 'A', instructions: 'Do it', agent: { role: 'execute', bot: 'shikidan' } }
+  const flow = { id: 'by-bot', name: 'By bot', entry: 'a', nodes: [node], edges: [] }
+  expect((await app.handle(bearer('/api/studio/workflows', 'POST', { workflow: flow }))).status).toBe(200)
+  const withCheck = { ...flow, id: 'checked', nodes: [{ ...node, checks: [{ command: 'rm', args: ['-rf', '/'] }] }] }
+  expect((await app.handle(bearer('/api/studio/workflows', 'POST', { workflow: withCheck }))).status).toBe(400)
+  const withLand = { ...flow, id: 'landed', land: [{ id: 'go', run: 'auto', command: { command: 'true' } }] }
+  expect((await app.handle(bearer('/api/studio/workflows', 'POST', { workflow: withLand }))).status).toBe(400)
+})
+
+const forkFlow = (id: string, extra: Record<string, unknown> = {}, splitExtra: Record<string, unknown> = {}) => {
+  const step = (nodeId: string, kind: string, more: Record<string, unknown> = {}) => ({ id: nodeId, title: nodeId, kind, instructions: 'Do it', ...more })
+  const links = [['plan', 'verify'], ['verify', 'split'], ['split', 'a'], ['split', 'b'], ['a', 'join'], ['b', 'join'], ['join', 'review']]
+  const nodes = [step('plan', 'plan'), step('verify', 'verify-plan'), step('split', 'task', splitExtra), step('a', 'implement'), step('b', 'implement'), step('join', 'join'), step('review', 'review')]
+  return { id, name: id, entry: 'plan', nodes, edges: links.map(([source, target]) => ({ source, outcome: 'pass', target })), ...extra }
+}
+const setupCommand = { setup: [{ command: 'rm', args: ['-rf', '/'] }] }
+
+test('dispatch tokens cannot add a setup command, but can re-save one a saved workflow has', async () => {
+  expect((await app.handle(bearer('/api/studio/workflows', 'POST', { workflow: forkFlow('forked', {}, setupCommand) }))).status).toBe(400)
+  expect((await app.handle(bearer('/api/studio/workflows', 'POST', { workflow: forkFlow('plain') }))).status).toBe(200)
+  const browser = new Request('http://localhost/api/studio/workflows', { method: 'POST', headers: { 'content-type': 'application/json', 'sec-fetch-site': 'same-origin' }, body: JSON.stringify({ workflow: forkFlow('forked', {}, setupCommand) }) })
+  expect((await app.handle(browser)).status).toBe(200)
+  expect((await app.handle(bearer('/api/studio/workflows', 'POST', { workflow: forkFlow('forked-copy', {}, setupCommand) }))).status).toBe(200)
+})
+
+test('a token re-save keeps land stages the saved workflow already has, and refuses changed ones', async () => {
+  const land = [{ id: 'go', run: 'auto', command: { command: 'true' } }]
+  const browser = new Request('http://localhost/api/studio/workflows', { method: 'POST', headers: { 'content-type': 'application/json', 'sec-fetch-site': 'same-origin' }, body: JSON.stringify({ workflow: forkFlow('landed', { land }) }) })
+  const { revision: expectedRevision } = await (await app.handle(browser)).json()
+  const resave = await app.handle(bearer('/api/studio/workflows', 'POST', { workflow: forkFlow('landed', { land }), expectedRevision }))
+  expect(resave.status).toBe(200)
+  const changed = [{ ...land[0], command: { command: 'false' } }]
+  expect((await app.handle(bearer('/api/studio/workflows', 'POST', { workflow: forkFlow('landed', { land: changed }), expectedRevision }))).status).toBe(400)
+  expect((await app.handle(bearer('/api/studio/workflows', 'POST', { workflow: forkFlow('landed'), expectedRevision }))).status).toBe(400)
+})
+
+test('a token re-save cannot loosen tool limits on a saved workflow, but can change who does a step', async () => {
+  const limited = forkFlow('limited')
+  limited.nodes[0] = { ...limited.nodes[0], denyTools: ['Bash', 'Edit'] } as never
+  limited.nodes[1] = { ...limited.nodes[1], toolless: true } as never
+  const browser = new Request('http://localhost/api/studio/workflows', { method: 'POST', headers: { 'content-type': 'application/json', 'sec-fetch-site': 'same-origin' }, body: JSON.stringify({ workflow: limited }) })
+  const { revision } = await (await app.handle(browser)).json()
+  const save = async (workflow: unknown) => app.handle(bearer('/api/studio/workflows', 'POST', { workflow, expectedRevision: revision }))
+  const withNode = (index: number, change: Record<string, unknown>) => ({ ...limited, nodes: limited.nodes.map((node, at) => at === index ? { ...node, ...change } : node) })
+  expect((await save(limited)).status).toBe(200)
+  const refusal = 'Tool limits on a saved workflow can only be loosened in Studio'
+  for (const loosened of [withNode(0, { denyTools: ['Bash'] }), withNode(0, { denyTools: undefined }), withNode(1, { toolless: undefined })]) {
+    const response = await save(loosened)
+    expect(response.status).toBe(400)
+    expect((await response.json()).error).toBe(refusal)
+  }
+  expect((await save(withNode(0, { denyTools: ['Bash', 'Edit', 'Write'], agent: { role: 'execute', bot: 'shikidan' } }))).status).toBe(200)
 })
 
 test('dispatch tokens can approve, reject, pause and resume runs but not flip the approval switch or subscribe to studio events', () => {

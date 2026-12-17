@@ -217,6 +217,32 @@ describe('command table', () => {
     })
   })
 
+  const BOT_FLOW = { id: 'ship', name: 'Ship', entry: 'a', revision: 'r1', nodes: [{ id: 'a', title: 'Build', kind: 'task', agent: { role: 'execute', bot: 'bo', engine: 'codex' } }, { id: 'b', title: 'Check', kind: 'task', agent: { role: 'review' } }], edges: [{ source: 'a', target: 'b', outcome: 'pass' }] }
+
+  test('workflow save posts a workflow from a file or stdin, unwrapping a show --json body', async () => {
+    const file = join(configDir, 'flow.json')
+    await writeFile(file, JSON.stringify({ workflow: BOT_FLOW }))
+    const fromFile = harness()
+    expect(await main(['workflow', 'save', file, '--expected', 'r0'], fromFile.deps)).toBe(0)
+    expect(fromFile.calls[0]).toEqual({ method: 'POST', path: '/api/studio/workflows', query: {}, body: { workflow: BOT_FLOW, expectedRevision: 'r0' } })
+    const fromPipe = harness(cannedResponse, JSON.stringify(BOT_FLOW))
+    expect(await main(['workflow', 'save', '-'], fromPipe.deps)).toBe(0)
+    expect(fromPipe.calls[0]!.body).toEqual({ workflow: BOT_FLOW })
+  })
+
+  test('workflow show lists who does each step, and finds an older revision', async () => {
+    const respond = (method: string, path: string) => path === '/api/studio/workflows' ? Response.json({ workflows: [BOT_FLOW] }) : path === '/api/studio/workflows/ship/revisions' ? Response.json({ revisions: [{ ...BOT_FLOW, revision: 'r0', name: 'Old' }, BOT_FLOW] }) : cannedResponse(method, path)
+    const latest = harness(respond)
+    expect(await main(['workflow', 'show', 'ship'], latest.deps)).toBe(0)
+    expect(latest.out()).toContain('bot bo on codex')
+    expect(latest.out()).toContain('role review')
+    const older = harness(respond)
+    expect(await main(['workflow', 'show', 'ship', '--revision', 'r0', '--json'], older.deps)).toBe(0)
+    expect(JSON.parse(older.out()).name).toBe('Old')
+    const missing = harness(respond)
+    expect(await main(['workflow', 'show', 'nope'], missing.deps)).toBe(2)
+  })
+
   test('job new reads the prompt from stdin when it is -', async () => {
     const h = harness(cannedResponse, 'Prompt from a pipe\nwith detail\n')
     expect(await main(['job', 'new', '-', '--engine', 'glm'], h.deps)).toBe(0)

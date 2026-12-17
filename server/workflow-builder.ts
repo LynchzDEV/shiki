@@ -31,6 +31,13 @@ export async function designerBots(): Promise<DesignerBot[]> {
   return (await createBotStore().list()).map(bot => ({ id: bot.id, name: bot.name, description: bot.description, engines: bot.id === SHIKIDAN_BOT_ID ? signedIn : bot.engines }))
 }
 
+export function addsAttachments(node: WorkflowNode, approvedNodes: WorkflowNode[]): boolean {
+  return (['checks', 'skills', 'mcpServers', 'setup'] as const).some(field => {
+    const approved = new Set(approvedNodes.flatMap(item => item[field].map(value => JSON.stringify(value))))
+    return node[field].some(item => !approved.has(JSON.stringify(item)))
+  })
+}
+
 export function readWorkflowDraft(log: string, agents: string[], approvedNodes: WorkflowNode[] = [], bots?: DesignerBot[]): WorkflowDraft {
   const output = lastAnswer(log)
   let draft: WorkflowDraft
@@ -43,10 +50,7 @@ export function readWorkflowDraft(log: string, agents: string[], approvedNodes: 
     if (node.agent.bot !== undefined && bots !== undefined && !bot) throw new Error(`Bot "${node.agent.bot}" does not exist. Pick one of the listed bots or a role.`)
     if (bot && node.agent.engine && !bot.engines.includes(node.agent.engine)) throw new Error(`${node.agent.engine} is not one of ${bot.name}'s AIs.`)
     if (!bot && node.agent.engine && node.agent.engine !== SESSION_ENGINE && !agents.includes(node.agent.engine)) throw new Error(`${node.agent.engine} is not connected. Add it in Manage AIs or choose another AI.`)
-    for (const field of ['checks', 'skills', 'mcpServers'] as const) {
-      const approved = new Set(approvedNodes.flatMap(item => item[field].map(value => JSON.stringify(value))))
-      if (node[field].some(item => !approved.has(JSON.stringify(item)))) throw new Error('The AI proposed a new tool, skill, or executable check. Add it yourself in step settings, then ask AI to use the saved workflow.')
-    }
+    if (addsAttachments(node, approvedNodes)) throw new Error('The AI proposed a new tool, skill, or executable check. Add it yourself in step settings, then ask AI to use the saved workflow.')
   }
   return draft
 }

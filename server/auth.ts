@@ -9,7 +9,8 @@ const TOKEN_SCOPED_PREFIX = '/api/jobs'
 // The one shared gate for what a Bearer API token may touch — extend this, not requireLocal's callers.
 export function allowToken(pathname: string, method: string): boolean {
   const upperMethod = method.toUpperCase()
-  if (pathname === '/api/studio/workflows' || pathname === '/api/studio/policy' || /^\/api\/studio\/workflows\/[^/]+\/revisions$/.test(pathname)) return upperMethod === 'GET'
+  if (pathname === '/api/studio/workflows') return upperMethod === 'GET' || upperMethod === 'POST'
+  if (pathname === '/api/studio/policy' || /^\/api\/studio\/workflows\/[^/]+\/revisions$/.test(pathname)) return upperMethod === 'GET'
   if (/^\/api\/studio\/runs\/[^/]+\/steps\/[a-zA-Z0-9][a-zA-Z0-9_-]{0,63}$/.test(pathname)) return upperMethod === 'GET' || upperMethod === 'POST'
   if (pathname === '/api/studio/runs' || /^\/api\/studio\/runs\/[^/]+$/.test(pathname)) return upperMethod === 'GET' || (pathname === '/api/studio/runs' && upperMethod === 'POST')
   if (/^\/api\/studio\/runs\/[^/]+\/(stop|retry|dismiss|approve|reject|pause|resume|changes)$/.test(pathname)) return upperMethod === 'POST'
