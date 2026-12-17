@@ -412,6 +412,9 @@ is required; find the id with
 .BI "shiki job kill " id
 Stop a running job. On an agent that failed, marks it stopped, so its chat no longer shows Needs you.
 .TP
+.BI "shiki job read " chat
+Mark a chat read, like Mark as read in a bot's menu in the sidebar: every agent in it that failed and was not retried is marked stopped, so the chat no longer shows Needs you. Prints how many it marked. Approvals that still wait are left alone.
+.TP
 .BI "shiki job land " id
 Land a job's worktree changes on its branch.
 .TP

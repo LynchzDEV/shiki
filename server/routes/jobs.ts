@@ -688,12 +688,17 @@ function terminalSessionIds(terminals: TerminalSessions | undefined): Map<string
   return new Map([...terminals.ended(), ...terminals.list()].flatMap((terminal) => (terminal.sessionId ? [[terminal.id, terminal.sessionId] as const] : [])))
 }
 
-const CHAT_WRITES = new Set(['PATCH /api/jobs/:id', 'POST /api/jobs/:id/reply', 'POST /api/jobs/:id/permission', 'POST /api/jobs/:id/undo', 'DELETE /api/jobs/:id/queue/:itemId'])
+const CHAT_WRITES = new Set(['PATCH /api/jobs/:id', 'POST /api/jobs/:id/read', 'POST /api/jobs/:id/reply', 'POST /api/jobs/:id/permission', 'POST /api/jobs/:id/undo', 'DELETE /api/jobs/:id/queue/:itemId'])
 const MEMBER_REFUSED_KEYS = ['chat', 'reviewOf', 'workflowRunId', 'parentJobId', 'terminalId']
 const MEMBER_IGNORED_KEYS = ['engine', 'edit', 'worktree', 'cwd', 'project', 'chatTurn', 'reason', 'owner', 'permissionMode']
 const MEMBER_PATCH_KEYS = ['label', 'titleLocked', 'pinned', 'deleted']
 
 const chatOwnership = (manager: JobManager, job: JobRecord): JobOwnership => jobOwnership(manager.getJob, job)
+
+function unreadFailures(jobs: readonly JobRecord[], chatId: string): JobRecord[] {
+  const agents = jobs.filter(job => job.chatId === chatId && job.purpose !== 'chat')
+  return agents.filter(job => job.status === 'failed' && job.stoppedAt === undefined && !agents.some(other => other.label === job.label && other.startedAt > job.startedAt))
+}
 
 type AccessContext = { params?: Record<string, string | undefined>; request: Request; route: string; set: { status?: number | string }; body?: unknown }
 
@@ -1575,6 +1580,22 @@ export function jobsRoutes(manager: JobManager, resolver: EngineResolver, option
       }
       await options.attention?.resolve(attentionKey.permission(params.id, requestId))
       return { ok: true }
+    })
+    .post('/api/jobs/:id/read', async ({ params, set, request }) => {
+      if ((await turnOfRequest(request)) !== null) {
+        set.status = 403
+        return { error: PEOPLE_ONLY }
+      }
+      const root = manager.getJob(params.id)
+      if (!isChatRoot(root)) {
+        set.status = 404
+        return { error: 'chat not found' }
+      }
+      const unread = unreadFailures(manager.listJobs(), root.id)
+      const at = Date.now()
+      for (const job of unread) await manager.updateJob(job.id, { stoppedAt: at })
+      await options.attention?.resolve(attentionKey.needs(root.id))
+      return { read: unread.length }
     })
     .post('/api/jobs/:id/kill', async ({ params, set, request }) => {
       const principal = principalOf(request)

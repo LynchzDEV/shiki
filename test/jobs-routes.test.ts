@@ -316,6 +316,36 @@ describe('POST /api/jobs/:id/kill', () => {
     expect(createJobManager().getJob(job.id)?.stoppedAt).toBeNumber()
   })
 
+  test('marking a chat read stops its failed agents that were not retried and clears its alert', async () => {
+    const attention = createAttentionStore(join(mkdtempSync(join(tmpdir(), 'mc-attention-')), 'attention.json'))
+    const manager = createJobManager()
+    const app = new Elysia().use(jobsRoutes(manager, echoResolver, { attention }))
+    const failing: EngineResolver = () => ({ cmd: 'false', args: [], env: {} })
+    const root = await manager.createJob({ engine: 'claude', cwd: repo, prompt: 'h', label: 'h', purpose: 'chat' }, echoResolver)
+    if (!root.ok) throw new Error('create failed')
+    const agent = async (label: string, resolver: EngineResolver) => {
+      const made = await manager.createJob({ engine: 'claude', cwd: repo, prompt: label, label, chatId: root.job.id }, resolver)
+      if (!made.ok) throw new Error('create failed')
+      const deadline = Date.now() + 3000
+      while (manager.getJob(made.job.id)?.status === 'running' && Date.now() < deadline) await new Promise(wait => setTimeout(wait, 20))
+      return made.job.id
+    }
+    const retried = await agent('fix', failing)
+    const failed = await agent('fix', failing)
+    const done = await agent('docs', echoResolver)
+    await attention.raise({ key: attentionKey.needs(root.job.id), kind: 'needs', title: 'chat', detail: 'Needs you: fix', command: null, chatId: root.job.id, jobId: null, requestId: null })
+
+    const read = await app.handle(post(`/api/jobs/${root.job.id}/read`, {}))
+    expect(read.status).toBe(200)
+    expect(await read.json()).toEqual({ read: 1 })
+    expect(manager.getJob(failed)?.stoppedAt).toBeNumber()
+    expect(manager.getJob(retried)?.stoppedAt).toBeUndefined()
+    expect(manager.getJob(done)?.stoppedAt).toBeUndefined()
+    expect(attention.list()).toEqual([])
+    expect(await (await app.handle(post(`/api/jobs/${root.job.id}/read`, {}))).json()).toEqual({ read: 0 })
+    expect((await app.handle(post(`/api/jobs/${failed}/read`, {}))).status).toBe(404)
+  })
+
   test('still answers not running for an agent that finished without failing', async () => {
     const app = buildApp(createJobManager(), echoResolver)
     const job = (await (await app.handle(post('/api/jobs', { engine: 'claude', cwd: repo, prompt: 'irrelevant', label: 'done-me' }))).json()) as { id: string }

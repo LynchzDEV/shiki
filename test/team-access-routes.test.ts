@@ -147,6 +147,7 @@ describe('team mode on: every entry point is gated', () => {
     'POST /api/jobs biz,dev,po',
     'POST /api/jobs/:id/kill biz,dev,po',
     'POST /api/jobs/:id/permission biz,dev,po',
+    'POST /api/jobs/:id/read biz,dev,po',
     'POST /api/jobs/:id/reply biz,dev,po',
     'POST /api/jobs/:id/tasks biz,dev,po',
     'POST /api/looks biz,dev,po',

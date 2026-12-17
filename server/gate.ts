@@ -54,7 +54,7 @@ const MEMBER_ROUTES: readonly MemberRow[] = [
   { methods: ['GET', 'POST'], routes: ['/api/jobs'], roles: MEMBERS },
   { methods: ['PATCH'], routes: ['/api/jobs/:id'], roles: MEMBERS },
   { methods: ['GET'], routes: ['/api/jobs/:id/thread', '/api/jobs/:id/stream', '/api/jobs/:id/live', '/api/jobs/:id/log', '/api/jobs/:id/activity', '/api/jobs/:id/commands', '/api/jobs/:id/export.md', '/api/jobs/:id/queue', '/api/jobs/:id/images/:n'], roles: MEMBERS },
-  { methods: ['POST'], routes: ['/api/jobs/:id/reply', '/api/jobs/:id/permission', '/api/jobs/:id/kill', '/api/chat/drops'], roles: MEMBERS },
+  { methods: ['POST'], routes: ['/api/jobs/:id/reply', '/api/jobs/:id/permission', '/api/jobs/:id/kill', '/api/jobs/:id/read', '/api/chat/drops'], roles: MEMBERS },
   { methods: ['DELETE'], routes: ['/api/jobs/:id/queue/:itemId'], roles: MEMBERS },
   { methods: ['GET', 'POST'], routes: ['/api/terminals'], roles: DEV },
   { methods: ['PATCH', 'DELETE'], routes: ['/api/terminals/:id'], roles: DEV },

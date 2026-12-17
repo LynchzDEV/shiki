@@ -142,6 +142,7 @@ const ROWS: Row[] = [
   { argv: ['job', 'permission', 'job-1', 'allow_once', '--request', 'req-9'], method: 'POST', path: '/api/jobs/job-1/permission', body: { requestId: 'req-9', decision: 'allow_once' } },
   { argv: ['job', 'permission', 'job-1', 'deny', '--request', 'req-9'], method: 'POST', path: '/api/jobs/job-1/permission', body: { requestId: 'req-9', decision: 'deny' } },
   { argv: ['job', 'kill', 'job-1'], method: 'POST', path: '/api/jobs/job-1/kill' },
+  { argv: ['job', 'read', 'chat-1'], method: 'POST', path: '/api/jobs/chat-1/read' },
   { argv: ['job', 'land', 'job-1'], method: 'POST', path: '/api/jobs/job-1/land' },
   { argv: ['job', 'reviewed', 'job-1'], method: 'POST', path: '/api/jobs/job-1/reviewed' },
   { argv: ['job', 'undo', 'job-1', 'toolu_1'], method: 'POST', path: '/api/jobs/job-1/undo', body: { toolUseId: 'toolu_1' } },

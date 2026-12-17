@@ -1,8 +1,8 @@
 import Sortable from 'sortablejs'
-import { getJson, readArray } from './shared'
+import { getJson, postJson, readArray } from './shared'
 import { currentQueueItems, openQueueStream, QUEUE_KEY, queueGroup, queueRail } from './sidebar-queue'
 import { blendColor, fold, glide, settleIn, still } from './morph'
-import { historyDay, historyOpen, PRIVATE_TERMINAL, type HistoryItem } from './chat-view'
+import { chatSignal, historyDay, historyOpen, PRIVATE_TERMINAL, type HistoryItem } from './chat-view'
 import { renameValue, sessionSlot, type Session } from './terminal-state'
 import { confirmButton } from './confirm-button'
 import { botMiniElement, botOf, botRowElement, botSubtitle, droppedPinned, groupRowElement, groupRows, keepRowlessPins, presetBots, presetRowElement, privateTerminalRowElement, railRows, readBots, readGroups, rosterRows, sectionHead, shortTime, terminalOrder, terminalPinKey, terminalRowElement, type BotRow, type GroupRow, type RosterBot, type RosterGroup, type TerminalItem } from './roster'
@@ -14,7 +14,7 @@ import { livesInBotChat } from './plugin-apps'
 
 type PinField = 'pinned' | 'terminals'
 type DragBox = PinField | 'groups'
-type PinRow = { key: string; pin: string; name: string; pinned: boolean; liveId?: string; unknown?: true }
+type PinRow = { key: string; pin: string; name: string; pinned: boolean; liveId?: string; unknown?: true; unread?: string }
 
 const POLL_MS = 5000
 const RECENT_DAYS = new Set(['Today', 'Yesterday'])
@@ -382,6 +382,7 @@ function openMenu(key: string): void {
   menu.setAttribute('role', 'menu')
   menu.setAttribute('aria-label', row.name)
   menu.append(
+    ...(row.unread === undefined ? [] : [menuRow('Mark as read', 'check-icon', () => void markRead(row.unread!))]),
     at < 0 ? menuRow('Pin to top', 'pin-icon', save([row.pin, ...ids])) : menuRow('Unpin', 'pin-icon', save(ids.filter(id => id !== row.pin))),
     ...(at > 0 ? [menuRow('Move up', 'up-icon', save(swapped(ids, at, at - 1)))] : []),
     ...(at >= 0 && at < ids.length - 1 ? [menuRow('Move down', 'down-icon', save(swapped(ids, at, at + 1)))] : []),
@@ -389,6 +390,12 @@ function openMenu(key: string): void {
   wrap.append(menu)
   menu.querySelector<HTMLButtonElement>('.row')?.focus()
   menu.scrollIntoView({ block: 'nearest' })
+}
+
+async function markRead(chat: string): Promise<void> {
+  const result = await postJson(`/api/jobs/${encodeURIComponent(chat)}/read`, {})
+  if (!result.ok) dispatchEvent(new CustomEvent('quiet:toast', { detail: SAVE_FAILED }))
+  void poll()
 }
 
 function closeMenu(refocus: boolean): void {
@@ -582,7 +589,7 @@ function paint(items: HistoryItem[]): void {
   const slots: Array<[string, () => void]> = [...(collapsed ? minis : bots).map((row): [string, () => void] => [row.key, () => openRow(row)]), ...terminals.filter(item => openable.has(keyOf(item))).map((item): [string, () => void] => [keyOf(item), () => open(item)])].slice(0, SHORTCUT_SLOTS)
   const keys = slots.map(([key]) => key)
   numbered = slots.map(([, run]) => run)
-  shownPins.pinned = bots.map(row => ({ key: row.key, pin: row.id, name: row.name, pinned: row.pinned, ...(row.known ? {} : { unknown: true as const }) }))
+  shownPins.pinned = bots.map(row => ({ key: row.key, pin: row.id, name: row.name, pinned: row.pinned, ...(row.known ? {} : { unknown: true as const }), ...(row.latest !== null && chatSignal(row.latest.running, row.latest.agents).state === 'needs-you' ? { unread: row.latest.id } : {}) }))
   shownPins.terminals = terminals.filter(item => !unreadable(item)).map(item => ({ key: keyOf(item), pin: terminalPinKey(item), name: item.title ?? PRIVATE_TERMINAL, pinned: order.pinned.includes(item), ...(isLiveTerminal(item) ? { liveId: item.id } : {}) }))
   paneSources.clear()
   for (const row of [...bots, ...teams]) {

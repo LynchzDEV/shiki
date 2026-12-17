@@ -246,6 +246,7 @@ export const jobCommands: Command[] = [
     },
   },
   postVerb('kill', 'Stop a running job, or mark a failed agent stopped'),
+  postVerb('read', 'Mark a chat read: its failed agents stop showing Needs you'),
   postVerb('land', 'Land a job’s worktree changes on its branch'),
   postVerb('reviewed', 'Mark a job reviewed'),
   {

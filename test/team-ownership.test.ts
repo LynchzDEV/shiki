@@ -349,6 +349,17 @@ describe('history and alerts belong to a person', () => {
     expect(items).toEqual([expect.objectContaining({ id: maiChat.id, kind: 'chat', reply: 'Mai’s reply' })])
   })
 
+  test('only the chat owner marks it read', async () => {
+    const team = await teamApp()
+    const mai = await signInAs(team, 'mai')
+    const chat = await startChat(team, { cookie: mai }, 'hi')
+    const lena = await signInAs(team, 'lena')
+    expect((await team.call('POST', `/api/jobs/${chat.id}/read`, { cookie: lena })).status).toBe(404)
+    const read = await team.call('POST', `/api/jobs/${chat.id}/read`, { cookie: mai })
+    expect(read.status).toBe(200)
+    expect(await read.json()).toEqual({ read: 0 })
+  })
+
   test('history items name their owner, and admins see only their own chats', async () => {
     const team = await teamApp()
     await team.call('PUT', '/api/policy', { bearer: team.bearer, body: { role: 'dev', tool: 'terminal', access: 'allowed' } })
