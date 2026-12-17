@@ -225,3 +225,19 @@ describe('a bot-ask turn that hits Claude’s usage limit', () => {
     expect(await (await limitedAsk(['claude']))(0)).toBe('failed')
   })
 })
+
+describe('a new turn after a limit', () => {
+  const RESET = Math.floor(Date.now() / 1000) + 3600
+  const rejected = `{"type":"rate_limit_event","rate_limit_info":{"status":"rejected","resetsAt":${RESET},"rateLimitType":"seven_day","overageStatus":"rejected"}}`
+  const reply = (h: Harness, root: JobRecord, extra: Partial<CreateJobParams> = {}) => h.manager.createJob({ purpose: 'chat', engine: 'claude', cwd: root.cwd, prompt: 'Next question', label: root.label, parentJobId: root.id, threadRoot: root.id, prevTurnId: root.id, ...extra }, h.resolver)
+
+  test('skips the AI still at its limit unless a person picks it by name', async () => {
+    const h = await harness(['claude', 'claude:palm'], { claude: () => sh([rejected, ...LIMITED], 1) }, { auto: false })
+    const root = await start(h)
+    await idle(h)
+    expect(h.manager.getJob(root.id)!.limit).toEqual({ resetsAt: RESET * 1000 })
+    const plain = await reply(h, root)
+    const named = await reply(h, root, { ai: 'claude' })
+    expect([plain, named].map(created => created.ok ? created.job.ranOn : created)).toEqual(['claude:palm', 'claude'])
+  })
+})

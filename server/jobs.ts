@@ -37,6 +37,7 @@ import { modeNow } from './connectors/run'
 import { rememberedSecrets } from './remembered-secrets'
 import { createGroupStore, type Group, type GroupStore } from './groups'
 import { buildTurnTree } from './thread-tree'
+import { limitedAis } from './limit-switch'
 import { chatEngines, familyOf, ranOnOf, sessionFor, turnEngine } from './turn-engine'
 import { signedInEngines } from './bot-validation'
 import { CUT_OFF_NOTE, handoverPrompt } from './handover'
@@ -947,7 +948,7 @@ export function createJobManager(options: JobManagerOptions = {}): JobManager {
     if (input.ai === undefined && turn.builtIn && role === 'admin') return { engine: parent?.ranOn !== undefined && await accountKept(parent.ranOn) ? parent.ranOn : input.engine }
     const allowed = chatEngines(turn.bot, role, turn.builtIn ? await signedInEngines() : [])
     if (input.ai === undefined && allowed.length === 0) return { engine: turn.bot.engine }
-    return turnEngine({ allowed, ...(input.ai === undefined ? {} : { asked: input.ai }), ...(parent === undefined ? {} : { parent: ranOnOf(parent) }) })
+    return turnEngine({ allowed, limited: limitedAis(jobs.values(), Date.now()), ...(input.ai === undefined ? {} : { asked: input.ai }), ...(parent === undefined ? {} : { parent: ranOnOf(parent) }) })
   }
 
   async function chatAis(rootId: string): Promise<string[]> {

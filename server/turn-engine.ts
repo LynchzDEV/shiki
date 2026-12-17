@@ -15,11 +15,12 @@ export function chatEngines(bot: ResolvedBot, role: Role, signedIn: string[]): s
   return limited ? listed.filter(memberMayRun) : listed
 }
 
-export function turnEngine(input: { allowed: string[]; asked?: string; parent?: string }): { engine: string } | { status: 409; error: string } {
-  const { allowed, asked, parent } = input
+export function turnEngine(input: { allowed: string[]; asked?: string; parent?: string; limited?: ReadonlySet<string> }): { engine: string } | { status: 409; error: string } {
+  const { allowed, asked, parent, limited } = input
   if (asked !== undefined) return allowed.includes(asked) ? { engine: asked } : { status: 409, error: NOT_ON_LIST }
-  if (parent !== undefined && allowed.includes(parent)) return { engine: parent }
-  const fallback = allowed[0]
+  const free = allowed.find(engine => limited?.has(engine) !== true)
+  if (parent !== undefined && allowed.includes(parent) && (free === undefined || limited?.has(parent) !== true)) return { engine: parent }
+  const fallback = free ?? allowed[0]
   return fallback === undefined ? { status: 409, error: NOT_ON_LIST } : { engine: fallback }
 }
 

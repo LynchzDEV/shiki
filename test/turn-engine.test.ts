@@ -27,6 +27,26 @@ describe('turnEngine', () => {
   test('an empty list refuses', () => {
     expect(turnEngine({ allowed: [] })).toEqual(REFUSED)
   })
+  describe('with an AI at its usage limit', () => {
+    test('the chat leaves the AI of its last turn for the first one that is free', () => {
+      expect(turnEngine({ allowed, parent: 'claude', limited: new Set(['claude']) })).toEqual({ engine: 'claude:personal' })
+      expect(turnEngine({ allowed, parent: 'claude:personal', limited: new Set(['claude', 'claude:personal']) })).toEqual({ engine: 'glm' })
+    })
+    test('an AI that is not limited stays where it is', () => {
+      expect(turnEngine({ allowed, parent: 'claude:personal', limited: new Set(['claude']) })).toEqual({ engine: 'claude:personal' })
+    })
+    test('the fallback default skips a limited AI too', () => {
+      expect(turnEngine({ allowed, parent: 'codex', limited: new Set(['claude']) })).toEqual({ engine: 'claude:personal' })
+    })
+    test('an AI asked for by name is never overridden', () => {
+      expect(turnEngine({ allowed, asked: 'claude', parent: 'glm', limited: new Set(['claude']) })).toEqual({ engine: 'claude' })
+    })
+    test('with every AI limited it behaves as if none were', () => {
+      const limited = new Set(allowed)
+      expect(turnEngine({ allowed, parent: 'claude:personal', limited })).toEqual({ engine: 'claude:personal' })
+      expect(turnEngine({ allowed, parent: 'codex', limited })).toEqual({ engine: 'claude' })
+    })
+  })
 })
 
 describe('chatEngines', () => {
