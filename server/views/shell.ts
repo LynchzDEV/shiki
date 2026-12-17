@@ -252,7 +252,7 @@ ${SYMBOLS}
         <div class="composer-banner" id="composer-banner" hidden><span id="composer-banner-text"></span><button type="button" class="text-button" id="composer-banner-cancel">Cancel</button></div>
         <div id="attach-tray" class="attach-tray" hidden></div>
         <button type="button" class="chip bot-chip" id="bot-chip" data-kind="pending"></button>
-        <textarea id="message" rows="1" placeholder="Write a message here…" aria-label="Message" required></textarea>
+        <span class="message-field"><span class="message-marks" id="message-marks" aria-hidden="true"></span><textarea id="message" rows="1" placeholder="Write a message here…" aria-label="Message" required></textarea></span>
         <span class="ctx-meter" id="ctx-meter" role="img" tabindex="0" hidden><svg viewBox="0 0 20 20" aria-hidden="true"><circle class="track" cx="10" cy="10" r="7.5"></circle><circle class="fill" cx="10" cy="10" r="7.5"></circle></svg><span id="ctx-text"></span></span>
         <span class="ctx-tooltip" id="ctx-tooltip" aria-hidden="true"></span>
         <span class="composer-actions"><button type="button" id="attach-files" class="round touch-only" aria-label="Attach files" title="Attach files"><svg><use href="#clip-icon"/></svg></button><input type="file" multiple id="attach-input" hidden>

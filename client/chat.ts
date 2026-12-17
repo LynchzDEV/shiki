@@ -25,6 +25,7 @@ import { NEW_CHAT_DRAFT, chatDrafts, groupDraftKey, type Draft } from './chat-dr
 import { haveParam, heldChats, takeThread, type HeldThread } from './thread-held'
 import { aisFor, paintAiPick, pickAi, pickedAi } from './chat-ai-pick'
 import { continueControls, limitText } from './chat-continue'
+import { markComposer } from './composer-marks'
 import { headOfChoice, newestAnswer, readGroupChoices, readGroupHead, senderOf, skippedRow, speakerState, writesInGroup, type GroupChoice, type GroupHead } from './group-chat'
 
 const $ = (id: string): HTMLElement => document.getElementById(id) as HTMLElement
@@ -2241,6 +2242,7 @@ async function loadCommands(): Promise<void> {
   if (!result.ok || root !== current) return
   chatCommands = (readArray(result.data.commands) as unknown as ChatCommand[]).filter(command => typeof command.name === 'string')
   commandsForChat = current
+  paintMarks()
 }
 
 function closeSlashMenu(): void {
@@ -2408,13 +2410,15 @@ const mentionAsker = (): PickerBot | undefined => {
   const bot = root === null ? askBot().bot?.id : rootBot === undefined ? historyBot : rootBot ?? SHIKIDAN_BOT_ID
   return feed?.bots.find(entry => entry.id === bot)
 }
-const botEntries = (): Array<{ insert: string; bot?: CastBot }> => {
+const botEntries = (query = mentionQuery): Array<{ insert: string; bot?: CastBot }> => {
   const group = shownGroup()
-  if (group !== null) return group.removed ? [] : groupMentions(group.bots, mentionQuery)
+  if (group !== null) return group.removed ? [] : groupMentions(group.bots, query)
   const asker = mentionAsker()
   const askable = feed?.bots.filter(bot => asker?.askable.includes(bot.id)) ?? []
-  return botMentions(askable.map(bot => ({ id: bot.id, name: bot.name, look: bot.look, awake: true })), mentionQuery)
+  return botMentions(askable.map(bot => ({ id: bot.id, name: bot.name, look: bot.look, awake: true })), query)
 }
+const messageMarks = document.getElementById('message-marks')
+const paintMarks = messageMarks === null ? () => {} : markComposer(message, messageMarks, () => ({ mentions: botEntries(''), commands: commandsForChat === root ? chatCommands.map(command => command.name) : [] }))
 const mentionEntries = (): Array<{ insert: string }> => [...botEntries(), ...mentionFiles.map(file => ({ insert: file.path }))]
 
 function closeMentionMenu(): void {
@@ -2571,6 +2575,7 @@ addEventListener('quiet:groups', (event) => {
 })
 addEventListener('quiet:bots', (event) => {
   takeFeed((event as CustomEvent<unknown>).detail)
+  paintMarks()
   if (!sendWhenBotsLoad) return
   sendWhenBotsLoad = false
   const loaded = (event as CustomEvent<unknown>).detail !== null

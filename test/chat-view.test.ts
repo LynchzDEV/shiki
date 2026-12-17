@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'bun:test'
 import { join } from 'node:path'
 import { askGroups } from '../client/ask-groups'
-import { TOOLS_SHOWN_INLINE, liveStep, chatBot, chatModeChoice, chatSignal, costText, drawnStart, foldLine, settledLine, toolFold, turnStatus, filterSlashCommands, botMentions, groupMentions, headStatus, historyAction, historyDay, historyLabel, historyOpen, mentionMarks, mentionToken, parseAgentReport, runningLabel, slashQuery, stepText, teamRows, titleFrom, turnTime, turnsFrom, replyParts } from '../client/chat-view'
+import { TOOLS_SHOWN_INLINE, liveStep, chatBot, chatModeChoice, chatSignal, costText, drawnStart, foldLine, settledLine, toolFold, turnStatus, filterSlashCommands, botMentions, groupMentions, headStatus, historyAction, historyDay, historyLabel, historyOpen, composerPieces, mentionMarks, mentionToken, parseAgentReport, runningLabel, slashQuery, stepText, teamRows, titleFrom, turnTime, turnsFrom, replyParts } from '../client/chat-view'
 
 // Own process: client/shell.ts and chat.ts bind to the shell markup when they load, so they need their own DOM and module cache.
 test('bot header, tool cards, Blocked card and the unavailable notice in an open chat (own process)', () => {
@@ -741,5 +741,41 @@ describe('scheduled tasks in a chat', () => {
     const thread = [{ role: 'user', kind: 'prompt', jobId: 't2', ts: 1, text: 'Report last week.', web: false }]
     const [turn] = turnsFrom(thread as never, [{ id: 't2', status: 'done', startedAt: 1, endedAt: 2, task: { id: 'x', name: 'Page stats', late: true } }] as never)
     expect(turn!.task).toEqual({ id: 'x', name: 'Page stats', late: true })
+  })
+})
+
+describe('composerPieces marks bot names and commands the way the server reads them', () => {
+  const auditor = { insert: 'Workflow Auditor', bot: { id: 'a' } }
+  const work = { insert: 'Workflow', bot: { id: 'w' } }
+  const everyone = { insert: 'everyone' }
+  const mentions = [work, auditor, everyone]
+
+  test('picks the longest name and keeps the text around it', () => {
+    expect(composerPieces('ask @Workflow Auditor now', mentions, [])).toEqual([
+      { text: 'ask ' }, { text: '@Workflow Auditor', mention: auditor }, { text: ' now' },
+    ])
+  })
+
+  test('matches case-insensitively and ends at punctuation', () => {
+    expect(composerPieces('(@workflow auditor, @EVERYONE!', mentions, [])).toEqual([
+      { text: '(' }, { text: '@workflow auditor', mention: auditor }, { text: ', ' }, { text: '@EVERYONE', mention: everyone }, { text: '!' },
+    ])
+  })
+
+  test('leaves names inside words, emails and unknown names plain', () => {
+    expect(composerPieces('a@Workflow @Workflowy @nobody', mentions, [])).toEqual([{ text: 'a@Workflow @Workflowy @nobody' }])
+  })
+
+  test('marks a known command only at the start', () => {
+    expect(composerPieces('/compact keep @Workflow', mentions, ['compact'])).toEqual([
+      { text: '/compact', command: true }, { text: ' keep ' }, { text: '@Workflow', mention: work },
+    ])
+    expect(composerPieces('/nope x', mentions, ['compact'])).toEqual([{ text: '/nope x' }])
+    expect(composerPieces('say /compact', mentions, ['compact'])).toEqual([{ text: 'say /compact' }])
+  })
+
+  test('plain text is one piece, empty text none', () => {
+    expect(composerPieces('hello', mentions, [])).toEqual([{ text: 'hello' }])
+    expect(composerPieces('', mentions, [])).toEqual([])
   })
 })

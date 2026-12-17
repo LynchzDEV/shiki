@@ -34,6 +34,29 @@ export function mentionToken(value: string, caret: number): string | null {
   return match === null ? null : (match[1] ?? '')
 }
 
+export type ComposerPiece<M> = { text: string; mention?: M; command?: true }
+
+export function composerPieces<M extends { insert: string }>(text: string, mentions: readonly M[], commands: readonly string[]): ComposerPiece<M>[] {
+  const pieces: ComposerPiece<M>[] = []
+  const lower = text.toLowerCase()
+  const names = [...mentions].sort((left, right) => right.insert.length - left.insert.length)
+  const command = /^\/([\w-]+)(?=\s|$)/.exec(text)
+  let at = command !== null && commands.includes(command[1]!) ? command[0].length : 0
+  if (at > 0) pieces.push({ text: text.slice(0, at), command: true })
+  let plain = at
+  for (; at < text.length; at += 1) {
+    if (text[at] !== '@' || (at > 0 && !/[\s(]/.test(text[at - 1]!))) continue
+    const mention = names.find(({ insert }) => lower.startsWith(insert.toLowerCase(), at + 1) && /^($|[\s.,:;!?)])/.test(text.slice(at + 1 + insert.length)))
+    if (mention === undefined) continue
+    if (plain < at) pieces.push({ text: text.slice(plain, at) })
+    plain = at + 1 + mention.insert.length
+    pieces.push({ text: text.slice(at, plain), mention })
+    at = plain - 1
+  }
+  if (plain < text.length) pieces.push({ text: text.slice(plain) })
+  return pieces
+}
+
 export type GroupMention<B> = { insert: string; bot?: B }
 
 const mentionFits = (name: string, query: string): boolean => name.toLowerCase().split(/\s+/).some(word => word.startsWith(query.toLowerCase()))
