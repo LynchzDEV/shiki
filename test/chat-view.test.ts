@@ -803,6 +803,12 @@ describe('composerPieces marks bot names and commands the way the server reads t
     expect(composerPieces('@shiki, hi', names, [])).toEqual([{ text: '@shiki', mention: shiki }, { text: ', hi' }])
   })
 
+  test('a sent message is finished, so a name at its end is marked at once', () => {
+    const shiki = { insert: 'Shiki' }
+    const names = [shiki, { insert: 'Shiki Maintainer' }]
+    expect(composerPieces('ask @shiki', names, [], false)).toEqual([{ text: 'ask ' }, { text: '@shiki', mention: shiki }])
+  })
+
   test('plain text is one piece, empty text none', () => {
     expect(composerPieces('hello', mentions, [])).toEqual([{ text: 'hello' }])
     expect(composerPieces('', mentions, [])).toEqual([])

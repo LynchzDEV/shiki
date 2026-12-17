@@ -26,6 +26,10 @@ function mark(text: string, mention: Mentionable | undefined, faces: Map<string,
   return span
 }
 
+export function markedText(text: string, mentions: readonly Mentionable[], commands: readonly string[]): Array<string | HTMLElement> {
+  return composerPieces(text, mentions, commands, false).map(piece => piece.mention === undefined && piece.command !== true ? piece.text : mark(piece.text, piece.mention, new Map()))
+}
+
 export function markComposer(message: HTMLTextAreaElement, marks: HTMLElement, sources: Sources): () => void {
   const field = marks.parentElement!
   let owner = Object.getPrototypeOf(message) as object

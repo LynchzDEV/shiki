@@ -25,7 +25,7 @@ import { NEW_CHAT_DRAFT, chatDrafts, groupDraftKey, type Draft } from './chat-dr
 import { haveParam, heldChats, takeThread, type HeldThread } from './thread-held'
 import { aisFor, paintAiPick, pickAi, pickedAi } from './chat-ai-pick'
 import { continueControls, limitText } from './chat-continue'
-import { markComposer } from './composer-marks'
+import { markComposer, markedText } from './composer-marks'
 import { headOfChoice, newestAnswer, readGroupChoices, readGroupHead, senderOf, skippedRow, speakerState, writesInGroup, type GroupChoice, type GroupHead } from './group-chat'
 
 const $ = (id: string): HTMLElement => document.getElementById(id) as HTMLElement
@@ -461,7 +461,7 @@ function paintQueue(items: QueuedItem[]): void {
   queued.dataset.sig = signature
   queued.replaceChildren(...items.map(item => {
     const row = document.createElement('div'); row.className = 'msg user queued-row'
-    const bubble = document.createElement('div'); bubble.className = 'user-message'; bubble.textContent = item.text
+    const bubble = document.createElement('div'); bubble.className = 'user-message'; bubble.append(...sentText(item.text))
     const meta = document.createElement('div'); meta.className = 'queued-meta'
     meta.append(Object.assign(document.createElement('small'), { textContent: item.live === true ? 'Sent · the bot stops and reads it now' : 'Queued · sends when the reply finishes' }))
     const cancel = document.createElement('button'); cancel.type = 'button'; cancel.className = 'round queued-x'; cancel.setAttribute('aria-label', 'Remove this queued message'); cancel.insertAdjacentHTML('afterbegin', '<svg><use href="#close-icon"/></svg>')
@@ -692,7 +692,8 @@ function slippedRow(turn: Turn, text: string): HTMLElement {
   const stack = document.createElement('div')
   stack.className = 'u-stack'
   stack.tabIndex = -1
-  stack.append(Object.assign(document.createElement('div'), { className: 'user-message', textContent: text }))
+  stack.append(Object.assign(document.createElement('div'), { className: 'user-message' }))
+  stack.lastElementChild!.append(...sentText(text))
   if (document.body.dataset.chatEngine !== 'codex') stack.append(userActions(turn, text, `${turn.prompt}\n\n${text}`))
   row.append(stack)
   return row
@@ -709,7 +710,7 @@ function userRow(turn: Turn): HTMLElement {
   if (turn.images.length > 0) {
     bubble.classList.add('chat-user-with-image')
     const text = document.createElement('span')
-    text.textContent = turn.prompt
+    text.append(...sentText(turn.prompt))
     bubble.append(text)
     turn.images.forEach((image, index) => {
       const name = shownDropName(image)
@@ -739,7 +740,7 @@ function userRow(turn: Turn): HTMLElement {
       bubble.append(figure)
     })
   } else {
-    bubble.textContent = turn.prompt
+    bubble.append(...sentText(turn.prompt))
   }
   stack.append(bubble)
   const group = threadVersions[turn.id]
@@ -2418,6 +2419,9 @@ const botEntries = (query = mentionQuery): Array<{ insert: string; bot?: CastBot
   return botMentions(askable.map(bot => ({ id: bot.id, name: bot.name, look: bot.look, awake: true })), query)
 }
 const messageMarks = document.getElementById('message-marks')
+function sentText(text: string): Array<string | HTMLElement> {
+  return markedText(text, botEntries(''), commandsForChat === root ? chatCommands.map(command => command.name) : [])
+}
 const paintMarks = messageMarks === null ? () => {} : markComposer(message, messageMarks, () => ({ mentions: botEntries(''), commands: commandsForChat === root ? chatCommands.map(command => command.name) : [] }))
 const mentionEntries = (): Array<{ insert: string }> => [...botEntries(), ...mentionFiles.map(file => ({ insert: file.path }))]
 

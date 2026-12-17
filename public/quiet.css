@@ -154,9 +154,9 @@ h1, h2, p { margin-top: 0; }
 .message-field.marked .message-marks { display: block; }
 .message-field.marked textarea { color: transparent; caret-color: var(--text); }
 .message-field.marked textarea::selection { background: color-mix(in srgb, var(--accent) 28%, transparent); }
-.message-marks .mark { --tone: var(--accent); color: color-mix(in srgb, var(--tone) 45%, var(--text-strong)); background: color-mix(in srgb, var(--tone) 22%, var(--paper)); box-shadow: 0 0 0 2px color-mix(in srgb, var(--tone) 22%, var(--paper)); border-radius: 6px; }
-.message-marks .mark-at { position: relative; color: transparent; }
-.message-marks .mark-at > shiki-spirit { position: absolute; left: 50%; top: 50%; translate: -50% -50%; }
+:is(.message-marks, .user-message) .mark { --tone: var(--accent); color: color-mix(in srgb, var(--tone) 45%, var(--text-strong)); background: color-mix(in srgb, var(--tone) 22%, var(--paper)); box-shadow: 0 0 0 2px color-mix(in srgb, var(--tone) 22%, var(--paper)); border-radius: 6px; }
+:is(.message-marks, .user-message) .mark-at { position: relative; color: transparent; }
+:is(.message-marks, .user-message) .mark-at > shiki-spirit { position: absolute; left: 50%; top: 50%; translate: -50% -50%; }
 .composer textarea:placeholder-shown, .composer textarea::placeholder { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .composer-actions { flex: none; display: flex; align-items: center; gap: inherit; margin-left: auto; }
 textarea::placeholder { color: var(--muted); }
