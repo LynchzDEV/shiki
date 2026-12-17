@@ -115,3 +115,11 @@ test('a draft never shows a Claude account code the designer printed', async () 
   expect(result.draft?.workflow.nodes[0]?.instructions).toContain('[REDACTED]')
   await builder.cleanup(manager.getJob(started.id)!)
 })
+
+test('a draft may give a step to a listed bot on one of its AIs, and nothing else',()=>{
+  const bots=[{id:'helper',name:'Helper',description:'',engines:['claude','codex']}]
+  const draft=(agent:Record<string,string>)=>log({...answer(),workflow:{...answer().workflow,nodes:answer().workflow.nodes.map((node,index)=>index===2?{...node,agent:{role:'execute',...agent}}:node)}})
+  expect(readWorkflowDraft(draft({bot:'helper',engine:'codex'}),['claude'],[],bots).workflow.nodes[2]!.agent.bot).toBe('helper')
+  expect(()=>readWorkflowDraft(draft({bot:'ghost'}),['claude'],[],bots)).toThrow('does not exist')
+  expect(()=>readWorkflowDraft(draft({bot:'helper',engine:'glm'}),['claude','glm'],[],bots)).toThrow("not one of Helper's AIs")
+})

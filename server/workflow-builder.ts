@@ -4,6 +4,8 @@ import { join, sep } from 'node:path'
 import { z } from 'zod'
 import { parseThread } from './activity'
 import { BUILTIN_AGENTS, createConnectionStore, SESSION_ENGINE } from './agent-connections'
+import { createBotStore, SHIKIDAN_BOT_ID } from './bots'
+import { signedInEngines } from './bot-validation'
 import { git } from './job-worktrees'
 import type { JobManager, JobRecord } from './jobs'
 import { readRedactedLog } from './log-redaction'
@@ -22,7 +24,14 @@ export function lastAnswer(log: string): string | undefined {
   return messages.at(-1)?.trim().replace(/^```(?:json)?\s*/, '').replace(/\s*```$/, '')
 }
 
-export function readWorkflowDraft(log: string, agents: string[], approvedNodes: WorkflowNode[] = []): WorkflowDraft {
+export type DesignerBot = { id: string; name: string; description: string; engines: string[] }
+
+export async function designerBots(): Promise<DesignerBot[]> {
+  const signedIn = await signedInEngines()
+  return (await createBotStore().list()).map(bot => ({ id: bot.id, name: bot.name, description: bot.description, engines: bot.id === SHIKIDAN_BOT_ID ? signedIn : bot.engines }))
+}
+
+export function readWorkflowDraft(log: string, agents: string[], approvedNodes: WorkflowNode[] = [], bots?: DesignerBot[]): WorkflowDraft {
   const output = lastAnswer(log)
   let draft: WorkflowDraft
   try { draft = draftSchema.parse(JSON.parse(output ?? '')) } catch { throw new Error('The AI did not return a valid workflow. Try describing the steps more explicitly.') }
@@ -30,7 +39,10 @@ export function readWorkflowDraft(log: string, agents: string[], approvedNodes: 
   const errors = validateWorkflow(draft.workflow)
   if (errors.length) throw new Error(`The proposed workflow needs correction: ${errors.join('; ')}`)
   for (const node of draft.workflow.nodes) {
-    if (node.agent.engine && node.agent.engine !== SESSION_ENGINE && !agents.includes(node.agent.engine)) throw new Error(`${node.agent.engine} is not connected. Add it in Manage AIs or choose another AI.`)
+    const bot = node.agent.bot === undefined ? undefined : bots?.find(item => item.id === node.agent.bot)
+    if (node.agent.bot !== undefined && bots !== undefined && !bot) throw new Error(`Bot "${node.agent.bot}" does not exist. Pick one of the listed bots or a role.`)
+    if (bot && node.agent.engine && !bot.engines.includes(node.agent.engine)) throw new Error(`${node.agent.engine} is not one of ${bot.name}'s AIs.`)
+    if (!bot && node.agent.engine && node.agent.engine !== SESSION_ENGINE && !agents.includes(node.agent.engine)) throw new Error(`${node.agent.engine} is not connected. Add it in Manage AIs or choose another AI.`)
     for (const field of ['checks', 'skills', 'mcpServers'] as const) {
       const approved = new Set(approvedNodes.flatMap(item => item[field].map(value => JSON.stringify(value))))
       if (node[field].some(item => !approved.has(JSON.stringify(item)))) throw new Error('The AI proposed a new tool, skill, or executable check. Add it yourself in step settings, then ask AI to use the saved workflow.')
@@ -64,13 +76,14 @@ export function createWorkflowBuilder(deps: { manager: JobManager; resolver: Eng
       const connection = connections.find(item => item.id === engine)
       if (!BUILTIN_AGENTS.includes(engine as typeof BUILTIN_AGENTS[number]) && !connection) throw new Error('Choose a connected AI to build this workflow')
       if (connection?.adapter === 'cli') throw new Error('Use a native or ACP connection for workflow drafting; custom CLI connections remain available for workflow steps')
+      const bots = await designerBots()
       const catalog = [...BUILTIN_AGENTS.map(id => ({ id, name: id })), ...connections.map(item => ({ id: item.id, name: item.name, models: item.models, family: item.family }))]
       const prompt = `${BUILDER_RULES}
 Return only a JSON object matching this schema, with no prose outside it:
 ${JSON.stringify(z.toJSONSchema(draftSchema))}
 The graph routes one step at a time using pass/fail/blocked. Unconnected pass finishes the run. Use stable node IDs and readable titles. Use left-to-right positions with 280px between steps. Every node must be reachable.
 Implementation work must pass plan -> verify-plan -> implement -> review. Review must use a different model family. Generic research or testing tasks may use kind task. Do not disguise code implementation as a generic task.
-Use the configured role defaults unless the user requests a connected AI. Available connections: ${JSON.stringify(catalog)}. Role defaults: ${JSON.stringify(roles)}.
+Use the configured role defaults unless the user requests a connected AI. Available connections: ${JSON.stringify(catalog)}. Bots (a step may set agent.bot to a bot id so that bot does it with its instructions; agent.engine then must be one of that bot's engines, and omitting it uses the first): ${JSON.stringify(bots)}. A bot cannot do an In Session step or a join. Role defaults: ${JSON.stringify(roles)}.
 Never invent tool commands, environment variables, file paths, skills, or checks. Preserve only exact attachments from the supplied workflow. Keep new attachments empty and describe missing setup in the setup array. For a new workflow use id draft. For edits preserve the workflow id and existing node IDs where possible.
 Current workflow: ${JSON.stringify(input.workflow === undefined ? null : { ...input.workflow, land: [] })}
 User request: ${JSON.stringify(input.description)}`
@@ -98,7 +111,7 @@ User request: ${JSON.stringify(input.description)}`
     try {
       const connections = await createConnectionStore().list()
       const approved = (await deps.store.list()).flatMap(workflow => workflow.nodes)
-      return { id, status: 'done', draft: readWorkflowDraft(await readRedactedLog(deps.manager.logPath(id), { ended: true }), [...BUILTIN_AGENTS, ...connections.map(item => item.id)], approved) }
+      return { id, status: 'done', draft: readWorkflowDraft(await readRedactedLog(deps.manager.logPath(id), { ended: true }), [...BUILTIN_AGENTS, ...connections.map(item => item.id)], approved, await designerBots()) }
     } catch (error) { return { id, status: 'failed', error: (error as Error).message } }
   }
   async function stop(id: string) {
