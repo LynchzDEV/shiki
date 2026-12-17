@@ -15,6 +15,11 @@ import { logSecrets, readRedactedLog, redactAll } from './log-redaction'
 import type { EngineResolver } from './jobs-engine-iface'
 import type { TerminalRegistry } from './terminals'
 import { threadRootOf } from './threads'
+import { createBotStore, resolveBot, SHIKIDAN_BOT_ID, type ResolvedBot } from './bots'
+import { baseEngine, engineAccount } from './claude-account-name'
+import { createClaudeAccounts } from './claude-accounts'
+import { chatEngines } from './turn-engine'
+import { signedInEngines } from './bot-validation'
 import type { RunLink } from './ownership'
 import { configDir, mcUrl, readConfig, readSecrets } from './secrets'
 import { commitRepoPath, joinRepoPath, shapeRepoNames, shapeRepoProblems, shapeRulesFor, snapshotRepos, workspaceFolder } from './repo-paths'
@@ -33,7 +38,8 @@ const startSchema = z.object({ terminalId: identifier.optional(), workflowId: id
 const resultSchema = z.object({ outcome: z.enum(['pass', 'fail', 'blocked']), summary: z.string().trim().min(1).max(16000), evidence: z.array(z.string().min(1).max(4000)).max(100) })
 const stepReportSchema = resultSchema.extend({ output: z.string().max(64000).optional() })
 type NodeResult = z.infer<typeof resultSchema>
-export type ResolvedAgent = { engine: string; model: string | null; family: string | null; connection?: AgentConnection; inSession?: true; swappedFrom?: { engine: string; model: string | null; reason: string }; sameFamily?: true }
+export type BotGuard = (bot: ResolvedBot) => boolean
+export type ResolvedAgent = { bot?: { id: string; name: string; instructions: string; engines: string[] }; engine: string; model: string | null; family: string | null; connection?: AgentConnection; inSession?: true; swappedFrom?: { engine: string; model: string | null; reason: string }; sameFamily?: true }
 type ChatDefault = { engine: string; model: string | null }
 type WorkspaceState = { head: string; diffHash: string }
 export type CheckResult = { command: string; args: string[]; exitCode: number | null; output: string; timedOut: boolean }
@@ -393,10 +399,11 @@ export function createWorkflowRunner(deps: { manager: JobManager; resolver: Engi
     const root = run.chatId ? deps.manager.getJob(run.chatId) : undefined
     return root ? { engine: root.engine, model: root.model ?? null } : undefined
   }
-  async function agentResolver(): Promise<(node: WorkflowNode, chatDefault: ChatDefault | undefined) => Promise<ResolvedAgent>> {
+  async function agentResolver(canUseBot?: BotGuard): Promise<(node: WorkflowNode, chatDefault: ChatDefault | undefined) => Promise<ResolvedAgent>> {
     const { roles, fallback } = await readConfig()
     const connections = createConnectionStore(deps.base)
     return async (node, chatDefault) => {
+      if (node.agent.bot) return botAgent(node, node.agent.bot, connections, canUseBot)
       const role = chatDefault ?? (Object.hasOwn(roles, node.agent.role) ? roles[node.agent.role] : undefined) ?? fallback
       if (!role && !node.agent.engine) throw new Error(`${node.title}: role "${node.agent.role}" is not defined in Settings`)
       const engine = node.agent.engine ?? role!.engine
@@ -405,15 +412,29 @@ export function createWorkflowRunner(deps: { manager: JobManager; resolver: Engi
       return agentOn(node, engine, node.agent.model ?? (node.agent.engine ? null : role!.model), connection)
     }
   }
+  async function botAgent(node: WorkflowNode, botId: string, connections: ReturnType<typeof createConnectionStore>, canUseBot?: BotGuard): Promise<ResolvedAgent> {
+    const resolved = await resolveBot(createBotStore(deps.base), botId)
+    if ('unavailable' in resolved || (canUseBot && !canUseBot(resolved))) throw new Error(`${node.title}: bot "${botId}" is missing or unavailable`)
+    const engines = chatEngines(resolved, 'admin', resolved.id === SHIKIDAN_BOT_ID ? (await signedInEngines()).filter(entry => engineAccount(entry) === null) : [])
+    const engine = node.agent.engine ?? engines[0]
+    if (engine === undefined) throw new Error(`${node.title}: ${resolved.name} has no AI that is signed in`)
+    if (!engines.includes(engine)) throw new Error(`${node.title}: ${engine} is not one of ${resolved.name}'s AIs`)
+    const account = engineAccount(engine)
+    if (account !== null && !(await createClaudeAccounts(deps.base).list()).some(entry => entry.name === account)) throw new Error(`${node.title}: Claude account ${account} was removed, so ${resolved.name} cannot run here. Pick another AI for the step or the bot.`)
+    const model = node.agent.model ?? (engine === engines[0] ? resolved.model : null)
+    const base = baseEngine(engine)
+    const connection = BUILTIN_AGENTS.includes(base as typeof BUILTIN_AGENTS[number]) ? undefined : await connections.get(base)
+    return { ...await agentOn(node, engine, model, connection), bot: { id: resolved.id, name: resolved.name, instructions: resolved.instructions, engines } }
+  }
   async function agentOn(node: WorkflowNode, engine: string, model: string | null, stored?: AgentConnection): Promise<ResolvedAgent> {
     const connection = stored ? await modelDiscovery(deps.base).effective(stored) : undefined
     if (node.mcpServers.length && (!connection || connection.adapter === 'cli')) throw new Error(`${node.title}: attached MCP servers need an ACP connection`)
-    const ownFamily = connection ? connection.family ?? node.agent.family : engine === 'codex' ? 'gpt' : engine
+    const ownFamily = connection ? connection.family ?? node.agent.family : engine === 'codex' ? 'gpt' : baseEngine(engine)
     const family = (modelFamily(model) ?? ownFamily)?.toLowerCase() ?? null
     return { engine, model, family, ...(connection ? { connection } : {}) }
   }
-  async function agentsFor(workflow: WorkflowRevision, chatDefault?: ChatDefault, session?: ChatDefault): Promise<Record<string, ResolvedAgent>> {
-    const resolveAgent = await agentResolver()
+  async function agentsFor(workflow: WorkflowRevision, chatDefault?: ChatDefault, session?: ChatDefault, canUseBot?: BotGuard): Promise<Record<string, ResolvedAgent>> {
+    const resolveAgent = await agentResolver(canUseBot)
     async function resolveNode(node: WorkflowNode): Promise<ResolvedAgent> {
       if (!inSession(node) || !session) return resolveAgent(detached(node), chatDefault)
       const { connection: _connection, ...agent } = await resolveAgent({ ...node, agent: { ...detached(node).agent, engine: session.engine, ...(session.model ? { model: session.model } : {}) } }, undefined)
@@ -426,7 +447,7 @@ export function createWorkflowRunner(deps: { manager: JobManager; resolver: Engi
       agents[check.id] = await resolveAgent(detached(check), undefined)
     }
     const implementationFamilies = new Set(workflow.nodes.filter(node => node.kind === 'implement').map(node => agents[node.id]!.family))
-    const chatDecides = (node: WorkflowNode) => !node.agent.engine || (inSession(node) && !session)
+    const chatDecides = (node: WorkflowNode) => (!node.agent.bot && !node.agent.engine) || (inSession(node) && !session)
     for (const review of workflow.nodes.filter(node => chatDefault && node.kind === 'review' && chatDecides(node) && implementationFamilies.has(agents[node.id]!.family))) {
       agents[review.id] = await resolveAgent(detached(review), undefined)
     }
@@ -466,6 +487,7 @@ export function createWorkflowRunner(deps: { manager: JobManager; resolver: Engi
     const { fallback } = await readConfig()
     const connections = await createConnectionStore(deps.base).list()
     const options: Array<{ engine: string; model: string | null; connection?: AgentConnection }> = [
+      ...(current.bot?.engines ?? []).map(engine => ({ engine, model: null, connection: connections.find(connection => connection.id === engine) })),
       ...(fallback ? [{ ...fallback, connection: connections.find(connection => connection.id === fallback.engine) }] : []),
       ...REPLACEMENT_ORDER.map(engine => ({ engine, model: null })),
       ...connections.map(connection => ({ engine: connection.id, model: null, connection })),
@@ -473,8 +495,8 @@ export function createWorkflowRunner(deps: { manager: JobManager; resolver: Engi
     const candidates: ResolvedAgent[] = []
     for (const option of options) {
       if (option.engine === current.engine || tried.includes(option.engine)) continue
-      if (!BUILTIN_AGENTS.includes(option.engine as typeof BUILTIN_AGENTS[number]) && !option.connection) continue
-      const agent = await agentOn(node, option.engine, option.model, option.connection).catch(() => null)
+      if (!BUILTIN_AGENTS.includes(baseEngine(option.engine) as typeof BUILTIN_AGENTS[number]) && !option.connection) continue
+      const agent = await agentOn(node, option.engine, option.model, option.connection).then(found => current.bot ? { ...found, bot: current.bot } : found, () => null)
       if (!agent || (agent.family === null && (node.kind === 'implement' || node.kind === 'review'))) continue
       if (!await availability(agent)) candidates.push(agent)
     }
@@ -554,7 +576,7 @@ export function createWorkflowRunner(deps: { manager: JobManager; resolver: Engi
     const failedSender = sender?.result?.outcome === 'fail' && !sender.interrupted ? sender : undefined
     const failure = failedSender ? `Step "${run.workflow.nodes.find(step => step.id === failedSender.nodeId)?.title ?? failedSender.nodeId}" (id ${failedSender.nodeId}, attempt ${failedSender.number}) sent you back with this failure: ${failedSender.result!.summary}.` : ''
     const sentBack: Record<string, string> = failure ? { sentBack: `${failure} Fix this first; its full result is in upstreamEvidence. Results marked older came before your last finished visit; re-check them only if this fix touches them.` } : {}
-    const prompt = composeWorkflowPrompt(policy, run.workflow, node, run.request, inputs, run.skills[node.id], { ...shapeNotes(run.workflow, node, inputs.map(input => 'output' in input ? input.output : ''), repoRules), ...recheck, ...sentBack })
+    const prompt = composeWorkflowPrompt(policy, run.workflow, node, run.request, inputs, run.skills[node.id], { ...shapeNotes(run.workflow, node, inputs.map(input => 'output' in input ? input.output : ''), repoRules), ...recheck, ...sentBack }, agent.bot)
     const resume = node.kind === 'implement' && failedSender && !agent.inSession ? resumableSession(related, node, agent, fixRoundPrompt(failure, failedSender, secrets)) : null
     const session = agent.inSession ? { inSession: true as const, sessionNotifiedAt: null, workspaceSnapshot: await workspaceSnapshot(token.workspace) } : {}
     const attempt: WorkflowAttempt = { nodeId: node.id, number: run.attempts.length, jobId: null, status: agent.inSession ? 'running' : 'starting', prompt, startedAt: Date.now(), endedAt: null, result: null, checks: [], output: '', workspace: null, tokenId: token.id, pathId: token.pathId, from: token.from, ...session, ...(resume ? { resume } : {}) }
@@ -660,7 +682,7 @@ export function createWorkflowRunner(deps: { manager: JobManager; resolver: Engi
     if (!turn || threadRootOf(turn) !== root.id) throw new Error('Chat turn not found in this chat')
     return input.engine ? { engine: input.engine, model: input.model ?? null } : { engine: root.engine, model: root.model }
   }
-  async function start(value: unknown, context: { startedByUser: boolean; sourceChat?: string } = { startedByUser: false }): Promise<WorkflowRun> {
+  async function start(value: unknown, context: { startedByUser: boolean; sourceChat?: string; canUseBot?: BotGuard } = { startedByUser: false }): Promise<WorkflowRun> {
     const action = starts.then(async () => {
       const input = startSchema.parse(value)
       if (input.graph !== undefined && input.workflowId) throw new Error('Use either a saved workflow or a drafted graph')
@@ -675,7 +697,7 @@ export function createWorkflowRunner(deps: { manager: JobManager; resolver: Engi
       if (terminal && !selection) throw new Error('This terminal has no pinned workflow; open a new terminal')
       const workflow = input.graph !== undefined ? draftRevision(input.graph) : input.workflowId ? await deps.store.get(input.workflowId, input.revision) : selection ? await deps.store.get(selection.id, selection.revision) : await deps.store.selected()
       if (workspaceBusy(cwd.path)) throw new Error('Workspace already has running work')
-      const agents = await agentsFor(workflow, chatDefault, sessionOf({ terminalId: input.terminalId, chatId: input.chat }))
+      const agents = await agentsFor(workflow, chatDefault, sessionOf({ terminalId: input.terminalId, chatId: input.chat }), context.canUseBot)
       const policy = await deps.store.policy()
       const skills = Object.fromEntries(await Promise.all(workflow.nodes.map(async node => [node.id, await snapshotSkills(node, cwd.path)])))
       const chat = input.chat ? { chatId: input.chat, ...(input.chatTurn ? { chatTurn: input.chatTurn } : {}), reportedAt: null } : {}
@@ -1405,6 +1427,6 @@ export function createWorkflowRunner(deps: { manager: JobManager; resolver: Engi
     followResumedTerminals([...runs.values()])
     return [...runs.values()].filter(match).map(run => structuredClone(run)).sort((a, b) => b.createdAt - a.createdAt)
   }
-  return { start, stop, retry, resumeAt, dismiss, recover, approve, reject, propose, pause, resume, onJobSettled, report, waitingStep, remind, markSessionNotified, markReported, get: (id: string) => { const run = runs.get(id); return run ? structuredClone(run) : undefined }, link: (id: string): RunLink | undefined => { const run = runs.get(id); return run && { chatId: run.chatId, terminalId: run.terminalId, sourceChat: run.sourceChat } }, list: () => matching(() => true), matching }
+  return { start, stop, retry, resumeAt, dismiss, recover, approve, reject, propose, pause, resume, onJobSettled, report, waitingStep, remind, markSessionNotified, markReported, get: (id: string) => { const run = runs.get(id); return run ? structuredClone(run) : undefined }, botStepEngine: (id: string, nodeId: string, engine: string) => { const agent = runs.get(id)?.agents[nodeId]; return agent?.bot !== undefined && agent.engine === engine }, link: (id: string): RunLink | undefined => { const run = runs.get(id); return run && { chatId: run.chatId, terminalId: run.terminalId, sourceChat: run.sourceChat } }, list: () => matching(() => true), matching }
 }
 export type WorkflowRunner = ReturnType<typeof createWorkflowRunner>

@@ -352,6 +352,7 @@ export function redactSecrets(content: string, secret: string | null): string {
 }
 
 export type JobManagerOptions = {
+  botStepEngine?: (runId: string, nodeId: string, engine: string) => boolean
   home?: string
   activityIntervalMs?: number
   now?: () => number
@@ -971,7 +972,8 @@ export function createJobManager(options: JobManagerOptions = {}): JobManager {
 
   async function createJob(asked: CreateJobParams, resolver: EngineResolver): Promise<CreateJobResult> {
     const account = engineAccount(asked.engine)
-    if (account !== null && asked.purpose !== 'chat') return { ok: false, status: 400, error: `Claude accounts are for bots. Pick claude:${account} as a bot’s AI and chat with that bot.` }
+    const botStep = account !== null && asked.workflowRunId !== undefined && asked.workflowNodeId !== undefined && options.botStepEngine?.(asked.workflowRunId, asked.workflowNodeId, asked.engine) === true
+    if (account !== null && asked.purpose !== 'chat' && !botStep) return { ok: false, status: 400, error: `Claude accounts are for bots. Pick claude:${account} as a bot’s AI and chat with that bot.` }
     const input = { ...asked, engine: baseEngine(asked.engine) }
     const cwdCheck = await validateWorkspaceCwd(input.cwd, home, { requireGit: input.purpose !== 'chat' })
     if (!cwdCheck.ok) return { ok: false, status: 400, error: input.purpose === 'chat' ? plainFolderError(cwdCheck.error) : cwdCheck.error }
@@ -981,7 +983,7 @@ export function createJobManager(options: JobManagerOptions = {}): JobManager {
     let person: ChatPerson | null = null
     let speaking = false
     let launchPermissionMode: CreateJobParams['permissionMode']
-    let ranOn: string | undefined
+    let ranOn: string | undefined = botStep ? asked.engine : undefined
     if (input.purpose === 'chat') {
       const root = input.threadRoot === undefined ? undefined : jobs.get(input.threadRoot)
       if (input.threadRoot !== undefined && root === undefined) return { ok: false, status: 409, error: BOT_UNAVAILABLE }
@@ -1050,7 +1052,8 @@ export function createJobManager(options: JobManagerOptions = {}): JobManager {
     const chatContext = { ...spawnContext, ...(spawnContext.coreRules === undefined ? {} : { coreRules: scrub(spawnContext.coreRules) }), ...await chatApps(params, id, turn) }
     let spawnSpec: EngineSpawn
     try {
-      const active = params.engine === 'claude' && chatContext.claudeAccount === undefined ? await createClaudeAccounts(dir).active() : null
+      const claudeAccount = chatContext.claudeAccount ?? (botStep ? account : null) ?? undefined
+      const active = params.engine === 'claude' && claudeAccount === undefined ? await createClaudeAccounts(dir).active() : null
       spawnSpec = await resolver({
         engine: params.engine,
         ...(toolOnlyPurpose(params.purpose) || params.toolless ? { readOnly: true } : {}),
@@ -1064,6 +1067,7 @@ export function createJobManager(options: JobManagerOptions = {}): JobManager {
         ...(typeof params.model === 'string' && params.model !== '' ? { model: params.model } : {}),
         ...(params.images === undefined ? {} : { images: params.images }),
         ...chatContext,
+        ...(claudeAccount === undefined ? {} : { claudeAccount }),
         ...(launchPermissionMode === undefined ? {} : { permissionMode: launchPermissionMode }),
         ...(active === null ? {} : { activeClaudeAccount: active }),
       })

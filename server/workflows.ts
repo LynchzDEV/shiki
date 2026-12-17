@@ -9,6 +9,7 @@ import { WORKER_CLAUDE_MD } from './worker-profile'
 
 export const SESSION_ENGINE = 'session'
 export const identifier = z.string().regex(/^[a-zA-Z0-9][a-zA-Z0-9_-]{0,63}$/)
+const stepEngine = z.string().regex(/^(?:[a-zA-Z0-9][a-zA-Z0-9_-]{0,63}|claude:[a-z0-9][a-z0-9-]{0,31})$/)
 const text = z.string().trim().min(1).max(32000)
 export const commandSchema = z.object({ command: z.string().min(1).max(1024), args: z.array(z.string().max(16000)).max(100).default([]), timeoutSeconds: z.number().int().min(1).max(3600).default(300) })
 const stageCommand = commandSchema.extend({ timeoutSeconds: z.number().int().min(1).max(7200).default(3600) })
@@ -22,7 +23,7 @@ export const mcpSchema = z.object({ name: identifier, command: z.string().min(1)
 export const nodeSchema = z.object({
   id: identifier, title: z.string().trim().min(1).max(120), instructions: text,
   kind: z.enum(['task', 'plan', 'verify-plan', 'implement', 'review', 'join']).default('task'),
-  agent: z.object({ role: identifier.default('execute'), engine: identifier.optional(), model: z.string().max(200).optional(), family: identifier.optional() }).default({ role: 'execute' }),
+  agent: z.object({ role: identifier.default('execute'), bot: identifier.optional(), engine: stepEngine.optional(), model: z.string().max(200).optional(), family: identifier.optional() }).default({ role: 'execute' }),
   skills: z.array(z.string().min(1).max(2048)).max(10).default([]),
   mcpServers: z.array(mcpSchema).max(10).default([]),
   checks: z.array(commandSchema).max(10).default([]),
@@ -237,9 +238,11 @@ export function validateWorkflow(value: unknown): string[] {
   }
   if (errors.length) return errors
   for (const node of graph.nodes) {
-    if (node.kind === 'join' && (node.checks.length || node.skills.length || node.mcpServers.length || node.agent.engine)) errors.push(`${node.title}: a join runs no agent`)
+    if (node.kind === 'join' && (node.checks.length || node.skills.length || node.mcpServers.length || node.agent.engine || node.agent.bot)) errors.push(`${node.title}: a join runs no agent`)
     if (node.setup.length && passTargets(graph, node.id).length < 2) errors.push(`${node.title}: only a step that splits can have setup commands`)
     if (node.agent.engine === SESSION_ENGINE && node.kind !== 'plan' && node.kind !== 'task') errors.push(`${node.title}: In Session is for plan and task steps`)
+    if (node.agent.engine?.startsWith('claude:') && !node.agent.bot) errors.push(`${node.title}: a Claude account can only be used through a bot that lists it`)
+    if (node.agent.bot && node.agent.engine === SESSION_ENGINE) errors.push(`${node.title}: an In Session step cannot be done by a bot`)
   }
   const forked = analyzeForks(graph)
   errors.push(...forked.errors)
@@ -426,11 +429,18 @@ export function createWorkflowStore(base = configDir(), options: WorkflowStoreOp
 }
 export type WorkflowStore = ReturnType<typeof createWorkflowStore>
 
-export function composeWorkflowPrompt(policy: PolicyRevision, workflow: Workflow, node: WorkflowNode, request: string, inputs: unknown[], skills: Array<{ path: string; content: string }> = [], notes: Record<string, string> = {}): string {
+export type StepBot = { name: string; instructions: string }
+
+export function botPersona(bot: StepBot): string {
+  return [`You are ${bot.name}.`, bot.instructions.trim()].filter(Boolean).join('\n\n')
+}
+
+export function composeWorkflowPrompt(policy: PolicyRevision, workflow: Workflow, node: WorkflowNode, request: string, inputs: unknown[], skills: Array<{ path: string; content: string }> = [], notes: Record<string, string> = {}, bot?: StepBot): string {
+  const given = bot === undefined ? node : { ...node, instructions: `${botPersona(bot)}\n\n${node.instructions}` }
   const slots: Record<string, string> = {
     core_rules: policy.coreRules,
     workflow: JSON.stringify({ name: workflow.name, entry: workflow.entry, nodes: workflow.nodes.map(({ id, title, kind }) => ({ id, title, kind })), edges: workflow.edges }, null, 2),
-    assignment: JSON.stringify({ request, node, ...(node.kind === 'implement' ? { implementationRules: policy.implementationRules } : {}), ...notes, skills, upstreamEvidence: inputs }, null, 2),
+    assignment: JSON.stringify({ request, node: given, ...(node.kind === 'implement' ? { implementationRules: policy.implementationRules } : {}), ...notes, skills, upstreamEvidence: inputs }, null, 2),
   }
   return policy.template.replace(/\{\{(core_rules|workflow|assignment)\}\}/g, (_, slot: string) => slots[slot]!)
 }

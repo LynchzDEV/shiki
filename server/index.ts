@@ -322,6 +322,7 @@ export async function createApp(options: AppOptions = {}): Promise<Elysia> {
   let approvalsForContext: () => Promise<SettingsApproval[]> = async () => []
   const jobManager = createJobManager({
     groups,
+    botStepEngine: (runId, nodeId, engine) => workflowRunner.botStepEngine(runId, nodeId, engine),
     appsAvailable,
     liveContext: async ({ chatId, home, since }) => liveContext({ base: configDir(), home, chatId, since, approvals: await approvalsForContext(), personName: async id => team.mode().on ? await team.userName(id) : null }),
     ownerRole,
