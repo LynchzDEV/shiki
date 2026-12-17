@@ -107,6 +107,7 @@ export type JobRecord = {
   deletedAt?: number
   undone?: string[]
   prevTurnId?: string | null
+  cutOff?: string
   versionOf?: string
   branchFrom?: string
   bot?: string
@@ -923,6 +924,7 @@ export function createJobManager(options: JobManagerOptions = {}): JobManager {
       ...(params.chatTurn ? { chatTurn: params.chatTurn } : {}),
       ...(params.reason ? { reason: params.reason } : {}),
       ...(isChat ? { edit: edit ?? false, web, source: params.source ?? 'user' } : {}),
+      ...(isChat && params.cutOff !== undefined ? { cutOff: params.cutOff } : {}),
       ...(isChat && params.task !== undefined ? { task: params.task } : {}),
       ...(isChat && params.threadRoot === undefined ? { project: params.project ?? null, titleLocked: false, bot: params.bot ?? SHIKIDAN_BOT_ID } : {}),
       ...(isChat && params.speaker !== undefined ? { speaker: params.speaker } : {}),
