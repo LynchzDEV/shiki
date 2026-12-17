@@ -38,7 +38,7 @@ description: Use when the user wants to set up, start, check, configure or opera
 | Start a job and watch it | `shiki job new "<prompt>" --cwd <repo> [--worktree] [--engine E] --follow` |
 | List, inspect, log | `shiki jobs --limit 10`, `shiki job show <id>`, `shiki job log <id>` |
 | Talk to a running job | `shiki job reply <id> "<text>"` |
-| Continue a reply Claude stopped at its usage limit, on the next AI on the bot's list | `shiki job continue <turn> [--engine <ai>]` |
+| Continue a reply Claude stopped at its usage limit on a chosen AI (it already carries on by itself on the next untried AI of the bot's list, except in groups) | `shiki job continue <turn> [--engine <ai>]` |
 | Answer a bot's question card (```ask block) | `shiki job ask <chat>` shows it; `shiki job ask <chat> <number\|text>` answers |
 | Permission request | `shiki job permission <id> allow_once\|allow_always\|deny` |
 | Stop, land, mark reviewed | `shiki job kill <id>`, `shiki job land <id>`, `shiki job reviewed <id>` |

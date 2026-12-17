@@ -383,6 +383,13 @@ it uses the AI after the one the failed reply ran on, and exits 1 when the bot
 lists no other AI. Another Claude account continues the same session; another AI
 gets the conversation as text, with what the failed reply wrote before it
 stopped.
+A reply Claude stops at its usage limit already carries on by itself, in a
+one\-bot chat and in a bot's answer to another bot, on the next AI of the
+bot's list that this chain has not tried; this command is for picking the AI
+by hand. Group chats do not carry on by themselves. A new message skips an AI
+whose latest reply hit its limit, unless
+.B \-\-engine
+names it.
 .TP
 .BI "shiki job ask " "chat " [ answer ]
 Show the question a bot asked at the end of its last reply (an
