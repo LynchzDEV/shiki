@@ -15,7 +15,7 @@ import { firstAdminNow, ownerOf, ownerReader, type Reader } from './ownership'
 import { replySessionId, threadChain, threadIsRunning, threadRootOf } from './threads'
 import { updateHeld } from './self-update'
 import { buildTurnTree, nearestSessionId } from './thread-tree'
-import { nextUntriedAi } from './limit-switch'
+import { nextUntriedAi, triedAis } from './limit-switch'
 import { familyOf, ranOnOf } from './turn-engine'
 import { LIVE_STATUSES, type WorkflowAttempt, type WorkflowRun } from './workflow-runner'
 
@@ -360,19 +360,9 @@ export function createChatFlusher(manager: JobManager, resolver: EngineResolver,
     await needsYouNotice(root, reports)
   }
 
-  const triedAis = (failed: JobRecord): string[] => {
-    const tried: string[] = []
-    const seen = new Set<string>()
-    for (let turn: JobRecord | undefined = failed; turn !== undefined && !seen.has(turn.id); turn = turn.cutOff === undefined ? undefined : manager.getJob(turn.cutOff)) {
-      seen.add(turn.id)
-      tried.push(ranOnOf(turn))
-    }
-    return tried
-  }
-
   const continuable = (failed: JobRecord, root: JobRecord | undefined): root is JobRecord =>
     failed.purpose === 'chat' && failed.status === 'failed' && failed.limit !== undefined && failed.stoppedAt === undefined && failed.askEnded === undefined
-    && root !== undefined && root.group === undefined && root.ephemeral !== true && failed.ephemeral !== true
+    && root !== undefined && root.deletedAt === undefined && root.group === undefined && root.ephemeral !== true && failed.ephemeral !== true
     && !manager.listJobs().some(job => job.prevTurnId === failed.id)
 
   const askerNameOf = async (root: JobRecord): Promise<string> => root.askedBy === undefined ? '' : root.askedBy === SHIKIDAN_BOT_ID ? SHIKIDAN_BOT.name : (await createBotStore().get(root.askedBy))?.name ?? root.askedBy
@@ -385,7 +375,7 @@ export function createChatFlusher(manager: JobManager, resolver: EngineResolver,
     const sessionId = nearestSessionId(buildTurnTree(root.id, manager.listJobs()), failed.id)
     const memory = await memoryOf(root, await opts.logReader())
     const asking = root.askChat === undefined ? {} : { askChat: root.askChat, askerName: await askerNameOf(root), ...(failed.askTurn === undefined ? {} : { askTurn: failed.askTurn }), ...(failed.askDeadline === undefined ? {} : { askDeadline: failed.askDeadline }) }
-    const tried = triedAis(failed)
+    const tried = triedAis(failed, manager.getJob)
     for (let next = nextUntriedAi(allowed, tried, ranOnOf(failed)); next !== null; next = nextUntriedAi(allowed, tried, ranOnOf(failed))) {
       const created = await manager.createJob(turnParams(root, failed, sessionId, memory, {
         prompt: failed.prompt,

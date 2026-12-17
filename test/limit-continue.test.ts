@@ -3,11 +3,13 @@ import { mkdir, mkdtemp, rm } from 'node:fs/promises'
 import { homedir, tmpdir } from 'node:os'
 import { join } from 'node:path'
 
+import { createBotAsks } from '../server/bot-asks'
 import { createBotStore, type Bot } from '../server/bots'
 import { createChatFlusher } from '../server/chat-reports'
 import { createChatQueue } from '../server/chat-queue'
 import { createJobManager, readLogFile, type CreateJobParams, type JobManager, type JobRecord } from '../server/jobs'
 import type { EngineResolver, EngineResolverParams } from '../server/jobs-engine-iface'
+import { readRedactedLog } from '../server/log-redaction'
 import { writeConfig } from '../server/secrets'
 
 const SESSION = '{"type":"system","subtype":"init","session_id":"sess-1"}'
@@ -191,5 +193,35 @@ describe('a bot-ask turn that hits Claude’s usage limit', () => {
     expect(turns.map(turn => [turn.ranOn, turn.status])).toEqual([['claude', 'failed'], ['claude:palm', 'done']])
     expect(turns[1]).toMatchObject({ askChat: ask.askChat, askDeadline: ask.askDeadline, cutOff: ask.id, prompt: 'Is the pitch sound?' })
     expect(h.armed).toEqual([turns[1]!.id])
+  })
+
+  test('the asking bot polling the original ask turn reads the continuation, running and then its answer', async () => {
+    const h = await harness(['claude', 'claude:palm'], { claude: (params) => params.prompt.includes('Is the pitch sound?') ? sh(LIMITED, 1) : sh(ANSWER), 'claude:palm': () => sh(ANSWER, 0, 0.4) })
+    const ask = await asked(h)
+    const asks = createBotAsks({ dir: configDir, manager: h.manager, resolver: h.resolver, knownDirectories: () => [], ownerRole: async () => 'admin', readLog: id => readRedactedLog(h.manager.logPath(id), { ended: h.manager.getJob(id)?.status !== 'running' }) })
+    for (const deadline = Date.now() + 5000; (await asks.askStatus(ask.id))?.status !== 'running'; ) {
+      if (Date.now() > deadline) throw new Error('the continuation never started')
+      await Bun.sleep(10)
+    }
+    await idle(h)
+    expect(await asks.askStatus(ask.id)).toMatchObject({ status: 'done', answer: 'Done on the next AI.', error: '' })
+  })
+
+  const limitedAsk = async (engines: string[]) => {
+    const h = await harness(engines, { claude: (params) => params.prompt.includes('Is the pitch sound?') ? sh(LIMITED, 1) : sh(ANSWER) }, { auto: false })
+    const ask = await asked(h)
+    await idle(h)
+    const statusAfter = async (elapsedMs: number) => (await createBotAsks({ dir: configDir, manager: h.manager, resolver: h.resolver, knownDirectories: () => [], ownerRole: async () => 'admin', now: () => Date.now() + elapsedMs, readLog: id => readRedactedLog(h.manager.logPath(id), { ended: h.manager.getJob(id)?.status !== 'running' }) }).askStatus(ask.id))?.status
+    return statusAfter
+  }
+
+  test('between the limit and the continuation starting, the asking bot still reads running, so it does not give up', async () => {
+    const statusAfter = await limitedAsk(['claude', 'claude:palm'])
+    expect(await statusAfter(0)).toBe('running')
+    expect(await statusAfter(31_000)).toBe('failed')
+  })
+
+  test('with no other AI to switch to, the asking bot reads failed at once', async () => {
+    expect(await (await limitedAsk(['claude']))(0)).toBe('failed')
   })
 })

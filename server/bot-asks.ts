@@ -11,6 +11,8 @@ import { buildTurnTree, nearestSessionId } from './thread-tree'
 import { hiddenThread, jobMessages, type ThreadMessage, type ThreadMessagePermission } from './threads'
 import { isLogEvent, mentionsLogEvent } from './log-events'
 import { ASK_PAUSE_CAP_MS } from './ask-bot-tool'
+import { SWITCH_GRACE_MS, nextUntriedAi, triedAis } from './limit-switch'
+import { ranOnOf } from './turn-engine'
 
 export type AskTarget = { id: string; name: string; description: string }
 export type AskDeps = {
@@ -69,6 +71,11 @@ function statusOf(job: JobRecord): AskStatus['status'] {
   if (job.status === 'running') return 'running'
   if (job.askEnded !== undefined && job.askEnded !== 'limit') return 'failed'
   return job.stoppedAt !== undefined ? 'stopped' : job.status
+}
+
+function followed(jobs: readonly JobRecord[], job: JobRecord): JobRecord {
+  const next = job.status === 'failed' && job.limit !== undefined ? jobs.find(other => other.cutOff === job.id) : undefined
+  return next === undefined ? job : followed(jobs, next)
 }
 
 function resultText(log: string): string | null {
@@ -223,10 +230,17 @@ export function createBotAsks(deps: AskDeps) {
     return run
   }
 
+  async function switching(job: JobRecord): Promise<boolean> {
+    if (job.status !== 'failed' || job.limit === undefined || job.stoppedAt !== undefined || job.askEnded !== undefined) return false
+    if (now() - (job.endedAt ?? 0) >= SWITCH_GRACE_MS) return false
+    return nextUntriedAi(await manager.chatAis(job.threadRoot ?? job.id), triedAis(job, manager.getJob), ranOnOf(job)) !== null
+  }
+
   async function askStatus(turnId: string): Promise<AskStatus | null> {
-    const job = manager.getJob(turnId)
-    if (job === undefined || job.askChat === undefined) return null
-    const status = statusOf(job)
+    const asked = manager.getJob(turnId)
+    if (asked === undefined || asked.askChat === undefined) return null
+    const job = followed(manager.listJobs(), asked)
+    const status = await switching(job) ? 'running' : statusOf(job)
     const name = await nameOf(botOf(job))
     const refusalText = job.askEnded !== undefined && job.askEnded !== 'limit' ? job.askEnded : null
     if (status === 'running') return { status, name, answer: '', error: '', limit: false }
