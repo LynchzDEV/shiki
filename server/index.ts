@@ -363,7 +363,7 @@ export async function createApp(options: AppOptions = {}): Promise<Elysia> {
         void chatFlusher.onAgentSettled(record).catch(error => console.error('Chat report failed', error))
         return
       }
-      if (record.purpose === 'chat') void chatFlusher.kick(threadRootOf(record)).catch(error => console.error('Chat queue failed', error))
+      if (record.purpose === 'chat') void (record.limit === undefined ? chatFlusher.kick(threadRootOf(record)) : chatFlusher.continueAfterLimit(record)).catch(error => console.error('Chat queue failed', error))
       void maybeAutoReview(record, jobManager, { resolver }).catch(() => {})
     },
   })
@@ -415,6 +415,7 @@ export async function createApp(options: AppOptions = {}): Promise<Elysia> {
     queue: chatQueue,
     runs: workflowRunner,
     needsYou: attentionOn.needsYou,
+    armAsk: id => asks?.arm(id),
     logReader: async () => {
       const read = await redactedTailReader()
       return id => read(jobManager.logPath(id), jobManager.getJob(id)?.status !== 'running')

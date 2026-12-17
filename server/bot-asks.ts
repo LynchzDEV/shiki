@@ -274,7 +274,7 @@ export function createBotAsks(deps: AskDeps) {
     }
   }
 
-  return { startAsk, askStatus, asksOfChat, stopAsksOf, endAsksTo, rearm }
+  return { startAsk, askStatus, asksOfChat, stopAsksOf, endAsksTo, rearm, arm }
 }
 
 export type BotAsks = ReturnType<typeof createBotAsks>

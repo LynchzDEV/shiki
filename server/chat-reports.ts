@@ -1,5 +1,5 @@
 import { lastText, oneLine, reportedJobOutcome } from './activity'
-import { SHIKIDAN_BOT_ID } from './bots'
+import { SHIKIDAN_BOT, SHIKIDAN_BOT_ID } from './bots'
 import type { ChatQueue, ChatQueueItem } from './chat-queue'
 import { mostGuardedMode } from './chat-bridge-core'
 import { createBotStore } from './bots'
@@ -15,6 +15,7 @@ import { firstAdminNow, ownerOf, ownerReader, type Reader } from './ownership'
 import { replySessionId, threadChain, threadIsRunning, threadRootOf } from './threads'
 import { updateHeld } from './self-update'
 import { buildTurnTree, nearestSessionId } from './thread-tree'
+import { nextUntriedAi } from './limit-switch'
 import { familyOf, ranOnOf } from './turn-engine'
 import { LIVE_STATUSES, type WorkflowAttempt, type WorkflowRun } from './workflow-runner'
 
@@ -51,11 +52,13 @@ export type ChatFlusherOptions = {
   schedule?: (retry: () => Promise<void>, ms: number) => void
   bootAt?: number
   group?: Pick<GroupFlushDeps, 'groups' | 'bots' | 'knownDirectories' | 'name'>
+  armAsk?: (turnId: string) => void
 }
 
 export type ChatFlusher = {
   kick(chatId: string): Promise<void>
   endRound(chatId: string): Promise<void>
+  continueAfterLimit(record: JobRecord): Promise<void>
   onAgentSettled(record: JobRecord): Promise<void>
   onRunSettled(run: WorkflowRun): Promise<void>
   onSessionStep(run: WorkflowRun): Promise<void>
@@ -155,16 +158,16 @@ function turnPrompt(users: readonly ChatQueueItem[], reports: readonly Reported[
   return [users.map((item) => item.text).join('\n\n'), block].filter((part) => part !== '').join('\n\n')
 }
 
-type TurnFields = Pick<CreateJobParams, 'prompt' | 'source' | 'askedMode' | 'actor' | 'task'>
+type TurnFields = Pick<CreateJobParams, 'prompt' | 'source' | 'askedMode' | 'actor' | 'task' | 'images' | 'cutOff' | 'askChat' | 'askerName' | 'askTurn' | 'askDeadline'>
 
-function turnParams(root: JobRecord, last: JobRecord, sessionId: string, memory: string, fields: TurnFields, pick?: string): CreateJobParams {
+function turnParams(root: JobRecord, last: JobRecord, sessionId: string | null, memory: string, fields: TurnFields, pick?: string): CreateJobParams {
   return {
     engine: root.engine,
     cwd: root.cwd,
     label: root.label,
     parentJobId: last.id,
     threadRoot: root.id,
-    resumeSessionId: sessionId,
+    ...(sessionId === null ? {} : { resumeSessionId: sessionId }),
     prevTurnId: last.id,
     purpose: 'chat',
     edit: root.edit ?? false,
@@ -286,6 +289,14 @@ export function createChatFlusher(manager: JobManager, resolver: EngineResolver,
     }, retryMs)
   }
 
+  const memoryOf = async (root: JobRecord, readLog: LogReader): Promise<string> => {
+    if (!root.project) return ''
+    const firstAdmin = firstAdminNow()
+    const owner = ownerOf(root, firstAdmin)
+    const reader = await ownerReader(owner)
+    return projectMemory(manager.listJobs(), root.project, root.id, readLog, root.bot ?? SHIKIDAN_BOT_ID, owner, firstAdmin, reader?.job ?? (() => false))
+  }
+
   const groupDeps = opts.group ?? { groups: createGroupStore(), bots: createBotStore(), knownDirectories: () => [], name: async (userId: string | null) => userId ?? 'Owner' }
 
   const flush = async (chatId: string): Promise<void> => {
@@ -318,7 +329,7 @@ export function createChatFlusher(manager: JobManager, resolver: EngineResolver,
       attempts.delete(chatId)
       return
     }
-    const memory = root.project ? await projectMemory(manager.listJobs(), root.project, chatId, readLog, root.bot ?? SHIKIDAN_BOT_ID, owner, firstAdmin, reader?.job ?? (() => false)) : ''
+    const memory = await memoryOf(root, readLog)
     const chain = threadChain(manager.listJobs(), chatId)
     if (threadIsRunning(chain)) return wait(root, agents, hasUserMessages)
     const tree = buildTurnTree(chatId, manager.listJobs())
@@ -349,15 +360,55 @@ export function createChatFlusher(manager: JobManager, resolver: EngineResolver,
     await needsYouNotice(root, reports)
   }
 
+  const triedAis = (failed: JobRecord): string[] => {
+    const tried: string[] = []
+    const seen = new Set<string>()
+    for (let turn: JobRecord | undefined = failed; turn !== undefined && !seen.has(turn.id); turn = turn.cutOff === undefined ? undefined : manager.getJob(turn.cutOff)) {
+      seen.add(turn.id)
+      tried.push(ranOnOf(turn))
+    }
+    return tried
+  }
+
+  const continuable = (failed: JobRecord, root: JobRecord | undefined): root is JobRecord =>
+    failed.purpose === 'chat' && failed.status === 'failed' && failed.limit !== undefined && failed.stoppedAt === undefined && failed.askEnded === undefined
+    && root !== undefined && root.group === undefined && root.ephemeral !== true && failed.ephemeral !== true
+    && !manager.listJobs().some(job => job.prevTurnId === failed.id)
+
+  const askerNameOf = async (root: JobRecord): Promise<string> => root.askedBy === undefined ? '' : root.askedBy === SHIKIDAN_BOT_ID ? SHIKIDAN_BOT.name : (await createBotStore().get(root.askedBy))?.name ?? root.askedBy
+
+  const continueOnNextAi = async (record: JobRecord): Promise<void> => {
+    const failed = manager.getJob(record.id) ?? record
+    const root = manager.getJob(threadRootOf(failed))
+    if (!continuable(failed, root)) return
+    const allowed = await manager.chatAis(root.id)
+    const sessionId = nearestSessionId(buildTurnTree(root.id, manager.listJobs()), failed.id)
+    const memory = await memoryOf(root, await opts.logReader())
+    const asking = root.askChat === undefined ? {} : { askChat: root.askChat, askerName: await askerNameOf(root), ...(failed.askTurn === undefined ? {} : { askTurn: failed.askTurn }), ...(failed.askDeadline === undefined ? {} : { askDeadline: failed.askDeadline }) }
+    const tried = triedAis(failed)
+    for (let next = nextUntriedAi(allowed, tried, ranOnOf(failed)); next !== null; next = nextUntriedAi(allowed, tried, ranOnOf(failed))) {
+      const created = await manager.createJob(turnParams(root, failed, sessionId, memory, {
+        prompt: failed.prompt,
+        source: failed.source ?? 'user',
+        cutOff: failed.id,
+        ...(failed.images === undefined ? {} : { images: failed.images }),
+        ...(failed.actor === undefined ? {} : { actor: failed.actor }),
+        ...asking,
+      }, next), resolver)
+      if (created.ok) {
+        if (created.job.askDeadline !== undefined) opts.armAsk?.(created.job.id)
+        return
+      }
+      tried.push(next)
+    }
+  }
+
   const startTask = async (chatId: string, prompt: string, task: TaskRun): Promise<StartResult> => {
     const root = chatRootFor(chatId)
     if (root === undefined || root.deletedAt !== undefined) return { ok: false, error: TASK_CHAT_GONE }
     if (root.group !== undefined) return { ok: false, error: TASK_GROUP_CHAT }
-    const firstAdmin = firstAdminNow()
-    const owner = ownerOf(root, firstAdmin)
-    const reader = await ownerReader(owner)
-    const readLog = await opts.logReader()
-    const memory = root.project ? await projectMemory(manager.listJobs(), root.project, chatId, readLog, root.bot ?? SHIKIDAN_BOT_ID, owner, firstAdmin, reader?.job ?? (() => false)) : ''
+    const owner = ownerOf(root, firstAdminNow())
+    const memory = await memoryOf(root, await opts.logReader())
     const tree = buildTurnTree(chatId, manager.listJobs())
     const last = tree.turns[tree.turns.length - 1]
     const sessionId = last === undefined ? null : nearestSessionId(tree, last.id)
@@ -369,6 +420,10 @@ export function createChatFlusher(manager: JobManager, resolver: EngineResolver,
   return {
     kick,
     endRound,
+    continueAfterLimit: (record) => inChain(threadRootOf(record), async () => {
+      await continueOnNextAi(record)
+      await flush(threadRootOf(record))
+    }),
     startTask,
     busy: (chatId) => updateHeld() || threadIsRunning(threadChain(manager.listJobs(), chatId)),
     onAgentSettled(record) {

@@ -237,6 +237,7 @@ export type JobManager = {
   getJob(id: string): JobRecord | undefined
   currentActivity(id: string): string | null
   logPath(id: string): string
+  chatAis(rootId: string): Promise<string[]>
 }
 
 function readString(value: unknown, fallback: string): string {
@@ -949,6 +950,15 @@ export function createJobManager(options: JobManagerOptions = {}): JobManager {
     return turnEngine({ allowed, ...(input.ai === undefined ? {} : { asked: input.ai }), ...(parent === undefined ? {} : { parent: ranOnOf(parent) }) })
   }
 
+  async function chatAis(rootId: string): Promise<string[]> {
+    const root = jobs.get(rootId)
+    if (root === undefined || root.purpose !== 'chat') return []
+    const role = await ownerRole(root.owner)
+    if (typeof role === 'object') return []
+    const turn = await resolveBotTurn(dir, root.bot ?? SHIKIDAN_BOT_ID, root.cwd, undefined, role)
+    return turn === null ? [] : chatEngines(turn.bot, role, turn.builtIn ? await signedInEngines() : [])
+  }
+
   async function carryOver(input: CreateJobParams, engine: string, botName: string): Promise<Partial<CreateJobParams>> {
     if (input.threadRoot === undefined || input.prevTurnId == null) return {}
     const root = input.threadRoot
@@ -1312,7 +1322,7 @@ export function createJobManager(options: JobManagerOptions = {}): JobManager {
     starting += 1
     try { return await work(...args) } finally { starting -= 1 }
   }
-  return { createJob: counted(createJob), starting: () => starting, killJob, sendControl, landJob: counted(landJob), markReviewed, updateJob, listJobs, getJob, currentActivity: jobActivity, logPath, claimWorkspace, releaseWorkspace }
+  return { createJob: counted(createJob), starting: () => starting, killJob, sendControl, landJob: counted(landJob), markReviewed, updateJob, listJobs, getJob, currentActivity: jobActivity, logPath, chatAis, claimWorkspace, releaseWorkspace }
 }
 
 export async function readLogFile(path: string): Promise<string> {
