@@ -28,10 +28,12 @@ export function filterSlashCommands(commands: readonly ChatCommand[], query: str
   return commands.filter(command => command.name.toLowerCase().startsWith(prefix))
 }
 
-export function mentionToken(value: string, caret: number): string | null {
+export function mentionToken(value: string, caret: number, names: readonly string[] = []): string | null {
   const before = value.slice(0, caret)
   const match = /(?:^|\s)@([\p{L}\p{M}\p{N}_./-]*)$/u.exec(before)
-  return match === null ? null : (match[1] ?? '')
+  if (match !== null) return match[1] ?? ''
+  const spaced = /(?:^|\s)@([^\n@]+)$/u.exec(before)?.[1]
+  return spaced !== undefined && names.some(name => name.toLowerCase().startsWith(spaced.toLowerCase())) ? spaced : null
 }
 
 export type ComposerPiece<M> = { text: string; mention?: M; command?: true }
@@ -59,7 +61,7 @@ export function composerPieces<M extends { insert: string }>(text: string, menti
 
 export type GroupMention<B> = { insert: string; bot?: B }
 
-const mentionFits = (name: string, query: string): boolean => name.toLowerCase().split(/\s+/).some(word => word.startsWith(query.toLowerCase()))
+const mentionFits = (name: string, query: string): boolean => name.toLowerCase().startsWith(query.toLowerCase()) || name.toLowerCase().split(/\s+/).some(word => word.startsWith(query.toLowerCase()))
 
 export function botMentions<B extends { name: string }>(bots: readonly B[], query: string): GroupMention<B>[] {
   return bots.map(bot => ({ insert: bot.name, bot })).filter(entry => mentionFits(entry.insert, query))

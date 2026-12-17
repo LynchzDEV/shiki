@@ -580,6 +580,21 @@ describe('mention token detection', () => {
     expect(mentionToken('plain text', 10)).toBeNull()
   })
 
+  test('stays open across spaces while the text still starts a bot name', () => {
+    const names = ['Workflow Auditor', 'Shiki']
+    expect(mentionToken('ask @Workflow ', 14, names)).toBe('Workflow ')
+    expect(mentionToken('ask @workflow au', 16, names)).toBe('workflow au')
+    expect(mentionToken('ask @Workflow Auditor ', 22, names)).toBeNull()
+    expect(mentionToken('ask @Shiki ', 11, names)).toBeNull()
+    expect(mentionToken('ask @Workflow ', 14)).toBeNull()
+  })
+
+  test('a name typed with its spaces still matches', () => {
+    const bots = [{ id: 'b1', name: 'Workflow Auditor' }, { id: 'b2', name: 'Shiki' }]
+    expect(botMentions(bots, 'workflow a').map(entry => entry.insert)).toEqual(['Workflow Auditor'])
+    expect(groupMentions(bots, 'Workflow ').map(entry => entry.insert)).toEqual(['Workflow Auditor'])
+  })
+
   test('reads names in any script', () => {
     expect(mentionToken('@มณี', 4)).toBe('มณี')
     expect(mentionToken('hi @Café', 8)).toBe('Café')

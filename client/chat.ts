@@ -2437,7 +2437,7 @@ function markMentionCurrent(): void {
 }
 
 function insertMention(path: string): void {
-  const token = mentionToken(message.value, message.selectionStart)
+  const token = mentionToken(message.value, message.selectionStart, botEntries('').map(entry => entry.insert))
   if (token === null) {
     closeMentionMenu()
     return
@@ -2539,14 +2539,15 @@ async function loadMentionFiles(query: string): Promise<void> {
 }
 
 function updateMentionMenu(): void {
-  const token = mentionToken(message.value, message.selectionStart)
+  const token = mentionToken(message.value, message.selectionStart, botEntries('').map(entry => entry.insert))
   if (token === null) {
     closeMentionMenu()
     return
   }
   mentionQuery = token
   clearTimeout(mentionTimer)
-  mentionTimer = window.setTimeout(() => { void loadMentionFiles(token) }, 120)
+  if (/\s/.test(token)) mentionFiles = []
+  else mentionTimer = window.setTimeout(() => { void loadMentionFiles(token) }, 120)
   paintMentionMenu()
 }
 
