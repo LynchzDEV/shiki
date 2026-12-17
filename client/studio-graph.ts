@@ -1,3 +1,4 @@
+import type { SpiritLook } from './spirit-shapes'
 import { REVIEW_STEP_INSTRUCTIONS, VERIFY_PLAN_STEP_INSTRUCTIONS } from '../server/reviewer-prompts'
 import type { Workflow, WorkflowNode } from '../server/workflows'
 export const stepPresets = [
@@ -31,7 +32,21 @@ export function workflowTemplates(defaultFlow: Workflow): Workflow[] {
 }
 export type Provider = { id: string; name: string; models: string[]; builtin?: boolean; family?: string | null }
 export const IN_SESSION = 'session'
-export function agentLabel(node: Pick<WorkflowNode, 'agent'>, providers: readonly Provider[], roles?: readonly RoleOption[] | null): string {
+export type StepBot = { id: string; name: string; engines: string[]; look?: SpiritLook }
+export type BotAi = { engine: string; name: string; isDefault: boolean }
+export const BOT_HELP = 'Works as this bot, with its instructions. Tools, folder and checks come from this step.'
+export const botAisHelp = (name: string) => `Only the AIs ${name} lists, the same choice as the AI picker in its chats.`
+export function aiName(engine: string, providers: readonly Provider[]): string {
+  const account = /^claude:(.+)$/.exec(engine)?.[1]
+  return providers.find(provider => provider.id === engine)?.name ?? (account ? `Claude · ${account}` : `Unavailable · ${engine}`)
+}
+export function agentLabel(node: Pick<WorkflowNode, 'agent'>, providers: readonly Provider[], roles?: readonly RoleOption[] | null, bots?: readonly StepBot[] | null): string {
+  if (node.agent.bot) {
+    const bot = bots?.find(entry => entry.id === node.agent.bot)
+    if (bots && !bot) return `Missing bot · ${node.agent.bot}`
+    const engine = node.agent.engine ?? bot?.engines[0]
+    return engine ? `${bot?.name ?? node.agent.bot} · ${aiName(engine, providers)}` : bot?.name ?? node.agent.bot
+  }
   const role = roles?.find(entry => entry.name === node.agent.role)
   if (!node.agent.engine && roles && !role) return 'Missing role'
   const engine = node.agent.engine ?? role?.engine
@@ -80,10 +95,13 @@ export function swapNote(agent: RunAgentMarks | undefined): string {
   return `${instead}${agent?.sameFamily ? ' · same-family review' : ''}`
 }
 const ROLE_CHOICE = 'role:'
-export type AgentPick = { role: string; engine?: string }
-export function agentChoice(agent: AgentPick): string { return agent.engine ?? `${ROLE_CHOICE}${agent.role}` }
+const BOT_CHOICE = 'bot:'
+export type AgentPick = { role: string; engine?: string; bot?: string }
+export function agentChoice(agent: AgentPick): string { return agent.bot ? `${BOT_CHOICE}${agent.bot}` : agent.engine ?? `${ROLE_CHOICE}${agent.role}` }
+export const botChoice = (id: string): string => `${BOT_CHOICE}${id}`
 export function roleChoice(name: string): string { return `${ROLE_CHOICE}${name}` }
 export function agentFromChoice(value: string, current: AgentPick): AgentPick {
+  if (value.startsWith(BOT_CHOICE)) { const bot = value.slice(BOT_CHOICE.length); return { role: current.role, bot, ...(bot === current.bot && current.engine ? { engine: current.engine } : {}) } }
   return value.startsWith(ROLE_CHOICE) ? { role: value.slice(ROLE_CHOICE.length) } : { role: current.role, engine: value }
 }
 export function rolesBody(read: Record<string, unknown>, roles: readonly RoleOption[], fallback: RoleAssignment | null): Record<string, unknown> {

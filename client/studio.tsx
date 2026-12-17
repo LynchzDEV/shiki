@@ -1,4 +1,4 @@
-import { memo, useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
+import { createContext, createElement, memo, useCallback, useContext, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
 import { createPortal } from 'react-dom'
 import { createRoot } from 'react-dom/client'
 import { ReactFlow, Background, BackgroundVariant, BaseEdge, Controls, Handle, Position, MarkerType, getBezierPath, useNodesState, useEdgesState, type Node, type NodeProps, type Edge, type EdgeProps, type ReactFlowInstance } from '@xyflow/react'
@@ -9,8 +9,9 @@ import type { DraftJob, WorkflowDraft } from '../server/workflow-builder'
 import { api, openRun } from './studio-api'
 import { DUO_OPEN_QUERY, PHONE_TERMINAL_QUERY, isTouchLayout } from './shared'
 import { isAdmin } from './viewer'
+import { readLook, type SpiritLook } from './spirit-shapes'
 import { Connections, StepAttachments, type ConnectionList } from './studio-settings'
-import { agentChoice, agentFromChoice, agentHelp, agentIcon, agentLabel, IN_SESSION, roleChoice, insertWorkflowStep, kindIcon, nodeRunStates, roleOptions, roleWord, removeWorkflowStep, runNote, showsModelFields, stepPresets, swapNote, taskPreset, workflowTemplates, type NodeRunState, type Provider, type RoleOption } from './studio-graph'
+import { aiName, BOT_HELP, botAisHelp, botChoice, type BotAi, type StepBot, agentChoice, agentFromChoice, agentHelp, agentIcon, agentLabel, IN_SESSION, roleChoice, insertWorkflowStep, kindIcon, nodeRunStates, roleOptions, roleWord, removeWorkflowStep, runNote, showsModelFields, stepPresets, swapNote, taskPreset, workflowTemplates, type NodeRunState, type Provider, type RoleOption } from './studio-graph'
 
 type TaskNode = Node<WorkflowNode & { agentLabel: string; branches: Outcome[]; runState?: NodeRunState; runSince?: number }, 'task'>
 type Screen = 'home' | 'templates' | 'editor' | 'connections' | 'runs' | 'rules'
@@ -34,15 +35,17 @@ function Elapsed({ since }: { since: number }) {
   return <>{` · ${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`}</>
 }
 const engineTints: Record<string, string> = { claude: '#d4a091', glm: '#91b0dc', codex: '#bfd38b' }
+const BotLooks = createContext<Record<string, SpiritLook>>({})
 const TaskCard = memo(function TaskCard({ data, selected }: NodeProps<TaskNode>) {
   const engine = data.agent.engine
+  const look = useContext(BotLooks)[data.agent.bot ?? '']
   return <div className="workflow-node" data-selected={selected} data-run={data.runState}>
     <Handle type="target" position={Position.Left} />
     <Icon id={kindIcon(data.kind)} />
     <strong>{data.title}</strong>
     <p>{data.instructions.split(/(?<=[.!?])\s/)[0]}</p>
     {data.runState && <span className={`run-state run-${data.runState}`}>{runLabels[data.runState]}{data.runState === 'running' && data.runSince ? <Elapsed since={data.runSince} /> : null}</span>}
-    <footer><small style={engine && engineTints[engine] ? { '--engine': engineTints[engine] } as CSSProperties : undefined}><AgentGlyph engine={engine} />{roleWord(data.agent.role)} AI · {data.agentLabel}</small></footer>
+    <footer><small style={engine && engineTints[engine] ? { '--engine': engineTints[engine] } as CSSProperties : undefined}>{data.agent.bot ? <>{look ? createElement('shiki-spirit', { kind: look.kind, palette: look.palette, size: '14', calm: '1', 'aria-hidden': 'true' }) : <Icon id="bot-icon" />}{data.agentLabel}</> : <><AgentGlyph engine={engine} />{roleWord(data.agent.role)} AI · {data.agentLabel}</>}</small></footer>
     <Handle type="source" id="pass" position={Position.Right} />
     {data.branches.filter(outcome => outcome !== 'pass').map((outcome, index) => <Handle key={outcome} title={outcomeLabels[outcome]} aria-label={outcomeLabels[outcome]} type="source" id={outcome} position={Position.Bottom} className={`handle-${outcome}`} style={{ left: index ? '70%' : '30%' }} />)}
   </div>
@@ -95,6 +98,8 @@ function Studio() {
   const [list, setList] = useState<ConnectionList>({ builtins: ['claude', 'glm', 'codex'], connections: [], presets: [], models: {} })
   const [providers, setProviders] = useState<Provider[]>([])
   const [roles, setRoles] = useState<RoleOption[] | null>(null)
+  const [bots, setBots] = useState<StepBot[] | null>(null)
+  const [botAis, setBotAis] = useState<Record<string, BotAi[]>>({})
   const [selected, setSelected] = useState<string | null>(null)
   const [dirty, setDirty] = useState(false)
   const [busy, setBusy] = useState(false)
@@ -132,7 +137,8 @@ function Studio() {
   const disabled = busy || building
   const builtin = workflows.find(item => item.id === 'default')
   const templates = builtin ? workflowTemplates(builtin) : []
-  const label = (node: Pick<WorkflowNode, 'agent'>) => agentLabel(node, providers, roles)
+  const runAi = (agent: WorkflowRun['agents'][string] | undefined) => agent?.bot ? `${agent.bot.name} · ${aiName(agent.engine, providers)}` : label({ agent: { role: 'execute', engine: agent?.engine } })
+  const label = (node: Pick<WorkflowNode, 'agent'>) => agentLabel(node, providers, roles, bots)
   const runStates = useMemo(() => nodeRunStates(canvasRun), [canvasRun])
   const runSince = (id: string) => canvasRun?.attempts.findLast(attempt => attempt.nodeId === id && attempt.status !== 'settled')?.startedAt
   const shownNodes = useMemo(() => isLiveRun(canvasRun?.status) ? nodes.map(node => ({ ...node, data: { ...node.data, runState: runStates[node.id] ?? 'waiting' as const, runSince: runSince(node.id) } })) : nodes, [nodes, canvasRun, runStates])
@@ -160,10 +166,15 @@ function Studio() {
     setProviders(result.providers ?? [])
     const response = await fetch('/api/roles')
     if (response.ok) setRoles(roleOptions(await response.json() as Record<string, unknown>))
+    const botList = await fetch('/api/bots')
+    if (botList.ok) setBots(((await botList.json() as { bots: Array<Omit<StepBot, 'look'> & { look?: unknown; usable?: boolean }> }).bots).filter(bot => bot.usable).map(({ id, name, engines, look }) => ({ id, name, engines, look: readLook(look) ?? undefined })))
   }, [])
   const refreshWorkflows = useCallback(async () => { const result = await api<{ workflows: WorkflowRevision[]; selected: WorkflowRevision; design: boolean }>('/workflows'); setWorkflows(result.workflows); setDefaultFlow(result.selected); setDesign(result.design); return result }, [])
   const refreshRuns = useCallback(async () => setRuns((await api<{ runs: RunSummary[] }>('/runs')).runs), [])
   useEffect(() => { let active = true; Promise.all([refreshWorkflows(), refreshConnections(), api<PolicyRevision>('/policy'), api<{ draft: DraftJob | null }>('/drafts')]).then(([, , policy, drafting]) => { if (active) { setPolicy(policy); setPolicyText(policy.template); if (drafting.draft) setDraftJob(drafting.draft) } }).catch(error => setError(error.message)); return () => { active = false } }, [])
+  const botLooks = useMemo(() => Object.fromEntries((bots ?? []).flatMap(bot => bot.look ? [[bot.id, bot.look]] : [])), [bots])
+  const pickedBot = current?.agent.bot
+  useEffect(() => { if (!pickedBot || botAis[pickedBot]) return; void fetch(`/api/bots/${encodeURIComponent(pickedBot)}/ais`).then(response => response.ok ? response.json() : { ais: [] }).then((result: { ais: BotAi[] }) => setBotAis(known => ({ ...known, [pickedBot]: result.ais }))).catch(() => undefined) }, [pickedBot])
   useEffect(() => { const guard = (event: BeforeUnloadEvent) => { if (dirty || building) event.preventDefault() }; addEventListener('beforeunload', guard); return () => removeEventListener('beforeunload', guard) }, [dirty, building])
   useEffect(() => { if (modal) dialog.current?.showModal() }, [modal])
   useEffect(() => {
@@ -185,7 +196,7 @@ function Studio() {
     item.scrollIntoView({ block: 'nearest' })
     setRevealRunId(null)
   }, [revealRunId, runs, run?.id, screen])
-  useEffect(() => { setNodes(current => current.map(node => ({ ...node, data: { ...node.data, agentLabel: label(node.data) } }))) }, [providers])
+  useEffect(() => { setNodes(current => current.map(node => ({ ...node, data: { ...node.data, agentLabel: label(node.data) } }))) }, [providers, bots])
   useEffect(() => { if (screen === 'runs') void refreshRuns().catch(error => setError(error.message)); if (screen === 'rules') void api<{ revisions: PolicyRevision[] }>('/policy/revisions').then(result => setPolicyRevisions(result.revisions)).catch(error => setError(error.message)) }, [screen, run?.status])
   useEffect(() => { if (panel === 'history' && graph?.revision) void api<{ revisions: WorkflowRevision[] }>(`/workflows/${graph.id}/revisions`).then(result => setRevisions(result.revisions)).catch(error => setError(error.message)) }, [panel, graph?.id, graph?.revision])
   useEffect(() => {
@@ -273,7 +284,7 @@ function Studio() {
         <div className="workflow-canvas">
           <div className="flow-host">
             <div className="canvas-tools"><button type="button" className="pill" disabled={disabled} onClick={() => { setQuery(''); setPanel('picker') }}><Icon id="plus-icon" />Add step</button>{aiSummary && <span className="draft-notice"><strong>AI draft</strong> {aiSummary} <button type="button" className="round" aria-label="Dismiss draft message" onClick={() => setAiSummary('')}><Icon id="close-icon" /></button></span>}<button type="button" className="text-button" aria-pressed={panel === 'assistant'} onClick={() => setPanel(panel === 'assistant' ? null : 'assistant')}><Icon id="spark-icon" />Ask AI</button></div>
-            <ReactFlow<TaskNode> nodes={shownNodes} edges={shownEdges} nodeTypes={nodeTypes} edgeTypes={edgeTypes} onInit={instance => { flow.current = instance; fit() }} onNodesChange={changes => { onNodesChange(changes); if (changes.some(change => change.type === 'position' && change.dragging)) markDirty() }} onEdgesChange={changes => { onEdgesChange(changes); if (changes.some(change => change.type === 'remove')) markDirty() }} onNodeClick={(_, node) => { setSelected(node.id); setPanel('step') }} onSelectionChange={({ nodes: picked }) => { const id = picked[0]?.id; if (id && id !== selected) { setSelected(id); setPanel('step') } }} onConnect={connection => { if (connection.source && connection.target) wire(connection.source, (connection.sourceHandle ?? 'pass') as Outcome, connection.target) }} nodesDraggable={!disabled} nodesConnectable={!disabled} deleteKeyCode={null} fitView fitViewOptions={{ padding: 0.18, maxZoom: 1 }} minZoom={0.25} maxZoom={1.4} proOptions={{ hideAttribution: true }}><Background variant={BackgroundVariant.Dots} gap={20} size={1} color="var(--studio-dots)" /><Controls showInteractive={false} /></ReactFlow>
+            <BotLooks.Provider value={botLooks}><ReactFlow<TaskNode> nodes={shownNodes} edges={shownEdges} nodeTypes={nodeTypes} edgeTypes={edgeTypes} onInit={instance => { flow.current = instance; fit() }} onNodesChange={changes => { onNodesChange(changes); if (changes.some(change => change.type === 'position' && change.dragging)) markDirty() }} onEdgesChange={changes => { onEdgesChange(changes); if (changes.some(change => change.type === 'remove')) markDirty() }} onNodeClick={(_, node) => { setSelected(node.id); setPanel('step') }} onSelectionChange={({ nodes: picked }) => { const id = picked[0]?.id; if (id && id !== selected) { setSelected(id); setPanel('step') } }} onConnect={connection => { if (connection.source && connection.target) wire(connection.source, (connection.sourceHandle ?? 'pass') as Outcome, connection.target) }} nodesDraggable={!disabled} nodesConnectable={!disabled} deleteKeyCode={null} fitView fitViewOptions={{ padding: 0.18, maxZoom: 1 }} minZoom={0.25} maxZoom={1.4} proOptions={{ hideAttribution: true }}><Background variant={BackgroundVariant.Dots} gap={20} size={1} color="var(--studio-dots)" /><Controls showInteractive={false} /></ReactFlow></BotLooks.Provider>
             {!nodes.length && <div className="empty-canvas"><span className="welcome-mark"><Icon id="plus-icon" /></span><h3>Your workflow starts here</h3><p className="muted">Add a step, or describe the whole workflow to AI.</p><div><button type="button" className="pill" onClick={() => setPanel('picker')}>Add first step</button><button type="button" className="pill" onClick={() => setPanel('assistant')}><Icon id="spark-icon" />Build with AI</button></div></div>}
             <p className="canvas-note">Drag to arrange · connect to set the order. <button type="button" className="text-button" onClick={() => setModal('rules')}><Icon id="lock-icon" />Core rules always apply</button></p>
           </div>
@@ -290,9 +301,11 @@ function Studio() {
             <label>Who should do it?<select value={agentChoice(current.agent)} onChange={event => pickAgent(current, event.target.value)}>
               <optgroup label="Role">{roles?.map(role => <option key={role.name} value={roleChoice(role.name)}>{roleWord(role.name)} · {label({ agent: { role: 'execute', engine: role.engine } })}</option>)}{!current.agent.engine && !roles?.some(role => role.name === current.agent.role) && <option value={roleChoice(current.agent.role)}>{roles ? `Missing role · ${current.agent.role}` : roleWord(current.agent.role)}</option>}</optgroup>
               <option value={IN_SESSION}>In Session</option>
-              <optgroup label="A specific AI">{providerOptions}{current.agent.engine && current.agent.engine !== IN_SESSION && !providers.some(provider => provider.id === current.agent.engine) && <option value={current.agent.engine}>Unavailable · {current.agent.engine}</option>}</optgroup>
+              {(bots?.length || current.agent.bot) && <optgroup label="A bot">{bots?.map(bot => <option key={bot.id} value={botChoice(bot.id)}>{bot.name} · {aiName(bot.engines[0] ?? '', providers)}</option>)}{current.agent.bot && bots && !bots.some(bot => bot.id === current.agent.bot) && <option value={botChoice(current.agent.bot)}>Missing bot · {current.agent.bot}</option>}</optgroup>}
+              <optgroup label="A specific AI">{providerOptions}{!current.agent.bot && current.agent.engine && current.agent.engine !== IN_SESSION && !providers.some(provider => provider.id === current.agent.engine) && <option value={current.agent.engine}>Unavailable · {current.agent.engine}</option>}</optgroup>
               <option value="connect">+ Connect another AI</option>
-            </select><small className="muted">{current.agent.engine ? agentHelp(current.agent.engine) : ROLE_HELP}</small></label>
+            </select><small className="muted">{current.agent.bot ? BOT_HELP : current.agent.engine ? agentHelp(current.agent.engine) : ROLE_HELP}</small></label>
+            {current.agent.bot && botAis[current.agent.bot]?.length ? <label>On which of its AIs?<select value={current.agent.engine ?? botAis[current.agent.bot]!.find(ai => ai.isDefault)?.engine ?? botAis[current.agent.bot]![0]!.engine} onChange={event => patch({ agent: { ...current.agent, engine: botAis[current.agent.bot!]!.find(ai => ai.engine === event.target.value)?.isDefault ? undefined : event.target.value, model: undefined } })}>{botAis[current.agent.bot]!.map(ai => <option key={ai.engine} value={ai.engine}>{ai.name}{ai.isDefault ? ' · its default' : ''}</option>)}</select><small className="muted">{botAisHelp(bots?.find(bot => bot.id === current.agent.bot)?.name ?? 'the bot')}</small></label> : null}
             <details><summary>Tools, skills & checks{current.skills.length + current.mcpServers.length + current.checks.length ? ` (${current.skills.length + current.mcpServers.length + current.checks.length})` : ''}</summary><StepAttachments node={current} onChange={patch} /></details>
             <details><summary>More options</summary>
               <label>Task purpose<select value={current.kind} onChange={event => patch({ kind: event.target.value as WorkflowNode['kind'] })}>{Object.entries(purposeLabels).map(([value, text]) => <option key={value} value={value}>{text}</option>)}</select></label>
@@ -330,7 +343,7 @@ function Studio() {
           {run.error && <p role="alert" className="chat-error">{run.error}</p>}
           <ol className="attempts">{run.attempts.map(attempt => <li key={`${attempt.nodeId}-${attempt.number}`}>
             <h3>{run.workflow.nodes.find(node => node.id === attempt.nodeId)?.title ?? attempt.nodeId}<span className="status" data-state={attempt.result?.outcome ?? attempt.status}>{attempt.result?.outcome ?? attempt.status}</span></h3>
-            <p className="muted">{label({ agent: { role: 'execute', engine: run.agents[attempt.nodeId]?.engine } })}{run.agents[attempt.nodeId]?.model ? ` · ${run.agents[attempt.nodeId]?.model}` : ''}{swapNote(run.agents[attempt.nodeId])}</p>
+            <p className="muted">{runAi(run.agents[attempt.nodeId])}{run.agents[attempt.nodeId]?.model ? ` · ${run.agents[attempt.nodeId]?.model}` : ''}{swapNote(run.agents[attempt.nodeId])}</p>
             {attempt.result && <><p>{attempt.result.summary}</p>{attempt.result.evidence.length > 0 && <ul>{attempt.result.evidence.map((evidence, index) => <li key={index}>{evidence}</li>)}</ul>}</>}
             {attempt.checks.map((check, index) => <details key={index}><summary>{check.command} {check.args.join(' ')} · {check.exitCode === 0 ? 'Passed' : 'Failed'}</summary><pre className="studio-output">{check.output}</pre></details>)}
             {attempt.jobId && <p><button type="button" className="text-button" onClick={() => dispatchEvent(new CustomEvent('quiet:flow-watch', { detail: { runId: run.id, jobId: attempt.jobId } }))}><Icon id="terminal-icon" />Show this step’s output</button></p>}

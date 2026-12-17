@@ -3,7 +3,7 @@ import { confirmButton } from './confirm-button'
 import { describeCard, renderRunGraph, type EdgeState, type GraphEdge, type GraphStep, type StepState } from './flow-graph'
 import { mountViewport } from './flow-viewport'
 import { rollText } from './morph'
-import { errorText, postJson, providerName, putJson } from './shared'
+import { errorText, postJson, providerIcon, providerName, putJson } from './shared'
 import { isAdmin } from './viewer'
 
 type RunAction = 'approve' | 'reject' | 'retry' | 'dismiss' | 'stop' | 'pause' | 'resume'
@@ -425,7 +425,7 @@ function mountFlowDrawer(): void {
   const logo = (engine: string, className: string): HTMLImageElement => {
     const image = document.createElement('img')
     if (className) image.className = className
-    image.src = `/providers/${engine}.svg`
+    image.src = providerIcon(engine)
     image.alt = ''
     return image
   }

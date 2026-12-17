@@ -1,7 +1,7 @@
 import { expect, test } from 'bun:test'
 import { defaultWorkflow, validateWorkflow } from '../server/workflows'
 import { classicWorkflow } from './support/classic-workflow'
-import { agentChoice, agentFromChoice, agentHelp, agentIcon, agentLabel, roleChoice, insertWorkflowStep, runNote, showsModelFields, kindIcon, nodeRunStates, roleOptions, roleWord, rolesBody, removeWorkflowStep, swapNote, taskPreset, validRoleName, workflowTemplates } from '../client/studio-graph'
+import { agentChoice, agentFromChoice, botChoice, agentHelp, agentIcon, agentLabel, roleChoice, insertWorkflowStep, runNote, showsModelFields, kindIcon, nodeRunStates, roleOptions, roleWord, rolesBody, removeWorkflowStep, swapNote, taskPreset, validRoleName, workflowTemplates } from '../client/studio-graph'
 
 test('adding a custom step keeps the following review connected and preserves failure routes',()=>{
   const graph=classicWorkflow()
@@ -180,4 +180,17 @@ test('review and plan-check presets carry the pstack rubric and red flags',()=>{
 test('the browser bundle of studio-graph resolves the shared reviewer prompts',async()=>{
   const { transpileClientModule } = await import('../server/index')
   expect(await transpileClientModule('studio-graph.js')).toContain('ONLY report issues related to code')
+})
+
+test('a bot choice round-trips, keeps its AI only for the same bot, and labels the node with bot and AI',()=>{
+  const providers=[{id:'claude',name:'Claude',models:[]},{id:'codex',name:'Codex',models:[]}]
+  const bots=[{id:'bo',name:'Bo',engines:['claude','codex']}]
+  expect(agentChoice({role:'execute',bot:'bo'})).toBe(botChoice('bo'))
+  expect(agentFromChoice('bot:bo',{role:'execute',engine:'codex'})).toEqual({role:'execute',bot:'bo'})
+  expect(agentFromChoice('bot:bo',{role:'execute',bot:'bo',engine:'codex'})).toEqual({role:'execute',bot:'bo',engine:'codex'})
+  expect(agentFromChoice('role:plan',{role:'execute',bot:'bo'})).toEqual({role:'plan'})
+  expect(agentLabel({agent:{role:'execute',bot:'bo'}},providers,[],bots)).toBe('Bo · Claude')
+  expect(agentLabel({agent:{role:'execute',bot:'bo',engine:'codex'}},providers,[],bots)).toBe('Bo · Codex')
+  expect(agentLabel({agent:{role:'execute',bot:'bo',engine:'claude:work'}},providers,[],bots)).toBe('Bo · Claude · work')
+  expect(agentLabel({agent:{role:'execute',bot:'gone'}},providers,[],bots)).toBe('Missing bot · gone')
 })

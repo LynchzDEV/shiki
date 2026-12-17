@@ -1,4 +1,5 @@
 import type { RunView } from '../server/run-view'
+import { providerIcon } from './shared'
 
 export type StepState = 'done' | 'active' | 'session' | 'failed' | 'pending' | 'conditional' | 'proposed' | 'removed'
 export type EdgeState = 'done' | 'flowing' | 'failed' | 'idle' | 'proposed'
@@ -231,7 +232,7 @@ function stepIcon(step: GraphStep): Element {
   if (step.engine) {
     const logo = document.createElement('img')
     logo.className = 'flow-step-logo'
-    logo.src = `/providers/${step.engine}.svg`
+    logo.src = providerIcon(step.engine)
     logo.alt = ''
     return logo
   }

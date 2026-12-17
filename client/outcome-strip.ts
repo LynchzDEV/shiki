@@ -1,4 +1,4 @@
-import { getJson, readArray, readRecord } from './shared'
+import { getJson, providerIcon, readArray, readRecord } from './shared'
 import { MORPH_EASE, MORPH_MS, reveal, rollText } from './morph'
 import { isAdmin } from './viewer'
 
@@ -82,7 +82,7 @@ function paintTip(box: HTMLElement, outcome: Outcome): void {
   result.dataset.ok = String(outcome.ok)
   const meta = document.createElement('p')
   meta.className = 'oc-tip-meta'
-  const logo = Object.assign(document.createElement('img'), { src: `/providers/${outcome.actor.engine}.svg`, alt: '' })
+  const logo = Object.assign(document.createElement('img'), { src: providerIcon(outcome.actor.engine), alt: '' })
   meta.append(logo, `${whoText(outcome)} · ${relativeTime(outcome.at, Date.now())}`)
   const parts: HTMLElement[] = [head, result]
   if (outcome.detail) parts.push(Object.assign(document.createElement('p'), { className: 'oc-tip-detail', textContent: outcome.detail }))
