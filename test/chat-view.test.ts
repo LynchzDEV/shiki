@@ -593,6 +593,8 @@ describe('mention token detection', () => {
     const bots = [{ id: 'b1', name: 'Workflow Auditor' }, { id: 'b2', name: 'Shiki' }]
     expect(botMentions(bots, 'workflow a').map(entry => entry.insert)).toEqual(['Workflow Auditor'])
     expect(groupMentions(bots, 'Workflow ').map(entry => entry.insert)).toEqual(['Workflow Auditor'])
+    const docs = [{ id: 'd1', name: 'Docs' }, { id: 'd2', name: 'Docs Writer' }]
+    expect(botMentions(docs, 'docs ').map(entry => entry.insert)).toEqual(['Docs', 'Docs Writer'])
   })
 
   test('reads names in any script', () => {
@@ -782,11 +784,23 @@ describe('composerPieces marks bot names and commands the way the server reads t
   })
 
   test('marks a known command only at the start', () => {
-    expect(composerPieces('/compact keep @Workflow', mentions, ['compact'])).toEqual([
-      { text: '/compact', command: true }, { text: ' keep ' }, { text: '@Workflow', mention: work },
+    expect(composerPieces('/compact keep @Workflow now', mentions, ['compact'])).toEqual([
+      { text: '/compact', command: true }, { text: ' keep ' }, { text: '@Workflow', mention: work }, { text: ' now' },
     ])
     expect(composerPieces('/nope x', mentions, ['compact'])).toEqual([{ text: '/nope x' }])
     expect(composerPieces('say /compact', mentions, ['compact'])).toEqual([{ text: 'say /compact' }])
+  })
+
+  test('a name that could still grow into a longer one stays plain while typing', () => {
+    const shiki = { insert: 'Shiki' }
+    const maintainer = { insert: 'Shiki Maintainer' }
+    const names = [shiki, maintainer]
+    expect(composerPieces('ask @shiki', names, [])).toEqual([{ text: 'ask @shiki' }])
+    expect(composerPieces('ask @shiki ', names, [])).toEqual([{ text: 'ask @shiki ' }])
+    expect(composerPieces('ask @shiki main', names, [])).toEqual([{ text: 'ask @shiki main' }])
+    expect(composerPieces('ask @shiki maintainer', names, [])).toEqual([{ text: 'ask ' }, { text: '@shiki maintainer', mention: maintainer }])
+    expect(composerPieces('ask @shiki now', names, [])).toEqual([{ text: 'ask ' }, { text: '@shiki', mention: shiki }, { text: ' now' }])
+    expect(composerPieces('@shiki, hi', names, [])).toEqual([{ text: '@shiki', mention: shiki }, { text: ', hi' }])
   })
 
   test('plain text is one piece, empty text none', () => {

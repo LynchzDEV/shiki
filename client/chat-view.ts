@@ -49,7 +49,7 @@ export function composerPieces<M extends { insert: string }>(text: string, menti
   for (; at < text.length; at += 1) {
     if (text[at] !== '@' || (at > 0 && !/[\s(]/.test(text[at - 1]!))) continue
     const mention = names.find(({ insert }) => lower.startsWith(insert.toLowerCase(), at + 1) && /^($|[\s.,:;!?)])/.test(text.slice(at + 1 + insert.length)))
-    if (mention === undefined) continue
+    if (mention === undefined || names.some(({ insert }) => insert.length > mention.insert.length && insert.toLowerCase().startsWith(lower.slice(at + 1)))) continue
     if (plain < at) pieces.push({ text: text.slice(plain, at) })
     plain = at + 1 + mention.insert.length
     pieces.push({ text: text.slice(at, plain), mention })
@@ -61,7 +61,10 @@ export function composerPieces<M extends { insert: string }>(text: string, menti
 
 export type GroupMention<B> = { insert: string; bot?: B }
 
-const mentionFits = (name: string, query: string): boolean => name.toLowerCase().startsWith(query.toLowerCase()) || name.toLowerCase().split(/\s+/).some(word => word.startsWith(query.toLowerCase()))
+const mentionFits = (name: string, query: string): boolean => {
+  const typed = query.trimEnd().toLowerCase()
+  return name.toLowerCase().startsWith(typed) || name.toLowerCase().split(/\s+/).some(word => word.startsWith(typed))
+}
 
 export function botMentions<B extends { name: string }>(bots: readonly B[], query: string): GroupMention<B>[] {
   return bots.map(bot => ({ insert: bot.name, bot })).filter(entry => mentionFits(entry.insert, query))
