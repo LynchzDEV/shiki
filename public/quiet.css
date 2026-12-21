@@ -1920,6 +1920,7 @@ dialog, .access-dialog, .confirm-dialog { max-width: calc(100vw - 32px); max-hei
 @media (max-width: 899px), (orientation: landscape) and (max-height: 500px) and (pointer: coarse), (min-width: 900px) and (max-width: 1100px) and (pointer: coarse) and (orientation: landscape) {
   .sb-shell, .canvas { height: var(--vvh, 100dvh); }
   .sb-shell { position: relative; top: var(--vvt, 0px); }
+  #message { field-sizing: content; }
   .q-done::after { content: ""; position: absolute; inset: -6px; }
   #live.live-workspace { padding: 0 10px; }
   #live .term-host { padding: 0; gap: 0; border-radius: 0; box-shadow: none; }

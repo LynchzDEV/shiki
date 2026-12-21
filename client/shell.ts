@@ -1,5 +1,6 @@
 import './session-watch'
 import { fold, reveal } from './morph'
+import { growComposer } from './composer-grow'
 import { PHONE_QUERY, enterIntent, isBackground, isDrawerLayout, onDrawerLayoutChange } from './shared'
 import { initScreenActions } from './screen-actions'
 import { initBotChats } from './bot-chats'
@@ -237,10 +238,7 @@ message.onkeydown = (event) => {
   event.preventDefault()
   composer.requestSubmit()
 }
-message.oninput = () => {
-  message.style.height = ''
-  message.style.height = `${Math.min(138, message.scrollHeight)}px`
-}
+message.oninput = () => growComposer(message)
 
 document.querySelectorAll<HTMLElement>('[data-live]').forEach(button => {
   button.onclick = () => dispatchEvent(new CustomEvent('quiet:open-terminal', { detail: { restore: false } }))
