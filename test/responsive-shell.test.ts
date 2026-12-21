@@ -24,6 +24,12 @@ const quietNarrow = narrowBlock(quiet)
 const pluginsNarrow = narrowBlock(plugins)
 const pluginUiNarrow = narrowBlock(pluginUi)
 
+describe('text size on phones', () => {
+  test('Safari keeps the text at its CSS size when the phone turns sideways', () => {
+    expect(quiet).toContain('html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }')
+  })
+})
+
 describe('shipped layout at phone width', () => {
   test('on a phone the sidebar is a full-height drawer over a scrim, with no icon rail and no 264px track', () => {
     const drawer = mediaBlock(quiet, PHONE_TERMINAL_QUERY)

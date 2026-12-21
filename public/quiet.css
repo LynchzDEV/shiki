@@ -96,6 +96,7 @@
 }
 :root[data-theme="dark"] :is(img[src$="/glm.svg"], img[src$="/grok.svg"]) { filter: invert(1); }
 * { box-sizing: border-box; }
+html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
 body { margin: 0; padding: 0; font-family: inherit; line-height: normal; background: transparent; }
 p { margin-bottom: 1em; }
 button, input, textarea, select { font: inherit; color: inherit; }
@@ -3320,3 +3321,4 @@ body[data-pane-drag] .chat-pane iframe { pointer-events: none; }
 .tk-mark { display: inline-flex; align-items: center; gap: 3px; margin-right: 6px; font-size: 11px; color: var(--accent); }
 .tk-mark svg { width: 12px; height: 12px; fill: none; stroke: currentColor; stroke-width: 1.6; }
 .tk-mark[data-failed] { color: var(--danger); }
+.viewport-probe { position: fixed; left: 4px; top: 4px; z-index: 2147483647; margin: 0; padding: 6px 8px; max-width: calc(100vw - 8px); border-radius: 8px; background: #000c; color: #9f9; font: 11px/1.35 Menlo, monospace; white-space: pre-wrap; pointer-events: none; }
