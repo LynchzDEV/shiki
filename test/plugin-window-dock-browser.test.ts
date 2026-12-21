@@ -14,7 +14,8 @@ const DUO_OPEN: BrowserContextOptions = { viewport: { width: 951, height: 669 },
 
 type Rect = { top: number; bottom: number; left: number; right: number }
 type Keyboard = { height: number; offsetTop: number } | null
-declare global { interface Window { fakeKeyboard: Keyboard; openComputer(): void } }
+type Opened = { window: { readonly open: boolean; toggle(button: HTMLElement): void; close(): void }; button: HTMLElement }
+declare global { interface Window { fakeKeyboard: Keyboard; openComputer(): void; openNotes(): void; computer: Opened; notes: Opened } }
 
 function fakeVisualViewport(): void {
   window.fakeKeyboard = null
@@ -77,6 +78,14 @@ window.openComputer = () => {
   const pluginWindow = createPluginWindow(installed, () => {}, () => {})
   document.querySelector('.pw-tools').append(Object.assign(document.createElement('button'), { className: 'pw-btn', id: 'give-back', textContent: 'Give back' }))
   pluginWindow.toggle(button)
+  window.computer = { window: pluginWindow, button }
+}
+window.openNotes = () => {
+  const button = Object.assign(document.createElement('button'), { id: 'notes-button', textContent: 'N' })
+  document.querySelector('#chat-head .chat-head-more').before(button)
+  const pluginWindow = createPluginWindow({ ...installed, id: 'notes', name: 'Notes' }, () => {}, () => {})
+  pluginWindow.toggle(button)
+  window.notes = { window: pluginWindow, button }
 }
 `)
     const built = await Bun.build({ entrypoints: [entry], target: 'browser', format: 'esm' })
@@ -168,6 +177,31 @@ window.openComputer = () => {
       await page.context().close()
     })
   }
+
+  test('only one window docks at a time: opening a second closes the first, and closing either gives the space back', async () => {
+    const page = await open(PHONE)
+    const state = () => page.evaluate(() => ({
+      computer: window.computer.window.open,
+      notes: window.notes?.window.open ?? false,
+      dockHidden: document.getElementById('pw-dock')!.hidden,
+      shownWindows: document.querySelectorAll('.plugin-window:not([hidden])').length,
+    }))
+    await page.evaluate(() => window.openNotes())
+    expect(await state()).toEqual({ computer: false, notes: true, dockHidden: false, shownWindows: 1 })
+    expect(await page.evaluate(coveredMessages)).toEqual([])
+
+    await page.evaluate(() => window.notes.window.close())
+    expect(await state()).toEqual({ computer: false, notes: false, dockHidden: true, shownWindows: 0 })
+
+    await page.evaluate(() => window.computer.window.toggle(window.computer.button))
+    await page.evaluate(() => window.notes.window.toggle(window.notes.button))
+    await page.evaluate(() => window.computer.window.toggle(window.computer.button))
+    expect(await state()).toEqual({ computer: true, notes: false, dockHidden: false, shownWindows: 1 })
+    expect(await page.evaluate(coveredMessages)).toEqual([])
+    await page.evaluate(() => window.computer.window.close())
+    expect(await state()).toEqual({ computer: false, notes: false, dockHidden: true, shownWindows: 0 })
+    await page.context().close()
+  })
 
   test('turning the open duo into a desktop-sized window floats it under its button again, as on desktop today', async () => {
     const page = await open(DUO_OPEN)

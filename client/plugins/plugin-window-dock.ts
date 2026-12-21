@@ -8,6 +8,7 @@ const SIDE = 8
 const NARROWEST = 280
 
 const slotOf = (): HTMLElement | null => document.getElementById('pw-dock')
+let holder: { frame: HTMLElement; evict: () => void } | null = null
 
 function fittedWidth(frame: HTMLElement, room: number, height: number): number {
   const fits = (width: number): boolean => {
@@ -50,13 +51,27 @@ function fit(frame: HTMLElement, slot: HTMLElement): void {
   sizeSlot(frame, slot)
 }
 
+function takeSlot(frame: HTMLElement, slot: HTMLElement, evict: () => void): void {
+  if (holder !== null && holder.frame !== frame) holder.evict()
+  holder = { frame, evict }
+  slot.hidden = false
+}
+
+function vacateSlot(frame: HTMLElement): void {
+  const slot = slotOf()
+  if (slot === null || holder?.frame !== frame) return
+  holder = null
+  slot.hidden = true
+  slot.style.height = ''
+}
+
 function listenForLayout(onViewport: () => void, onMedia: () => void, signal: AbortSignal): void {
   window.visualViewport?.addEventListener('resize', onViewport, { signal })
   window.visualViewport?.addEventListener('scroll', onViewport, { signal })
   for (const query of [PHONE_TERMINAL_QUERY, DUO_OPEN_QUERY]) deviceMedia(query)?.addEventListener('change', onMedia, { signal })
 }
 
-export function createWindowDock(frame: HTMLElement, onLayout: () => void): WindowDock {
+export function createWindowDock(frame: HTMLElement, onLayout: () => void, onEvicted: () => void): WindowDock {
   const stop = new AbortController()
   let floatingWidth = ''
   const docked = (): boolean => frame.hasAttribute('data-docked')
@@ -69,11 +84,7 @@ export function createWindowDock(frame: HTMLElement, onLayout: () => void): Wind
     if (!docked()) return
     frame.removeAttribute('data-docked')
     Object.assign(frame.style, { width: floatingWidth, maxHeight: '', left: '', top: '' })
-    const slot = slotOf()
-    if (slot !== null) {
-      slot.hidden = true
-      slot.style.height = ''
-    }
+    vacateSlot(frame)
     watcher?.disconnect()
     watchFrame?.disconnect()
   }
@@ -90,7 +101,7 @@ export function createWindowDock(frame: HTMLElement, onLayout: () => void): Wind
       for (const target of [document.getElementById('chat-head'), document.querySelector('.composer-area')]) if (target !== null) watcher?.observe(target)
       watchFrame?.observe(frame)
     }
-    slot.hidden = false
+    takeSlot(frame, slot, onEvicted)
     fit(frame, slot)
     return 'docked'
   }

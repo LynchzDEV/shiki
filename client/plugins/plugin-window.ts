@@ -73,7 +73,7 @@ export function createPluginWindow(installed: InstalledPlugin, onBadge: (badge: 
     if (state === 'released' && opener !== null) floatUnder(opener)
     return state !== 'floating'
   }
-  const dock = createWindowDock(frame, relayout)
+  const dock = createWindowDock(frame, relayout, () => setOpen(false))
   const docked = (): boolean => frame.hasAttribute('data-docked')
   const setOpen = (open: boolean): void => {
     frame.hidden = !open
