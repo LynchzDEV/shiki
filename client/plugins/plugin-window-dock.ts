@@ -50,20 +50,20 @@ function fit(frame: HTMLElement, slot: HTMLElement): void {
   sizeSlot(frame, slot)
 }
 
+function listenForLayout(onViewport: () => void, onMedia: () => void, signal: AbortSignal): void {
+  window.visualViewport?.addEventListener('resize', onViewport, { signal })
+  window.visualViewport?.addEventListener('scroll', onViewport, { signal })
+  for (const query of [PHONE_TERMINAL_QUERY, DUO_OPEN_QUERY]) deviceMedia(query)?.addEventListener('change', onMedia, { signal })
+}
+
 export function createWindowDock(frame: HTMLElement, onLayout: () => void): WindowDock {
   const stop = new AbortController()
   let floatingWidth = ''
   const docked = (): boolean => frame.hasAttribute('data-docked')
   const relayIfDocked = (): void => { if (docked()) onLayout() }
-
-  window.visualViewport?.addEventListener('resize', relayIfDocked, { signal: stop.signal })
-  window.visualViewport?.addEventListener('scroll', relayIfDocked, { signal: stop.signal })
-  for (const query of [PHONE_TERMINAL_QUERY, DUO_OPEN_QUERY]) deviceMedia(query)?.addEventListener('change', () => { if (!frame.hidden) onLayout() }, { signal: stop.signal })
+  listenForLayout(relayIfDocked, () => { if (!frame.hidden) onLayout() }, stop.signal)
   const watcher = typeof ResizeObserver === 'function' ? new ResizeObserver(relayIfDocked) : null
-  const watchFrame = typeof ResizeObserver === 'function' ? new ResizeObserver(() => {
-    const slot = slotOf()
-    if (docked() && slot !== null) sizeSlot(frame, slot)
-  }) : null
+  const watchFrame = typeof ResizeObserver === 'function' ? new ResizeObserver(() => { const slot = slotOf(); if (docked() && slot !== null) sizeSlot(frame, slot) }) : null
 
   function release(): void {
     if (!docked()) return
