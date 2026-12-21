@@ -141,6 +141,40 @@ describe.skipIf(chromiumPath === undefined)('the page fits above the on-screen k
     })
   }
 
+  test('in a split with a chat pane active, the keyboard never scrolls the page back; a terminal pane still does', async () => {
+    const page = await open(PHONE, 'home')
+    await page.evaluate(() => {
+      document.body.dataset.live = 'true'
+      document.getElementById('live')!.dataset.active = 'chat'
+    })
+    await page.evaluate(() => new Promise(done => requestAnimationFrame(done)))
+    const chat = await page.evaluate(showKeyboard, [{ height: 621, offsetTop: 300 }, 'scroll'] as const)
+    expect({ scrollCalls: chat.scrollCalls, top: await page.evaluate(() => document.documentElement.style.getPropertyValue('--vvt')) }).toEqual({ scrollCalls: 0, top: '300px' })
+
+    await page.evaluate(() => { document.getElementById('live')!.dataset.active = 'terminal' })
+    await page.evaluate(() => new Promise(done => requestAnimationFrame(done)))
+    const terminal = await page.evaluate(showKeyboard, [{ height: 621, offsetTop: 300 }, 'scroll'] as const)
+    expect(terminal.scrollCalls).toBeGreaterThan(0)
+    await page.context().close()
+  })
+
+  test('a chat pane drops its keyboard sizing when the whole window becomes desktop-sized', async () => {
+    const context = await browser.newContext({ viewport: { width: 669, height: 951 }, hasTouch: true })
+    const page = await context.newPage()
+    await page.goto(base, { waitUntil: 'load' })
+    await page.evaluate(() => {
+      const frame = Object.assign(document.createElement('iframe'), { id: 'pane', src: '/?chat=pane-probe&pane=1' })
+      Object.assign(frame.style, { position: 'fixed', left: '0', top: '0', width: '400px', height: '600px', zIndex: '999' })
+      document.body.append(frame)
+    })
+    const paneHeight = () => page.evaluate(() => (document.getElementById('pane') as HTMLIFrameElement).contentDocument?.documentElement.style.getPropertyValue('--vvh') ?? null)
+    await page.waitForFunction(() => ((document.getElementById('pane') as HTMLIFrameElement).contentDocument?.documentElement.style.getPropertyValue('--vvh') ?? '') !== '')
+    await page.setViewportSize({ width: 1440, height: 900 })
+    await page.waitForFunction(() => (document.getElementById('pane') as HTMLIFrameElement).contentDocument?.documentElement.style.getPropertyValue('--vvh') === '', undefined, { timeout: 3000 }).catch(() => {})
+    expect(await paneHeight()).toBe('')
+    await context.close()
+  })
+
   test('desktop at 1440x900 never sizes, moves or scrolls the page for the keyboard', async () => {
     const page = await open(DESKTOP, 'chat')
     const fit = await page.evaluate(showKeyboard, [{ height: 570, offsetTop: 300 }, 'scroll'] as const)

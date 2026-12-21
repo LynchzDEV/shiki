@@ -1,7 +1,7 @@
 import type { Terminal } from '@xterm/xterm'
 import { KEY_ROW_BYTES, backToLiveText, liveJump, withCtrl, type KeyRowByte } from './terminal-state'
 import { scrollTerminal } from './terminal-touch'
-import { DUO_OPEN_QUERY, PHONE_TERMINAL_QUERY, isDrawerLayout, isTouchLayout } from './shared'
+import { DUO_OPEN_QUERY, PHONE_TERMINAL_QUERY, deviceMedia, isDrawerLayout, isTouchLayout } from './shared'
 import { keyboardShown, viewportFit, type FitLayout } from './viewport-fit'
 
 export type LandscapeView = { terminal: Terminal; send(data: string): void; resize(): void }
@@ -12,8 +12,6 @@ const toast = (text: string): void => { dispatchEvent(new CustomEvent('quiet:toa
 const isByteKey = (key: string): key is KeyRowByte => key in KEY_ROW_BYTES
 
 export function createLandscape(activeView: () => LandscapeView | null): Landscape {
-  const phone = matchMedia(PHONE_TERMINAL_QUERY)
-  const duoOpen = matchMedia(DUO_OPEN_QUERY)
   const row = $('key-row')
   const ctrl = row.querySelector<HTMLButtonElement>('[data-key="ctrl"]') as HTMLButtonElement
   const paste = row.querySelector<HTMLButtonElement>('[data-key="paste"]') as HTMLButtonElement
@@ -112,7 +110,8 @@ export function createLandscape(activeView: () => LandscapeView | null): Landsca
     if (value === null) rootStyle.removeProperty(name)
     else rootStyle.setProperty(name, value)
   }
-  const fitLayout = (): FitLayout => !enabled ? 'desktop' : document.body.dataset.live === 'true' ? 'terminal' : 'page'
+  const terminalShown = (): boolean => document.body.dataset.live === 'true' && live.dataset.active !== 'chat'
+  const fitLayout = (): FitLayout => !enabled ? 'desktop' : terminalShown() ? 'terminal' : 'page'
   function fitViewport(): void {
     const layout = fitLayout()
     const fit = viewportFit(layout, viewport)
@@ -122,7 +121,11 @@ export function createLandscape(activeView: () => LandscapeView | null): Landsca
     if (fit.resetScroll) scrollTo(0, 0)
     activeView()?.resize()
   }
-  if (typeof MutationObserver === 'function') new MutationObserver(() => { if (enabled) fitViewport() }).observe(document.body, { attributes: true, attributeFilter: ['data-live'] })
+  if (typeof MutationObserver === 'function') {
+    const refit = new MutationObserver(() => { if (enabled) fitViewport() })
+    refit.observe(document.body, { attributes: true, attributeFilter: ['data-live'] })
+    refit.observe(live, { attributes: true, attributeFilter: ['data-active'] })
+  }
 
   function sync(): void {
     enabled = isTouchLayout()
@@ -143,8 +146,7 @@ export function createLandscape(activeView: () => LandscapeView | null): Landsca
     if (view) paintPill(view)
     else pill.hidden = true
   }
-  phone.addEventListener('change', sync)
-  duoOpen.addEventListener('change', sync)
+  for (const query of [PHONE_TERMINAL_QUERY, DUO_OPEN_QUERY]) deviceMedia(query)?.addEventListener('change', sync)
   sync()
 
   return {
