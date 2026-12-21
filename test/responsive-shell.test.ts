@@ -30,7 +30,7 @@ describe('shipped layout at phone width', () => {
     expect(quiet.split(`@media ${PHONE_TERMINAL_QUERY} {`)).toHaveLength(2)
     expect(drawer).toContain('.sb-shell, .sb-shell.collapsed { grid-template-columns: minmax(0, 1fr); transition: none; }')
     expect(drawer).toContain('.sb-shell .sb-strip, .sb-shell.collapsed .sb { display: none; }')
-    expect(drawer).toContain('.sb-shell:not(.collapsed) .sb { position: fixed; inset: 0 auto 0 0; width: min(86vw, 340px); height: 100dvh; z-index: 60;')
+    expect(drawer).toContain('.sb-shell:not(.collapsed) .sb { position: fixed; inset: 0 auto 0 0; width: min(86vw, 340px); height: var(--vvh, 100dvh); z-index: 60;')
     expect(drawer).toContain('.sb-shell:not(.collapsed)::after { content: \'\'; position: fixed; inset: 0; z-index: 59; background: var(--scrim, #41485218); }')
     expect(drawer).not.toContain('grid-template-columns: 264px')
     expect(quietNarrow).not.toContain('top: 68px')

@@ -2,6 +2,7 @@ import type { Terminal } from '@xterm/xterm'
 import { KEY_ROW_BYTES, backToLiveText, liveJump, withCtrl, type KeyRowByte } from './terminal-state'
 import { scrollTerminal } from './terminal-touch'
 import { DUO_OPEN_QUERY, PHONE_TERMINAL_QUERY, isDrawerLayout, isTouchLayout } from './shared'
+import { viewportFit, type FitLayout } from './viewport-fit'
 
 export type LandscapeView = { terminal: Terminal; send(data: string): void; resize(): void }
 export type Landscape = { attach(view: LandscapeView): void; typed(data: string): string; refresh(): void }
@@ -105,13 +106,21 @@ export function createLandscape(activeView: () => LandscapeView | null): Landsca
   const toggleSheet = (): void => { document.querySelector<HTMLElement>('[data-sidebar-toggle]')?.click() }
   const sheetMode = (): boolean => isDrawerLayout() && document.body.dataset.live === 'true' && sheetOpen()
 
-  const viewport = window.visualViewport
+  const viewport = window.visualViewport ?? null
+  const rootStyle = document.documentElement.style
+  const setRootVar = (name: string, value: string | null): void => {
+    if (value === null) rootStyle.removeProperty(name)
+    else rootStyle.setProperty(name, value)
+  }
+  const fitLayout = (): FitLayout => !enabled ? 'desktop' : document.body.dataset.live === 'true' ? 'terminal' : 'page'
   function fitViewport(): void {
-    if (!viewport) return
-    document.documentElement.style.setProperty('--vvh', `${Math.round(viewport.height)}px`)
-    if (viewport.offsetTop > 0) scrollTo(0, 0)
+    const fit = viewportFit(fitLayout(), viewport)
+    setRootVar('--vvh', fit.height)
+    setRootVar('--vvt', fit.top)
+    if (fit.resetScroll) scrollTo(0, 0)
     activeView()?.resize()
   }
+  new MutationObserver(() => { if (enabled) fitViewport() }).observe(document.body, { attributes: true, attributeFilter: ['data-live'] })
 
   function sync(): void {
     enabled = isTouchLayout()
@@ -124,7 +133,8 @@ export function createLandscape(activeView: () => LandscapeView | null): Landsca
     } else {
       viewport?.removeEventListener('resize', fitViewport)
       viewport?.removeEventListener('scroll', fitViewport)
-      document.documentElement.style.removeProperty('--vvh')
+      setRootVar('--vvh', null)
+      setRootVar('--vvt', null)
     }
     const view = activeView()
     if (view) paintPill(view)

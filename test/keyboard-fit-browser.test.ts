@@ -1,0 +1,123 @@
+import { existsSync } from 'node:fs'
+import { mkdtemp, rm } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+
+import { afterAll, beforeAll, describe, expect, test } from 'bun:test'
+import type { Browser, BrowserContextOptions, Page } from 'playwright'
+
+import { createApp } from '../server/index'
+
+const chromiumPath = process.env.CHROMIUM_PATH ?? (existsSync('/usr/bin/chromium') ? '/usr/bin/chromium' : undefined)
+const PHONE: BrowserContextOptions = { viewport: { width: 669, height: 951 }, hasTouch: true, isMobile: true }
+const DUO_OPEN: BrowserContextOptions = { viewport: { width: 951, height: 669 }, hasTouch: true }
+const DESKTOP: BrowserContextOptions = { viewport: { width: 1440, height: 900 } }
+
+type Fit = { canvasTop: number; canvasBottom: number; boxTop: number; boxBottom: number; scrollCalls: number }
+type Keyboard = { height: number; offsetTop: number } | null
+
+declare global { interface Window { fakeKeyboard: Keyboard; scrollCalls: number } }
+
+function fakeVisualViewport(): void {
+  window.fakeKeyboard = null
+  window.scrollCalls = 0
+  const realScrollTo = window.scrollTo.bind(window) as (...args: unknown[]) => void
+  window.scrollTo = ((...args: unknown[]) => { window.scrollCalls += 1; realScrollTo(...args) }) as typeof window.scrollTo
+  for (const key of ['height', 'offsetTop'] as const) {
+    const real = Object.getOwnPropertyDescriptor(VisualViewport.prototype, key)!
+    Object.defineProperty(VisualViewport.prototype, key, { configurable: true, get() { return window.fakeKeyboard?.[key] ?? real.get!.call(this) } })
+  }
+}
+
+function openConversation(): void {
+  document.querySelector<HTMLElement>('.canvas')!.dataset.screen = 'conversation'
+  for (const section of document.querySelectorAll<HTMLElement>('.stage > section')) section.hidden = section.id !== 'conversation'
+  document.querySelector<HTMLElement>('.chat-head')!.hidden = false
+}
+
+function showKeyboard([keyboard, event]: readonly [Keyboard, 'resize' | 'scroll']): Fit {
+  window.fakeKeyboard = keyboard
+  window.visualViewport!.dispatchEvent(new Event(event))
+  const canvas = document.querySelector('.canvas')!.getBoundingClientRect()
+  const box = document.getElementById('message')!.getBoundingClientRect()
+  return { canvasTop: Math.round(canvas.top), canvasBottom: Math.round(canvas.bottom), boxTop: Math.round(box.top), boxBottom: Math.round(box.bottom), scrollCalls: window.scrollCalls }
+}
+
+describe.skipIf(chromiumPath === undefined)('the page fits above the on-screen keyboard', () => {
+  let dir: string
+  let server: ReturnType<Awaited<ReturnType<typeof createApp>>['listen']>
+  let base: string
+  let browser: Browser
+
+  beforeAll(async () => {
+    dir = await mkdtemp(join(tmpdir(), 'mc-keyboard-'))
+    process.env.SKD_CONFIG_DIR = dir
+    server = (await createApp()).listen({ hostname: '127.0.0.1', port: 0 })
+    base = `http://127.0.0.1:${server.server?.port}`
+    browser = await (await import('playwright')).chromium.launch({ headless: true, executablePath: chromiumPath })
+  })
+
+  afterAll(async () => {
+    await browser?.close()
+    server?.stop()
+    delete process.env.SKD_CONFIG_DIR
+    await rm(dir, { recursive: true, force: true })
+  })
+
+  async function open(device: BrowserContextOptions, screen: 'home' | 'chat'): Promise<Page> {
+    const page = await (await browser.newContext(device)).newPage()
+    await page.addInitScript(fakeVisualViewport)
+    await page.goto(base, { waitUntil: 'load' })
+    await page.waitForFunction(() => document.querySelector('#sidebar-list') !== null && document.readyState === 'complete')
+    await page.evaluate(() => dispatchEvent(new CustomEvent('quiet:sidebar-open', { detail: false })))
+    if (screen === 'chat') await page.evaluate(openConversation)
+    await page.locator('#message').focus()
+    return page
+  }
+
+  for (const [name, device] of [['669x951', PHONE], ['951x669', DUO_OPEN]] as const) {
+    for (const screen of ['home', 'chat'] as const) {
+      test(`at ${name} on ${screen}, the composer stays in the visible area above the keyboard and the page is never scrolled back`, async () => {
+        const page = await open(device, screen)
+        await page.waitForFunction(() => document.documentElement.style.getPropertyValue('--vvh') !== '')
+        const full = device.viewport!.height
+        const height = full - 330
+        for (let round = 0; round < 5; round++) {
+          const fit = await page.evaluate(showKeyboard, [{ height, offsetTop: 0 }, 'resize'] as const)
+          expect(fit).toMatchObject({ canvasTop: 0, canvasBottom: height, scrollCalls: 0 })
+          expect(fit.boxBottom).toBeLessThanOrEqual(height)
+        }
+        for (let round = 0; round < 5; round++) {
+          const offsetTop = round % 2 === 0 ? 300 : 0
+          const fit = await page.evaluate(showKeyboard, [{ height, offsetTop }, 'scroll'] as const)
+          expect(fit).toMatchObject({ canvasTop: offsetTop, canvasBottom: offsetTop + height, scrollCalls: 0 })
+          expect(fit.boxTop).toBeGreaterThanOrEqual(offsetTop)
+          expect(fit.boxBottom).toBeLessThanOrEqual(offsetTop + height)
+        }
+
+        await page.keyboard.type(Array.from({ length: 10 }, (_, line) => `line ${line + 1}`).join('\n'))
+        const typed = await page.evaluate(() => {
+          const box = document.getElementById('message') as HTMLTextAreaElement
+          const line = parseFloat(getComputedStyle(box).lineHeight)
+          return { lines: box.value.split('\n').length, caretVisible: box.scrollTop + box.clientHeight >= box.scrollHeight - line, scrollCalls: window.scrollCalls }
+        })
+        expect(typed).toEqual({ lines: 10, caretVisible: true, scrollCalls: 0 })
+        const afterTyping = await page.evaluate(showKeyboard, [{ height, offsetTop: 0 }, 'resize'] as const)
+        expect(afterTyping.boxBottom).toBeLessThanOrEqual(height)
+
+        const closed = await page.evaluate(showKeyboard, [null, 'resize'] as const)
+        expect(closed).toMatchObject({ canvasTop: 0, canvasBottom: full, scrollCalls: 0 })
+        await page.context().close()
+      })
+    }
+  }
+
+  test('desktop at 1440x900 never sizes, moves or scrolls the page for the keyboard', async () => {
+    const page = await open(DESKTOP, 'chat')
+    const fit = await page.evaluate(showKeyboard, [{ height: 570, offsetTop: 300 }, 'scroll'] as const)
+    const vars = await page.evaluate(() => [document.documentElement.style.getPropertyValue('--vvh'), document.documentElement.style.getPropertyValue('--vvt')])
+    expect(vars).toEqual(['', ''])
+    expect(fit).toMatchObject({ canvasTop: 0, canvasBottom: 900, scrollCalls: 0 })
+    await page.context().close()
+  })
+})
