@@ -141,8 +141,8 @@ export function shortTime(at: number, now: number): string {
   return days < 7 ? `${days}d` : new Date(at).toLocaleDateString([], { month: 'short', day: 'numeric' })
 }
 
-export function rosterStartsOpen(phone: boolean, url: URL): boolean {
-  return !phone || !opensScreen(url)
+export function rosterStartsOpen(phone: boolean, url: URL, mobile = false): boolean {
+  return !phone || (!mobile && !opensScreen(url))
 }
 
 const tag = <K extends keyof HTMLElementTagNameMap>(name: K, className: string, text?: string): HTMLElementTagNameMap[K] => Object.assign(document.createElement(name), { className, ...(text === undefined ? {} : { textContent: text }) })

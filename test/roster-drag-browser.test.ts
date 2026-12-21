@@ -59,6 +59,7 @@ describe.skipIf(chromiumPath === undefined)('dragging bot and terminal rows in C
   async function open(device: BrowserContextOptions): Promise<Page> {
     const page = await (await browser.newContext(device)).newPage()
     await page.goto(base, { waitUntil: 'load' })
+    if (await page.locator('#phone-sessions').isVisible()) await page.click('#phone-sessions')
     await page.locator('.sb-bots .sb-row').nth(1).waitFor()
     return page
   }
@@ -223,12 +224,13 @@ describe.skipIf(chromiumPath === undefined)('dragging bot and terminal rows in C
     await page.waitForTimeout(650)
     await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] })
     await page.waitForTimeout(700)
-    expect(await page.locator('.row-menu [role="menuitem"]').allTextContents()).toEqual(['Unpin', 'Move down'])
+    expect(await page.locator('.touch-sheet .row-menu [role="menuitem"]').allTextContents()).toEqual(['Unpin', 'Move down'])
+    await page.locator('.touch-sheet-close').tap()
     expect(await historyOpens(page, true)).toBe(true)
     await page.context().close()
   }, 60000)
 
-  test('on a phone, the menu of a row at the bottom of the list scrolls fully into view', async () => {
+  test('on a phone, the menu of a row at the bottom of the list opens as a sheet fully on screen', async () => {
     const page = await open(IPHONE)
     const row = rowOf(page, 'Term two', '.sb-terms')
     await row.evaluate(element => {
@@ -241,11 +243,8 @@ describe.skipIf(chromiumPath === undefined)('dragging bot and terminal rows in C
     await page.waitForTimeout(650)
     await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] })
     await page.waitForTimeout(700)
-    expect(await page.locator('.row-menu [role="menuitem"]').allTextContents()).toEqual(['Unpin', 'Move up'])
-    const hidden = await page.locator('.sb-list').evaluate(list => {
-      const bottom = list.getBoundingClientRect().bottom
-      return [...list.querySelectorAll('.row-menu [role="menuitem"]')].filter(item => item.getBoundingClientRect().bottom > bottom + 1).map(item => item.textContent?.trim())
-    })
+    expect(await page.locator('.touch-sheet .row-menu [role="menuitem"]').allTextContents()).toEqual(['Unpin', 'Move up'])
+    const hidden = await page.evaluate(() => [...document.querySelectorAll('.touch-sheet [role="menuitem"]')].filter(item => { const box = item.getBoundingClientRect(); return box.top < 0 || box.bottom > innerHeight }).map(item => item.textContent?.trim()))
     expect(hidden).toEqual([])
     await page.context().close()
   }, 60000)

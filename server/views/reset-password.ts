@@ -1,3 +1,4 @@
+import { layoutClassScript } from '../../client/shared'
 import { LEGACY_STORAGE_COPY } from './legacy-storage'
 import { SYMBOLS } from './symbols'
 
@@ -14,6 +15,7 @@ export function ResetPasswordPage(): string {
   <link rel="apple-touch-icon" href="/apple-touch-icon.png">
   <script>${LEGACY_STORAGE_COPY}</script>
   <script>try{if(localStorage.getItem('skd.theme')==='dark')document.documentElement.dataset.theme='dark'}catch{}</script>
+  <script>${layoutClassScript()}</script>
   <link rel="stylesheet" href="/quiet.css">
   <script src="/js/reset-password.js" type="module" defer></script>
 </head>

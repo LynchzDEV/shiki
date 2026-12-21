@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test'
 
-import { composerRoom } from '../client/composer-grow'
+import { composerRoom, MOBILE_LIMITS } from '../client/composer-grow'
 
 describe('how tall the message box may grow', () => {
   test('with messages above it, it may grow into their space up to 138px', () => {
@@ -14,5 +14,10 @@ describe('how tall the message box may grow', () => {
 
   test('it never drops below one line', () => {
     expect(composerRoom({ current: 64, spare: 0, overflow: 200 })).toBe(40)
+  })
+
+  test('on the mobile layout it rests at one 44px line and grows to 140px', () => {
+    expect(composerRoom({ current: 44, spare: 300, overflow: 0 }, MOBILE_LIMITS)).toBe(140)
+    expect(composerRoom({ current: 64, spare: 0, overflow: 200 }, MOBILE_LIMITS)).toBe(44)
   })
 })

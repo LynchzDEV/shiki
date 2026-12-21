@@ -1,4 +1,5 @@
 import { reveal } from './morph'
+import { closeSheet, presentMenu } from './touch-sheet'
 import { PHONE_QUERY, errorText, getJson, postJson, providerName, putJson, readArray, terminalEngineName, type JsonRecord } from './shared'
 import { readViewer, roleLabel } from './viewer'
 import { initials } from './names'
@@ -412,6 +413,7 @@ export function initBotPicker(): void {
     paintList()
     reveal(menu, true, 'left bottom')
     chip.setAttribute('aria-expanded', 'true')
+    presentMenu(menu, { title: 'Start a chat with', anchor: chip, onClose: () => close(false) })
     fadeList()
     if (!searchField.hidden) search.focus()
     else (list.querySelector<HTMLElement>('.bot-row.current') ?? list.querySelector<HTMLElement>('.bot-row, button'))?.focus()
@@ -425,6 +427,7 @@ export function initBotPicker(): void {
     addTo = null
     menu.removeAttribute('data-add')
     card.hidden = true
+    if (menu.closest('.touch-sheet') !== null) closeSheet()
     if (refocus) chip.focus()
   }
 

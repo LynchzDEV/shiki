@@ -239,7 +239,7 @@ if (new URLSearchParams(location.search).has('open')) waitFor()
   }, 30_000)
 
   for (const size of [{ width: 390, height: 844 }, { width: 320, height: 640 }, { width: 1440, height: 900 }]) {
-    test(`the Pages panel at ${size.width}px keeps its button, search, count and tile`, async () => {
+    test(`the Pages panel at ${size.width}px keeps its search, count and tile, and its button sits in the header on desktop or in ⋯ on phones`, async () => {
       for (const theme of THEMES) {
         const page = await browser.newPage({ viewport: size, isMobile: size.width < 900, hasTouch: size.width < 900 })
         await page.goto(`${origin}/pages?theme=${theme}&open=1`)
@@ -252,7 +252,7 @@ if (new URLSearchParams(location.search).has('open')) waitFor()
           const panel = document.getElementById('pages-panel')!.getBoundingClientRect()
           return { button: shown('#chat-pages'), search: shown('#pages-search'), count: shown('.pages-count'), tile: shown('.pages-tile'), openRight: open.left >= tile.right, panelRight: Math.round(panel.right), scrollWidth: document.documentElement.scrollWidth }
         })
-        expect(seen).toMatchObject({ button: true, search: true, count: true, tile: true, openRight: true, panelRight: size.width })
+        expect(seen).toMatchObject({ button: size.width >= 900, search: true, count: true, tile: true, openRight: true, panelRight: size.width })
         expect(seen.scrollWidth).toBeLessThanOrEqual(size.width)
         await shot(page, `pages-${size.width}-${theme}`)
         await page.close()

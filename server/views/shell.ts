@@ -5,6 +5,7 @@ import { SCREEN_LINK } from './screen-link'
 import { BOT_CHARACTERS, BOT_COLOURS } from '../bots'
 import { SYMBOLS } from './symbols'
 import { USERS_DIALOG, USERS_SCREEN } from './users'
+import { layoutClassScript } from '../../client/shared'
 
 export type ViewerRole = 'admin' | 'biz' | 'po' | 'dev'
 export type Viewer = { teamMode: boolean; role: ViewerRole; user: { id: string; name: string; email: string } | null; terminal: boolean; listen: string }
@@ -16,7 +17,7 @@ const escapeHtml = (value: string): string => value.replaceAll('&', '&amp;').rep
 const initialsOf = (name: string): string => { const words = name.trim().split(/\s+/).filter(Boolean); return words.length === 0 ? 'Y' : `${words[0]![0]}${words.length > 1 ? words.at(-1)![0] : ''}`.toUpperCase() }
 
 const LOCAL_ONLY_NOTE = 'This app answers only on this machine.'
-const ROSTER_CLOSED_FOR_LINKS = `<script>if(matchMedia('(max-width: 899px), (orientation: landscape) and (max-height: 500px) and (pointer: coarse)').matches&&new RegExp(${JSON.stringify(SCREEN_LINK)}).test(location.search+location.hash))document.getElementById('sb-shell').classList.add('collapsed')</script>`
+const ROSTER_CLOSED_FOR_LINKS = `<script>if(matchMedia('(max-width: 899px), (orientation: landscape) and (max-height: 500px) and (pointer: coarse)').matches&&(document.documentElement.classList.contains('mobile')||new RegExp(${JSON.stringify(SCREEN_LINK)}).test(location.search+location.hash)))document.getElementById('sb-shell').classList.add('collapsed')</script>`
 const TAILSCALE_NOTE = 'This app answers on this machine and to the Tailscale users you allow.'
 const publicHostNote = ({ host, domain }: AccessConfig): string => domain === undefined
   ? `This app answers on this machine and at ${host} to people Cloudflare Access lets in.`
@@ -110,9 +111,9 @@ ${SYMBOLS}
   <aside id="sidebar" class="sb" aria-label="Bots and terminals">
     <div class="sb-open">
       <div class="sb-top"><button type="button" class="sb-icon" data-sidebar-toggle aria-expanded="true" aria-controls="sidebar" aria-label="Hide sidebar" title="Hide sidebar"><svg><use href="#sidebar-icon"/></svg></button><span class="sp"></span><img class="sb-logo" src="/logo-stacked.png" alt="Shikidan"><span class="sp"></span><button type="button" id="search" class="sb-icon" aria-pressed="false" aria-label="Search chats" title="Search chats"><svg><use href="#search-icon"/></svg></button></div>
-      <nav class="sb-destinations" aria-label="Go to" ${admin}><button type="button" class="sb-link" data-proxy="open-attention"><svg><use href="#roster-bell"/></svg>Waiting on you<span class="count" data-waiting-count hidden></span></button><button type="button" class="sb-link" data-show="queue"><svg><use href="#roster-queue"/></svg>Queue</button><button type="button" class="sb-link" data-proxy="toggle-flow"><svg><use href="#roster-flow"/></svg>Flow</button><button type="button" class="sb-link" data-proxy="open-agents"><svg><use href="#roster-agents"/></svg>Agents</button><button type="button" class="sb-link" data-proxy="open-studio"><svg><use href="#roster-studio"/></svg>Studio</button></nav>
-      <button type="button" id="new-chat" class="sb-new"><svg><use href="#plus-icon"/></svg>New chat<span class="sb-new-hint">bot or group</span></button>
-      <button type="button" class="sb-new" data-live${terminal}><svg><use href="#terminal-icon"/></svg>New terminal</button>
+      <nav class="sb-destinations" aria-label="Go to" ${admin}><button type="button" class="sb-link" data-proxy="open-attention"><svg><use href="#roster-bell"/></svg>Waiting on you<span class="count" data-waiting-count hidden></span></button><button type="button" class="sb-link" data-show="queue"><svg><use href="#roster-queue"/></svg>Queue</button><button type="button" class="sb-link" data-proxy="toggle-flow"><svg><use href="#roster-flow"/></svg>Flow</button><button type="button" class="sb-link" data-proxy="open-agents"><svg><use href="#roster-agents"/></svg>Agents</button><button type="button" class="sb-link" data-proxy="open-studio"><svg><use href="#roster-studio"/></svg>Studio</button><button type="button" class="sb-link" data-proxy="search"><svg><use href="#history-icon"/></svg>History</button></nav>
+      <div class="sb-news"><button type="button" id="new-chat" class="sb-new"><svg><use href="#plus-icon"/></svg>New chat<span class="sb-new-hint">bot or group</span></button>
+      <button type="button" class="sb-new" data-live${terminal}><svg><use href="#terminal-icon"/></svg>New terminal</button></div>
       <nav id="sidebar-list" class="sb-list" aria-label="Bots and terminals"></nav>
       <div class="sb-foot"><button type="button" id="open-bots" class="sb-link" data-show="bots"><svg><use href="#bot-icon"/></svg>Bots</button><button type="button" id="open-connectors" class="sb-link" ${admin}><svg><use href="#link-icon"/></svg>Connectors</button><button type="button" id="open-marketplace" class="sb-link" ${admin}><svg><use href="#store-icon"/></svg>Marketplace</button><button type="button" id="open-account" class="sb-acct" aria-haspopup="menu" aria-expanded="false" aria-label="Account" title="Account"><span class="sb-ini" data-role="${viewer.role}" aria-hidden="true">${initials}</span><span class="sb-who"><strong>${name}</strong><small>${ROLE_LABELS[viewer.role]}</small></span><span class="sb-more"><svg aria-hidden="true"><use href="#more-icon"/></svg></span></button></div>
     </div>
@@ -179,6 +180,7 @@ ${SYMBOLS}
       <span class="chat-head-tile" id="chat-head-tile"></span>
       <span class="chat-head-text"><span class="chat-head-l1"><strong id="chat-head-name"></strong><span id="chat-head-status"></span><span class="chat-head-tags" id="chat-head-tags"></span></span><span class="chat-head-l2" id="chat-head-about"></span><span class="chat-cast" id="chat-cast" hidden></span></span>
       <label class="chat-ai" id="chat-ai" hidden><span aria-hidden="true">AI</span><select aria-label="AI"></select><svg class="caret-sm" aria-hidden="true"><use href="#chevron-icon"/></svg></label>
+      <button type="button" class="chat-ai-chip" id="chat-ai-chip" aria-haspopup="menu" aria-expanded="false" aria-label="AI for this chat" hidden><span></span><svg class="caret-sm" aria-hidden="true"><use href="#chevron-icon"/></svg></button>
       <span class="chat-chats"><button type="button" class="chat-chats-button" id="chat-chats" aria-haspopup="menu" aria-expanded="false" hidden></button></span>
       <button type="button" class="round chat-head-more" data-screen-actions aria-label="More" aria-haspopup="menu" aria-expanded="false" title="More"><svg><use href="#more-icon"/></svg></button>
     </header>
@@ -344,6 +346,7 @@ export function ShellPage(props: ShellProps): string {
   <link rel="apple-touch-icon" href="/apple-touch-icon.png">
   <script>${LEGACY_STORAGE_COPY}</script>
   <script>try{if(localStorage.getItem('skd.theme')==='dark')document.documentElement.dataset.theme='dark'}catch{}</script>
+  <script>${layoutClassScript()}</script>
   <link rel="stylesheet" href="/vendor/xterm.css">
   <link rel="stylesheet" href="/quiet.css">
   <link rel="stylesheet" href="/plugins.css">

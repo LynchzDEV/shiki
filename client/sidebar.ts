@@ -5,6 +5,7 @@ import { blendColor, fold, glide, settleIn, still } from './morph'
 import { chatSignal, historyDay, historyOpen, PRIVATE_TERMINAL, type HistoryItem } from './chat-view'
 import { renameValue, sessionSlot, type Session } from './terminal-state'
 import { confirmButton } from './confirm-button'
+import { closeSheet, presentMenu } from './touch-sheet'
 import { botMiniElement, botOf, botRowElement, botSubtitle, droppedPinned, groupRowElement, groupRows, keepRowlessPins, presetBots, presetRowElement, privateTerminalRowElement, railRows, readBots, readGroups, rosterRows, sectionHead, shortTime, terminalOrder, terminalPinKey, terminalRowElement, type BotRow, type GroupRow, type RosterBot, type RosterGroup, type TerminalItem } from './roster'
 import { chatDragSource, type PaneSource } from './chat-split'
 import { panePointer, startPaneDrag } from './pane-drag'
@@ -387,9 +388,11 @@ function openMenu(key: string): void {
     ...(at > 0 ? [menuRow('Move up', 'up-icon', save(swapped(ids, at, at - 1)))] : []),
     ...(at >= 0 && at < ids.length - 1 ? [menuRow('Move down', 'down-icon', save(swapped(ids, at, at + 1)))] : []),
   )
-  wrap.append(menu)
+  const anchor = wrap.querySelector<HTMLElement>('.sb-menu') ?? sessionRow(key)!
+  const sheeted = presentMenu(menu, { title: row.name, anchor, onClose: () => closeMenu(false) })
+  if (!sheeted) wrap.append(menu)
   menu.querySelector<HTMLButtonElement>('.row')?.focus()
-  menu.scrollIntoView({ block: 'nearest' })
+  if (!sheeted) menu.scrollIntoView({ block: 'nearest' })
 }
 
 async function markRead(chat: string): Promise<void> {
@@ -402,6 +405,7 @@ function closeMenu(refocus: boolean): void {
   const key = menuKey
   if (key === null) return
   menuKey = null
+  closeSheet()
   const wrap = sessionRow(key)?.closest<HTMLElement>('.sb-item')
   wrap?.querySelector('.row-menu')?.remove()
   wrap?.classList.remove('menu-open')
@@ -709,7 +713,7 @@ if (typeof document !== 'undefined') {
     run()
   })
   document.addEventListener('click', (event) => {
-    if (menuKey !== null && !(event.target instanceof Element && event.target.closest('.row-menu, .sb-menu'))) closeMenu(false)
+    if (menuKey !== null && !(event.target instanceof Element && event.target.closest('.row-menu, .sb-menu, .touch-sheet'))) closeMenu(false)
   })
   guardDragClicks()
   void poll()

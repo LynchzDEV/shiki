@@ -188,7 +188,7 @@ describe.skipIf(chromiumPath === undefined)('member phone chat header in Chromiu
     await page.close()
   })
 
-  test('the phone welcome logo is drawn at the frames’ size: 1D at 390×844 and the 08 home at 382×618', async () => {
+  test('the phone welcome logo is drawn at the redesign’s size: at most 240px, so the welcome fits above the composer', async () => {
     const widths: number[] = []
     for (const [width, height] of [[390, 844], [382, 618]] as const) {
       const page = await browser.newPage({ viewport: { width, height }, hasTouch: true, isMobile: true })
@@ -196,16 +196,16 @@ describe.skipIf(chromiumPath === undefined)('member phone chat header in Chromiu
       widths.push(await page.evaluate(() => Math.round(document.querySelector('#welcome-title img')!.getBoundingClientRect().width)))
       await page.close()
     }
-    expect(widths[0]).toBeGreaterThanOrEqual(318)
-    expect(widths[0]).toBeLessThanOrEqual(321)
-    expect(widths[1]).toBeGreaterThanOrEqual(246)
-    expect(widths[1]).toBeLessThanOrEqual(252)
+    expect(widths[0]).toBe(240)
+    expect(widths[1]).toBeGreaterThanOrEqual(236)
+    expect(widths[1]).toBeLessThanOrEqual(240)
   })
 
   test('a toast shows above the open phone sidebar, so a member bounced from an admin link reads why', async () => {
     const page = await browser.newPage({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true })
     await page.setContent(staticShell(MAI))
     const onTop = await page.evaluate(() => {
+      document.getElementById('sb-shell')!.classList.remove('collapsed')
       const toast = document.getElementById('toast')!
       toast.textContent = 'That page is for admins.'
       toast.hidden = false

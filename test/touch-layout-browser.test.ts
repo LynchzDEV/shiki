@@ -123,18 +123,18 @@ describe.skipIf(chromiumPath === undefined)('touch layouts in Chromium', () => {
     await page.context().close()
   }, 60000)
 
-  test('on iPhone Duo open the Waiting panel, Agents and Flow open beside the 264px bot list, never over it', async () => {
+  test('on iPhone Duo open the Waiting panel, Agents and Flow open from the list tiles beside the 320px Sessions list, never over it', async () => {
     const page = await open(DUO_OPEN)
     expect(await page.evaluate(query => matchMedia(query).matches, DUO_OPEN_QUERY)).toBe(true)
-    expect(Math.abs((await page.locator('#sidebar').boundingBox())!.width - 264)).toBeLessThan(1)
-    const overlays: Array<[string, string]> = [['#open-attention', '#attention'], ['#open-agents', '#agents'], ['#toggle-flow', '#flow']]
+    expect(Math.abs((await page.locator('#sidebar').boundingBox())!.width - 320)).toBeLessThan(1)
+    const overlays: Array<[string, string]> = [['.sb-destinations [data-proxy="open-attention"]', '#attention'], ['.sb-destinations [data-proxy="open-agents"]', '#agents'], ['.sb-destinations [data-proxy="toggle-flow"]', '#flow']]
     for (const [button, overlay] of overlays) {
       await page.click(button)
       await page.waitForTimeout(400)
       const box = await page.locator(overlay).boundingBox()
       expect(box, overlay).not.toBeNull()
       expect(box!.width, overlay).toBeGreaterThan(0)
-      expect(box!.x, overlay).toBeGreaterThanOrEqual(264)
+      expect(box!.x, overlay).toBeGreaterThanOrEqual(320)
       await page.click(button)
       await page.waitForTimeout(400)
     }
@@ -143,8 +143,7 @@ describe.skipIf(chromiumPath === undefined)('touch layouts in Chromium', () => {
 
   test('on an iPhone a workflow opens to the bigger-screen card, and Run this workflow opens the run dialog', async () => {
     const page = await open(IPHONE)
-    expect(await page.evaluate(() => [document.getElementById('sb-shell')!.classList.contains('collapsed'), document.querySelector('.canvas')!.matches(':is([inert])')])).toEqual([false, true])
-    await page.keyboard.press('Escape')
+    expect(await page.evaluate(() => [document.getElementById('sb-shell')!.classList.contains('collapsed'), document.querySelector('.canvas')!.matches(':is([inert])')])).toEqual([true, false])
     await page.click('#phone-sessions')
     expect(await page.evaluate(() => [document.getElementById('sidebar')!.contains(document.activeElement), document.querySelector('.canvas')!.matches(':is([inert])')])).toEqual([true, true])
     await page.click('.sb-destinations [data-proxy="open-studio"]')

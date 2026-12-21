@@ -1,7 +1,7 @@
 import './session-watch'
 import { fold, reveal } from './morph'
 import { growComposer } from './composer-grow'
-import { PHONE_QUERY, enterIntent, isBackground, isDrawerLayout, onDrawerLayoutChange } from './shared'
+import { PHONE_QUERY, enterIntent, isBackground, isDrawerLayout, isMobileLayout, isPhoneVersion, onDrawerLayoutChange } from './shared'
 import { initScreenActions } from './screen-actions'
 import { initBotChats } from './bot-chats'
 import './sidebar'
@@ -124,7 +124,7 @@ $('new-chat').onclick = () => {
   showScreen('welcome')
   message.focus()
 }
-if (location.search === '' && location.hash === '' && !$('welcome').hidden && !matchMedia(PHONE_QUERY).matches) message.focus()
+if (location.search === '' && location.hash === '' && !$('welcome').hidden && !isPhoneVersion()) message.focus()
 addEventListener('quiet:show', (event) => showScreen((event as CustomEvent<(typeof screens)[number]>).detail))
 
 let beforeHistory: { screen: (typeof screens)[number]; live: boolean } | null = null
@@ -209,7 +209,7 @@ document.querySelector('.sb-foot')?.addEventListener('click', (event) => {
 })
 closeSidebarOnPick()
 initAccountMenu()
-setSidebarOpen(rosterStartsOpen(isDrawerLayout(), new URL(location.href)))
+setSidebarOpen(rosterStartsOpen(isDrawerLayout(), new URL(location.href), isMobileLayout()))
 document.querySelector('.canvas')?.toggleAttribute('inert', drawerCovers())
 addEventListener('quiet:sidebar-open', (event) => setSidebarOpen((event as CustomEvent<boolean>).detail))
 const closeDrawerOnPhone = (): void => { if (isDrawerLayout() && sidebarOpen()) setSidebarOpen(false) }

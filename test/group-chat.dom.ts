@@ -211,11 +211,12 @@ describe(`a group chat as ${AS}`, () => {
     byId('chat-chats').click()
   })
 
-  test('the phone header menu offers Delete chat only to those the server allows', () => {
+  test('the phone header menu offers the group’s chats, then Rename and Delete chat only to those the server allows', () => {
     dispatchEvent(new window.CustomEvent('quiet:screen', { detail: 'conversation' }))
     doc.querySelector<HTMLElement>('[data-screen-actions]')!.click()
     const rows = [...doc.querySelectorAll<HTMLElement>('.row-menu .row')].map(row => row.textContent!.trim())
-    expect(rows).toEqual(lena ? ['Export as Markdown'] : ['Export as Markdown', 'Delete chat'])
+    expect(rows[0]).toStartWith('Chats with Q3 launch review')
+    expect(rows.slice(1)).toEqual([...(member || lena ? ['Rename'] : []), 'Export as Markdown', ...(lena ? [] : ['Delete chat'])])
     doc.body.click()
   })
 
@@ -349,7 +350,7 @@ describe(`a group chat as ${AS}`, () => {
     doc.body.click()
     byId('chat-chats').click()
     doc.querySelector<HTMLElement>('[data-screen-actions]')!.click()
-    expect([...doc.querySelectorAll<HTMLElement>('.row-menu .row')].map(row => row.textContent!.trim())).toEqual(['Export as Markdown'])
+    expect([...doc.querySelectorAll<HTMLElement>('.row-menu .row')].map(row => row.textContent!.trim()).slice(1)).toEqual(['Export as Markdown'])
     doc.body.click()
   })
 

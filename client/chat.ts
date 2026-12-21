@@ -3,7 +3,7 @@ import { renderMarkdown, type MarkdownOptions } from './markdown'
 import { lastAsk } from './ask-block'
 import type { QuestionCardHandle, QuestionCardOptions } from './ask-card'
 import { blendColor, morph, reveal, rollText } from './morph'
-import { PHONE_QUERY, copyButton, enterIntent, errorText, getJson, openChatHome, postJson, readArray, providerIcon, shellQuote, showInBackground, stored } from './shared'
+import { PHONE_QUERY, copyButton, isMobileLayout, enterIntent, errorText, getJson, openChatHome, postJson, readArray, providerIcon, shellQuote, showInBackground, stored } from './shared'
 import { type LaunchProvider } from './shell-launch'
 import { POWER, botCardParts, readFeed, type BotAsk, type BotLook, type BotsFeed, type PickerBot } from './bot-picker'
 import { createOutcomeStrip } from './outcome-strip'
@@ -243,7 +243,7 @@ function paintGroupHead(group: GroupHead): void {
   line.dataset.tone = 'group'
   $('chat-head-about').replaceChildren()
   $('chat-head-tags').replaceChildren()
-  const cast = castElement({ bots: group.bots, answering, lastSpeaker: newest?.speaker ?? null, lastAnsweredAt: newest?.ended ?? null, now, phone: phone.matches, canAdd })
+  const cast = castElement({ bots: group.bots, answering, lastSpeaker: newest?.speaker ?? null, lastAnsweredAt: newest?.ended ?? null, now, phone: phone.matches || isMobileLayout(), canAdd })
   cast.querySelector('.cast-add')?.addEventListener('click', () => dispatchEvent(new CustomEvent('quiet:group-add-bot', { detail: group.id })))
   $('chat-cast').replaceChildren(cast)
   $('chat-cast').hidden = false
@@ -334,7 +334,7 @@ function paintBotHead(): void {
   paintNotice(bot)
   if (bot === null) return
   head.style.setProperty('--tone', `var(--tone-${bot.look.palette})`)
-  setSpirit($('chat-head-tile'), bot.look, phone.matches ? 38 : 50, bot.unavailable ? 'sleep' : live ? 'thinking' : 'idle', true)
+  setSpirit($('chat-head-tile'), bot.look, isMobileLayout() ? 28 : phone.matches ? 38 : 50, bot.unavailable ? 'sleep' : live ? 'thinking' : 'idle', true)
   $('chat-head-name').textContent = bot.name
   const line = $('chat-head-status')
   line.textContent = status

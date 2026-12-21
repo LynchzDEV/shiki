@@ -190,6 +190,7 @@ export const uploadChatFile = (file: File): Promise<string> => postDrop('/api/ch
 export const PHONE_QUERY = '(max-width: 899px)'
 export const PHONE_TERMINAL_QUERY = '(max-width: 899px), (orientation: landscape) and (max-height: 500px) and (pointer: coarse)'
 export const DUO_OPEN_QUERY = '(min-width: 900px) and (max-width: 1100px) and (pointer: coarse) and (orientation: landscape)'
+export const MOBILE_QUERY = '(max-width: 1100px) and (pointer: coarse)'
 
 const matches = (query: string): boolean => typeof matchMedia === 'function' && matchMedia(query).matches
 export const deviceMedia = (query: string): MediaQueryList | null => {
@@ -200,6 +201,13 @@ const deviceMatches = (query: string): boolean => deviceMedia(query)?.matches ??
 export const isPhoneDevice = (): boolean => deviceMatches(PHONE_QUERY)
 export const isPhone = (): boolean => matches(PHONE_QUERY)
 export const isTouchLayout = (): boolean => deviceMatches(PHONE_TERMINAL_QUERY) || deviceMatches(DUO_OPEN_QUERY)
+export const isMobileLayout = (): boolean => deviceMatches(MOBILE_QUERY)
+export const isPhoneVersion = (): boolean => matches(PHONE_QUERY) || isMobileLayout()
+export function onPhoneVersionChange(listener: () => void): void {
+  if (typeof matchMedia === 'function') matchMedia(PHONE_QUERY).addEventListener('change', listener)
+  deviceMedia(MOBILE_QUERY)?.addEventListener('change', listener)
+}
+export const layoutClassScript = (): string => `(()=>{const w=(()=>{try{return new URLSearchParams(location.search).get('pane')==='1'&&window.top!==window&&window.top.matchMedia?window.top:window}catch{return window}})();const c=document.documentElement.classList;const s=()=>{c.toggle('mobile',w.matchMedia(${JSON.stringify(MOBILE_QUERY)}).matches);c.toggle('duo',w.matchMedia(${JSON.stringify(DUO_OPEN_QUERY)}).matches)};s();w.addEventListener('resize',s);for(const q of [${JSON.stringify(MOBILE_QUERY)},${JSON.stringify(DUO_OPEN_QUERY)}])w.matchMedia(q).addEventListener('change',s)})()`
 export const isDrawerLayout = (): boolean => matches(PHONE_TERMINAL_QUERY) && !matches(DUO_OPEN_QUERY)
 export function onDrawerLayoutChange(listener: () => void): void {
   if (typeof matchMedia !== 'function') return

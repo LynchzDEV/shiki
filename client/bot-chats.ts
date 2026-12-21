@@ -4,6 +4,7 @@ import { isPane } from './viewer'
 import { confirmButton } from './confirm-button'
 import { shortTime } from './roster'
 import { chatExportUrl } from './screen-actions'
+import { closeSheet, presentMenu } from './touch-sheet'
 import { deviceMedia, isPhoneDevice, PHONE_QUERY, readArray } from './shared'
 import { currentChatId, deleteChat, renameChat } from './sidebar'
 import { renameValue } from './terminal-state'
@@ -62,7 +63,9 @@ export function initBotChats(): void {
     if (pending !== null) clearTimeout(pending.timer)
     pending = null
     closeRowMenu(false)
+    const sheeted = shown.closest('.touch-sheet') !== null
     shown.remove()
+    if (sheeted) closeSheet()
     stale = false
     signature = ''
     button!.setAttribute('aria-expanded', 'false')
@@ -221,13 +224,18 @@ export function initBotChats(): void {
       closeRowMenu(false, shown)
       if (shown) return
       const list = actions(chat, wrap)
+      rowMenu = { list, more }
+      more.setAttribute('aria-expanded', 'true')
+      if (menu?.closest('.touch-sheet')) {
+        wrap.after(list)
+        list.querySelector<HTMLElement>('.row')?.focus()
+        return
+      }
       const anchor = more.getBoundingClientRect()
       const box = host.getBoundingClientRect()
       list.style.top = `${anchor.bottom - box.top + 2}px`
       list.style.right = `${box.right - anchor.right}px`
       host.append(list)
-      rowMenu = { list, more }
-      more.setAttribute('aria-expanded', 'true')
       list.querySelector<HTMLElement>('.row')?.focus()
     }
     wrap.append(open, more)
@@ -255,17 +263,19 @@ export function initBotChats(): void {
   function open(): void {
     menu = tag('div', 'popover chats-menu')
     menu.setAttribute('role', 'menu')
-    menu.setAttribute('aria-label', `Chats with ${document.getElementById('chat-head-name')?.textContent ?? 'this bot'}`)
+    const label = `Chats with ${document.getElementById('chat-head-name')?.textContent ?? 'this bot'}`
+    menu.setAttribute('aria-label', label)
     menu.addEventListener('keydown', (event) => { if (event.key === 'Escape') { event.preventDefault(); close(true) } })
     menu.addEventListener('scroll', () => closeRowMenu(false), { passive: true })
-    host.append(menu)
+    const sheetAnchor = document.querySelector<HTMLElement>('.chat-head-more') ?? button!
+    if (!presentMenu(menu, { title: label, anchor: sheetAnchor, onClose: () => close(false) })) host.append(menu)
     button!.setAttribute('aria-expanded', 'true')
     paint()
     menu.querySelector<HTMLElement>('.chats-open')?.focus()
   }
 
   button.addEventListener('click', () => { if (menu === null) open(); else close(true) })
-  document.addEventListener('click', (event) => { if (menu !== null && pending === null && !dragging && !(event.target instanceof Node && host.contains(event.target))) close(false) })
+  document.addEventListener('click', (event) => { if (menu !== null && pending === null && !dragging && !(event.target instanceof Element && (host.contains(event.target) || event.target.closest('.touch-sheet') !== null))) close(false) })
   addEventListener('quiet:history', (event) => {
     chats = readArray((event as CustomEvent<unknown>).detail).flatMap(entry => entry.kind === 'chat' && typeof entry.id === 'string' && typeof entry.bot === 'string'
       ? [{ id: entry.id, title: typeof entry.title === 'string' ? entry.title : '', updatedAt: typeof entry.updatedAt === 'number' ? entry.updatedAt : 0, bot: entry.bot, ...(typeof entry.owner === 'string' ? { owner: entry.owner } : {}), ...(typeof (entry.group as { id?: unknown } | undefined)?.id === 'string' ? { group: (entry.group as { id: string }).id } : {}) }]

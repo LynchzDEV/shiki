@@ -88,7 +88,7 @@ beforeAll(async () => {
   await flush()
 })
 
-test('the roster starts open from 900px and on phone without a chat in the URL', async () => {
+test('the roster starts open from 900px and on a non-redesign phone layout without a chat in the URL; the mobile layout starts on New chat', async () => {
   const { rosterStartsOpen } = await import('../client/roster')
   expect(page).toContain('<div class="sb-shell" id="sb-shell">')
   expect(byId('sb-shell').classList.contains('collapsed')).toBe(false)
@@ -97,6 +97,8 @@ test('the roster starts open from 900px and on phone without a chat in the URL',
   expect(rosterStartsOpen(true, new URL('http://x/?chat=c1'))).toBe(false)
   expect(rosterStartsOpen(true, new URL('http://x/?terminal=t1#terminal'))).toBe(false)
   expect(rosterStartsOpen(false, new URL('http://x/?chat=c1'))).toBe(true)
+  expect(rosterStartsOpen(true, new URL('http://x/'), true)).toBe(false)
+  expect(rosterStartsOpen(false, new URL('http://x/'), true)).toBe(true)
   expect(byId('phone-sessions').getAttribute('aria-expanded')).toBe('true')
   expect(byId('sidebar').contains(doc.activeElement)).toBe(false)
 })
@@ -107,6 +109,7 @@ test('on a phone a link that opens a screen closes the roster before the first p
   expect(early).toContain(`matchMedia('${PHONE_TERMINAL_QUERY}')`)
   expect(early).toContain(JSON.stringify(SCREEN_LINK))
   expect(early).toContain("classList.add('collapsed')")
+  expect(early).toContain("document.documentElement.classList.contains('mobile')")
   for (const link of ['/?chat=c1', '/?terminal=t1#terminal', '/#terminal', '/#queue', '/?job=j1', '/?screen=studio']) expect(rosterStartsOpen(true, new URL(link, 'http://x')), link).toBe(false)
   for (const link of ['/', '/#', '/?theme=dark', '/#queued', '/?screen=other']) expect(rosterStartsOpen(true, new URL(link, 'http://x')), link).toBe(true)
 })

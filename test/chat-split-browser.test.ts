@@ -78,8 +78,8 @@ describe.skipIf(chromiumPath === undefined)('splitting chats side by side in Chr
     await page.waitForTimeout(800)
   }
 
-  async function openChat(): Promise<Page> {
-    const page = await (await browser.newContext(DESKTOP)).newPage()
+  async function openChat(device: typeof DESKTOP = DESKTOP): Promise<Page> {
+    const page = await (await browser.newContext(device)).newPage()
     await page.goto(`${base}/?chat=${chats.moni}`, { waitUntil: 'load' })
     await page.locator('#conversation:not([hidden])').waitFor()
     await row(page, 'Kumo helper').waitFor()
@@ -87,8 +87,8 @@ describe.skipIf(chromiumPath === undefined)('splitting chats side by side in Chr
     return page
   }
 
-  async function threeChats(): Promise<Page> {
-    const page = await openChat()
+  async function threeChats(device: typeof DESKTOP = DESKTOP): Promise<Page> {
+    const page = await openChat(device)
     await drag(page, row(page, 'Kumo helper'), '.chat-container', 0.85, 0.4)
     await drag(page, row(page, 'First group', '.sb-groups'), '#drop-stage', 0.3, 0.85)
     return page
@@ -633,6 +633,23 @@ describe.skipIf(chromiumPath === undefined)('splitting chats side by side in Chr
     await page.setViewportSize(DESKTOP.viewport)
     await page.waitForTimeout(400)
     expect(await page.locator('#split-chips').isHidden()).toBe(true)
+    await page.context().close()
+  }, 60000)
+
+  test('on the open Duo the panes become chips too, and a large screen gets the real split back', async () => {
+    const page = await threeChats({ ...DESKTOP, hasTouch: true })
+    await page.setViewportSize({ width: 951, height: 600 })
+    await page.waitForTimeout(500)
+    expect(await page.evaluate(() => document.documentElement.classList.contains('duo'))).toBe(true)
+    expect(await page.locator('#split-chips button').allTextContents()).toEqual(['Moni topic', 'Kumo topic', 'hi all'])
+    await page.locator('#split-chips button', { hasText: 'hi all' }).click()
+    await page.waitForTimeout(400)
+    expect(await page.locator('#split-chips button[aria-pressed="true"]').allTextContents()).toEqual(['hi all'])
+    await page.setViewportSize(DESKTOP.viewport)
+    await page.waitForTimeout(400)
+    expect(await page.locator('#split-chips').isHidden()).toBe(true)
+    const shown = await page.locator('#live-stage .chat-pane').evaluateAll(panes => panes.filter(pane => pane.checkVisibility({ visibilityProperty: true }) && pane.getBoundingClientRect().width > 100).length)
+    expect(shown).toBe(3)
     await page.context().close()
   }, 60000)
 

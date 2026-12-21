@@ -3,7 +3,7 @@ import { FitAddon } from '@xterm/addon-fit'
 import { SearchAddon } from '@xterm/addon-search'
 import { WebLinksAddon } from '@xterm/addon-web-links'
 import { ClipboardAddon } from '@xterm/addon-clipboard'
-import { PHONE_QUERY, errorText, getJson, pathsFromUriList, postJson, providerName, readArray, readRecord, store, stored, terminalEngineName } from './shared'
+import { errorText, isPhoneVersion, onPhoneVersionChange, getJson, pathsFromUriList, postJson, providerName, readArray, readRecord, store, stored, terminalEngineName } from './shared'
 import { RECENT_CWD_KEY, launchChoice, readRecentDirectories, restoreRequested } from './shell-launch'
 import { launchWorkflowOptions, launchWorkflowRequest } from './workflow-options'
 import { writeOnlyClipboard, dragKind, dropCopy, findCount, findKeys, restoreTarget, nextActive, sessionSlot, sessionState, statusPill, terminalKeys, type Session, type TerminalKey, type SessionState } from './terminal-state'
@@ -35,7 +35,7 @@ const park = $('term-park')
 const dropStage = $('drop-stage')
 const chatDrop = $('chat-drop')
 const chips = $('split-chips')
-const phone = matchMedia(PHONE_QUERY)
+const phone = { get matches(): boolean { return isPhoneVersion() } }
 const chatHosts = new Map<string, HTMLElement>()
 const panes = createPanes(stage, id => chatOfPane(id) === null ? views.get(id)?.host : chatHost(id))
 const views = new Map<string, TerminalView>()
@@ -350,7 +350,7 @@ function paintChips(): void {
   }))
   panes.maximize(list.length > 0 ? panes.active() : null)
 }
-phone.addEventListener('change', paintChips)
+onPhoneVersionChange(paintChips)
 
 function saveSplit(): void {
   if (restoring || isPane()) return

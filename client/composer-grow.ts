@@ -1,15 +1,17 @@
-import { isTouchLayout } from './shared'
+import { isMobileLayout, isTouchLayout } from './shared'
 
-const MAX_HEIGHT = 138
-const ONE_LINE = 40
+export type ComposerLimits = { oneLine: number; max: number }
+const DESKTOP_LIMITS: ComposerLimits = { oneLine: 40, max: 138 }
+export const MOBILE_LIMITS: ComposerLimits = { oneLine: 44, max: 140 }
+const limits = (): ComposerLimits => isMobileLayout() ? MOBILE_LIMITS : DESKTOP_LIMITS
 const COPIED = ['boxSizing', 'font', 'letterSpacing', 'lineHeight', 'padding', 'borderWidth', 'borderStyle', 'whiteSpace', 'wordBreak', 'overflowWrap', 'tabSize'] as const
 
 let mirror: HTMLTextAreaElement | null = null
 
 export type ComposerSpace = { current: number; spare: number; overflow: number }
 
-export const composerRoom = (space: ComposerSpace): number =>
-  Math.max(ONE_LINE, Math.min(MAX_HEIGHT, space.current + space.spare - space.overflow))
+export const composerRoom = (space: ComposerSpace, { oneLine, max }: ComposerLimits = DESKTOP_LIMITS): number =>
+  Math.max(oneLine, Math.min(max, space.current + space.spare - space.overflow))
 
 const sizesItself = (box: HTMLTextAreaElement): boolean =>
   (getComputedStyle(box) as CSSStyleDeclaration & { fieldSizing?: string }).fieldSizing === 'content'
@@ -29,7 +31,7 @@ function spaceAround(box: HTMLTextAreaElement): ComposerSpace {
   const stage = box.closest('.chat-container')?.querySelector<HTMLElement>(':scope > .stage')
   const area = box.closest('.composer-area')
   const canvas = box.closest('.canvas')
-  if (!stage || !area || !canvas) return { current: MAX_HEIGHT, spare: 0, overflow: 0 }
+  if (!stage || !area || !canvas) return { current: limits().max, spare: 0, overflow: 0 }
   const style = getComputedStyle(stage)
   return {
     current: box.offsetHeight,
@@ -56,10 +58,10 @@ export function growComposer(box: HTMLTextAreaElement): void {
   if (!native && !isTouchLayout()) {
     setStyle(box, 'maxHeight', '')
     box.style.height = ''
-    box.style.height = `${Math.min(MAX_HEIGHT, box.scrollHeight)}px`
+    box.style.height = `${Math.min(DESKTOP_LIMITS.max, box.scrollHeight)}px`
     return
   }
-  const room = composerRoom(spaceAround(box))
+  const room = composerRoom(spaceAround(box), limits())
   setStyle(box, 'maxHeight', `${room}px`)
   setStyle(box, 'height', native ? '' : `${Math.min(room, measuredHeight(box))}px`)
   keepCaretInView(box)

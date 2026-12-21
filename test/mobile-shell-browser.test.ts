@@ -1,0 +1,373 @@
+import { existsSync, readFileSync } from 'node:fs'
+import { mkdtemp, rm } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+
+import { afterAll, beforeAll, describe, expect, test } from 'bun:test'
+import type { Browser, BrowserContextOptions, Page } from 'playwright'
+
+import { createApp } from '../server/index'
+import { ShellPage, type Viewer } from '../server/views/shell'
+
+const chromiumPath = process.env.CHROMIUM_PATH ?? (existsSync('/usr/bin/chromium') ? '/usr/bin/chromium' : undefined)
+const CSS = readFileSync(join(import.meta.dir, '..', 'public', 'quiet.css'), 'utf8')
+const ADMIN: Viewer = { teamMode: false, role: 'admin', user: null, terminal: true, listen: '127.0.0.1:7777' }
+const staticShell = (): string => ShellPage({ workspaceDir: '/work', viewer: ADMIN })
+  .replace('<link rel="stylesheet" href="/quiet.css">', () => `<style>${CSS}</style>`)
+  .replace(/<script\b[^>]*src=[^>]*><\/script>/g, '')
+
+const TOUCH: Record<string, BrowserContextOptions> = {
+  382: { viewport: { width: 382, height: 600 }, hasTouch: true, isMobile: true },
+  669: { viewport: { width: 669, height: 880 }, hasTouch: true, isMobile: true },
+  951: { viewport: { width: 951, height: 600 }, hasTouch: true },
+  390: { viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true },
+}
+const PHONES = ['382', '669', '390']
+const LONG_NAME = `Shiki Maintainer ${'with a very long name '.repeat(6)}`
+
+function showChat(name: string): void {
+  document.querySelector<HTMLElement>('.canvas')!.dataset.screen = 'conversation'
+  for (const section of document.querySelectorAll<HTMLElement>('.stage > section')) section.hidden = section.id !== 'conversation'
+  document.getElementById('chat-head')!.hidden = false
+  document.getElementById('chat-head-name')!.textContent = name
+  const status = document.getElementById('chat-head-status')!
+  status.textContent = 'Answering · editing composer-grow.ts'
+  document.getElementById('chat-head-tile')!.innerHTML = '<shiki-spirit kind="mochi" palette="peach" size="28"></shiki-spirit>'
+  const ai = document.getElementById('chat-ai')!
+  ai.hidden = false
+  ai.querySelector('select')!.innerHTML = '<option value="claude">Claude</option><option value="codex">Codex</option>'
+  const chip = document.getElementById('chat-ai-chip')!
+  chip.hidden = false
+  chip.querySelector('span')!.textContent = 'Claude'
+  const row = (document.getElementById('assistant-row') as HTMLTemplateElement).content.firstElementChild!.cloneNode(true) as HTMLElement
+  row.querySelector('.msg-body')!.insertAdjacentHTML('beforeend', '<div class="md"><p>I’ll check how the composer reacts to the keyboard.</p></div>')
+  document.getElementById('messages')!.replaceChildren(row)
+}
+
+type HitProbe = { label: string; misses: string[] }
+function hitAreas(selector: string): HitProbe[] {
+  return [...document.querySelectorAll<HTMLElement>(selector)].filter(element => element.getClientRects().length > 0).map(element => {
+    const box = element.getBoundingClientRect()
+    const x = box.left + box.width / 2
+    const y = box.top + box.height / 2
+    const points: Array<[string, number, number]> = [['left', x - 21, y], ['right', x + 21, y], ['up', x, y - 21], ['down', x, y + 21]]
+    const misses = points.filter(([, px, py]) => { const hit = document.elementFromPoint(px, py); return hit === null || (hit !== element && !element.contains(hit)) }).map(([side]) => side)
+    return { label: element.getAttribute('aria-label') || element.textContent?.trim() || element.className, misses }
+  })
+}
+
+describe.skipIf(chromiumPath === undefined)('mobile redesign, stage 1, static shell in Chromium', () => {
+  let browser: Browser
+  beforeAll(async () => { browser = await (await import('playwright')).chromium.launch({ headless: true, executablePath: chromiumPath }) })
+  afterAll(async () => { await browser?.close() })
+
+  async function shell(size: string): Promise<Page> {
+    const page = await (await browser.newContext(TOUCH[size])).newPage()
+    await page.setContent(staticShell())
+    return page
+  }
+
+  for (const size of Object.keys(TOUCH)) {
+    test(`at ${size} the page is marked as the mobile layout before the first paint, and as the open Duo only at 951`, async () => {
+      const page = await shell(size)
+      expect(await page.evaluate(() => [...document.documentElement.classList].filter(name => name === 'mobile' || name === 'duo'))).toEqual(size === '951' ? ['mobile', 'duo'] : ['mobile'])
+      await page.context().close()
+    })
+
+    test(`at ${size} the chat top bar is one 48px row that never wraps, even with a long name`, async () => {
+      const page = await shell(size)
+      await page.evaluate(showChat, LONG_NAME)
+      const bar = await page.evaluate(() => {
+        const head = document.getElementById('chat-head')!
+        const box = head.getBoundingClientRect()
+        const parts = [...head.children].filter(child => child.getClientRects().length > 0).map(child => {
+          const part = child.getBoundingClientRect()
+          return { name: child.id || child.className, top: Math.round(part.top), bottom: Math.round(part.bottom), left: Math.round(part.left), right: Math.round(part.right) }
+        }).sort((a, b) => a.left - b.left)
+        return { height: Math.round(box.height), top: Math.round(box.top), bottom: Math.round(box.bottom), right: Math.round(box.right), parts, overflow: head.scrollWidth - head.clientWidth, page: document.documentElement.scrollWidth }
+      })
+      expect(bar.height).toBe(48)
+      for (const part of bar.parts) {
+        expect(part.top, part.name).toBeGreaterThanOrEqual(bar.top)
+        expect(part.bottom, part.name).toBeLessThanOrEqual(bar.bottom)
+        expect(part.right, part.name).toBeLessThanOrEqual(bar.right)
+      }
+      const order = ['round chat-head-nav', 'chat-head-tile', 'chat-head-text', 'chat-ai-chip', 'round chat-head-more']
+      expect(bar.parts.map(part => part.name)).toEqual(size === '951' ? order.slice(1) : order)
+      expect(bar.overflow).toBe(0)
+      expect(bar.page).toBe(TOUCH[size]!.viewport!.width)
+      await page.context().close()
+    })
+
+    test(`at ${size} chat text is 14px, the top bar title 15px and its status 11.5px`, async () => {
+      const page = await shell(size)
+      await page.evaluate(showChat, 'Shiki Maintainer')
+      const sizes = await page.evaluate(() => {
+        const style = (selector: string) => getComputedStyle(document.querySelector(selector)!)
+        return { body: style('.chat .md').fontSize, title: style('#chat-head-name').fontSize, weight: style('#chat-head-name').fontWeight, status: style('#chat-head-status').fontSize }
+      })
+      expect(sizes).toEqual({ body: '14px', title: '15px', weight: '600', status: '11.5px' })
+      await page.context().close()
+    })
+
+    test(`at ${size} every visible text box, textarea and select is at least 16px`, async () => {
+      const page = await shell(size)
+      for (const screen of ['welcome', 'conversation']) {
+        if (screen === 'conversation') await page.evaluate(showChat, 'Shiki')
+        const small = await page.evaluate(() => [...document.querySelectorAll<HTMLElement>('input:not([type="checkbox"], [type="radio"], [type="range"]), textarea, select')]
+          .filter(field => field.getClientRects().length > 0 && parseFloat(getComputedStyle(field).fontSize) < 16)
+          .map(field => field.id || field.className))
+        expect(small, screen).toEqual([])
+      }
+      await page.context().close()
+    })
+
+    test(`at ${size} the top bar and composer buttons are real 44px tap areas`, async () => {
+      const page = await shell(size)
+      await page.evaluate(showChat, 'Shiki')
+      const probes = await page.evaluate(hitAreas, '#chat-head :is(button), #composer :is(#attach-files, .send)')
+      expect(probes.length).toBeGreaterThanOrEqual(4)
+      for (const probe of probes) expect(probe.misses, probe.label).toEqual([])
+      await page.context().close()
+    })
+
+    test(`at ${size} the composer is one 44px line at rest with the paperclip on the left and send on the right`, async () => {
+      const page = await shell(size)
+      await page.evaluate(showChat, 'Shiki')
+      const layout = await page.evaluate(() => {
+        const left = (selector: string) => Math.round(document.querySelector(selector)!.getBoundingClientRect().left)
+        return { message: Math.round(document.getElementById('message')!.getBoundingClientRect().height), clip: left('#attach-files'), text: left('#message'), send: left('#composer .send'), chip: document.getElementById('bot-chip')!.getClientRects().length > 0 }
+      })
+      expect(layout.message).toBe(44)
+      expect(layout.clip).toBeLessThan(layout.text)
+      expect(layout.text).toBeLessThan(layout.send)
+      expect(layout.chip).toBe(false)
+      await page.context().close()
+    })
+
+    test(`at ${size} approval and question answers are 44px buttons, one per line`, async () => {
+      const page = await shell(size)
+      await page.evaluate(showChat, 'Shiki')
+      await page.evaluate(() => {
+        document.querySelector('#messages .msg-body')!.insertAdjacentHTML('beforeend', '<article class="chat-perm"><header class="chat-perm-head"><strong>Post to #shiki-dev in Slack</strong></header><footer class="chat-perm-actions"><button class="pill chat-primary">Post</button><button class="pill">Edit first</button><button class="text-button">Don’t post</button></footer></article><div class="question-card"><p class="question-text">Where should future notes go?</p><div class="question-choices"><button class="question-choice">#shiki-dev</button><button class="question-choice">#releases</button><button class="question-choice">Both channels</button></div><div class="question-other"><input class="question-input" placeholder="Something else…"><button class="pill question-send">Send</button></div></div>')
+      })
+      const buttons = await page.evaluate(() => [...document.querySelectorAll<HTMLElement>('.chat-perm-actions button, .question-choice, .question-send')].map(button => { const box = button.getBoundingClientRect(); return { label: button.textContent, height: Math.round(box.height), top: Math.round(box.top) } }))
+      for (const button of buttons) expect(button.height, button.label!).toBeGreaterThanOrEqual(44)
+      const choices = buttons.filter(button => ['#shiki-dev', '#releases', 'Both channels'].includes(button.label!))
+      expect(new Set(choices.map(choice => choice.top)).size).toBe(3)
+      await page.context().close()
+    })
+  }
+
+  test('at 951 the Sessions list is a 320px column beside the page with six tiles and no scrim', async () => {
+    const page = await shell('951')
+    const list = await page.evaluate(() => {
+      const sidebar = document.getElementById('sidebar')!.getBoundingClientRect()
+      return {
+        left: Math.round(sidebar.left),
+        width: Math.round(sidebar.width),
+        canvas: Math.round(document.querySelector('.canvas')!.getBoundingClientRect().left),
+        scrim: getComputedStyle(document.getElementById('sb-shell')!, '::after').content,
+        tiles: [...document.querySelectorAll<HTMLElement>('.sb-destinations button')].filter(tile => tile.getClientRects().length > 0).map(tile => tile.textContent!.trim()),
+        toolbar: [...document.querySelectorAll<HTMLElement>('.toolbar :is(#open-studio, #toggle-flow, #open-agents, #open-attention, #phone-sessions)')].filter(button => button.getClientRects().length > 0).map(button => button.id),
+      }
+    })
+    expect(list).toEqual({ left: 0, width: 320, canvas: 320, scrim: 'none', tiles: ['Waiting on you', 'Queue', 'Flow', 'Agents', 'Studio', 'History'], toolbar: [] })
+    await page.context().close()
+  })
+
+  for (const size of PHONES) {
+    test(`at ${size} the Sessions list starts closed, then slides in at min(86%, 340px) over a scrim with six tiles`, async () => {
+      const page = await shell(size)
+      expect(await page.evaluate(() => document.getElementById('sb-shell')!.classList.contains('collapsed'))).toBe(true)
+      await page.evaluate(() => document.getElementById('sb-shell')!.classList.remove('collapsed'))
+      const width = TOUCH[size]!.viewport!.width
+      const drawer = await page.evaluate(() => ({
+        width: Math.round(document.getElementById('sidebar')!.getBoundingClientRect().width),
+        scrim: getComputedStyle(document.getElementById('sb-shell')!, '::after').content,
+        tiles: [...document.querySelectorAll<HTMLElement>('.sb-destinations button')].filter(tile => tile.getClientRects().length > 0).length,
+      }))
+      expect(drawer).toEqual({ width: Math.round(Math.min(width * 0.86, 340)), scrim: '""', tiles: 6 })
+      const probes = await page.evaluate(hitAreas, '.sb-destinations button')
+      for (const probe of probes) expect(probe.misses, probe.label).toEqual([])
+      await page.context().close()
+    })
+
+    test(`at ${size} the welcome logo is at most 240px wide`, async () => {
+      const page = await shell(size)
+      expect(await page.evaluate(() => Math.round(document.querySelector('#welcome-title img')!.getBoundingClientRect().width))).toBeLessThanOrEqual(240)
+      await page.context().close()
+    })
+  }
+})
+
+const BASE_VALUES = {
+  mouse700: { chatFont: '15px', headHeight: 68, sidebar: 700, message: '16px' },
+  noTouch951: { chatFont: '16px', headHeight: 88, sidebar: 264, message: '16px' },
+  touch1180: { chatFont: '16px', headHeight: 88, sidebar: 264, message: '16px' },
+  touch1180short: { chatFont: '16px', headHeight: 88, sidebar: 340, message: '16px' },
+  desktop1440: { chatFont: '16px', headHeight: 88, sidebar: 264, message: '16px' },
+}
+const DESKTOP_CASES: Record<keyof typeof BASE_VALUES, BrowserContextOptions> = {
+  mouse700: { viewport: { width: 700, height: 900 } },
+  noTouch951: { viewport: { width: 951, height: 600 } },
+  touch1180: { viewport: { width: 1180, height: 820 }, hasTouch: true },
+  touch1180short: { viewport: { width: 1180, height: 480 }, hasTouch: true },
+  desktop1440: { viewport: { width: 1440, height: 900 } },
+}
+
+function measureLayout(): { mobile: boolean; chatFont: string; headHeight: number; sidebar: number; message: string } {
+  for (const section of document.querySelectorAll<HTMLElement>('.stage > section')) section.hidden = true
+  document.getElementById('conversation')!.hidden = false
+  document.querySelector('.canvas')!.setAttribute('data-screen', 'conversation')
+  const head = document.getElementById('chat-head')!
+  head.hidden = false
+  document.getElementById('chat-head-name')!.textContent = 'Shiki Maintainer'
+  document.getElementById('chat-head-status')!.textContent = 'Answering'
+  return {
+    mobile: document.documentElement.classList.contains('mobile'),
+    chatFont: getComputedStyle(document.querySelector('.conversation')!).fontSize,
+    headHeight: Math.round(head.getBoundingClientRect().height),
+    sidebar: Math.round(document.getElementById('sidebar')!.getBoundingClientRect().width),
+    message: getComputedStyle(document.getElementById('message')!).fontSize,
+  }
+}
+
+describe.skipIf(chromiumPath === undefined)('mobile redesign, stage 1, live app in Chromium', () => {
+  let dir: string
+  let server: ReturnType<Awaited<ReturnType<typeof createApp>>['listen']>
+  let base: string
+  let browser: Browser
+
+  beforeAll(async () => {
+    dir = await mkdtemp(join(tmpdir(), 'mc-mobile-'))
+    process.env.SKD_CONFIG_DIR = dir
+    server = (await createApp()).listen({ hostname: '127.0.0.1', port: 0 })
+    base = `http://127.0.0.1:${server.server?.port}`
+    browser = await (await import('playwright')).chromium.launch({ headless: true, executablePath: chromiumPath })
+  })
+
+  afterAll(async () => {
+    await browser?.close()
+    server?.stop()
+    delete process.env.SKD_CONFIG_DIR
+    await rm(dir, { recursive: true, force: true })
+  })
+
+  async function open(device: BrowserContextOptions, path = '/'): Promise<Page> {
+    const page = await (await browser.newContext({ ...device, reducedMotion: 'reduce' })).newPage()
+    await page.goto(base + path, { waitUntil: 'load' })
+    await page.waitForTimeout(400)
+    return page
+  }
+
+  async function frameIn(parent: BrowserContextOptions, width: number): Promise<{ page: Page; values: { mobile: boolean; chatFont: string; headHeight: number } }> {
+    const page = await open(parent)
+    await page.evaluate(([src, paneWidth]) => {
+      const frame = Object.assign(document.createElement('iframe'), { src: String(src) })
+      frame.style.cssText = `position:fixed;left:0;top:0;width:${paneWidth}px;height:560px;border:0;z-index:999`
+      document.body.append(frame)
+    }, [`${base}/?pane=1`, width] as const)
+    await page.waitForTimeout(1500)
+    const frame = page.frames().find(entry => entry.url().includes('pane=1'))!
+    const { mobile, chatFont, headHeight } = await frame.evaluate(measureLayout)
+    return { page, values: { mobile, chatFont, headHeight } }
+  }
+
+  for (const [name, device] of Object.entries(DESKTOP_CASES)) {
+    test(`${name}: desktop and non-redesign layouts stay exactly as before`, async () => {
+      const page = await open(device)
+      const { mobile, ...values } = await page.evaluate(measureLayout)
+      expect(mobile).toBe(false)
+      expect(values).toEqual(BASE_VALUES[name as keyof typeof BASE_VALUES])
+      await page.context().close()
+    }, 30000)
+  }
+
+  test('a 640px split pane on a large touch screen keeps the desktop pane look', async () => {
+    const { page, values } = await frameIn({ viewport: { width: 1180, height: 820 }, hasTouch: true }, 640)
+    expect(values).toEqual({ mobile: false, chatFont: '15px', headHeight: 68 })
+    await page.context().close()
+  }, 30000)
+
+  test('a 382px pane inside an open Duo gets the mobile layout from the device, not the pane', async () => {
+    const { page, values } = await frameIn(TOUCH['951']!, 382)
+    expect(values.mobile).toBe(true)
+    await page.context().close()
+  }, 30000)
+
+  test('a narrow mouse window keeps its ⋯ popover, never a sheet', async () => {
+    const page = await open(DESKTOP_CASES.mouse700)
+    await page.keyboard.press('Escape')
+    await page.click('#screen-actions')
+    expect(await page.locator('.popover.row-menu.anchored').count()).toBe(1)
+    expect(await page.locator('.touch-sheet').count()).toBe(0)
+    await page.context().close()
+  }, 30000)
+
+  for (const size of ['390', '951']) {
+    test(`at ${size} ⋯ opens a bottom sheet with a grab handle, a title and a 44px close button, and Escape returns focus`, async () => {
+      const page = await open(TOUCH[size]!)
+      await page.click('#screen-actions')
+      const sheet = page.locator('dialog.touch-sheet[open]')
+      await sheet.waitFor()
+      const layout = await sheet.evaluate(dialog => {
+        const box = dialog.getBoundingClientRect()
+        const close = dialog.querySelector('.touch-sheet-close')!.getBoundingClientRect()
+        return {
+          bottom: Math.round(box.bottom), left: Math.round(box.left), width: Math.round(box.width),
+          grab: dialog.querySelector('.touch-sheet-grab') !== null, title: dialog.querySelector('h2')!.textContent,
+          close: [Math.round(close.width), Math.round(close.height)],
+          rows: [...dialog.querySelectorAll<HTMLElement>('[role="menuitem"]')].map(row => ({ label: row.textContent!.trim(), height: Math.round(row.getBoundingClientRect().height) })),
+          radius: getComputedStyle(dialog).borderTopLeftRadius,
+        }
+      })
+      const viewport = TOUCH[size]!.viewport!
+      expect(layout).toMatchObject({ bottom: viewport.height, grab: true, title: 'New chat', close: [44, 44], radius: '18px' })
+      expect(layout.rows.map(row => row.label)).toEqual(['New terminal'])
+      for (const row of layout.rows) expect(row.height).toBeGreaterThanOrEqual(48)
+      if (size === '390') expect(layout).toMatchObject({ left: 0, width: 390 })
+      await page.keyboard.press('Escape')
+      await sheet.waitFor({ state: 'detached' })
+      expect(await page.evaluate(() => document.activeElement?.id)).toBe('screen-actions')
+      expect(await page.locator('#screen-actions').getAttribute('aria-expanded')).toBe('false')
+      await page.context().close()
+    }, 30000)
+  }
+
+  test('at 382 the AI chip opens a sheet of the bot’s AIs and a pick changes the chat’s AI', async () => {
+    const page = await open(TOUCH['382']!)
+    await page.evaluate(showChat, 'Shiki Maintainer')
+    await page.click('#chat-ai-chip')
+    const sheet = page.locator('dialog.touch-sheet[open]')
+    await sheet.waitFor()
+    expect(await sheet.locator('h2').textContent()).toBe('AI for this chat')
+    expect(await sheet.locator('[role="menuitemradio"]').allTextContents()).toEqual(['Claude', 'Codex'])
+    expect(await sheet.locator('[role="menuitemradio"][aria-checked="true"]').textContent()).toBe('Claude')
+    await sheet.locator('[role="menuitemradio"]', { hasText: 'Codex' }).click()
+    await sheet.waitFor({ state: 'detached' })
+    expect(await page.locator('#chat-ai select').inputValue()).toBe('codex')
+    expect(await page.locator('#chat-ai-chip span').textContent()).toBe('Codex')
+    await page.click('#chat-ai-chip')
+    await sheet.waitFor()
+    await page.keyboard.press('Escape')
+    await sheet.waitFor({ state: 'detached' })
+    expect(await page.evaluate(() => document.activeElement?.id)).toBe('chat-ai-chip')
+    await page.context().close()
+  }, 30000)
+
+  test('at 390 the bot chip opens the bot picker as a sheet, and Escape returns focus to the chip', async () => {
+    const page = await open(TOUCH['390']!)
+    await page.locator('#bot-chip[data-kind="bot"], #bot-chip[data-kind="pick"]').waitFor()
+    await page.click('#bot-chip')
+    const sheet = page.locator('dialog.touch-sheet[open]')
+    await sheet.waitFor()
+    expect(await sheet.locator('h2').textContent()).toBe('Start a chat with')
+    expect(await sheet.locator('#bot-menu').isVisible()).toBe(true)
+    expect(await sheet.locator('#bot-list .bot-row').count()).toBeGreaterThan(0)
+    await page.keyboard.press('Escape')
+    await sheet.waitFor({ state: 'detached' })
+    expect(await page.evaluate(() => [document.activeElement?.id, document.getElementById('bot-menu')!.closest('.composer-area') !== null])).toEqual(['bot-chip', true])
+    await page.context().close()
+  }, 30000)
+})

@@ -114,7 +114,7 @@ describe.skipIf(chromiumPath === undefined)('a short open duo keeps the sidebar 
     await page.evaluate(() => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done))))
     const back = await state()
     expect({ inert: back.inert, focused: back.focused, draft: back.draft }).toEqual({ inert: false, focused: 'message', draft: 'half-written order note' })
-    expect(await page.evaluate(() => Math.round(document.getElementById('sidebar')!.getBoundingClientRect().width))).toBe(264)
+    expect(await page.evaluate(() => Math.round(document.getElementById('sidebar')!.getBoundingClientRect().width))).toBe(320)
     await context.close()
   })
 
@@ -130,14 +130,14 @@ describe.skipIf(chromiumPath === undefined)('a short open duo keeps the sidebar 
         sidebarRight: Math.round(document.getElementById('sidebar')!.getBoundingClientRect().right),
         canvasLeft: Math.round(document.querySelector('.canvas')!.getBoundingClientRect().left),
       }))
-      expect(before).toEqual({ inert: false, scrim: 'none', sidebarRight: 264, canvasLeft: 264 })
+      expect(before).toEqual({ inert: false, scrim: 'none', sidebarRight: 320, canvasLeft: 320 })
 
       await page.locator('#message').click()
       expect(await page.evaluate(() => document.activeElement?.id)).toBe('message')
 
       await page.evaluate(() => { document.getElementById('sidebar-list')!.insertAdjacentHTML('afterbegin', '<a class="sb-row" id="picked-row" href="#">Moni x Ingfah</a>') })
       await page.locator('#picked-row').click()
-      expect(await page.evaluate(() => [document.getElementById('sb-shell')!.classList.contains('collapsed'), Math.round(document.getElementById('sidebar')!.getBoundingClientRect().width)])).toEqual([false, 264])
+      expect(await page.evaluate(() => [document.getElementById('sb-shell')!.classList.contains('collapsed'), Math.round(document.getElementById('sidebar')!.getBoundingClientRect().width)])).toEqual([false, 320])
       await context.close()
     })
   }

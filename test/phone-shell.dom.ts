@@ -127,9 +127,9 @@ test('a tap outside a ⋯ menu closes it without pulling focus back from where t
   expect(doc.activeElement).toBe(byId('message'))
 })
 
-test('the drawer lists Waiting, Queue, Flow, Agents and Studio in that order', () => {
+test('the drawer lists Waiting, Queue, Flow, Agents, Studio and History in that order', () => {
   const rows = [...doc.querySelectorAll<HTMLElement>('.sb-destinations button')].map(row => row.dataset.proxy ?? `show:${row.dataset.show}`)
-  expect(rows).toEqual(['open-attention', 'show:queue', 'toggle-flow', 'open-agents', 'open-studio'])
+  expect(rows).toEqual(['open-attention', 'show:queue', 'toggle-flow', 'open-agents', 'open-studio', 'search'])
 })
 
 test('a destination row clicks its toolbar button and closes the drawer', () => {
@@ -237,11 +237,11 @@ test('a ⋯ action whose control has not rendered yet says so instead of doing n
   expect(toasts).toEqual(['Not ready yet'])
 })
 
-test('⋯ on a saved chat offers Export as Markdown and Delete chat, and Delete asks once more before it deletes', async () => {
+test('⋯ on a saved chat offers Rename, Export as Markdown and Delete chat, and Delete asks once more before it deletes', async () => {
   dispatchEvent(new window.CustomEvent('quiet:chat-open', { detail: 'c1' }))
   await flush()
   showScreen('conversation')
-  expect(labels(openActions())).toEqual(['Export as Markdown', 'Delete chat'])
+  expect(labels(openActions())).toEqual(['Rename', 'Export as Markdown', 'Delete chat'])
   const remove = rowNamed([...doc.querySelectorAll<HTMLElement>('.popover.row-menu .row')], 'Delete chat')
   remove.click()
   expect(sent.find(request => request.method === 'PATCH')).toBeUndefined()

@@ -78,7 +78,7 @@ describe.skipIf(chromiumPath === undefined)('the message box grows and shrinks w
   }
 
   for (const [path, withoutFieldSizing] of [['the browser sizes it', false], ['an older browser measures it', true]] as const) {
-    test(`on a phone, when ${path}, it grows per line, shrinks on delete, wraps, caps at 138px and never collapses while typing`, async () => {
+    test(`on a phone, when ${path}, it grows per line, shrinks on delete, wraps, caps at 140px and never collapses while typing`, async () => {
       const page = await open(PHONE, withoutFieldSizing)
       const one = await page.evaluate(measure)
       await page.keyboard.type('first\nsecond\nthird')
@@ -94,8 +94,8 @@ describe.skipIf(chromiumPath === undefined)('the message box grows and shrinks w
 
       await page.keyboard.type(Array.from({ length: 12 }, (_, line) => `\nline ${line}`).join(''))
       const capped = await page.evaluate(measure)
-      expect(capped.height).toBeLessThanOrEqual(138)
-      expect(capped.height).toBeGreaterThanOrEqual(136)
+      expect(capped.height).toBeLessThanOrEqual(140)
+      expect(capped.height).toBeGreaterThanOrEqual(138)
       expect(capped.scrolls).toBe(true)
       expect(capped.collapsed).toBe(false)
 

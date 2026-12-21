@@ -489,25 +489,44 @@ describe('terminal on touch layouts', () => {
   })
 })
 
+const MOBILE_MARKER = '/* mobile redesign:'
+const mobile = quiet.slice(quiet.indexOf(MOBILE_MARKER))
+
+describe('mobile redesign section', () => {
+  test('sits last in quiet.css, has no media block, and every rule is scoped to the mobile class', () => {
+    expect(quiet.indexOf(MOBILE_MARKER)).toBeGreaterThan(quiet.lastIndexOf('@media'))
+    const rules = mobile.split('\n').slice(1).filter(line => line.trim() !== '')
+    expect(rules.length).toBeGreaterThan(20)
+    for (const rule of rules) expect(rule.startsWith(':root.mobile'), rule).toBe(true)
+  })
+
+  test('every text box stays at least 16px on the whole mobile layout, including 900–1100px upright', () => {
+    expect(mobile).toContain(':root.mobile :is(input:not([type="checkbox"], [type="radio"], [type="range"]), textarea, select) { font-size: max(16px, 1em) !important; }')
+  })
+})
+
 describe('iPhone Duo open', () => {
   const duo = mediaBlock(quiet, DUO_OPEN_QUERY)
 
-  test('the bot list is 264px and stays open beside the chat or terminal, with no rail and no hide button', () => {
+  test('the Sessions list is 320px and stays open beside the chat or terminal, with no rail and no hide button', () => {
     expect(quiet.split(`@media ${DUO_OPEN_QUERY} {`)).toHaveLength(2)
-    expect(duo).toContain('.sb-shell, .sb-shell.collapsed { grid-template-columns: 264px minmax(0, 1fr);')
+    expect(duo).toContain('.sb-shell, .sb-shell.collapsed { grid-template-columns: 320px minmax(0, 1fr);')
     expect(duo).toContain('.sb-shell.collapsed .sb-open { display: contents; }')
     expect(duo).toContain('.sb-shell.collapsed .sb-strip { display: none; }')
     expect(duo).toContain('.sb [data-sidebar-toggle] { display: none; }')
   })
 
   test('the Waiting panel never reaches over the sessions list', () => {
-    expect(duo).toContain('.nt-panel { max-width: calc(100vw - 264px - 24px); }')
+    expect(duo).toContain('.nt-panel { max-width: calc(100vw - 320px - 24px); }')
   })
 
-  test('the drawer destination rows and the phone Sessions button stay hidden, even where the short-landscape drawer rules also match; the toolbar keeps them', () => {
+  test('the phone Sessions button stays hidden, even where the short-landscape drawer rules also match; the list shows the destination tiles in place of the toolbar buttons', () => {
     expect(quiet.indexOf(`@media ${DUO_OPEN_QUERY} {`)).toBeGreaterThan(quiet.indexOf(`@media ${PHONE_TERMINAL_QUERY} {`))
-    expect(duo).toContain('.sb-shell .sb-destinations, #phone-sessions, #screen-actions, .phone-logo, #live .term-bar .term-bar-mobile[data-sidebar-sheet] { display: none; }')
-    expect(duo).toContain('.toolbar :is(#open-studio, #toggle-flow, #open-agents, #open-attention) { display: inline-flex; }')
+    expect(duo).toContain('#phone-sessions, #screen-actions, .phone-logo, #live .term-bar .term-bar-mobile[data-sidebar-sheet] { display: none; }')
+    expect(duo).not.toContain('.sb-destinations')
+    expect(duo).not.toContain('#open-studio')
+    expect(mobile).toContain(':root.mobile .sb-destinations:not([hidden]) { display: grid;')
+    expect(mobile).toContain(':root.mobile.duo .sb-shell .toolbar :is(#open-studio, #toggle-flow, #open-agents, #open-attention) { display: none; }')
   })
 
   test('a short open duo keeps the sidebar as a column with no scrim, never the slide-over drawer', () => {

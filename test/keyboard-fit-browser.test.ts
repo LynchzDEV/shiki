@@ -136,7 +136,7 @@ describe.skipIf(chromiumPath === undefined)('the page fits above the on-screen k
 
       await page.evaluate(showKeyboard, [null, 'resize'] as const)
       await page.evaluate(() => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done))))
-      expect(await page.evaluate(() => [document.documentElement.hasAttribute('data-keyboard'), Math.round(document.getElementById('message')!.getBoundingClientRect().height)])).toEqual([false, 138])
+      expect(await page.evaluate(() => [document.documentElement.hasAttribute('data-keyboard'), Math.round(document.getElementById('message')!.getBoundingClientRect().height)])).toEqual([false, 140])
       await page.context().close()
     })
   }

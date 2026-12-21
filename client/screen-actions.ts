@@ -1,6 +1,7 @@
 import { confirmButton } from './confirm-button'
 import { reloadCurrentPluginScreen } from './plugins/plugin-screen'
 import { currentChatId, deleteChat, renameCurrentSession } from './sidebar'
+import { closeSheet, presentMenu, sheetIsOpen } from './touch-sheet'
 import { isAdmin } from './viewer'
 
 export type ScreenAction = { label: string; icon: string; run: () => void }
@@ -34,28 +35,31 @@ export const SCREEN_ACTIONS: Record<ActionScreen, ScreenAction[]> = {
 }
 
 const isActionScreen = (screen: string): screen is ActionScreen => screen in SCREEN_ACTIONS
+const SCREEN_TITLES: Record<ActionScreen, string> = { welcome: 'New chat', history: 'History', queue: 'Queue', studio: 'Studio', marketplace: 'Marketplace', plugin: 'Plugin', users: 'Users' }
 
 let openAnchor: HTMLElement | null = null
 
 export function closeMenu(): void {
   if (openAnchor === null) return
   const anchor = openAnchor
-  const focusWasInMenu = document.activeElement?.closest('.popover.row-menu') != null
+  const focusWasInMenu = document.activeElement?.closest('.popover.row-menu, .touch-sheet') != null
+  openAnchor = null
+  if (sheetIsOpen()) closeSheet()
   document.querySelectorAll('.popover.row-menu.anchored').forEach(menu => menu.remove())
   anchor.setAttribute('aria-expanded', 'false')
-  openAnchor = null
   if (focusWasInMenu) anchor.focus()
 }
 
-function placeUnder(anchor: HTMLElement): (menu: HTMLElement) => void {
+function placeUnder(anchor: HTMLElement, title: string): (menu: HTMLElement) => void {
   return (menu) => {
     const box = anchor.getBoundingClientRect()
     menu.classList.add('anchored')
+    anchor.setAttribute('aria-expanded', 'true')
+    openAnchor = anchor
+    if (presentMenu(menu, { title, anchor, onClose: closeMenu })) return
     menu.style.top = `${Math.round(box.bottom + 6)}px`
     menu.style.right = `${Math.max(8, Math.round(document.documentElement.clientWidth - box.right))}px`
     document.body.append(menu)
-    anchor.setAttribute('aria-expanded', 'true')
-    openAnchor = anchor
   }
 }
 
@@ -70,12 +74,12 @@ export function actionRow(label: string, icon: string, run: () => void): HTMLBut
   return button
 }
 
-export function openMenu(anchor: HTMLElement, rows: HTMLElement[]): void {
+export function openMenu(anchor: HTMLElement, rows: HTMLElement[], title = 'Actions'): void {
   const menu = document.createElement('div')
   menu.className = 'popover row-menu'
   menu.setAttribute('role', 'menu')
   menu.append(...rows)
-  placeUnder(anchor)(menu)
+  placeUnder(anchor, title)(menu)
   menu.querySelector<HTMLElement>('.row')?.focus()
 }
 
@@ -85,6 +89,36 @@ export function chatExportUrl(id: string): string {
   return `/api/jobs/${encodeURIComponent(id)}/export.md${leaf ? `?leaf=${encodeURIComponent(leaf)}` : ''}`
 }
 
+const shownButton = (id: string): HTMLElement | null => {
+  const button = document.getElementById(id)
+  return button === null || button.hidden ? null : button
+}
+
+function headRows(): HTMLElement[] {
+  const chats = shownButton('chat-chats')
+  const pages = shownButton('chat-pages')
+  const name = document.getElementById('chat-head-name')?.textContent ?? 'this bot'
+  return [
+    ...(chats === null ? [] : [countedRow(actionRow(`Chats with ${name}`, 'history-icon', () => chats.click()), chats)]),
+    ...(pages === null ? [] : [countedRow(actionRow('Pages', 'file-icon', () => pages.click()), pages)]),
+  ]
+}
+
+function countedRow(row: HTMLButtonElement, source: HTMLElement): HTMLButtonElement {
+  const count = source.textContent?.trim() ?? ''
+  if (count !== '') row.append(Object.assign(document.createElement('small'), { className: 'row-count', textContent: count }))
+  return row
+}
+
+function contextRow(): HTMLElement[] {
+  const meter = shownButton('ctx-meter')
+  const text = document.getElementById('ctx-text')?.textContent?.trim() ?? ''
+  if (meter === null || text === '') return []
+  const row = actionRow('Context used', 'session-icon', () => {})
+  row.append(Object.assign(document.createElement('small'), { className: 'row-count', textContent: text }))
+  return [row]
+}
+
 function openChatMenu(anchor: HTMLElement): void {
   const id = currentChatId()
   if (id === null) { toast('Open a chat first'); return }
@@ -92,8 +126,10 @@ function openChatMenu(anchor: HTMLElement): void {
   remove.classList.add('danger')
   remove.onclick = null
   const exported = actionRow('Export as Markdown', 'export-icon', () => { window.location.href = chatExportUrl(id) })
-  const refused = document.body.hasAttribute('data-chat-others') || document.body.hasAttribute('data-chat-no-delete')
-  openMenu(anchor, refused ? [exported] : [exported, Object.assign(document.createElement('div'), { className: 'divider' }), remove])
+  const refused = (flag: string): boolean => document.body.hasAttribute('data-chat-others') || document.body.hasAttribute(flag)
+  const title = document.getElementById('chat-head-name')?.textContent || 'Chat'
+  const deletes = refused('data-chat-no-delete') ? [] : [Object.assign(document.createElement('div'), { className: 'divider' }), remove]
+  openMenu(anchor, [...headRows(), ...(refused('data-chat-no-rename') ? [] : [renameRow()]), exported, ...contextRow(), ...deletes], title)
   confirmButton(remove, 'Delete chat', () => { closeMenu(); void deleteChat(id) })
 }
 
@@ -104,7 +140,7 @@ function renameRow(): HTMLButtonElement {
 function openScreenMenu(anchor: HTMLElement, screen: string): void {
   if (screen === 'conversation') { openChatMenu(anchor); return }
   if (!isActionScreen(screen)) { toast(NOT_READY); return }
-  openMenu(anchor, SCREEN_ACTIONS[screen].map(action => actionRow(action.label, action.icon, action.run)))
+  openMenu(anchor, SCREEN_ACTIONS[screen].map(action => actionRow(action.label, action.icon, action.run)), SCREEN_TITLES[screen])
 }
 
 function openTerminalMenu(anchor: HTMLElement): void {
@@ -112,7 +148,7 @@ function openTerminalMenu(anchor: HTMLElement): void {
   const close = actionRow('Close terminal', 'close-icon', () => {})
   close.classList.add('danger')
   close.onclick = null
-  openMenu(anchor, [renameRow(), close])
+  openMenu(anchor, [renameRow(), close], anchor.closest('.term-host')?.querySelector('.term-bar-name')?.textContent || 'Terminal')
   confirmButton(close, 'Close terminal', () => {
     closeMenu()
     if (id) dispatchEvent(new CustomEvent('quiet:terminal-end', { detail: id }))
@@ -145,7 +181,7 @@ export function initScreenActions(): void {
     if (!open) openTerminalMenu(anchor)
   })
   document.addEventListener('click', (event) => {
-    if (!(event.target as Element).closest('.row-menu.anchored, [data-term-menu], #screen-actions, [data-screen-actions]')) closeMenu()
+    if (!(event.target as Element).closest('.row-menu.anchored, .touch-sheet, [data-term-menu], #screen-actions, [data-screen-actions]')) closeMenu()
   })
   document.addEventListener('keydown', (event) => { if (event.key === 'Escape') closeMenu() }, true)
 }
