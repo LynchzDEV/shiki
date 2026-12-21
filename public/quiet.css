@@ -1996,6 +1996,11 @@ dialog, .access-dialog, .confirm-dialog { max-width: calc(100vw - 32px); max-hei
   .sb-new, .sb-link, .sb-row { min-height: 44px; }
   .sb-chat { min-height: 44px; }
   .nt-panel { max-width: calc(100vw - 264px - 24px); }
+  .sb-shell .canvas { grid-column: auto; }
+  .sb-shell.collapsed .sb, .sb-shell:not(.collapsed) .sb { display: flex; position: relative; inset: auto; width: auto; height: auto; z-index: 1; box-shadow: none; }
+  .sb-shell:not(.collapsed)::after { content: none; }
+  .sb-shell .sb-destinations, #phone-sessions, #screen-actions, .phone-logo, #live .term-bar .term-bar-mobile[data-sidebar-sheet] { display: none; }
+  .toolbar :is(#open-studio, #toggle-flow, #open-agents, #open-attention) { display: inline-flex; }
 }
 .q-land { width: min(760px, 94vw); }
 .q-land-body { max-height: 62vh; overflow: auto; margin-bottom: 14px; font-size: 13.5px; line-height: 1.6; }

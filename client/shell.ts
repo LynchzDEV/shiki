@@ -1,6 +1,6 @@
 import './session-watch'
 import { fold, reveal } from './morph'
-import { PHONE_QUERY, PHONE_TERMINAL_QUERY, enterIntent, isBackground } from './shared'
+import { PHONE_QUERY, enterIntent, isBackground, isDrawerLayout, onDrawerLayoutChange } from './shared'
 import { initScreenActions } from './screen-actions'
 import { initBotChats } from './bot-chats'
 import './sidebar'
@@ -163,8 +163,7 @@ $('search').onclick = () => { if ($('history').hidden) showHistory(); else leave
 
 const sidebarShell = $('sb-shell')
 const sidebarOpen = (): boolean => !sidebarShell.classList.contains('collapsed')
-const drawerLayout = matchMedia(PHONE_TERMINAL_QUERY)
-const drawerCovers = (): boolean => drawerLayout.matches && sidebarOpen()
+const drawerCovers = (): boolean => isDrawerLayout() && sidebarOpen()
 let focusBeforeDrawer: HTMLElement | null = null
 function holdFocusInDrawer(): void {
   const covering = drawerCovers()
@@ -186,7 +185,7 @@ function setSidebarOpen(open: boolean): void {
   if (covered !== drawerCovers()) holdFocusInDrawer()
   dispatchEvent(new Event('quiet:sidebar-toggle'))
 }
-drawerLayout.addEventListener('change', () => { document.querySelector('.canvas')?.toggleAttribute('inert', drawerCovers()) })
+onDrawerLayoutChange(() => { document.querySelector('.canvas')?.toggleAttribute('inert', drawerCovers()) })
 document.querySelectorAll<HTMLElement>('[data-sidebar-toggle]').forEach(button => {
   button.onclick = () => setSidebarOpen(!sidebarOpen())
 })
@@ -204,10 +203,10 @@ document.querySelector('.sb-foot')?.addEventListener('click', (event) => {
 })
 closeSidebarOnPick()
 initAccountMenu()
-setSidebarOpen(rosterStartsOpen(drawerLayout.matches, new URL(location.href)))
+setSidebarOpen(rosterStartsOpen(isDrawerLayout(), new URL(location.href)))
 document.querySelector('.canvas')?.toggleAttribute('inert', drawerCovers())
 addEventListener('quiet:sidebar-open', (event) => setSidebarOpen((event as CustomEvent<boolean>).detail))
-const closeDrawerOnPhone = (): void => { if (drawerLayout.matches && sidebarOpen()) setSidebarOpen(false) }
+const closeDrawerOnPhone = (): void => { if (isDrawerLayout() && sidebarOpen()) setSidebarOpen(false) }
 addEventListener('quiet:show', (event) => { if (!isBackground(event)) closeDrawerOnPhone() })
 for (const opened of ['quiet:open-chat', 'quiet:open-turn', 'quiet:open-group', 'quiet:agent-open']) addEventListener(opened, closeDrawerOnPhone)
 initScreenActions()
@@ -248,9 +247,8 @@ document.querySelectorAll<HTMLElement>('[data-live]').forEach(button => {
 })
 
 function closeSidebarOnPick(): void {
-  const drawer = matchMedia(PHONE_TERMINAL_QUERY)
   const holdOpen = (): boolean => document.querySelector('.sb-rename, .popover.row-menu') !== null
-  const closable = (): boolean => drawer.matches && sidebarOpen() && !holdOpen()
+  const closable = (): boolean => isDrawerLayout() && sidebarOpen() && !holdOpen()
   $('sidebar').addEventListener('click', (event) => {
     if (closable() && (event.target as Element).closest('.sb-row:not([data-kind="preset"]), .sb-new, .sb-link, .acct-menu .row')) setSidebarOpen(false)
   })

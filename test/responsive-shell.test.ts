@@ -498,8 +498,15 @@ describe('iPhone Duo open', () => {
     expect(duo).toContain('.nt-panel { max-width: calc(100vw - 264px - 24px); }')
   })
 
-  test('the drawer destination rows and the phone Sessions button stay hidden; the desktop toolbar keeps them', () => {
-    expect(duo).not.toContain('sb-destinations')
-    expect(duo).not.toContain('phone-sessions')
+  test('the drawer destination rows and the phone Sessions button stay hidden, even where the short-landscape drawer rules also match; the toolbar keeps them', () => {
+    expect(quiet.indexOf(`@media ${DUO_OPEN_QUERY} {`)).toBeGreaterThan(quiet.indexOf(`@media ${PHONE_TERMINAL_QUERY} {`))
+    expect(duo).toContain('.sb-shell .sb-destinations, #phone-sessions, #screen-actions, .phone-logo, #live .term-bar .term-bar-mobile[data-sidebar-sheet] { display: none; }')
+    expect(duo).toContain('.toolbar :is(#open-studio, #toggle-flow, #open-agents, #open-attention) { display: inline-flex; }')
+  })
+
+  test('a short open duo keeps the sidebar as a column with no scrim, never the slide-over drawer', () => {
+    expect(duo).toContain('.sb-shell.collapsed .sb, .sb-shell:not(.collapsed) .sb { display: flex; position: relative; inset: auto; width: auto; height: auto; z-index: 1; box-shadow: none; }')
+    expect(duo).toContain('.sb-shell:not(.collapsed)::after { content: none; }')
+    expect(duo).not.toContain('position: fixed')
   })
 })

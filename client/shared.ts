@@ -200,6 +200,11 @@ const deviceMatches = (query: string): boolean => deviceMedia(query)?.matches ??
 export const isPhoneDevice = (): boolean => deviceMatches(PHONE_QUERY)
 export const isPhone = (): boolean => matches(PHONE_QUERY)
 export const isTouchLayout = (): boolean => deviceMatches(PHONE_TERMINAL_QUERY) || deviceMatches(DUO_OPEN_QUERY)
+export const isDrawerLayout = (): boolean => matches(PHONE_TERMINAL_QUERY) && !matches(DUO_OPEN_QUERY)
+export function onDrawerLayoutChange(listener: () => void): void {
+  if (typeof matchMedia !== 'function') return
+  for (const query of [PHONE_TERMINAL_QUERY, DUO_OPEN_QUERY]) matchMedia(query).addEventListener('change', listener)
+}
 
 export type EnterIntent = 'pick' | 'send' | 'newline' | 'none'
 

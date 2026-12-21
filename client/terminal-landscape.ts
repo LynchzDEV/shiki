@@ -1,7 +1,7 @@
 import type { Terminal } from '@xterm/xterm'
 import { KEY_ROW_BYTES, backToLiveText, liveJump, withCtrl, type KeyRowByte } from './terminal-state'
 import { scrollTerminal } from './terminal-touch'
-import { DUO_OPEN_QUERY, PHONE_TERMINAL_QUERY, isTouchLayout } from './shared'
+import { DUO_OPEN_QUERY, PHONE_TERMINAL_QUERY, isDrawerLayout, isTouchLayout } from './shared'
 
 export type LandscapeView = { terminal: Terminal; send(data: string): void; resize(): void }
 export type Landscape = { attach(view: LandscapeView): void; typed(data: string): string; refresh(): void }
@@ -103,7 +103,7 @@ export function createLandscape(activeView: () => LandscapeView | null): Landsca
 
   const sheetOpen = (): boolean => !sidebarShell.classList.contains('collapsed')
   const toggleSheet = (): void => { document.querySelector<HTMLElement>('[data-sidebar-toggle]')?.click() }
-  const sheetMode = (): boolean => phone.matches && document.body.dataset.live === 'true' && sheetOpen()
+  const sheetMode = (): boolean => isDrawerLayout() && document.body.dataset.live === 'true' && sheetOpen()
 
   const viewport = window.visualViewport
   function fitViewport(): void {

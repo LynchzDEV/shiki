@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test'
 
-import { DUO_OPEN_QUERY, PHONE_QUERY, PHONE_TERMINAL_QUERY, enterIntent, errorText, getJson, pathsFromUriList, shellQuote, streamJobLog, uploadChatFile } from '../client/shared'
+import { DUO_OPEN_QUERY, PHONE_QUERY, PHONE_TERMINAL_QUERY, enterIntent, errorText, getJson, isDrawerLayout, pathsFromUriList, shellQuote, streamJobLog, uploadChatFile } from '../client/shared'
 
 const originalFetch = globalThis.fetch
 
@@ -152,6 +152,34 @@ describe('enterIntent', () => {
     expect(enterIntent({ ...enter, shiftKey: true }, false)).toBe('none')
     expect(enterIntent({ ...enter, isComposing: true }, false)).toBe('none')
     expect(enterIntent({ ...enter, key: 'a' }, false)).toBe('none')
+  })
+})
+
+describe('isDrawerLayout', () => {
+  const originalMatchMedia = globalThis.matchMedia
+  const stubMatching = (matching: string[]): void => {
+    globalThis.matchMedia = ((query: string) => ({ matches: matching.includes(query) })) as unknown as typeof matchMedia
+  }
+
+  afterEach(() => {
+    globalThis.matchMedia = originalMatchMedia
+  })
+
+  test('a phone or a short touch landscape screen gets the slide-over drawer', () => {
+    stubMatching([PHONE_TERMINAL_QUERY])
+    expect(isDrawerLayout()).toBe(true)
+  })
+
+  test('an open duo 500px tall or less keeps the sidebar column, even though the drawer query also matches', () => {
+    stubMatching([PHONE_TERMINAL_QUERY, DUO_OPEN_QUERY])
+    expect(isDrawerLayout()).toBe(false)
+  })
+
+  test('desktop and a taller open duo never get the drawer', () => {
+    stubMatching([])
+    expect(isDrawerLayout()).toBe(false)
+    stubMatching([DUO_OPEN_QUERY])
+    expect(isDrawerLayout()).toBe(false)
   })
 })
 
