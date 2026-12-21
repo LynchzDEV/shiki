@@ -170,17 +170,21 @@ describe.skipIf(chromiumPath === undefined)('member phone chat header in Chromiu
     }
   })
 
-  test('on a phone, a long sidebar list scrolls inside itself and keeps Bots, Connectors and Marketplace in view', async () => {
+  test('on a phone, a long sidebar list scrolls inside itself, keeps at least four whole rows, and the panel scrolls to Bots, Connectors and Marketplace', async () => {
     const page = await browser.newPage({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true })
     await page.setContent(staticShell(AIKO))
     const layout = await page.evaluate(() => {
       document.getElementById('sb-shell')!.classList.remove('collapsed')
       const list = document.getElementById('sidebar-list')!
       list.innerHTML = Array.from({ length: 30 }, (_, index) => `<a class="sb-row" href="#"><span>Bot ${index}</span></a>`).join('')
-      return { scopeSwitch: document.getElementById('sb-scope') !== null, footBottom: Math.round(document.querySelector('.sb-foot')!.getBoundingClientRect().bottom), listScrolls: list.scrollHeight > list.clientHeight }
+      const rowHeight = list.querySelector('.sb-row')!.getBoundingClientRect().height
+      const foot = document.querySelector('.sb-foot')!
+      foot.scrollIntoView({ block: 'end' })
+      return { scopeSwitch: document.getElementById('sb-scope') !== null, footBottom: Math.round(foot.getBoundingClientRect().bottom), listScrolls: list.scrollHeight > list.clientHeight, fullRows: Math.floor(list.clientHeight / rowHeight) }
     })
-    expect(layout).toEqual({ scopeSwitch: false, footBottom: layout.footBottom, listScrolls: true })
+    expect(layout).toEqual({ scopeSwitch: false, footBottom: layout.footBottom, listScrolls: true, fullRows: layout.fullRows })
     expect(layout.footBottom).toBeLessThanOrEqual(844)
+    expect(layout.fullRows).toBeGreaterThanOrEqual(4)
     await page.close()
   })
 

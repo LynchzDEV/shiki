@@ -1986,8 +1986,8 @@ dialog, .access-dialog, .confirm-dialog { max-width: calc(100vw - 32px); max-hei
   .sb-roster { min-height: 60px; }
 }
 @media (max-width: 899px) and (min-height: 600px) {
-  .sb-shell:not(.collapsed) .sb { overflow-y: hidden; }
-  .sb-shell:not(.collapsed) .sb-list { flex: 1; overflow: auto; }
+  .sb-shell:not(.collapsed) .sb { overflow-y: auto; }
+  .sb-shell:not(.collapsed) .sb-list { flex: 1 0 260px; overflow: auto; }
 }
 @media (min-width: 900px) and (max-width: 1100px) and (pointer: coarse) and (orientation: landscape) {
   .sb-shell, .sb-shell.collapsed { grid-template-columns: 264px minmax(0, 1fr); transition: none; }
@@ -2004,6 +2004,8 @@ dialog, .access-dialog, .confirm-dialog { max-width: calc(100vw - 32px); max-hei
   .sb-shell:not(.collapsed)::after { content: none; }
   .sb-shell .sb-destinations, #phone-sessions, #screen-actions, .phone-logo, #live .term-bar .term-bar-mobile[data-sidebar-sheet] { display: none; }
   .toolbar :is(#open-studio, #toggle-flow, #open-agents, #open-attention) { display: inline-flex; }
+  .sb-shell .sb { overflow-y: auto; }
+  .sb-shell .sb-list, .sb-shell:not(.collapsed) .sb-list { flex: 1 0 260px; overflow: auto; }
 }
 .q-land { width: min(760px, 94vw); }
 .q-land-body { max-height: 62vh; overflow: auto; margin-bottom: 14px; font-size: 13.5px; line-height: 1.6; }
