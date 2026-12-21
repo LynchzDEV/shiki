@@ -14,14 +14,14 @@ export const composerRoom = (space: ComposerSpace): number =>
 const sizesItself = (box: HTMLTextAreaElement): boolean =>
   (getComputedStyle(box) as CSSStyleDeclaration & { fieldSizing?: string }).fieldSizing === 'content'
 
-function measuredHeight(box: HTMLTextAreaElement): number {
+function measuredHeight(box: HTMLTextAreaElement, text = box.value): number {
   mirror ??= Object.assign(document.createElement('textarea'), { rows: 1, tabIndex: -1 })
   mirror.setAttribute('aria-hidden', 'true')
   if (!mirror.isConnected) document.body.append(mirror)
   const style = getComputedStyle(box)
   for (const property of COPIED) mirror.style[property] = style[property]
   Object.assign(mirror.style, { position: 'fixed', top: '-10000px', left: '0', visibility: 'hidden', overflow: 'hidden', width: `${box.offsetWidth}px`, height: '0px' })
-  mirror.value = box.value
+  mirror.value = text
   return mirror.scrollHeight
 }
 
@@ -36,6 +36,15 @@ function spaceAround(box: HTMLTextAreaElement): ComposerSpace {
     spare: Math.max(0, stage.clientHeight - parseFloat(style.paddingTop) - parseFloat(style.paddingBottom)),
     overflow: Math.max(0, area.getBoundingClientRect().bottom - canvas.getBoundingClientRect().bottom),
   }
+}
+
+function keepCaretInView(box: HTMLTextAreaElement): void {
+  if (document.activeElement !== box || box.scrollHeight <= box.clientHeight) return
+  const style = getComputedStyle(box)
+  const caretBottom = measuredHeight(box, box.value.slice(0, box.selectionEnd)) - parseFloat(style.paddingBottom)
+  const lowest = caretBottom - box.clientHeight + parseFloat(style.paddingBottom)
+  const highest = caretBottom - parseFloat(style.lineHeight) - parseFloat(style.paddingTop)
+  box.scrollTop = Math.min(Math.max(box.scrollTop, lowest), Math.max(lowest, highest))
 }
 
 const setStyle = (box: HTMLTextAreaElement, property: 'height' | 'maxHeight', value: string): void => {
@@ -53,4 +62,5 @@ export function growComposer(box: HTMLTextAreaElement): void {
   const room = composerRoom(spaceAround(box))
   setStyle(box, 'maxHeight', `${room}px`)
   setStyle(box, 'height', native ? '' : `${Math.min(room, measuredHeight(box))}px`)
+  keepCaretInView(box)
 }

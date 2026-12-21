@@ -141,6 +141,30 @@ describe.skipIf(chromiumPath === undefined)('the page fits above the on-screen k
     })
   }
 
+  for (const [visible, caretLine] of [[280, 10], [339, 10], [280, 3]] as const) {
+    test(`a ten-line draft written before the keyboard opens keeps its caret on line ${caretLine} in view at ${visible}px visible`, async () => {
+      const page = await open(DUO_OPEN, 'chat')
+      await page.keyboard.type(Array.from({ length: 10 }, (_, line) => `line ${line + 1}`).join('\n'))
+      await page.evaluate((caretLine) => {
+        const box = document.getElementById('message') as HTMLTextAreaElement
+        const at = box.value.split('\n').slice(0, caretLine).join('\n').length
+        box.setSelectionRange(at, at)
+        box.scrollTop = caretLine === 10 ? 0 : box.scrollHeight
+      }, caretLine)
+      await page.evaluate(showKeyboard, [{ height: visible, offsetTop: 0 }, 'resize'] as const)
+      await page.evaluate(() => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done))))
+      const view = await page.evaluate((caretLine) => {
+        const box = document.getElementById('message') as HTMLTextAreaElement
+        const style = getComputedStyle(box)
+        const line = parseFloat(style.lineHeight)
+        const caretTop = parseFloat(style.paddingTop) + (caretLine - 1) * line
+        return { shrunk: box.clientHeight < box.scrollHeight, caretInView: caretTop >= box.scrollTop - 1 && caretTop + line <= box.scrollTop + box.clientHeight + 1 }
+      }, caretLine)
+      expect(view).toEqual({ shrunk: true, caretInView: true })
+      await page.context().close()
+    })
+  }
+
   test('in a split with a chat pane active, the keyboard never scrolls the page back; a terminal pane still does', async () => {
     const page = await open(PHONE, 'home')
     await page.evaluate(() => {
