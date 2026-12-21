@@ -10,11 +10,18 @@ const NARROWEST = 280
 const slotOf = (): HTMLElement | null => document.getElementById('pw-dock')
 
 function fittedWidth(frame: HTMLElement, room: number, height: number): number {
-  frame.style.width = `${room}px`
-  for (let pass = 0; pass < 2 && frame.offsetHeight > height; pass++) {
-    frame.style.width = `${Math.max(NARROWEST, Math.floor(frame.offsetWidth * height / frame.offsetHeight))}px`
+  const fits = (width: number): boolean => {
+    frame.style.width = `${width}px`
+    return frame.offsetHeight <= height
   }
-  return Math.min(room, frame.offsetWidth)
+  if (room <= NARROWEST || fits(room)) return room
+  let [narrow, wide] = [NARROWEST, room]
+  while (wide - narrow > 8) {
+    const middle = Math.floor((narrow + wide) / 2)
+    if (fits(middle)) narrow = middle
+    else wide = middle
+  }
+  return narrow
 }
 
 function controlsRow(frame: HTMLElement): number {

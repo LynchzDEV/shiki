@@ -3167,6 +3167,7 @@ body:not([data-role="admin"]) .toolbar { min-height: 82px; }
 @media (max-width: 520px) { .plugin-window:not([data-full], [data-docked]) { width: calc(100vw - 16px) !important; } .pw-grip { display: none; } }
 .pw-dock { flex: none; }
 .plugin-window[data-docked] { overflow: hidden; }
+.plugin-window[data-docked="screen"] { overflow-y: auto; overscroll-behavior: contain; }
 .plugin-window[data-docked]::before, .plugin-window[data-docked] .pw-grip { display: none; }
 .plugin-window[data-docked] .pw-head { margin-top: 0; cursor: default; touch-action: auto; }
 .plugin-window:is([data-docked="controls"], [data-docked="overlay"]) { gap: 0; }
