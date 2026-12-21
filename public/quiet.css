@@ -1919,6 +1919,8 @@ dialog, .access-dialog, .confirm-dialog { max-width: calc(100vw - 32px); max-hei
 .phone-logo { display: none; }
 .popover.row-menu.anchored { position: fixed; left: auto; width: 220px; z-index: 70; }
 @media (max-width: 899px), (orientation: landscape) and (max-height: 500px) and (pointer: coarse), (min-width: 900px) and (max-width: 1100px) and (pointer: coarse) and (orientation: landscape) {
+  /* iOS zooms the whole page when a focused field is under 16px, and keeps that zoom after blur */
+  :is(input:not([type="checkbox"], [type="radio"], [type="range"]), textarea, select) { font-size: max(16px, 1em) !important; }
   .sb-shell, .canvas { height: var(--vvh, 100dvh); }
   .sb-shell { position: relative; top: var(--vvt, 0px); }
   #message { field-sizing: content; }
