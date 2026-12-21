@@ -50,14 +50,16 @@ let io: IntersectionObserver | null = null
 const live = new Set<Spirit>()
 const placed = new Set<Spirit>()
 let raf = 0
-let last = 0
+const SETTLED_FRAME_MS = 1000 / 6
+const LIVELY_FRAME_MS = 15
+const SETTLE_SPRINGS = ['lx', 'ly', 'hx', 'hy', 'lean', 'sq', 'open', 'wide', 'happy', 'sleepE', 'squeeze', 'brow', 'ms', 'mo', 'mw', 'blush', 'app', 'app2', 'think', 'sweat'] as const
+let lastSettledBeat = 0
 const loop = (now: number): void => {
   raf = 0
-  const dt = last ? Math.min(1 / 30, (now - last) / 1000) : 1 / 60
-  last = now
-  for (const s of live) s.tick(now, dt)
+  const settledBeat = now - lastSettledBeat >= SETTLED_FRAME_MS
+  if (settledBeat) lastSettledBeat = now
+  for (const s of live) s.step(now, settledBeat)
   if (live.size) raf = requestAnimationFrame(loop)
-  else last = 0
 }
 const wake = (): void => { if (!raf) raf = requestAnimationFrame(loop) }
 const setup = (): void => {
@@ -95,6 +97,7 @@ class Spirit extends HTMLElement {
   private nextLook = 0
   private nextAct = 0
   private nextFx = 0
+  private lastStep = 0
   private syl = 0
   private lastSac = 0
   private lt: [number, number] = [0, 0]
@@ -178,6 +181,22 @@ class Spirit extends HTMLElement {
   }
 
   private later(ms: number, fn: () => void): void { this.timers.push({ at: performance.now() + ms, fn }) }
+
+  step(now: number, settledBeat: boolean): void {
+    const since = now - this.lastStep
+    if (this.lastStep && (since < LIVELY_FRAME_MS || (!settledBeat && !this.lively(now)))) return
+    const dt = this.lastStep ? Math.min(.25, since / 1000) : 1 / 60
+    this.lastStep = now
+    this.tick(now, dt)
+  }
+
+  private lively(now: number): boolean {
+    if (this.state !== 'idle' && this.state !== 'sleep') return true
+    if (this.hopY < 0 || now < this.noticeUntil || now - this.spinAt < 950 || this.parts.some(p => p.life > 0)) return true
+    if (this.hasAttribute('listen') && now - lastKey < 1500) return true
+    if (this.hasAttribute('track') && now - ptr.t < 250) return true
+    return SETTLE_SPRINGS.some(k => { const q = this.s[k]; return Math.abs(q.vel) > .5 || Math.abs(q.t - q.v) > .05 })
+  }
 
   private build(): void {
     const requested = this.getAttribute('kind') ?? ''
@@ -428,7 +447,7 @@ class Spirit extends HTMLElement {
       }
       this.nextAct = now + rnd(5500, 12000)
     }
-    const sub = dt > 1 / 90 ? 2 : 1, h = dt / sub
+    const sub = Math.max(1, Math.ceil(dt * 90)), h = dt / sub
     const rot = s.lean.v + s.hx.v * 4
     s.app.t = clamp(-s.sq.v * 60, -28, 28) - (this.kind === 'ofuda' ? rot : 0)
     s.app2.t = clamp(-s.sq.v * 60, -28, 28)

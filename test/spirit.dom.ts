@@ -1,4 +1,4 @@
-import { beforeAll, expect, test } from 'bun:test'
+import { afterEach, beforeAll, expect, spyOn, test } from 'bun:test'
 import { JSDOM, VirtualConsole } from 'jsdom'
 
 const virtualConsole = new VirtualConsole()
@@ -6,10 +6,10 @@ virtualConsole.on('jsdomError', error => { throw error })
 const { window } = new JSDOM('<body></body>', { url: 'http://127.0.0.1:7777/', pretendToBeVisual: true, virtualConsole })
 
 const motion = { reduce: false }
-const frames: number[] = []
+const frames: FrameRequestCallback[] = []
 Object.assign(window, {
   matchMedia: (query: string) => ({ get matches() { return query.includes('prefers-reduced-motion') && motion.reduce }, addEventListener() {}, removeEventListener() {} }),
-  requestAnimationFrame: (cb: FrameRequestCallback) => frames.push(0) && 0 * Number(cb),
+  requestAnimationFrame: (cb: FrameRequestCallback) => { frames.push(cb); return 0 },
 })
 for (const key of ['window', 'document', 'customElements', 'HTMLElement', 'matchMedia', 'requestAnimationFrame', 'addEventListener', 'dispatchEvent', 'CustomEvent', 'Element'] as const) {
   Object.defineProperty(globalThis, key, { value: key === 'window' ? window : (window as never)[key], configurable: true, writable: true })
@@ -151,4 +151,75 @@ test('a group view from the server registers its bots custom shapes, so the cast
   const [group] = readGroups({ groups: [{ id: 'g1', name: 'Team', botViews: [{ id: 'b1', name: 'Cat', look: { kind: 'c-00000000000000ff', palette: 'sky', shape }, awake: true }] }] })
   expect(group!.bots[0]!.look.shape).toEqual(shape as never)
   expect(make({ kind: 'c-00000000000000ff', size: '64' }).shadowRoot!.querySelector(`path[d="${CUSTOM.d}"]`)).not.toBeNull()
+})
+
+let clock = performance.now()
+const play = (ms: number, hz = 120): void => {
+  for (let elapsed = 0; elapsed < ms; elapsed += 1000 / hz) {
+    clock += 1000 / hz
+    for (const loop of new Set(frames.splice(0))) loop(clock)
+  }
+}
+const countRedraws = (el: HTMLElement): (() => number) => {
+  const rig = el.shadowRoot!.querySelector('svg > g')!
+  const write = rig.setAttribute.bind(rig)
+  let redraws = 0
+  rig.setAttribute = (name: string, value: string) => { if (name === 'transform') redraws++; write(name, value) }
+  return () => redraws
+}
+const steadyRandom = () => spyOn(Math, 'random').mockReturnValue(.99)
+afterEach(() => { (Math.random as unknown as { mockRestore?: () => void }).mockRestore?.() })
+
+test('a settled face redraws about 6 times a second instead of every frame', () => {
+  steadyRandom()
+  const face = make({ kind: 'mochi', calm: '1' })
+  play(1500)
+  const redraws = countRedraws(face)
+  play(2000)
+  expect(redraws()).toBeGreaterThanOrEqual(10)
+  expect(redraws()).toBeLessThanOrEqual(14)
+})
+
+test('a working face redraws every frame on a 60 Hz screen', () => {
+  steadyRandom()
+  const face = make({ kind: 'mochi', state: 'thinking' })
+  play(500, 60)
+  const redraws = countRedraws(face)
+  play(1000, 60)
+  expect(redraws()).toBeGreaterThanOrEqual(59)
+})
+
+test('a working face redraws at most 60 times a second on a 120 Hz screen', () => {
+  steadyRandom()
+  const face = make({ kind: 'mochi', state: 'thinking' })
+  play(500)
+  const redraws = countRedraws(face)
+  play(1000)
+  expect(redraws()).toBeGreaterThanOrEqual(58)
+  expect(redraws()).toBeLessThanOrEqual(62)
+})
+
+test('a long gap between frames does not throw the face out of shape', () => {
+  steadyRandom()
+  const face = make({ kind: 'mochi', state: 'happy', size: '64' })
+  play(3000, 4)
+  const transform = face.shadowRoot!.querySelector('svg > g')!.getAttribute('transform')!
+  const [rotation, scaleX, scaleY] = [/rotate\(([^)]+)\)/, /scale\(([^ ]+) /, /scale\([^ ]+ ([^)]+)\)/].map(pattern => Number(transform.match(pattern)![1]))
+  expect(Math.abs(rotation!)).toBeLessThan(45)
+  expect(scaleX!).toBeGreaterThan(.5)
+  expect(scaleY!).toBeLessThan(1.5)
+})
+
+test('settled faces redraw together on the same frames', () => {
+  steadyRandom()
+  const faces = ['mochi', 'kitsune', 'usagi'].map(kind => { play(50); return make({ kind, calm: '1' }) })
+  play(1500)
+  const redrawFrames = new Set<number>()
+  for (const face of faces) {
+    const rig = face.shadowRoot!.querySelector('svg > g')!
+    const write = rig.setAttribute.bind(rig)
+    rig.setAttribute = (name: string, value: string) => { if (name === 'transform') redrawFrames.add(clock); write(name, value) }
+  }
+  play(2000)
+  expect(redrawFrames.size).toBeLessThanOrEqual(14)
 })
