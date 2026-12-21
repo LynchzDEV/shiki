@@ -120,7 +120,7 @@ export function createLandscape(activeView: () => LandscapeView | null): Landsca
     if (fit.resetScroll) scrollTo(0, 0)
     activeView()?.resize()
   }
-  new MutationObserver(() => { if (enabled) fitViewport() }).observe(document.body, { attributes: true, attributeFilter: ['data-live'] })
+  if (typeof MutationObserver === 'function') new MutationObserver(() => { if (enabled) fitViewport() }).observe(document.body, { attributes: true, attributeFilter: ['data-live'] })
 
   function sync(): void {
     enabled = isTouchLayout()
