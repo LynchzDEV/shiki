@@ -2,7 +2,7 @@ import type { Terminal } from '@xterm/xterm'
 import { KEY_ROW_BYTES, backToLiveText, liveJump, withCtrl, type KeyRowByte } from './terminal-state'
 import { scrollTerminal } from './terminal-touch'
 import { DUO_OPEN_QUERY, PHONE_TERMINAL_QUERY, isDrawerLayout, isTouchLayout } from './shared'
-import { viewportFit, type FitLayout } from './viewport-fit'
+import { keyboardShown, viewportFit, type FitLayout } from './viewport-fit'
 
 export type LandscapeView = { terminal: Terminal; send(data: string): void; resize(): void }
 export type Landscape = { attach(view: LandscapeView): void; typed(data: string): string; refresh(): void }
@@ -114,7 +114,9 @@ export function createLandscape(activeView: () => LandscapeView | null): Landsca
   }
   const fitLayout = (): FitLayout => !enabled ? 'desktop' : document.body.dataset.live === 'true' ? 'terminal' : 'page'
   function fitViewport(): void {
-    const fit = viewportFit(fitLayout(), viewport)
+    const layout = fitLayout()
+    const fit = viewportFit(layout, viewport)
+    document.documentElement.toggleAttribute('data-keyboard', layout !== 'desktop' && keyboardShown(viewport, innerHeight))
     setRootVar('--vvh', fit.height)
     setRootVar('--vvt', fit.top)
     if (fit.resetScroll) scrollTo(0, 0)
@@ -135,6 +137,7 @@ export function createLandscape(activeView: () => LandscapeView | null): Landsca
       viewport?.removeEventListener('scroll', fitViewport)
       setRootVar('--vvh', null)
       setRootVar('--vvt', null)
+      document.documentElement.removeAttribute('data-keyboard')
     }
     const view = activeView()
     if (view) paintPill(view)

@@ -1921,6 +1921,8 @@ dialog, .access-dialog, .confirm-dialog { max-width: calc(100vw - 32px); max-hei
   .sb-shell, .canvas { height: var(--vvh, 100dvh); }
   .sb-shell { position: relative; top: var(--vvt, 0px); }
   #message { field-sizing: content; }
+  :root[data-keyboard] .composer-area { padding-top: 6px; padding-bottom: 6px; }
+  :root[data-keyboard] .stage { padding-top: 4px; padding-bottom: 4px; }
   .q-done::after { content: ""; position: absolute; inset: -6px; }
   #live.live-workspace { padding: 0 10px; }
   #live .term-host { padding: 0; gap: 0; border-radius: 0; box-shadow: none; }

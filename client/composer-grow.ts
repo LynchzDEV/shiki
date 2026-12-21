@@ -1,9 +1,15 @@
 import { isTouchLayout } from './shared'
 
 const MAX_HEIGHT = 138
+const ONE_LINE = 40
 const COPIED = ['boxSizing', 'font', 'letterSpacing', 'lineHeight', 'padding', 'borderWidth', 'borderStyle', 'whiteSpace', 'wordBreak', 'overflowWrap', 'tabSize'] as const
 
 let mirror: HTMLTextAreaElement | null = null
+
+export type ComposerSpace = { current: number; spare: number; overflow: number }
+
+export const composerRoom = (space: ComposerSpace): number =>
+  Math.max(ONE_LINE, Math.min(MAX_HEIGHT, space.current + space.spare - space.overflow))
 
 const sizesItself = (box: HTMLTextAreaElement): boolean =>
   (getComputedStyle(box) as CSSStyleDeclaration & { fieldSizing?: string }).fieldSizing === 'content'
@@ -19,16 +25,32 @@ function measuredHeight(box: HTMLTextAreaElement): number {
   return mirror.scrollHeight
 }
 
+function spaceAround(box: HTMLTextAreaElement): ComposerSpace {
+  const stage = box.closest('.chat-container')?.querySelector<HTMLElement>(':scope > .stage')
+  const area = box.closest('.composer-area')
+  const canvas = box.closest('.canvas')
+  if (!stage || !area || !canvas) return { current: MAX_HEIGHT, spare: 0, overflow: 0 }
+  const style = getComputedStyle(stage)
+  return {
+    current: box.offsetHeight,
+    spare: Math.max(0, stage.clientHeight - parseFloat(style.paddingTop) - parseFloat(style.paddingBottom)),
+    overflow: Math.max(0, area.getBoundingClientRect().bottom - canvas.getBoundingClientRect().bottom),
+  }
+}
+
+const setStyle = (box: HTMLTextAreaElement, property: 'height' | 'maxHeight', value: string): void => {
+  if (box.style[property] !== value) box.style[property] = value
+}
+
 export function growComposer(box: HTMLTextAreaElement): void {
-  if (sizesItself(box)) {
-    if (box.style.height !== '') box.style.height = ''
+  const native = sizesItself(box)
+  if (!native && !isTouchLayout()) {
+    setStyle(box, 'maxHeight', '')
+    box.style.height = ''
+    box.style.height = `${Math.min(MAX_HEIGHT, box.scrollHeight)}px`
     return
   }
-  if (isTouchLayout()) {
-    const height = `${Math.min(MAX_HEIGHT, measuredHeight(box))}px`
-    if (box.style.height !== height) box.style.height = height
-    return
-  }
-  box.style.height = ''
-  box.style.height = `${Math.min(MAX_HEIGHT, box.scrollHeight)}px`
+  const room = composerRoom(spaceAround(box))
+  setStyle(box, 'maxHeight', `${room}px`)
+  setStyle(box, 'height', native ? '' : `${Math.min(room, measuredHeight(box))}px`)
 }

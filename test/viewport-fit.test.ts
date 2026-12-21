@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test'
 
-import { viewportFit } from '../client/viewport-fit'
+import { keyboardShown, viewportFit } from '../client/viewport-fit'
 
 const unset = { height: null, top: null, resetScroll: false }
 
@@ -40,5 +40,22 @@ describe('fitting the page to what is visible above the keyboard', () => {
 
   test('with the keyboard closed the page takes the full height again', () => {
     expect(viewportFit('page', { height: 951, offsetTop: 0 })).toEqual({ height: '951px', top: '0px', resetScroll: false })
+  })
+})
+
+describe('telling whether the on-screen keyboard is up', () => {
+  test('a visible area much shorter than the window means the keyboard is up', () => {
+    expect(keyboardShown({ height: 339, offsetTop: 0 }, 669)).toBe(true)
+    expect(keyboardShown({ height: 621, offsetTop: 0 }, 951)).toBe(true)
+  })
+
+  test('Safari’s toolbars showing or hiding is not the keyboard', () => {
+    expect(keyboardShown({ height: 669, offsetTop: 0 }, 669)).toBe(false)
+    expect(keyboardShown({ height: 880, offsetTop: 0 }, 951)).toBe(false)
+  })
+
+  test('a pinch zoom or a missing visual viewport is not the keyboard', () => {
+    expect(keyboardShown({ height: 339, offsetTop: 100, scale: 2 }, 669)).toBe(false)
+    expect(keyboardShown(null, 669)).toBe(false)
   })
 })

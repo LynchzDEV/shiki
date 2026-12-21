@@ -109,7 +109,7 @@ window.openComputer = () => {
   }, selector)
 
   for (const [name, device] of [['669x951', PHONE], ['951x669', DUO_OPEN]] as const) {
-    test(`at ${name} it never covers the messages, makes room for the keyboard (in landscape its controls row lies over the header), and closes cleanly`, async () => {
+    test(`at ${name} it never covers the messages, makes room for the keyboard (in landscape down to its controls row), and closes cleanly`, async () => {
       const page = await open(device)
       expect(await page.evaluate(() => document.querySelector<HTMLElement>('.plugin-window')!.dataset.docked)).toBe('screen')
       for (const spot of ['top', 'middle', 'bottom'] as const) {
@@ -132,7 +132,7 @@ window.openComputer = () => {
       await page.locator('#message').focus()
       await page.keyboard.type('first line\nsecond line\nthird line')
       await page.evaluate(() => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done))))
-      expect(await page.evaluate(() => document.querySelector<HTMLElement>('.plugin-window')!.dataset.docked)).toBe(name === '951x669' ? 'overlay' : 'screen')
+      expect(await page.evaluate(() => document.querySelector<HTMLElement>('.plugin-window')!.dataset.docked)).toBe(name === '951x669' ? 'controls' : 'screen')
       expect(await page.evaluate(coveredMessages)).toEqual([])
       const layout = await page.evaluate(() => {
         const rect = (selector: string) => {

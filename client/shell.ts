@@ -239,6 +239,9 @@ message.onkeydown = (event) => {
   composer.requestSubmit()
 }
 message.oninput = () => growComposer(message)
+const regrowComposer = (): void => { requestAnimationFrame(() => growComposer(message)) }
+window.visualViewport?.addEventListener('resize', regrowComposer)
+addEventListener('resize', regrowComposer)
 
 document.querySelectorAll<HTMLElement>('[data-live]').forEach(button => {
   button.onclick = () => dispatchEvent(new CustomEvent('quiet:open-terminal', { detail: { restore: false } }))

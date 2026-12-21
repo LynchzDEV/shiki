@@ -112,6 +112,35 @@ describe.skipIf(chromiumPath === undefined)('the page fits above the on-screen k
     }
   }
 
+  for (const visible of [339, 280]) {
+    test(`at 951x669 with ${visible}px visible, the session summary showing and a ten-line draft, the whole composer and its caret stay above the keyboard`, async () => {
+      const page = await open(DUO_OPEN, 'chat')
+      await page.evaluate(() => {
+        const area = document.querySelector('.composer-area')!
+        const strip = area.querySelector<HTMLElement>(':scope > .oc-line') ?? area.insertBefore(Object.assign(document.createElement('div'), { className: 'oc-line' }), document.getElementById('composer'))
+        strip.hidden = false
+        strip.innerHTML = '<span class="oc-label">This session</span><span class="oc-cells"></span><span class="oc-sum"><span class="ok"><b>0</b> passed</span><span class="bad"><b>0</b> failed</span></span>'
+      })
+      await page.evaluate(showKeyboard, [{ height: visible, offsetTop: 0 }, 'resize'] as const)
+      await page.keyboard.type(Array.from({ length: 10 }, (_, line) => `line ${line + 1}`).join('\n'))
+      await page.evaluate(() => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done))))
+      const box = await page.evaluate(() => {
+        const message = document.getElementById('message') as HTMLTextAreaElement
+        const rect = message.getBoundingClientRect()
+        const form = document.getElementById('composer')!.getBoundingClientRect()
+        return { formBottom: Math.round(form.bottom), height: Math.round(rect.height), caretVisible: message.scrollTop + message.clientHeight >= message.scrollHeight - parseFloat(getComputedStyle(message).lineHeight) }
+      })
+      expect(box.formBottom).toBeLessThanOrEqual(visible)
+      expect(box.height).toBeGreaterThanOrEqual(38)
+      expect(box.caretVisible).toBe(true)
+
+      await page.evaluate(showKeyboard, [null, 'resize'] as const)
+      await page.evaluate(() => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done))))
+      expect(await page.evaluate(() => [document.documentElement.hasAttribute('data-keyboard'), Math.round(document.getElementById('message')!.getBoundingClientRect().height)])).toEqual([false, 138])
+      await page.context().close()
+    })
+  }
+
   test('desktop at 1440x900 never sizes, moves or scrolls the page for the keyboard', async () => {
     const page = await open(DESKTOP, 'chat')
     const fit = await page.evaluate(showKeyboard, [{ height: 570, offsetTop: 300 }, 'scroll'] as const)
