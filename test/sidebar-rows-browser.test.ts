@@ -93,6 +93,31 @@ describe.skipIf(chromiumPath === undefined)('a short open duo keeps the sidebar 
     await rm(dir, { recursive: true, force: true })
   })
 
+  test('turning the open duo to portrait and back while writing keeps the draft focused and never opens the sidebar over it', async () => {
+    const context = await browser.newContext(device(951, 669))
+    const page = await context.newPage()
+    await page.goto(base, { waitUntil: 'load' })
+    await page.locator('#message').click()
+    await page.keyboard.type('half-written order note')
+    const state = () => page.evaluate(() => ({
+      inert: document.querySelector('.canvas')!.hasAttribute('inert'),
+      collapsed: document.getElementById('sb-shell')!.classList.contains('collapsed'),
+      focused: document.activeElement?.id ?? null,
+      draft: (document.getElementById('message') as HTMLTextAreaElement).value,
+    }))
+
+    await page.setViewportSize({ width: 669, height: 951 })
+    await page.evaluate(() => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done))))
+    expect(await state()).toEqual({ inert: false, collapsed: true, focused: 'message', draft: 'half-written order note' })
+
+    await page.setViewportSize({ width: 951, height: 669 })
+    await page.evaluate(() => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done))))
+    const back = await state()
+    expect({ inert: back.inert, focused: back.focused, draft: back.draft }).toEqual({ inert: false, focused: 'message', draft: 'half-written order note' })
+    expect(await page.evaluate(() => Math.round(document.getElementById('sidebar')!.getBoundingClientRect().width))).toBe(264)
+    await context.close()
+  })
+
   for (const height of [500, 470]) {
     test(`at 951x${height} the chat is usable, there is no scrim and picking a bot row keeps the sidebar open`, async () => {
       const context = await browser.newContext(device(951, height))

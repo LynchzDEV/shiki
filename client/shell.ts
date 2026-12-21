@@ -186,7 +186,11 @@ function setSidebarOpen(open: boolean): void {
   if (covered !== drawerCovers()) holdFocusInDrawer()
   dispatchEvent(new Event('quiet:sidebar-toggle'))
 }
-onDrawerLayoutChange(() => { document.querySelector('.canvas')?.toggleAttribute('inert', drawerCovers()) })
+onDrawerLayoutChange(() => {
+  const canvas = document.querySelector('.canvas')
+  if (drawerCovers() && canvas?.contains(document.activeElement)) setSidebarOpen(false)
+  else canvas?.toggleAttribute('inert', drawerCovers())
+})
 document.querySelectorAll<HTMLElement>('[data-sidebar-toggle]').forEach(button => {
   button.onclick = () => setSidebarOpen(!sidebarOpen())
 })
