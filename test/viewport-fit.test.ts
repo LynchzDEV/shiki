@@ -33,6 +33,11 @@ describe('fitting the page to what is visible above the keyboard', () => {
     expect(viewportFit('terminal', { height: 339, offsetTop: 0 })).toEqual({ height: '339px', top: '0px', resetScroll: false })
   })
 
+  test('a pinch-zoomed home or chat keeps its full layout instead of shrinking into the zoomed area', () => {
+    expect(viewportFit('page', { height: 475, offsetTop: 200, scale: 2 })).toEqual(unset)
+    expect(viewportFit('page', { height: 621, offsetTop: 0, scale: 1 })).toEqual({ height: '621px', top: '0px', resetScroll: false })
+  })
+
   test('with the keyboard closed the page takes the full height again', () => {
     expect(viewportFit('page', { height: 951, offsetTop: 0 })).toEqual({ height: '951px', top: '0px', resetScroll: false })
   })
