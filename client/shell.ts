@@ -18,6 +18,7 @@ import { initPageViewer } from './page-viewer'
 import { initPagesPanel } from './pages-panel'
 import { initChatPluginButtons } from './plugin-chat-buttons'
 import { initChatTasks } from './chat-tasks'
+import { initViewportProbe } from './viewport-probe'
 
 initBotPicker()
 initBotsScreen()
@@ -266,3 +267,4 @@ function closeSidebarOnPick(): void {
 }
 
 export {}
+initViewportProbe()
