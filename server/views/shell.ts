@@ -182,6 +182,7 @@ ${SYMBOLS}
       <span class="chat-chats"><button type="button" class="chat-chats-button" id="chat-chats" aria-haspopup="menu" aria-expanded="false" hidden></button></span>
       <button type="button" class="round chat-head-more" data-screen-actions aria-label="More" aria-haspopup="menu" aria-expanded="false" title="More"><svg><use href="#more-icon"/></svg></button>
     </header>
+    <div class="pw-dock" id="pw-dock" hidden></div>
     <div class="stage">
       <section id="welcome" class="welcome" aria-labelledby="welcome-title">
         <h1 id="welcome-title" class="welcome-logo"><img src="/logo-wide.png" alt="Shikidan" width="440" height="165"></h1>

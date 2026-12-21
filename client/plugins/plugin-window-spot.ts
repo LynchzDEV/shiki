@@ -17,3 +17,16 @@ const MAX_SHARE = 0.6
 
 export const windowWidth = (wanted: number, viewport: Size): number =>
   Math.max(MIN_WIDTH, Math.min(wanted, Math.floor(viewport.width * MAX_SHARE), Math.floor(viewport.height * MAX_SHARE * 16 / 10)))
+
+export type DockSpace = { visible: number; header: number; composer: number; controls: number }
+export type DockSize = { mode: 'screen' | 'controls' | 'overlay'; height: number }
+
+const KEPT_FOR_MESSAGES = 160
+const SMALLEST_SCREEN = 120
+
+export function dockedSize(space: DockSpace): DockSize {
+  const free = space.visible - space.header - space.composer
+  const height = Math.floor(Math.min(space.visible / 2, free - KEPT_FOR_MESSAGES))
+  if (height >= SMALLEST_SCREEN) return { mode: 'screen', height }
+  return { mode: free < space.controls ? 'overlay' : 'controls', height: 0 }
+}

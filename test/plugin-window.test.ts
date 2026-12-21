@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test'
 
-import { clampSpot, spotUnder, windowWidth } from '../client/plugins/plugin-window-spot'
+import { clampSpot, dockedSize, spotUnder, windowWidth } from '../client/plugins/plugin-window-spot'
 
 const viewport = { width: 1440, height: 900 }
 const size = { width: 460, height: 360 }
@@ -41,5 +41,33 @@ describe('resizing the plugin window', () => {
   })
   test('a screen too small for more keeps the starting size', () => {
     expect(windowWidth(900, { width: 500, height: 400 })).toBe(460)
+  })
+})
+
+describe('the window docked under the chat header on phones and the open duo', () => {
+  const space = (visible: number, composer = 100) => ({ visible, header: 80, composer, controls: 56 })
+
+  test('a tall phone gives the screen half the visible height', () => {
+    expect(dockedSize(space(951))).toEqual({ mode: 'screen', height: 475 })
+  })
+
+  test('the open duo gives it what is left after keeping 160px for messages', () => {
+    expect(dockedSize(space(669))).toEqual({ mode: 'screen', height: 329 })
+  })
+
+  test('with the keyboard up there is no room for the screen, so only the controls row stays', () => {
+    expect(dockedSize(space(339))).toEqual({ mode: 'controls', height: 0 })
+    expect(dockedSize(space(339, 160))).toEqual({ mode: 'controls', height: 0 })
+  })
+
+  test('the screen shows down to 120px of room and drops to controls below that', () => {
+    expect(dockedSize(space(460))).toEqual({ mode: 'screen', height: 120 })
+    expect(dockedSize(space(459)).mode).toBe('controls')
+  })
+
+  test('when even the controls row would push the message box under the keyboard, it lies over the header instead', () => {
+    expect(dockedSize(space(236))).toEqual({ mode: 'controls', height: 0 })
+    expect(dockedSize(space(235))).toEqual({ mode: 'overlay', height: 0 })
+    expect(dockedSize({ visible: 339, header: 134, composer: 168, controls: 64 })).toEqual({ mode: 'overlay', height: 0 })
   })
 })

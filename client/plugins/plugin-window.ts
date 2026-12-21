@@ -3,6 +3,7 @@ import { expose } from 'comlink'
 import { createScreenApi } from './host-api'
 import { openPluginLaunch } from './launch-dialog'
 import { createFrameEndpoint } from './plugin-screen'
+import { createWindowDock } from './plugin-window-dock'
 import { clampSpot, spotUnder, windowWidth, type Spot } from './plugin-window-spot'
 import type { InstalledPlugin, PluginBadge, ScreenApi, ScreenContext } from './types'
 
@@ -57,13 +58,26 @@ export function createPluginWindow(installed: InstalledPlugin, onBadge: (badge: 
   document.body.append(frame)
 
   let spot: Spot | null = null
+  let opener: HTMLElement | null = null
   const place = (next: Spot): void => {
     spot = clampSpot(next, { width: frame.offsetWidth, height: frame.offsetHeight }, viewport())
     frame.style.left = `${spot.left}px`
     frame.style.top = `${spot.top}px`
   }
+  const floatUnder = (button: HTMLElement): void => {
+    const head = document.getElementById('chat-head')?.getBoundingClientRect().bottom ?? 0
+    place(spotUnder(button.getBoundingClientRect(), head, { width: frame.offsetWidth, height: frame.offsetHeight }, viewport()))
+  }
+  const relayout = (): boolean => {
+    const state = dock.sync()
+    if (state === 'released' && opener !== null) floatUnder(opener)
+    return state !== 'floating'
+  }
+  const dock = createWindowDock(frame, relayout)
+  const docked = (): boolean => frame.hasAttribute('data-docked')
   const setOpen = (open: boolean): void => {
     frame.hidden = !open
+    if (!open) dock.release()
     onToggle(open)
   }
 
@@ -76,6 +90,7 @@ export function createPluginWindow(installed: InstalledPlugin, onBadge: (badge: 
     frame.toggleAttribute('data-full', on)
     full.title = on ? 'Leave full screen' : 'Full screen'
     full.setAttribute('aria-label', full.title)
+    if (!frame.hidden) relayout()
   })
   close.onclick = () => {
     if (document.fullscreenElement === frame) void document.exitFullscreen()
@@ -102,7 +117,7 @@ export function createPluginWindow(installed: InstalledPlugin, onBadge: (badge: 
     frame.removeAttribute('data-resizing')
     localStorage.setItem(sizeKey, String(frame.offsetWidth))
   }
-  grip.addEventListener('pointerdown', (event) => { if (!frame.hasAttribute('data-full') && event.button === 0) startSizing(event, grip) })
+  grip.addEventListener('pointerdown', (event) => { if (!frame.hasAttribute('data-full') && !docked() && event.button === 0) startSizing(event, grip) })
   for (const target of [grip, head]) {
     target.addEventListener('pointermove', (event) => { if (sizing !== null) resizeTo(sizing.width + sizing.x - event.clientX) })
     target.addEventListener('pointerup', stopSizing)
@@ -112,7 +127,7 @@ export function createPluginWindow(installed: InstalledPlugin, onBadge: (badge: 
 
   let drag: { dx: number; dy: number } | null = null
   head.addEventListener('pointerdown', (event) => {
-    if (frame.hasAttribute('data-full') || (event.target as Element).closest('button, a, input, select, label') !== null) return
+    if (frame.hasAttribute('data-full') || docked() || (event.target as Element).closest('button, a, input, select, label') !== null) return
     if (event.button === 2) return startSizing(event, head)
     drag = { dx: event.clientX - frame.offsetLeft, dy: event.clientY - frame.offsetTop }
     head.setPointerCapture(event.pointerId)
@@ -122,7 +137,12 @@ export function createPluginWindow(installed: InstalledPlugin, onBadge: (badge: 
   const drop = (): void => { drag = null; frame.removeAttribute('data-dragging') }
   head.addEventListener('pointerup', drop)
   head.addEventListener('pointercancel', drop)
-  addEventListener('resize', () => { if (frame.hidden || spot === null) return; frame.style.width = `${windowWidth(frame.offsetWidth, viewport())}px`; place(spot) })
+  const stopResize = new AbortController()
+  addEventListener('resize', () => {
+    if (frame.hidden || relayout() || spot === null) return
+    frame.style.width = `${windowWidth(frame.offsetWidth, viewport())}px`
+    place(spot)
+  }, { signal: stopResize.signal })
 
   const context: ScreenContext = { toolbar, setBadge: onBadge }
   void (async () => {
@@ -145,8 +165,8 @@ export function createPluginWindow(installed: InstalledPlugin, onBadge: (badge: 
     toggle(button: HTMLElement) {
       if (!frame.hidden) return setOpen(false)
       setOpen(true)
-      const head = document.getElementById('chat-head')?.getBoundingClientRect().bottom ?? 0
-      place(spotUnder(button.getBoundingClientRect(), head, { width: frame.offsetWidth, height: frame.offsetHeight }, viewport()))
+      opener = button
+      if (dock.sync() !== 'docked') floatUnder(button)
     },
     close() {
       if (document.fullscreenElement === frame) void document.exitFullscreen()
@@ -154,6 +174,8 @@ export function createPluginWindow(installed: InstalledPlugin, onBadge: (badge: 
     },
     remove() {
       this.close()
+      dock.dispose()
+      stopResize.abort()
       frame.remove()
     },
   }
