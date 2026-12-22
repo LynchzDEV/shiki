@@ -3407,11 +3407,11 @@ body[data-pane-drag] .chat-pane iframe { pointer-events: none; }
 :root.mobile .touch-sheet [role="menuitemradio"][aria-checked="true"] { box-shadow: var(--inset); color: var(--accent); }
 :root.mobile .touch-sheet #bot-list { max-height: none; }
 :root.mobile .touch-sheet .row-info:hover { background: transparent; cursor: default; }
-:root.mobile:not(.duo) .sb-top :is(.sb-logo, .sp), :root.mobile:not(.duo) [data-sidebar-toggle] > svg:not(.sb-close-glyph) { display: none; }
+:root.mobile:not(.duo) .sb-top :is(.sb-logo, .sp), :root.mobile:not(.duo) .sb-top [data-sidebar-toggle] > svg:not(.sb-close-glyph) { display: none; }
 :root.mobile:not(.duo) .sb-top { gap: 2px; margin: -6px -6px 8px 0; }
 :root.mobile:not(.duo) .sb-top .sb-title { display: flex; flex-direction: column; flex: 1; min-width: 0; order: -1; padding-left: 2px; }
 :root.mobile:not(.duo) .sb-title strong { font-size: 16px; font-weight: 600; line-height: 1.25; color: var(--text-strong); }
 :root.mobile:not(.duo) .sb-title small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 11.5px; color: var(--muted); }
 :root.mobile:not(.duo) .sb-top .sb-icon { width: 44px; height: 44px; background: transparent; box-shadow: none; }
 :root.mobile:not(.duo) .sb-top [data-sidebar-toggle] { order: 2; }
-:root.mobile:not(.duo) [data-sidebar-toggle] > .sb-close-glyph { display: block; width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; }
+:root.mobile:not(.duo) .sb-top [data-sidebar-toggle] > .sb-close-glyph { display: block; width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; }

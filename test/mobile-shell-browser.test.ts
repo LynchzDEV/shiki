@@ -127,6 +127,17 @@ describe.skipIf(chromiumPath === undefined)('mobile redesign, stage 1, static sh
       await page.context().close()
     })
 
+    test(`at ${size} every top bar button draws its icon`, async () => {
+      const page = await shell(size)
+      await page.evaluate(showChat, 'Shiki')
+      const blank = await page.evaluate(() => [...document.querySelectorAll<HTMLElement>('#chat-head button, .toolbar button')]
+        .filter(button => button.checkVisibility())
+        .filter(button => ![...button.querySelectorAll('svg')].some(icon => icon.getBoundingClientRect().width > 0) && button.innerText.trim() === '')
+        .map(button => button.getAttribute('aria-label') || button.className))
+      expect(blank).toEqual([])
+      await page.context().close()
+    })
+
     test(`at ${size} the top bar and composer buttons are real 44px tap areas`, async () => {
       const page = await shell(size)
       await page.evaluate(showChat, 'Shiki')
