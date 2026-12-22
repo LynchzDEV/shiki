@@ -1,5 +1,6 @@
 import type { AttentionItem } from '../server/attention'
 import { ageText, alertFor, diffItems, itemText, QUEUE_HASH, requestFor, shouldAlert, tabTitle } from './attention-core'
+import { isMobileLayout, onMobileLayoutChange } from './shared'
 import { isAdmin, isPane } from './viewer'
 
 const MUTE_KEY = 'skd.alerts'
@@ -105,11 +106,20 @@ function render(): void {
   const state = permission()
   const on = state === 'granted' && !muted()
   $('attention-off').hidden = on || state === 'unsupported'
-  $('attention-off-title').textContent = state === 'denied' ? 'Mac alerts are blocked' : 'Mac alerts are off'
+  $('attention-off-title').replaceChildren(kindLabel(), state === 'denied' ? ' alerts are blocked' : ' alerts are off')
+  nameAlerts()
   $('attention-off-text').textContent = state === 'denied' ? BLOCKED_TEXT : OFF_TEXT
   $('attention-on').hidden = state === 'denied'
   $('attention-foot').hidden = !on || total === 0
 }
+
+const alertKind = (): string => isMobileLayout() ? 'Phone' : 'Mac'
+const kindLabel = (): HTMLElement => Object.assign(document.createElement('span'), { textContent: alertKind() })
+function nameAlerts(): void {
+  for (const label of document.querySelectorAll<HTMLElement>('[data-alert-kind]')) label.textContent = alertKind()
+}
+onMobileLayoutChange(nameAlerts)
+nameAlerts()
 
 function setOpen(open: boolean): void {
   panel.hidden = !open
@@ -189,6 +199,7 @@ function openLink(link: string): void {
 }
 
 bell.addEventListener('click', () => setOpen(panel.hidden === true))
+$('attention-close').addEventListener('click', () => { setOpen(false); bell.focus() })
 list.addEventListener('click', event => {
   const target = (event.target as Element).closest<HTMLButtonElement>('button[data-act]')
   const key = target?.closest<HTMLElement>('.nt-item')?.dataset.key

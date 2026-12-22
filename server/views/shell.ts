@@ -143,7 +143,7 @@ ${SYMBOLS}
         <button id="open-agents" class="round quiet-control" aria-expanded="false" aria-controls="agents" aria-label="Agents" title="Agents"><svg><use href="#agents-icon"/></svg><span id="agents-count" class="count" hidden></span></button>
         <button id="open-attention" class="round quiet-control nt-bell" type="button" aria-expanded="false" aria-controls="attention" aria-label="Waiting on you" title="Waiting on you"><svg><use href="#bell-icon"/></svg><span id="attention-count" class="count" hidden></span></button>
       </nav>
-      <button type="button" id="toolbar-history" class="round phone-nav" data-mobile-only hidden aria-label="History" title="History"><svg><use href="#history-icon"/></svg></button>
+      <button type="button" id="toolbar-history" class="round phone-nav" data-mobile-only hidden aria-label="History" title="History"><svg><use href="#history-icon"/></svg></button><button type="button" id="toolbar-add" class="round phone-nav" data-mobile-only hidden aria-label="Add item" title="Add item"><svg><use href="#plus-icon"/></svg></button>
       <button type="button" id="screen-actions" class="round phone-nav" ${admin} aria-label="More" aria-haspopup="menu" aria-expanded="false" title="More"><svg><use href="#more-icon"/></svg></button>
     </header>
 
@@ -278,11 +278,11 @@ ${SYMBOLS}
 
     </div>
     <section id="attention" class="nt-panel" aria-label="Waiting on you" hidden>
-      <header class="nt-head"><h2>Waiting on you</h2><span class="nt-n" id="attention-n" hidden></span></header>
-      <div class="nt-off" id="attention-off" hidden><span class="nt-ico"><svg><use href="#bell-icon"/></svg></span><div><strong id="attention-off-title">Mac alerts are off</strong><span id="attention-off-text">Get an alert with buttons when something needs you, even with this tab hidden.</span></div><button class="pill" type="button" id="attention-on">Turn on</button></div>
+      <header class="nt-head"><h2>Waiting on you</h2><span class="nt-n" id="attention-n" hidden></span><button type="button" class="round" id="attention-close" data-mobile-only hidden aria-label="Close" title="Close"><svg><use href="#close-icon"/></svg></button></header>
+      <div class="nt-off" id="attention-off" hidden><span class="nt-ico"><svg><use href="#bell-icon"/></svg></span><div><strong id="attention-off-title"><span data-alert-kind>Mac</span> alerts are off</strong><span id="attention-off-text">Get an alert with buttons when something needs you, even with this tab hidden.</span></div><button class="pill" type="button" id="attention-on">Turn on</button></div>
       <div class="nt-list" id="attention-list" hidden></div>
-      <div class="nt-empty" id="attention-empty"><span class="nt-ico"><svg><use href="#check-icon"/></svg></span><strong>Nothing is waiting on you</strong><span>When a chat needs an answer, it shows up here and as a Mac alert.</span></div>
-      <footer class="nt-foot" id="attention-foot" hidden><span>Mac alerts on · quiet while you're here</span><button class="text-button" type="button" id="attention-mute">Turn off</button></footer>
+      <div class="nt-empty" id="attention-empty"><span class="nt-ico"><svg><use href="#check-icon"/></svg></span><strong>Nothing is waiting on you</strong><span>When a chat needs an answer, it shows up here and as a <span data-alert-kind>Mac</span> alert.</span></div>
+      <footer class="nt-foot" id="attention-foot" hidden><span><span data-alert-kind>Mac</span> alerts on · quiet while you're here</span><button class="text-button" type="button" id="attention-mute">Turn off</button></footer>
     </section>
   </main>
   <div class="toast" id="toast" role="status" hidden></div>

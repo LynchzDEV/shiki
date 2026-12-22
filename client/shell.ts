@@ -55,6 +55,7 @@ if (!isAdmin() && adminLink(new URL(location.href), canOpenTerminal())) {
 
 const STUDIO_LAYOUT = new Set<string>(['plugin', 'marketplace', 'queue', 'queue-review', 'bots', 'bot-config', 'tools-access', 'users'])
 const layoutOf = (name: (typeof screens)[number]): string => STUDIO_LAYOUT.has(name) ? 'studio' : name
+const PAGE_TITLES: Record<(typeof screens)[number], string> = { welcome: 'New chat', history: 'History', conversation: '', studio: 'Studio', plugin: 'Plugin', marketplace: 'Marketplace', queue: 'Queue', 'queue-review': 'Pick a design', bots: 'Bots', 'bot-config': 'Bot settings', 'tools-access': 'Tools and access', users: 'Users' }
 
 const leavingBotConfig = (retry: () => void): boolean => !$('bot-config').hidden && leaveGuard(retry)
 for (const intent of ['quiet:open-chat', 'quiet:open-turn', 'quiet:open-group', 'quiet:open-terminal', 'quiet:show-plugin', 'quiet:pick-bot']) addEventListener(intent, (event) => {
@@ -73,6 +74,7 @@ function showScreen(name: (typeof screens)[number]): void {
   else $('open-bots').removeAttribute('aria-current')
   for (const screen of screens) document.getElementById(screen)?.toggleAttribute('hidden', screen !== name)
   ;(document.querySelector('.canvas') as HTMLElement).dataset.screen = layoutOf(name)
+  $('toolbar-title').textContent = PAGE_TITLES[name]
   dispatchEvent(new Event('quiet:design'))
   dispatchEvent(new CustomEvent('quiet:screen', { detail: name }))
   const stage = document.querySelector('.stage') as HTMLElement
@@ -163,6 +165,7 @@ function leaveHistory(): void {
 }
 $('search').onclick = () => { if ($('history').hidden) showHistory(); else leaveHistory() }
 $('toolbar-history').onclick = () => $('search').click()
+$('toolbar-add').onclick = () => document.querySelector<HTMLElement>('#queue [data-act="add"]')?.click()
 document.querySelector<HTMLElement>('.sb-top-new')!.onclick = () => $('new-chat').click()
 document.getElementById('open-settings')?.addEventListener('click', () => ($('settings') as HTMLDialogElement).showModal())
 

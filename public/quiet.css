@@ -3413,7 +3413,12 @@ body[data-pane-drag] .chat-pane iframe { pointer-events: none; }
 :root.mobile:not(.duo) .sb-title small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 11.5px; color: var(--muted); }
 :root.mobile:not(.duo) .sb-top [data-sidebar-toggle] { order: 2; }
 :root.mobile:not(.duo) .sb-top [data-sidebar-toggle] > .sb-close-glyph { display: block; width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; }
-:root.mobile body:not(:has(#welcome:not([hidden]))) .toolbar :is(.toolbar-title, #toolbar-history) { display: none; }
+:root.mobile body:has(#conversation:not([hidden])) .toolbar .toolbar-title, :root.mobile body:not(:has(#welcome:not([hidden]))) .toolbar :is(#toolbar-sub, #toolbar-history) { display: none; }
+:root.mobile body:not(:has(#conversation:not([hidden]))) .toolbar .phone-logo { display: none; }
+:root.mobile .toolbar #toolbar-add { display: none; }
+:root.mobile body:has(#queue:not([hidden])) .toolbar #toolbar-add { display: grid; place-items: center; flex: 0 0 44px; width: 44px; height: 44px; min-height: 44px; padding: 0; border: 0; background: transparent; box-shadow: none; color: var(--text-soft); }
+:root.mobile #queue :is(.studio-heading nav .q-checked, .studio-heading nav [data-act="check"], .q-bar [data-act="add"]) { display: none; }
+:root.mobile :is(.studio-heading > div:first-child:has(> h1), .history-heading > h1, .ta-top > h1) { display: none; }
 :root.mobile .toolbar .toolbar-title { display: flex; flex-direction: column; justify-content: center; flex: 1; min-width: 0; padding-left: 4px; }
 :root.mobile .toolbar-title b, :root.mobile .toolbar-title small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 :root.mobile .toolbar-title b { font-size: 15px; font-weight: 600; line-height: 1.2; letter-spacing: -.15px; color: var(--text-strong); }
@@ -3460,3 +3465,14 @@ body[data-pane-drag] .chat-pane iframe { pointer-events: none; }
 :root.mobile :is(.attach-remove, #bot-chip)::before { content: ""; position: absolute; left: 50%; top: 50%; width: max(100%, 44px); height: 44px; transform: translate(-50%, -50%); }
 :root.mobile .chats-more { width: 44px; height: 44px; opacity: 1; }
 :root.mobile .bot-foot { min-height: 44px; }
+:root.mobile .nt-panel { inset: var(--vvt, 0px) 0 auto auto; width: 100vw; height: var(--vvh, 100dvh); max-width: none; max-height: none; z-index: 58; border: 0; border-radius: 0; box-shadow: none; }
+:root.mobile.duo .nt-panel { width: calc(100vw - 320px); }
+:root.mobile .nt-panel .nt-head { min-height: 48px; display: flex; align-items: center; gap: 8px; }
+:root.mobile .nt-panel .nt-head h2 { flex: 1; font-size: 15px; font-weight: 600; }
+:root.mobile #attention-close:not([hidden]) { display: grid; place-items: center; width: 44px; height: 44px; flex: 0 0 44px; padding: 0; border: 0; background: transparent; box-shadow: none; color: var(--text-soft); }
+:root.mobile .workspace:has(#agents[open]) { grid-template-columns: minmax(0, 1fr) 0px; }
+:root.mobile .workspace > #agents.drawer { position: fixed; inset: var(--vvt, 0px) 0 auto auto; z-index: 58; width: 100vw; height: var(--vvh, 100dvh); padding: 8px 16px 24px; transform: none; }
+:root.mobile.duo .workspace > #agents.drawer { width: calc(100vw - 320px); }
+:root.mobile #agents .ag-header { min-height: 48px; align-items: center; margin: 0 -8px 8px 0; }
+:root.mobile #agents .ag-header h2 { font-size: 15px; font-weight: 600; color: var(--text-strong); }
+:root.mobile #agents .ag-x { width: 44px; height: 44px; flex-basis: 44px; border: 0; background: transparent; box-shadow: none; color: var(--text-soft); }
