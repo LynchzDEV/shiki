@@ -69,8 +69,10 @@ const memberView = ({ id, name, version, description, runtime, commit, icon, scr
 const PUBLIC_DIR = resolve(import.meta.dir, '..', '..', 'public')
 
 // ponytail: legacy window.__MC_PLUGIN__ and MC_PLUGIN_* env, drop after plugins move to skd-plugin-sdk
+export const FRAME_LAYOUT_SCRIPT = `(()=>{const root=document.documentElement;const set=v=>{root.dataset.layout=v==='mobile'?'mobile':'desktop'};set(new URLSearchParams(location.search).get('layout'));addEventListener('message',e=>{if(e.source===parent&&e.data&&typeof e.data.skdLayout==='string')set(e.data.skdLayout)})})()`
+
 function frameHtml(id: string): string {
-  return `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><link rel="stylesheet" href="/plugin-frame/${id}/ui.css"></head><body><div id="root"></div><script>window.__SKD_PLUGIN__=window.__MC_PLUGIN__={id:"${id}",runtime:"isolated"}</script><script src="/plugin-frame/${id}/screen.js"></script></body></html>`
+  return `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><link rel="stylesheet" href="/plugin-frame/${id}/ui.css"></head><body><div id="root"></div><script>${FRAME_LAYOUT_SCRIPT}</script><script>window.__SKD_PLUGIN__=window.__MC_PLUGIN__={id:"${id}",runtime:"isolated"}</script><script src="/plugin-frame/${id}/screen.js"></script></body></html>`
 }
 
 function frameCsp(host: string): string {

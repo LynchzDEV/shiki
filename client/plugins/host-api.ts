@@ -1,6 +1,8 @@
-import { errorText, getJson, postJson, readRecord } from '../shared'
+import { errorText, getJson, isMobileLayout, onMobileLayoutChange, postJson, readRecord } from '../shared'
 import { readRecentDirectories } from '../shell-launch'
-import type { InstalledPlugin, ScreenApi, SessionKind, SessionRequest, SettingsView, ThemeName, ToastKind } from './types'
+import type { InstalledPlugin, LayoutName, ScreenApi, SessionKind, SessionRequest, SettingsView, ThemeName, ToastKind } from './types'
+
+export const layoutName = (): LayoutName => isMobileLayout() ? 'mobile' : 'desktop'
 
 const NO_CHAT_PERMISSION = 'This plugin did not ask to start chats'
 const NO_TERMINAL_PERMISSION = 'This plugin did not ask to start terminals'
@@ -67,6 +69,8 @@ export function createScreenApi(installed: InstalledPlugin, openLaunch: LaunchOp
     onTheme: async (cb: (theme: ThemeName) => void) => {
       document.addEventListener('mc:theme', () => { void cb(currentTheme()) })
     },
+    layout: async () => layoutName(),
+    onLayout: async (cb: (layout: LayoutName) => void) => { onMobileLayoutChange(() => { void cb(layoutName()) }) },
   }
   return api
 }

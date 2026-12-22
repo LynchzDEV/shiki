@@ -115,6 +115,7 @@ export default defineScreen((root, mc) => { /* render into root */ })
 | `mc.folders.recent()` | The user's recent working folders, for folder fields |
 | `mc.ui.toast(text, kind?)` | A host toast |
 | `mc.theme()` + `mc.onTheme(cb)` | Light or dark, so the screen matches |
+| `mc.layout()` + `mc.onLayout(cb)` | `mobile` or `desktop`. Isolated frames also get it as `data-layout` on `<html>`, and on `mobile` `plugin-ui.css` keeps typing fields at 16px or more so phones don't zoom |
 
 `context` is `{ name: string, markdown: string }`, capped at 512 KB.
 

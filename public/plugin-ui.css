@@ -258,3 +258,4 @@ input:focus-visible, select:focus-visible, textarea:focus-visible { border-color
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation: none !important; transition: none !important; }
 }
+:root[data-layout="mobile"] :is(input:not([type="checkbox"], [type="radio"], [type="range"]), textarea, select) { font-size: max(16px, 1em) !important; }

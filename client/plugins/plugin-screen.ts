@@ -1,6 +1,7 @@
 import { expose, type Endpoint } from 'comlink'
 
-import { createScreenApi } from './host-api'
+import { onMobileLayoutChange } from '../shared'
+import { createScreenApi, layoutName } from './host-api'
 import { openPluginLaunch } from './launch-dialog'
 import type { InstalledPlugin, ScreenApi } from './types'
 
@@ -63,7 +64,7 @@ export async function openPluginScreen(installed: InstalledPlugin): Promise<void
   }
   const frame = document.createElement('iframe')
   frame.setAttribute('sandbox', 'allow-scripts')
-  frame.src = `/plugin-frame/${encodeURIComponent(installed.id)}/`
+  frame.src = `/plugin-frame/${encodeURIComponent(installed.id)}/?layout=${layoutName()}`
   frame.style.width = '100%'
   frame.style.height = 'calc(100vh - 140px)'
   frame.style.border = '0'
@@ -72,6 +73,10 @@ export async function openPluginScreen(installed: InstalledPlugin): Promise<void
   expose(mc, exposed.endpoint)
   screen.teardown = exposed.close
 }
+
+onMobileLayoutChange(() => {
+  for (const frame of document.querySelectorAll<HTMLIFrameElement>('#plugin iframe')) frame.contentWindow?.postMessage({ skdLayout: layoutName() }, '*')
+})
 
 export async function reloadCurrentPluginScreen(): Promise<boolean> {
   const section = document.getElementById('plugin')

@@ -30,7 +30,11 @@ export type ScreenApi = {
   ui: { toast(text: string, kind?: ToastKind): Promise<void> }
   theme(): Promise<ThemeName>
   onTheme(cb: (theme: ThemeName) => void): Promise<void>
+  layout(): Promise<LayoutName>
+  onLayout(cb: (layout: LayoutName) => void): Promise<void>
 }
+
+export type LayoutName = 'mobile' | 'desktop'
 
 export type PluginBadge = 'working' | 'awake' | 'asleep' | 'waking' | 'control' | 'signin'
 
