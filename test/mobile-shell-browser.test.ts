@@ -35,7 +35,7 @@ function showChat(name: string): void {
   document.getElementById('chat-head-tile')!.innerHTML = '<shiki-spirit kind="mochi" palette="peach" size="28"></shiki-spirit>'
   const ai = document.getElementById('chat-ai')!
   ai.hidden = false
-  ai.querySelector('select')!.innerHTML = '<option value="claude">Claude</option><option value="codex">Codex</option>'
+  ai.querySelector('select')!.innerHTML = '<option value="claude" title="Default">Claude</option><option value="codex" title="">Codex</option>'
   const chip = document.getElementById('chat-ai-chip')!
   chip.hidden = false
   chip.querySelector('span')!.textContent = 'Claude'
@@ -392,13 +392,17 @@ describe.skipIf(chromiumPath === undefined)('mobile redesign, stage 1, live app 
     await page.click('#chat-ai-chip')
     const sheet = page.locator('dialog.touch-sheet[open]')
     await sheet.waitFor()
-    expect(await sheet.locator('h2').textContent()).toBe('AI for this chat')
-    expect(await sheet.locator('[role="menuitemradio"]').allTextContents()).toEqual(['Claude', 'Codex'])
-    expect(await sheet.locator('[role="menuitemradio"][aria-checked="true"]').textContent()).toBe('Claude')
+    expect(await page.locator('#chat-ai-chip img').getAttribute('src')).toBe('/providers/claude.svg')
+    expect(await sheet.locator('h2').evaluate(heading => [heading.firstChild!.textContent, heading.querySelector('small')!.textContent])).toEqual(['AI for this chat', 'Shiki Maintainer can use 2'])
+    const rows = await sheet.locator('[role="menuitemradio"]').evaluateAll(items => items.map(item => [item.querySelector('img')!.getAttribute('src'), item.querySelector('.ai-name')!.firstChild!.textContent, item.querySelector('.ai-detail')!.textContent, getComputedStyle(item, '::after').content]))
+    expect(rows).toEqual([['/providers/claude.svg', 'Claude', 'Default · In use', '""'], ['/providers/codex.svg', 'Codex', 'Gets the conversation as text', '""']])
+    expect(await sheet.locator('.touch-sheet-note').textContent()).toBe('Another Claude account carries on the same session. Other AIs get the conversation as text.')
+    expect(await sheet.locator('[role="menuitemradio"][aria-checked="true"] .ai-name').evaluate(name => name.firstChild!.textContent)).toBe('Claude')
     await sheet.locator('[role="menuitemradio"]', { hasText: 'Codex' }).click()
     await sheet.waitFor({ state: 'detached' })
     expect(await page.locator('#chat-ai select').inputValue()).toBe('codex')
     expect(await page.locator('#chat-ai-chip span').textContent()).toBe('Codex')
+    expect(await page.locator('#chat-ai-chip img').getAttribute('src')).toBe('/providers/codex.svg')
     await page.click('#chat-ai-chip')
     await sheet.waitFor()
     await page.keyboard.press('Escape')
@@ -462,7 +466,7 @@ describe.skipIf(chromiumPath === undefined)('mobile redesign, stage 1, the drawe
     await rm(dir, { recursive: true, force: true })
   })
 
-  async function rowsAt(device: BrowserContextOptions): Promise<{ drawer: string[]; menu: string[]; sheet: boolean; headButtons: string[] }> {
+  async function rowsAt(device: BrowserContextOptions): Promise<{ drawer: string[]; menu: string[]; sheet: boolean; headButtons: string[]; sheetHead: { lead: boolean; subtitle: string | null }; chevrons: string[]; ring: boolean }> {
     const page = await (await browser.newContext({ ...device, reducedMotion: 'reduce' })).newPage()
     await page.goto(`${base}/?chat=${chat}`, { waitUntil: 'load' })
     await page.locator('#conversation:not([hidden])').waitFor()
@@ -481,8 +485,11 @@ describe.skipIf(chromiumPath === undefined)('mobile redesign, stage 1, the drawe
     await page.locator('.popover.row-menu .row').first().waitFor()
     const menu = await page.evaluate(() => [...document.querySelectorAll<HTMLElement>('.popover.row-menu .row')].map(row => [...row.childNodes].filter(node => !(node instanceof Element && node.classList.contains('row-count'))).map(node => node.textContent).join('').trim()))
     const sheet = await page.locator('dialog.touch-sheet[open]').count() === 1
+    const sheetHead = await page.evaluate(() => ({ lead: document.querySelector('.touch-sheet-head > :first-child:not(h2) shiki-spirit') !== null, subtitle: document.querySelector('.touch-sheet-head h2 small')?.textContent ?? null }))
+    const chevrons = await page.evaluate(() => [...document.querySelectorAll<HTMLElement>('.popover.row-menu .row:has(.row-chev) > span')].map(label => label.textContent!.trim()))
+    const ring = await page.evaluate(() => [...document.querySelectorAll<HTMLElement>('.popover.row-menu .row')].find(row => row.textContent!.includes('Context used'))?.querySelector('svg circle.fill') != null)
     await page.context().close()
-    return { drawer, menu, sheet, headButtons }
+    return { drawer, menu, sheet, headButtons, sheetHead, chevrons, ring }
   }
 
   test('a 700px mouse window keeps the Pages button in the chat header', async () => {
@@ -517,6 +524,10 @@ describe.skipIf(chromiumPath === undefined)('mobile redesign, stage 1, the drawe
       const rows = await rowsAt({ ...TOUCH[size]!, viewport: { width: Number(size), height: 600 } })
       expect(rows.drawer).toEqual([...BASE_DRAWER, 'search'])
       expect(rows.headButtons).toEqual([])
+      expect(rows.sheetHead.lead).toBe(true)
+      expect(rows.sheetHead.subtitle).toMatch(/^Started \d{1,2}:\d{2}(\s?[AP]M)? · \d+ messages?$/)
+      expect(rows.chevrons).toEqual(['Chats with Moni bot', 'Tasks in this chat'])
+      expect(rows.ring).toBe(true)
       expect(rows.sheet).toBe(true)
       expect(rows.menu).toEqual(['Chats with Moni bot', 'Tasks in this chat', 'Rename', 'Export as Markdown', 'Context used', 'Delete chat'])
     }, 30000)

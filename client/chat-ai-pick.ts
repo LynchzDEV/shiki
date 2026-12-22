@@ -1,4 +1,5 @@
-import { getJson, readArray } from './shared'
+import { getJson, providerIcon, readArray } from './shared'
+import { baseEngine } from '../server/claude-account-name'
 import { closeSheet, presentMenu } from './touch-sheet'
 
 export type ChatAi = { engine: string; name: string; isDefault: boolean }
@@ -36,10 +37,21 @@ function syncChip(): void {
   if (chip === null) return
   chip.hidden = box.hidden
   chip.querySelector('span')!.textContent = select.selectedOptions[0]?.textContent ?? ''
+  chip.querySelector('img')?.setAttribute('src', providerIcon(select.value))
+}
+
+const SWITCH_NOTE = 'Another Claude account carries on the same session. Other AIs get the conversation as text.'
+
+function aiDetail(option: HTMLOptionElement): string {
+  const effect = option.selected ? 'In use' : baseEngine(option.value) === baseEngine(select.value) ? 'Carries on this session' : 'Gets the conversation as text'
+  return option.title === 'Default' ? `Default · ${effect}` : effect
 }
 
 function aiRow(option: HTMLOptionElement): HTMLButtonElement {
-  const row = Object.assign(document.createElement('button'), { type: 'button', className: 'row', textContent: option.textContent })
+  const row = Object.assign(document.createElement('button'), { type: 'button', className: 'row ai-row' })
+  const name = Object.assign(document.createElement('span'), { className: 'ai-name', textContent: option.textContent })
+  name.append(Object.assign(document.createElement('small'), { className: 'ai-detail', textContent: aiDetail(option) }))
+  row.append(Object.assign(document.createElement('img'), { src: providerIcon(option.value), alt: '' }), name)
   row.setAttribute('role', 'menuitemradio')
   row.setAttribute('aria-checked', String(option.selected))
   row.onclick = () => {
@@ -57,7 +69,9 @@ function openAiSheet(anchor: HTMLButtonElement): void {
   menu.setAttribute('role', 'menu')
   menu.append(...[...select.options].map(aiRow))
   anchor.setAttribute('aria-expanded', 'true')
-  presentMenu(menu, { title: 'AI for this chat', anchor, onClose: () => anchor.setAttribute('aria-expanded', 'false') })
+  syncChip()
+  const bot = document.getElementById('chat-head-name')?.textContent || 'This bot'
+  presentMenu(menu, { title: 'AI for this chat', subtitle: `${bot} can use ${select.options.length}`, note: SWITCH_NOTE, anchor, onClose: () => anchor.setAttribute('aria-expanded', 'false') })
   menu.querySelector<HTMLElement>('[aria-checked="true"]')?.focus()
 }
 

@@ -181,7 +181,7 @@ ${SYMBOLS}
       <span class="chat-head-tile" id="chat-head-tile"></span>
       <span class="chat-head-text"><span class="chat-head-l1"><strong id="chat-head-name"></strong><span id="chat-head-status"></span><span class="chat-head-tags" id="chat-head-tags"></span></span><span class="chat-head-l2" id="chat-head-about"></span><span class="chat-cast" id="chat-cast" hidden></span></span>
       <label class="chat-ai" id="chat-ai" hidden><span aria-hidden="true">AI</span><select aria-label="AI"></select><svg class="caret-sm" aria-hidden="true"><use href="#chevron-icon"/></svg></label>
-      <button type="button" class="chat-ai-chip" id="chat-ai-chip" aria-haspopup="menu" aria-expanded="false" aria-label="AI for this chat" hidden><span></span><svg class="caret-sm" aria-hidden="true"><use href="#chevron-icon"/></svg></button>
+      <button type="button" class="chat-ai-chip" id="chat-ai-chip" aria-haspopup="menu" aria-expanded="false" aria-label="AI for this chat" hidden><img alt=""><span></span><svg class="caret-sm" aria-hidden="true"><use href="#chevron-icon"/></svg></button>
       <span class="chat-chats"><button type="button" class="chat-chats-button" id="chat-chats" aria-haspopup="menu" aria-expanded="false" hidden></button></span>
       <button type="button" class="round chat-head-more" data-screen-actions aria-label="More" aria-haspopup="menu" aria-expanded="false" title="More"><svg><use href="#more-icon"/></svg></button>
     </header>

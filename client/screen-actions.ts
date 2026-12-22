@@ -1,7 +1,7 @@
 import { confirmButton } from './confirm-button'
 import { reloadCurrentPluginScreen } from './plugins/plugin-screen'
 import { currentChatId, deleteChat, renameCurrentSession } from './sidebar'
-import { closeSheet, presentMenu, sheetIsOpen } from './touch-sheet'
+import { closeSheet, presentMenu, sheetIsOpen, type SheetOptions } from './touch-sheet'
 import { isMobileLayout } from './shared'
 import { isAdmin } from './viewer'
 
@@ -51,13 +51,15 @@ export function closeMenu(): void {
   if (focusWasInMenu) anchor.focus()
 }
 
-function placeUnder(anchor: HTMLElement, title: string): (menu: HTMLElement) => void {
+type SheetHead = Pick<SheetOptions, 'subtitle' | 'lead'>
+
+function placeUnder(anchor: HTMLElement, title: string, head: SheetHead = {}): (menu: HTMLElement) => void {
   return (menu) => {
     const box = anchor.getBoundingClientRect()
     menu.classList.add('anchored')
     anchor.setAttribute('aria-expanded', 'true')
     openAnchor = anchor
-    if (presentMenu(menu, { title, anchor, onClose: closeMenu })) return
+    if (presentMenu(menu, { ...head, title, anchor, onClose: closeMenu })) return
     menu.style.top = `${Math.round(box.bottom + 6)}px`
     menu.style.right = `${Math.max(8, Math.round(document.documentElement.clientWidth - box.right))}px`
     document.body.append(menu)
@@ -75,12 +77,12 @@ export function actionRow(label: string, icon: string, run: () => void): HTMLBut
   return button
 }
 
-export function openMenu(anchor: HTMLElement, rows: HTMLElement[], title = 'Actions'): void {
+export function openMenu(anchor: HTMLElement, rows: HTMLElement[], title = 'Actions', head: SheetHead = {}): void {
   const menu = document.createElement('div')
   menu.className = 'popover row-menu'
   menu.setAttribute('role', 'menu')
   menu.append(...rows)
-  placeUnder(anchor, title)(menu)
+  placeUnder(anchor, title, head)(menu)
   menu.querySelector<HTMLElement>('.row')?.focus()
 }
 
@@ -110,7 +112,18 @@ function headRows(): HTMLElement[] {
 function countedRow(row: HTMLButtonElement, source: HTMLElement): HTMLButtonElement {
   const count = source.textContent?.trim() ?? ''
   if (count !== '') row.append(Object.assign(document.createElement('small'), { className: 'row-count', textContent: count }))
+  row.insertAdjacentHTML('beforeend', '<svg class="row-chev" aria-hidden="true"><use href="#chevron-icon"/></svg>')
   return row
+}
+
+function chatSheetHead(): SheetHead {
+  const tile = document.getElementById('chat-head-tile')
+  const lead = tile?.firstElementChild ? tile.cloneNode(true) as HTMLElement : undefined
+  lead?.removeAttribute('id')
+  const count = document.querySelectorAll('#messages .msg').length
+  const started = document.querySelector('#messages time')?.textContent?.trim()
+  const subtitle = [started ? `Started ${started}` : '', count > 0 ? `${count} message${count === 1 ? '' : 's'}` : ''].filter(Boolean).join(' · ')
+  return { lead, subtitle }
 }
 
 function contextRow(): HTMLElement[] {
@@ -118,8 +131,7 @@ function contextRow(): HTMLElement[] {
   const text = document.getElementById('ctx-text')?.textContent?.trim() ?? ''
   if (meter === null || text === '') return []
   const row = Object.assign(document.createElement('div'), { className: 'row row-info' })
-  row.insertAdjacentHTML('afterbegin', '<svg viewBox="0 0 20 20"><use href="#session-icon"/></svg>')
-  row.append(Object.assign(document.createElement('span'), { textContent: 'Context used' }), Object.assign(document.createElement('small'), { className: 'row-count', textContent: text }))
+  row.append(meter.querySelector('svg')!.cloneNode(true), Object.assign(document.createElement('span'), { textContent: 'Context used' }), Object.assign(document.createElement('small'), { className: 'row-count', textContent: text }))
   return [row]
 }
 
@@ -134,7 +146,7 @@ function openChatMenu(anchor: HTMLElement): void {
   const title = document.getElementById('chat-head-name')?.textContent || 'Chat'
   const deletes = refused('data-chat-no-delete') ? [] : [Object.assign(document.createElement('div'), { className: 'divider' }), remove]
   const mobileRows = (rows: () => HTMLElement[]): HTMLElement[] => isMobileLayout() ? rows() : []
-  openMenu(anchor, [...mobileRows(headRows), ...mobileRows(() => refused('data-chat-no-rename') ? [] : [renameRow()]), exported, ...mobileRows(contextRow), ...deletes], title)
+  openMenu(anchor, [...mobileRows(headRows), ...mobileRows(() => refused('data-chat-no-rename') ? [] : [renameRow()]), exported, ...mobileRows(contextRow), ...deletes], title, chatSheetHead())
   confirmButton(remove, 'Delete chat', () => { closeMenu(); void deleteChat(id) })
 }
 

@@ -100,3 +100,20 @@ test('opening a second sheet closes the first', () => {
   expect(doc.querySelectorAll('dialog.touch-sheet')).toHaveLength(1)
   expect(closes).toBe(1)
 })
+
+test('a sheet can carry a picture before its title, a line under the title and a note under the menu', () => {
+  const face = Object.assign(doc.createElement('span'), { className: 'face' })
+  presentMenu(menu(), { title: 'Shiki', subtitle: 'Started 13:18 · 4 messages', lead: face, note: 'Codex gets the conversation as text.', anchor: anchor() })
+  const head = sheet()!.querySelector('.touch-sheet-head')!
+  expect(head.firstElementChild).toBe(face)
+  expect(head.querySelector('h2')!.firstChild!.textContent).toBe('Shiki')
+  expect(head.querySelector('h2 small')!.textContent).toBe('Started 13:18 · 4 messages')
+  expect(sheet()!.lastElementChild!.matches('p.touch-sheet-note')).toBe(true)
+  expect(sheet()!.lastElementChild!.textContent).toBe('Codex gets the conversation as text.')
+})
+
+test('without them the head is just the title', () => {
+  present()
+  expect(sheet()!.querySelector('h2')!.children).toHaveLength(0)
+  expect(sheet()!.querySelector('.touch-sheet-note')).toBeNull()
+})

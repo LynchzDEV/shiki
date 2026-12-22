@@ -3423,3 +3423,17 @@ body[data-pane-drag] .chat-pane iframe { pointer-events: none; }
 :root.mobile .toolbar-title small { font-size: 11.5px; line-height: 1.25; color: var(--muted); }
 :root.mobile .toolbar #toolbar-history { display: grid; place-items: center; flex: 0 0 44px; width: 44px; height: 44px; min-height: 44px; padding: 0; border: 0; background: transparent; box-shadow: none; color: var(--text-soft); }
 :root.mobile .chat-head .chat-tasks { display: none; }
+:root.mobile .chat-ai-chip img { flex: none; width: 13px; height: 13px; }
+:root.mobile .touch-sheet-head h2 small { display: block; overflow: hidden; text-overflow: ellipsis; font-size: 12px; font-weight: 400; color: var(--muted); }
+:root.mobile .touch-sheet-head > :first-child:not(h2) { flex: none; display: grid; place-items: center; width: 28px; height: 28px; overflow: hidden; border-radius: 8px; }
+:root.mobile .touch-sheet-note { margin: 6px 10px 4px; font-size: 12px; line-height: 1.45; color: var(--muted); }
+:root.mobile .touch-sheet .ai-row img { flex: 0 0 20px; width: 20px; height: 20px; }
+:root.mobile .touch-sheet .ai-row .ai-name { flex: 1; min-width: 0; }
+:root.mobile .touch-sheet .ai-row .ai-detail { margin-top: 1px; font-size: 11.5px; }
+:root.mobile .touch-sheet [role="menuitemradio"]::after { content: ""; flex: none; width: 18px; height: 18px; border-radius: 50%; box-shadow: inset 0 0 0 1.5px var(--q-line); }
+:root.mobile .touch-sheet [role="menuitemradio"][aria-checked="true"]::after { box-shadow: inset 0 0 0 5px var(--accent); }
+:root.mobile .touch-sheet .row-chev { flex: none; width: 14px; height: 14px; margin-left: 2px; transform: rotate(-90deg); color: var(--muted); }
+:root.mobile .touch-sheet .row-info > svg:first-child { transform: rotate(-90deg); }
+:root.mobile .touch-sheet .row-info circle { fill: none; stroke-width: 3; }
+:root.mobile .touch-sheet .row-info circle.track { stroke: var(--field, #dde2ee); }
+:root.mobile .touch-sheet .row-info circle.fill { stroke: var(--accent); }
