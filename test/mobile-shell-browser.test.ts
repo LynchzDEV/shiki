@@ -504,6 +504,7 @@ describe.skipIf(chromiumPath === undefined)('mobile redesign, stage 1, the drawe
     await call('PUT', '/api/chat/home', { path: join(import.meta.dir, '..') })
     const created = await call('POST', '/api/bots', { name: 'Moni bot', kind: 'general', presetId: null, description: 'Moni helps', engine: 'claude', model: null, allowedModels: [], instructions: '', starters: [], tools: { read: false, edit: false, web: false }, projects: [], roles: ['admin'], canAsk: [], limits: { maxRunMinutes: 10, answersPerDay: 100, generalAsks: 5 }, look: { kind: 'mochi', palette: 'mint' } })
     chat = (await call('POST', '/api/jobs', { purpose: 'chat', bot: (created.bot as { id: string }).id, engine: 'claude', prompt: 'Moni topic' })).id as string
+    await call('POST', '/api/jobs', { purpose: 'chat', bot: (created.bot as { id: string }).id, engine: 'claude', prompt: 'Moni second topic' })
     const twoAi = await call('POST', '/api/bots', { name: 'Two AI bot', kind: 'general', presetId: null, description: 'Runs on two AIs', engine: 'claude', engines: ['claude', 'codex'], model: null, allowedModels: [], instructions: '', starters: [], tools: { read: true, edit: true, web: false }, projects: [], roles: ['admin'], canAsk: [], limits: { maxRunMinutes: 10, answersPerDay: 100, generalAsks: 5 }, look: { kind: 'mochi', palette: 'peach' } })
     twoAiChat = (await call('POST', '/api/jobs', { purpose: 'chat', bot: (twoAi.bot as { id: string }).id, engine: 'claude', prompt: 'Two AI topic' })).id as string
     const group = await call('POST', '/api/groups', { name: 'Phone group', bots: [(created.bot as { id: string }).id, (twoAi.bot as { id: string }).id] })
@@ -643,6 +644,26 @@ describe.skipIf(chromiumPath === undefined)('mobile redesign, stage 1, the drawe
     for (const probe of probes) expect(probe.misses, probe.label).toEqual([])
     await page.context().close()
   }, 30000)
+
+  for (const [name, device] of [['desktop1440', { viewport: { width: 1440, height: 900 } }], ['951', TOUCH['951']!]] as const) {
+    test(`${name}: another chat's actions ${name === '951' ? 'leave out' : 'keep'} Open beside`, async () => {
+      const page = await (await browser.newContext({ ...device, reducedMotion: 'reduce' })).newPage()
+      await page.goto(`${base}/?chat=${chat}`, { waitUntil: 'load' })
+      await page.locator('#conversation:not([hidden])').waitFor()
+      await page.waitForTimeout(600)
+      if (name === '951') {
+        await page.locator('#chat-head .chat-head-more').click()
+        await page.locator('.touch-sheet .row', { hasText: 'Chats with Moni bot' }).click()
+      } else await page.locator('#chat-chats').click()
+      const other = page.locator('.chats-item:not([aria-current="true"])').first()
+      await other.waitFor()
+      await other.hover()
+      await other.locator('.chats-more').click()
+      const rows = await page.locator('.chats-item + .row-menu .row, .chats-menu ~ .row-menu .row, .bot-chats .row-menu .row').allTextContents()
+      expect(rows.map(row => row.trim())).toEqual(name === '951' ? ['Rename', 'Export as Markdown', 'Delete chat'] : ['Open beside', 'Rename', 'Export as Markdown', 'Delete chat'])
+      await page.context().close()
+    }, 30000)
+  }
 
   test('at 382 the tasks clock leaves the top bar and Tasks in this chat opens from ⋯ as a sheet', async () => {
     const page = await (await browser.newContext({ ...TOUCH['382']!, reducedMotion: 'reduce' })).newPage()

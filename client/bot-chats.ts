@@ -22,6 +22,8 @@ function menuRow<K extends 'button' | 'a'>(name: K, label: string, iconId: strin
   return row
 }
 
+const splitsOff = (): boolean => isPhoneDevice() || isMobileLayout()
+
 export function initBotChats(): void {
   const button = document.getElementById('chat-chats')
   if (button === null) return
@@ -113,7 +115,7 @@ export function initBotChats(): void {
   }
 
   function openBeside(chat: BotChat, row: HTMLElement): void {
-    if (pending !== null || isPhoneDevice()) return
+    if (pending !== null || splitsOff()) return
     const source = chatDragSource(chat, document.getElementById('chat-head-name')?.textContent ?? '')
     if (pane && window.parent !== window) {
       pending = { chat: chat.id, row, timer: setTimeout(() => finishBeside(undefined, row), 2000) }
@@ -141,7 +143,7 @@ export function initBotChats(): void {
       event.preventDefault()
     }, true)
     row.addEventListener('pointerdown', (start) => {
-      if (start.button !== 0 || start.pointerType === 'touch' || isPhoneDevice()) return
+      if (start.button !== 0 || start.pointerType === 'touch' || splitsOff()) return
       swallowClick = false
       const stop = (event?: Event): void => {
         if (event?.type === 'blur' && event.target !== window) return
@@ -174,7 +176,7 @@ export function initBotChats(): void {
     const list = tag('div', 'popover row-menu')
     list.setAttribute('role', 'menu')
     list.setAttribute('aria-label', chat.title)
-    if (item.getAttribute('aria-current') !== 'true' && !isPhoneDevice()) {
+    if (item.getAttribute('aria-current') !== 'true' && !splitsOff()) {
       const beside = Object.assign(menuRow('button', 'Open beside', 'open-icon'), { type: 'button' })
       beside.onclick = (event) => {
         event.stopPropagation()
