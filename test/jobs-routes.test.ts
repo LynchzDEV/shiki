@@ -2538,7 +2538,7 @@ describe('chats run with a bot', () => {
     const body = { engine: 'codex', edit: true, model: 'opus', project: repo }
     const plainJob = (await (await startChat(buildApp(createJobManager(), capture(plain)), body)).json()) as Record<string, unknown>
     const explicitJob = (await (await startChat(buildApp(createJobManager(), capture(explicit)), { ...body, bot: 'shikidan' })).json()) as Record<string, unknown>
-    const strip = ({ id: _id, pid: _pid, startedAt: _at, threadRoot: _root, ...rest }: Record<string, unknown>) => rest
+    const strip = ({ id: _id, pid: _pid, startedAt: _at, threadRoot: _root, procStart: _start, bootId: _boot, ...rest }: Record<string, unknown>) => rest
     expect(explicit[0]).toEqual({ ...plain[0], coreRules: expect.any(String) })
     expect(explicit[0]!.engine).toBe('codex')
     expect(strip(explicitJob)).toEqual(strip(plainJob))

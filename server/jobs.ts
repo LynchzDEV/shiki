@@ -50,6 +50,8 @@ export const KILL_ESCALATION_MS = 5_000
 export const LOG_TAIL_POLL_MS = 150
 export const ADOPT_POLL_MS = 2_000
 const BOOT_SLACK_MS = 5_000
+const BOOT_ID_PATH = '/proc/sys/kernel/random/boot_id'
+const STAT_START_TIME_INDEX = 19
 export const ACTIVITY_TAIL_CHARS = 16_384
 export const SESSION_SCAN_MAX_CHARS = 65_536
 
@@ -67,6 +69,8 @@ export type JobRecord = {
   label: string
   prompt: string
   pid: number
+  bootId?: string
+  procStart?: number
   status: JobStatus
   limit?: { resetsAt?: number }
   ranOn?: string
@@ -307,6 +311,25 @@ async function appendJsonl(path: string, record: JobRecord): Promise<void> {
   await chmod(path, FILE_MODE)
 }
 
+function readProcFileSync(path: string): string | null {
+  try {
+    return readFileSync(path, 'utf8')
+  } catch {
+    return null
+  }
+}
+
+// Field 22 of /proc/<pid>/stat; the command name before the last ')' may hold spaces and parens.
+export function statStartTime(stat: string): number | null {
+  const end = stat.lastIndexOf(')')
+  if (end < 0) return null
+  const start = Number(stat.slice(end + 2).split(' ')[STAT_START_TIME_INDEX])
+  return Number.isSafeInteger(start) ? start : null
+}
+
+type JobProcess = 'ours' | 'exited' | 'notOurs'
+type OwnChild = { pid: number; procStart: number | null; notBefore: number }
+
 function ensureDirsSync(dir: string, logsDir: string): void {
   mkdirSync(dir, { recursive: true, mode: DIR_MODE })
   chmodSync(dir, DIR_MODE)
@@ -371,6 +394,7 @@ export type JobManagerOptions = {
   processInfo?: ProcessInfoReader
   bootTime?: number
   signalProcess?: (pid: number, signal: NodeJS.Signals | 0) => void
+  readProcFile?: (path: string) => string | null
   ownerRole?: OwnerRole
   ownerName?: (owner: string | undefined) => Promise<string | null>
   recentsKey?: (owner: string | undefined) => string
@@ -410,6 +434,16 @@ export function createJobManager(options: JobManagerOptions = {}): JobManager {
   const processInfo = options.processInfo ?? readProcessInfo
   const bootTime = options.bootTime ?? Date.now() - uptime() * 1000
   const signalProcess = options.signalProcess ?? ((pid, signal) => { process.kill(pid, signal) })
+  const readProcFile = options.readProcFile ?? readProcFileSync
+  const bootId = readProcFile(BOOT_ID_PATH)?.trim() || null
+  const procStartOf = (pid: number): number | null => {
+    const stat = readProcFile(`/proc/${pid}/stat`)
+    return stat === null ? null : statStartTime(stat)
+  }
+  const processIdentity = (pid: number): { bootId?: string; procStart?: number } => {
+    const procStart = procStartOf(pid)
+    return bootId === null || procStart === null ? {} : { bootId, procStart }
+  }
   const ownerRole: OwnerRole = options.ownerRole ?? (async () => 'admin')
   const ownerName = options.ownerName ?? (async () => null)
   const recentsKeyOf = options.recentsKey ?? (() => 'admin')
@@ -632,40 +666,45 @@ export function createJobManager(options: JobManagerOptions = {}): JobManager {
   }
 
   // A logged pid may have been reused by an unrelated process since (e.g. after a reboot).
-  async function ownLiveChildPids(id: string): Promise<number[]> {
+  async function ownLiveChildren(id: string): Promise<OwnChild[]> {
     const jobStartedAt = jobs.get(id)?.startedAt ?? 0
-    const pids: number[] = []
+    const children: OwnChild[] = []
     for (const child of await logChildren(id)) {
+      const notBefore = child.startedAt ?? jobStartedAt
+      const procStart = procStartOf(child.pid)
       if (!pidAlive(child.pid)) continue
-      if (!isOwnClaudeChild(await processInfo(child.pid), child.startedAt ?? jobStartedAt)) continue
-      pids.push(child.pid)
+      if (!isOwnClaudeChild(await processInfo(child.pid), notBefore)) continue
+      children.push({ pid: child.pid, procStart, notBefore })
     }
-    return pids
+    return children
   }
 
-  function signalPids(pids: readonly number[], signal: 'SIGTERM' | 'SIGKILL'): void {
-    for (const pid of pids) {
-      if (!pidAlive(pid)) continue
+  async function childStillOurs(child: OwnChild): Promise<boolean> {
+    if (child.procStart !== null) return procStartOf(child.pid) === child.procStart
+    return pidAlive(child.pid) && isOwnClaudeChild(await processInfo(child.pid), child.notBefore)
+  }
+
+  async function signalChildren(children: readonly OwnChild[], signal: 'SIGTERM' | 'SIGKILL'): Promise<void> {
+    for (const child of children) {
+      if (!(await childStillOurs(child))) continue
       try {
-        process.kill(pid, signal)
+        process.kill(child.pid, signal)
       } catch {
         // already gone
       }
     }
   }
 
-  async function signalChildren(id: string, signal: 'SIGTERM' | 'SIGKILL'): Promise<void> {
-    signalPids(await ownLiveChildPids(id), signal)
+  async function stopChildren(id: string): Promise<void> {
+    const children = await ownLiveChildren(id)
+    if (children.length === 0) return
+    await signalChildren(children, 'SIGTERM')
+    setTimeout(() => void signalChildren(children, 'SIGKILL').catch(() => {}), KILL_ESCALATION_MS)
   }
 
   // The escalation must not depend on the bridge surviving: the CLI child is killed from the log too.
   function killOrphanChildren(id: string): void {
-    void (async () => {
-      const alive = await ownLiveChildPids(id)
-      if (alive.length === 0) return
-      signalPids(alive, 'SIGTERM')
-      setTimeout(() => signalPids(alive, 'SIGKILL'), KILL_ESCALATION_MS)
-    })().catch(() => {})
+    void stopChildren(id).catch(() => {})
   }
 
   async function mergeChatAllowRules(record: JobRecord, log: string): Promise<void> {
@@ -725,7 +764,7 @@ export function createJobManager(options: JobManagerOptions = {}): JobManager {
     }
   }
 
-  async function settleJob(id: string, record: JobRecord, exitCode: number | null, status: JobStatus, log?: string): Promise<void> {
+  async function settleJob(id: string, record: JobRecord, exitCode: number | null, status: JobStatus, log?: string, killChildren = true): Promise<void> {
     const current = jobs.get(id) ?? record
     if (current.status !== 'running') return
     processes.delete(id)
@@ -743,7 +782,7 @@ export function createJobManager(options: JobManagerOptions = {}): JobManager {
       await persist(settled)
       if (chatLog !== undefined) await mergeChatAllowRules(settled, chatLog).catch(() => {})
     } finally {
-      killOrphanChildren(id)
+      if (killChildren) killOrphanChildren(id)
       options.onJobSettled?.(settled)
     }
   }
@@ -772,19 +811,30 @@ export function createJobManager(options: JobManagerOptions = {}): JobManager {
     }
   }
 
-  // Our jobs run as our own user, so EPERM means the pid was reused by someone else's process.
-  function jobProcessAlive(record: JobRecord): boolean {
-    if (record.startedAt < bootTime - BOOT_SLACK_MS) return false
+  function jobProcess(record: JobRecord): JobProcess {
+    if (typeof record.bootId === 'string' && typeof record.procStart === 'number' && bootId !== null) {
+      if (record.bootId !== bootId) return 'notOurs'
+      const procStart = procStartOf(record.pid)
+      return procStart === null ? 'exited' : procStart === record.procStart ? 'ours' : 'notOurs'
+    }
+    if (record.startedAt < bootTime - BOOT_SLACK_MS) return 'notOurs'
     try {
       signalProcess(record.pid, 0)
-      return true
-    } catch {
-      return false
+      return 'ours'
+    } catch (error) {
+      // Our jobs run as our own user, so EPERM means the pid was reused by someone else's process.
+      return (error as NodeJS.ErrnoException).code === 'ESRCH' ? 'exited' : 'notOurs'
     }
   }
 
+  function signalOwnJob(record: JobRecord, signal: NodeJS.Signals): JobProcess {
+    const state = jobProcess(record)
+    if (state === 'ours') signalProcess(record.pid, signal)
+    return state
+  }
+
   // ponytail: an orphan's exit code is unknowable — a result marker in the log is the best done-signal.
-  async function settleAdopted(record: JobRecord): Promise<void> {
+  async function settleAdopted(record: JobRecord, killChildren: boolean): Promise<void> {
     const log = await readLogFile(logPath(record.id)).catch(() => '')
     await learnSecrets()
     const progress = parseJobProgress(log)
@@ -792,29 +842,34 @@ export function createJobManager(options: JobManagerOptions = {}): JobManager {
     const subAgents = Math.max(current.subAgents ?? 0, new Set(progress.subAgentIds).size)
     await persist({ ...current, turns: Math.max(current.turns, progress.turns), lastTool: progress.lastTool === null ? current.lastTool : withoutKnownSecrets(progress.lastTool), ...(subAgents > 0 ? { subAgents } : {}) })
     const done = reportedJobOutcome(log) === 'done'
-    await settleJob(record.id, record, null, done ? 'done' : 'failed', log)
+    await settleJob(record.id, record, null, done ? 'done' : 'failed', log, killChildren)
   }
 
   const orphanSettles = new Map<string, Promise<void>>()
-  function settleOrphan(record: JobRecord): Promise<void> {
-    const settling = orphanSettles.get(record.id) ?? settleAdopted(jobs.get(record.id) ?? record)
+  function settleOrphan(record: JobRecord, state: JobProcess): Promise<void> {
+    const pending = orphanSettles.get(record.id)
+    if (pending !== undefined) return pending
+    const settling = settleAdopted(jobs.get(record.id) ?? record, state === 'exited')
     orphanSettles.set(record.id, settling)
+    settling.catch(() => orphanSettles.delete(record.id))
     return settling
   }
 
   function adoptOrphan(record: JobRecord): void {
-    if (!jobProcessAlive(record)) {
-      void settleOrphan(record).catch(() => {})
+    const state = jobProcess(record)
+    if (state !== 'ours') {
+      void settleOrphan(record, state).catch(() => {})
       return
     }
     const throttle = createActivityThrottle(activityIntervalMs, clock)
     const stopTail = learnSecrets().then(() => startLogTail(record.id, collectActivity(record.id, throttle)))
     const watcher = setInterval(() => {
-      if (jobProcessAlive(record)) return
+      const state = jobProcess(record)
+      if (state === 'ours') return
       clearInterval(watcher)
       void stopTail.then(stop => stop())
         .catch(() => {})
-        .then(() => settleOrphan(record))
+        .then(() => settleOrphan(record, state))
         .catch(() => {})
     }, ADOPT_POLL_MS)
   }
@@ -1169,6 +1224,7 @@ export function createJobManager(options: JobManagerOptions = {}): JobManager {
       label: params.label,
       prompt: params.prompt,
       pid: proc.pid,
+      ...processIdentity(proc.pid),
       status: 'running',
       startedAt: nextStart(),
       turns: 0,
@@ -1224,38 +1280,40 @@ export function createJobManager(options: JobManagerOptions = {}): JobManager {
     if (proc !== undefined) {
       await markStopped(id)
       proc.kill('SIGTERM')
-      await signalChildren(id, 'SIGTERM')
       setTimeout(() => {
         if (proc.exitCode === null) proc.kill('SIGKILL')
-        void signalChildren(id, 'SIGKILL')
       }, KILL_ESCALATION_MS)
+      await stopChildren(id)
       return { ok: true }
     }
     const record = jobs.get(id)
     if (record === undefined || record.status !== 'running') {
       return { ok: false, status: 404, error: 'job is not running' }
     }
-    if (!jobProcessAlive(record)) {
-      await settleOrphan(record)
+    const state = jobProcess(record)
+    if (state !== 'ours') {
+      await settleOrphan(record, state)
       return { ok: true }
     }
     await markStopped(id)
+    let signalled: JobProcess
     try {
-      signalProcess(record.pid, 'SIGTERM')
-      await signalChildren(id, 'SIGTERM')
-      setTimeout(() => {
-        if (jobProcessAlive(record)) {
-          try {
-            signalProcess(record.pid, 'SIGKILL')
-          } catch {
-            // already gone
-          }
-        }
-        void signalChildren(id, 'SIGKILL')
-      }, KILL_ESCALATION_MS)
+      signalled = signalOwnJob(record, 'SIGTERM')
     } catch {
       return { ok: false, status: 404, error: 'job is not running' }
     }
+    if (signalled !== 'ours') {
+      await settleOrphan(record, signalled)
+      return { ok: true }
+    }
+    setTimeout(() => {
+      try {
+        signalOwnJob(record, 'SIGKILL')
+      } catch {
+        // already gone
+      }
+    }, KILL_ESCALATION_MS)
+    await stopChildren(id)
     return { ok: true }
   }
 

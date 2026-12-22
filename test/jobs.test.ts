@@ -1,6 +1,6 @@
 import { createClaudeAccounts } from '../server/claude-accounts'
 import { afterEach, beforeEach, describe, expect, spyOn, test } from 'bun:test'
-import { appendFile, mkdir, mkdtemp, readFile, realpath, rm, stat, symlink, writeFile } from 'node:fs/promises'
+import { appendFile, chmod, mkdir, mkdtemp, readFile, realpath, rm, stat, symlink, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
@@ -630,6 +630,160 @@ describe('jsonl reload', () => {
     expect(manager.getJob('still-ours')?.status).toBe('running')
     alive = false
     expect((await waitForStatus(manager, 'still-ours', 5000)).status).toBe('done')
+  })
+
+  const BOOT_ID_PATH = '/proc/sys/kernel/random/boot_id'
+  const fakeStat = (pid: number, start: number): string => `${pid} (claude (x) y) S ${Array(18).fill('0').join(' ')} ${start} 0 0\n`
+
+  function fakeProc(bootId: string | null, starts: Map<number, number>): (path: string) => string | null {
+    return (path) => {
+      if (path === BOOT_ID_PATH) return bootId === null ? null : `${bootId}\n`
+      const pid = Number(/^\/proc\/(\d+)\/stat$/.exec(path)?.[1])
+      const start = starts.get(pid)
+      return start === undefined ? null : fakeStat(pid, start)
+    }
+  }
+
+  async function writeIdentifiedOrphan(id: string, pid: number, identity: { bootId: string; procStart: number }, log = '{"type":"result","subtype":"success"}\n'): Promise<void> {
+    await writeOrphan(id, pid, Date.now() - 60_000)
+    const record = JSON.parse(await readFile(join(configDir, JOBS_FILE), 'utf8'))
+    await writeFile(join(configDir, JOBS_FILE), `${JSON.stringify({ ...record, ...identity })}\n`)
+    await writeFile(join(configDir, LOGS_DIR, `${id}.log`), log)
+  }
+
+  const neverSignal = (): void => {}
+
+  test('a spawned job records the boot id and its process start time from /proc', async () => {
+    const repo = join(home, 'repo')
+    await initGitRepo(repo)
+    const asked: string[] = []
+    const readProcFile = (path: string): string => {
+      asked.push(path)
+      return path === BOOT_ID_PATH ? 'boot-test\n' : fakeStat(1, 4321)
+    }
+    const manager = createJobManager({ home, readProcFile })
+    const created = await manager.createJob({ engine: 'glm', cwd: repo, prompt: 'x', label: 'identity' }, sleepResolver)
+    if (!created.ok) throw new Error(created.error)
+    try {
+      expect(asked).toContain(`/proc/${created.job.pid}/stat`)
+      expect(created.job.bootId).toBe('boot-test')
+      expect(created.job.procStart).toBe(4321)
+      expect(JSON.parse((await readFile(join(configDir, JOBS_FILE), 'utf8')).trim().split('\n')[0])).toMatchObject({ bootId: 'boot-test', procStart: 4321 })
+    } finally {
+      await manager.killJob(created.job.id)
+      await waitForStatus(manager, created.job.id, 8000)
+    }
+  }, 15000)
+
+  test('a running record from another boot id is settled on load even when its pid and start time answer', async () => {
+    await writeIdentifiedOrphan('other-boot', 4242, { bootId: 'boot-old', procStart: 100 })
+    const manager = createJobManager({ home, bootTime: 0, signalProcess: neverSignal, readProcFile: fakeProc('boot-new', new Map([[4242, 100]])) })
+    expect((await waitForStatus(manager, 'other-boot')).status).toBe('done')
+  })
+
+  test('a running record whose pid now has another start time is settled on load', async () => {
+    await writeIdentifiedOrphan('restarted-pid', 4242, { bootId: 'boot-a', procStart: 100 })
+    const manager = createJobManager({ home, bootTime: 0, signalProcess: neverSignal, readProcFile: fakeProc('boot-a', new Map([[4242, 200]])) })
+    expect((await waitForStatus(manager, 'restarted-pid')).status).toBe('done')
+  })
+
+  test('a running record with the same boot id and start time stays adopted, whatever its command name, until its stat is gone', async () => {
+    const starts = new Map([[4242, 100]])
+    await writeIdentifiedOrphan('same-identity', 4242, { bootId: 'boot-a', procStart: 100 })
+    const gone = (): never => { throw Object.assign(new Error('no such process'), { code: 'ESRCH' }) }
+    const manager = createJobManager({ home, bootTime: Date.now(), signalProcess: gone, readProcFile: fakeProc('boot-a', starts) })
+    await Bun.sleep(300)
+    expect(manager.getJob('same-identity')?.status).toBe('running')
+    starts.delete(4242)
+    expect((await waitForStatus(manager, 'same-identity', 5000)).status).toBe('done')
+  })
+
+  test('kill re-checks the process right before SIGTERM and sends nothing once the pid is no longer ours', async () => {
+    const starts = new Map([[4242, 100]])
+    const signals: Array<NodeJS.Signals | 0> = []
+    await writeIdentifiedOrphan('turned-foreign', 4242, { bootId: 'boot-a', procStart: 100 })
+    const manager = createJobManager({
+      home,
+      bootTime: 0,
+      signalProcess: (_pid, signal) => { signals.push(signal) },
+      readProcFile: fakeProc('boot-a', starts),
+      onJobStopping: () => { starts.set(4242, 200) },
+    })
+    expect(await manager.killJob('turned-foreign')).toEqual({ ok: true })
+    expect(manager.getJob('turned-foreign')?.status).toBe('done')
+    expect(signals.filter(signal => signal !== 0)).toEqual([])
+  })
+
+  test('the SIGKILL escalation is skipped when the pid stopped being ours after SIGTERM', async () => {
+    const starts = new Map([[4242, 100]])
+    const signals: Array<NodeJS.Signals | 0> = []
+    await writeIdentifiedOrphan('escalation', 4242, { bootId: 'boot-a', procStart: 100 })
+    const manager = createJobManager({
+      home,
+      bootTime: 0,
+      signalProcess: (_pid, signal) => {
+        signals.push(signal)
+        if (signal === 'SIGTERM') starts.set(4242, 200)
+      },
+      readProcFile: fakeProc('boot-a', starts),
+    })
+    expect(await manager.killJob('escalation')).toEqual({ ok: true })
+    await Bun.sleep(5_500)
+    expect(signals.filter(signal => signal !== 0)).toEqual(['SIGTERM'])
+    await waitForStatus(manager, 'escalation', 5000)
+  }, 20000)
+
+  test('settling a record lost in a reboot never touches a newer claude process that took a logged child pid', async () => {
+    const newer = Bun.spawn(['sleep', '60'], { stdout: 'ignore', stderr: 'ignore' })
+    const asked: number[] = []
+    try {
+      const child = JSON.stringify({ type: 'skd_child', skd: true, pid: newer.pid, startedAt: Date.now() - 50_000 })
+      await writeIdentifiedOrphan('rebooted-children', 4242, { bootId: 'boot-old', procStart: 100 }, `${child}\n{"type":"result","subtype":"success"}\n`)
+      const manager = createJobManager({
+        home,
+        bootTime: 0,
+        readProcFile: fakeProc('boot-new', new Map()),
+        processInfo: async (pid) => { asked.push(pid); return { command: '/usr/local/bin/claude --print', startedAt: Date.now() } },
+      })
+      await waitForStatus(manager, 'rebooted-children')
+      await Bun.sleep(600)
+      expect(asked).not.toContain(newer.pid)
+      expect(newer.exitCode).toBeNull()
+      expect(newer.signalCode).toBeNull()
+    } finally {
+      newer.kill('SIGKILL')
+      await newer.exited
+    }
+  }, 20000)
+
+  test('the child SIGKILL escalation skips a logged child whose start time changed since SIGTERM', async () => {
+    const child = Bun.spawn(['sh', '-c', 'trap "" TERM; sleep 60'], { stdout: 'ignore', stderr: 'ignore' })
+    const starts = new Map([[child.pid, 100]])
+    try {
+      await writeOrphan('child-escalation', 999_999, Date.now() - 1000)
+      await writeFile(join(configDir, LOGS_DIR, 'child-escalation.log'), `${JSON.stringify({ type: 'skd_child', skd: true, pid: child.pid, startedAt: Date.now() - 1000 })}\n{"type":"result","subtype":"success"}\n`)
+      const manager = createJobManager({ home, bootTime: 0, readProcFile: fakeProc(null, starts), processInfo: async () => ({ command: '/usr/local/bin/claude', startedAt: Date.now() }) })
+      await waitForStatus(manager, 'child-escalation')
+      await Bun.sleep(1000)
+      starts.set(child.pid, 200)
+      await Bun.sleep(5_000)
+      expect(child.exitCode).toBeNull()
+      expect(child.signalCode).toBeNull()
+    } finally {
+      child.kill('SIGKILL')
+      await child.exited
+    }
+  }, 20000)
+
+  test('a settle that failed on a write error is retried by the next kill', async () => {
+    await writeOrphan('retry-settle', 4242, Date.now() - 60_000)
+    await chmod(join(configDir, JOBS_FILE), 0o444)
+    const manager = createJobManager({ home, bootTime: Date.now(), signalProcess: neverSignal })
+    await Bun.sleep(300)
+    expect(manager.getJob('retry-settle')?.status).toBe('running')
+    await chmod(join(configDir, JOBS_FILE), 0o644)
+    expect(await manager.killJob('retry-settle')).toEqual({ ok: true })
+    expect(manager.getJob('retry-settle')?.status).toBe('done')
   })
 
   test('a reviewedAt stamp survives a manager reload', async () => {
