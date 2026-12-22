@@ -147,6 +147,20 @@ describe.skipIf(chromiumPath === undefined)('mobile redesign, stage 1, static sh
       await page.context().close()
     })
 
+    test(`at ${size} a file's remove button in the composer is a real 44px tap area`, async () => {
+      const page = await shell(size)
+      await page.evaluate(showChat, 'Shiki')
+      await page.evaluate(() => {
+        const tray = document.getElementById('attach-tray')!
+        tray.innerHTML = '<span class="attach-chip"><span class="attach-icon"><svg><use href="#file-icon"/></svg></span><span class="attach-name">notes.md</span><button type="button" class="attach-remove" aria-label="Remove notes.md"><svg><use href="#close-icon"/></svg></button></span><span class="attach-chip"><span class="attach-icon"><svg><use href="#file-icon"/></svg></span><span class="attach-name">plan.md</span><button type="button" class="attach-remove" aria-label="Remove plan.md"><svg><use href="#close-icon"/></svg></button></span>'
+        tray.hidden = false
+      })
+      const probes = await page.evaluate(hitAreas, '#attach-tray .attach-remove')
+      expect(probes.length).toBe(2)
+      for (const probe of probes) expect(probe.misses, probe.label).toEqual([])
+      await page.context().close()
+    })
+
     test(`at ${size} the composer is one 44px line at rest with the paperclip on the left and send on the right`, async () => {
       const page = await shell(size)
       await page.evaluate(showChat, 'Shiki')
@@ -429,6 +443,20 @@ describe.skipIf(chromiumPath === undefined)('mobile redesign, stage 1, live app 
     await page.context().close()
   }, 30000)
 
+  test('at 382 the bot chip and the picker sheet footer are real 44px tap areas', async () => {
+    const page = await open(TOUCH['382']!)
+    await page.locator('#bot-chip[data-kind="bot"], #bot-chip[data-kind="pick"]').waitFor()
+    const chip = await page.evaluate(hitAreas, '#bot-chip')
+    expect(chip.length).toBe(1)
+    for (const probe of chip) expect(probe.misses, probe.label).toEqual([])
+    await page.click('#bot-chip')
+    await page.locator('dialog.touch-sheet[open] .bot-foot').first().waitFor()
+    const foot = await page.locator('dialog.touch-sheet[open] .bot-foot').evaluateAll(rows => rows.filter(row => row.checkVisibility()).map(row => Math.round(row.getBoundingClientRect().height)))
+    expect(foot.length).toBeGreaterThan(0)
+    for (const height of foot) expect(height).toBeGreaterThanOrEqual(44)
+    await page.context().close()
+  }, 30000)
+
   test('at 390 the bot chip opens the bot picker as a sheet, and Escape returns focus to the chip', async () => {
     const page = await open(TOUCH['390']!)
     await page.locator('#bot-chip[data-kind="bot"], #bot-chip[data-kind="pick"]').waitFor()
@@ -597,6 +625,22 @@ describe.skipIf(chromiumPath === undefined)('mobile redesign, stage 1, the drawe
     const heights = await page.locator('.recent-pill, .recent-all').evaluateAll(pills => pills.filter(pill => pill.checkVisibility()).map(pill => Math.round(pill.getBoundingClientRect().height)))
     expect(heights.length).toBeGreaterThan(0)
     for (const height of heights) expect(height).toBeGreaterThanOrEqual(44)
+    await page.context().close()
+  }, 30000)
+
+  test('at 382 each row in Chats with the bot shows its ⋯ without hover, as a 44px tap area', async () => {
+    const page = await (await browser.newContext({ ...TOUCH['382']!, reducedMotion: 'reduce' })).newPage()
+    await page.goto(`${base}/?chat=${chat}`, { waitUntil: 'load' })
+    await page.locator('#conversation:not([hidden])').waitFor()
+    await page.waitForTimeout(600)
+    await page.locator('#chat-head .chat-head-more').click()
+    await page.locator('.touch-sheet .row', { hasText: 'Chats with Moni bot' }).click()
+    const sheet = page.locator('dialog.touch-sheet[open]')
+    await sheet.locator('.chats-more').first().waitFor()
+    expect(await sheet.locator('.chats-more').evaluateAll(buttons => buttons.map(button => getComputedStyle(button).opacity))).not.toContain('0')
+    const probes = await page.evaluate(hitAreas, 'dialog.touch-sheet[open] .chats-more')
+    expect(probes.length).toBeGreaterThan(0)
+    for (const probe of probes) expect(probe.misses, probe.label).toEqual([])
     await page.context().close()
   }, 30000)
 

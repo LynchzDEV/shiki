@@ -3456,3 +3456,7 @@ body[data-pane-drag] .chat-pane iframe { pointer-events: none; }
 :root.mobile .mention-menu .row > .mention-name { font-size: 14px; }
 :root.mobile .mention-menu .mention-face { width: 28px; height: 28px; }
 :root.mobile .mention-menu .row .rtn { display: none; }
+:root.mobile :is(.attach-remove, #bot-chip) { position: relative; }
+:root.mobile :is(.attach-remove, #bot-chip)::before { content: ""; position: absolute; left: 50%; top: 50%; width: max(100%, 44px); height: 44px; transform: translate(-50%, -50%); }
+:root.mobile .chats-more { width: 44px; height: 44px; opacity: 1; }
+:root.mobile .bot-foot { min-height: 44px; }
