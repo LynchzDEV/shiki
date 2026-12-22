@@ -3506,3 +3506,21 @@ body[data-pane-drag] .chat-pane iframe { pointer-events: none; }
 :root.mobile .q-row .q-acts > .connection-button { flex: 1; justify-content: center; min-height: 44px; }
 :root.mobile .q-row .q-acts > .q-done { width: 44px; height: 44px; }
 :root.mobile #queue .q-screen > .studio-heading { display: none; }
+:root.mobile .canvas[data-screen="studio"] .stage:has(> .q-review:not([hidden])) { overflow-y: auto; }
+:root.mobile .q-review { height: auto; }
+:root.mobile .q-review .pk-d { display: block; height: auto; padding-bottom: 120px; }
+:root.mobile .q-review .pk-d-head { display: none; }
+:root.mobile .q-review .pk-d-body { display: flex; flex-direction: column; min-height: 0; }
+:root.mobile .q-review :is(.pk-d-left, .pk-main) { display: contents; }
+:root.mobile .q-review .pk-d-left .pk-nav { display: none; }
+:root.mobile .q-review .pk-main > section { padding: 18px 16px 0; min-width: 0; }
+:root.mobile .q-review .pk-d-right { order: 1; height: 52dvh; padding: 4px 16px 0; }
+:root.mobile .q-review #decide { order: 2; }
+:root.mobile .q-review #summary { order: 3; }
+:root.mobile .q-review #points { order: 4; }
+:root.mobile .q-review .pk-d-left .pk-opt { grid-template-columns: auto minmax(0, 1fr); min-height: 48px; }
+:root.mobile .q-review .pk-d-left .pk-opt img { display: none; }
+:root.mobile .q-review .pk-d-left .pk-points { display: block; overflow-x: auto; }
+:root.mobile .q-review .pk-d-final { position: fixed; z-index: 30; inset: auto 0 0; margin: 0; padding: 10px 16px max(10px, env(safe-area-inset-bottom)); background: var(--paper); border-top: 1px solid var(--line); }
+:root.mobile.duo .q-review .pk-d-final { left: 320px; }
+:root.mobile .q-review .pk-d-final .pk-build { min-height: 48px; }
