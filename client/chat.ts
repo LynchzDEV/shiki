@@ -2605,7 +2605,7 @@ async function learnViewer(): Promise<void> {
 void learnViewer()
 addEventListener('quiet:people', () => void learnViewer())
 matchMedia(PHONE_QUERY).addEventListener('change', repaint)
-onMobileLayoutChange(repaint)
+onMobileLayoutChange(() => { const group = shownGroup(); if (group !== null) paintGroupHead(group) })
 noticeButton.onclick = () => {
   const asked = askThread()
   if (asked !== null) { dispatchEvent(new CustomEvent('quiet:open-chat', { detail: asked.in.id })); return }

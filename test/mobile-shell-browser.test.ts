@@ -750,6 +750,17 @@ describe.skipIf(chromiumPath === undefined)('mobile redesign, stage 1, a group c
     }, 30000)
   }
 
+  test('leaving the open Duo for a desktop-sized window puts the desktop group header back', async () => {
+    const page = await (await browser.newContext({ ...TOUCH['951']!, reducedMotion: 'reduce' })).newPage()
+    await page.goto(`${base}/?chat=${groupChat}`, { waitUntil: 'load' })
+    await page.locator('#chat-head-tile .cast-face').first().waitFor()
+    await page.setViewportSize({ width: 1440, height: 900 })
+    await page.locator('#chat-head-tile .cast-face').first().waitFor({ state: 'detached' })
+    expect(await page.locator('#chat-head-status').textContent()).toBe('Group · 2 bots · you')
+    expect(await page.locator('#chat-cast').isVisible()).toBe(true)
+    await page.context().close()
+  }, 30000)
+
   test('at 382 @ in the composer rises as a sheet of the group’s bots with 48px rows', async () => {
     const page = await (await browser.newContext({ ...TOUCH['382']!, reducedMotion: 'reduce' })).newPage()
     await page.goto(`${base}/?chat=${groupChat}`, { waitUntil: 'load' })
