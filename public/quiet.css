@@ -3480,7 +3480,7 @@ body[data-pane-drag] .chat-pane iframe { pointer-events: none; }
 :root.mobile #bots .bots-head :is(h1, .bots-count, #bots-new) { display: none; }
 :root.mobile .inline-flow[data-open="true"] { position: fixed; inset: var(--vvt, 0px) 0 auto auto; z-index: 58; width: 100vw; height: var(--vvh, 100dvh); overflow: auto; background: var(--paper); grid-template-rows: 1fr; }
 :root.mobile.duo .inline-flow[data-open="true"] { width: calc(100vw - 320px); }
-:root.mobile .inline-flow[data-open="true"] :is(.flow-inner, .flow-card) { min-height: 100%; margin: 0; border-radius: 0; box-shadow: none; }
+:root.mobile .inline-flow[data-open="true"] :is(.flow-inner, .flow-card) { width: auto; min-height: 100%; margin: 0; border-radius: 0; box-shadow: none; }
 :root.mobile .inline-flow[data-open="true"] .flow-head { min-height: 48px; align-items: center; }
 :root.mobile .inline-flow[data-open="true"] #flow-title { font-size: 15px; font-weight: 600; color: var(--text-strong); }
 :root.mobile #users .bots-head :is(h1, #users-add) { display: none; }
@@ -3524,3 +3524,17 @@ body[data-pane-drag] .chat-pane iframe { pointer-events: none; }
 :root.mobile .q-review .pk-d-final { position: fixed; z-index: 30; inset: auto 0 0; margin: 0; padding: 10px 16px max(10px, env(safe-area-inset-bottom)); background: var(--paper); border-top: 1px solid var(--line); }
 :root.mobile.duo .q-review .pk-d-final { left: 320px; }
 :root.mobile .q-review .pk-d-final .pk-build { min-height: 48px; }
+:root.mobile .inline-flow .flow-head { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; row-gap: 6px; }
+:root.mobile .inline-flow .flow-pills { grid-row: 2; grid-column: 1 / -1; }
+:root.mobile .inline-flow .flow-actions .round { width: 44px; min-height: 44px; height: 44px; }
+:root.mobile .inline-flow .flow-banner { flex-wrap: wrap; padding: 10px 12px; }
+:root.mobile .inline-flow .flow-banner p { flex: 1 1 calc(100% - 24px); font-size: 14px; }
+:root.mobile .inline-flow .flow-banner-actions { flex: 1 0 100%; justify-content: flex-end; }
+:root.mobile .inline-flow .flow-banner-actions > * { min-height: 44px; }
+:root.mobile .inline-flow .flow-stage { height: auto !important; max-height: none; overflow: visible; cursor: default; background: transparent; }
+:root.mobile .inline-flow .flow-canvas { position: static; transform: none !important; }
+:root.mobile .inline-flow .flow-run { display: flex; flex-direction: column; gap: 8px; width: auto !important; height: auto !important; }
+:root.mobile .inline-flow :is(.flow-run-edges, .flow-route-label, .flow-band, .flow-zoom) { display: none; }
+:root.mobile .inline-flow .flow-step { position: static; width: auto; height: auto; min-height: 56px; padding: 8px 12px; column-gap: 12px; }
+:root.mobile .inline-flow .flow-step strong { font-size: 15px; }
+:root.mobile .inline-flow .flow-step small { font-size: 12.5px; }
