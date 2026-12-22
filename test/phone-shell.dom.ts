@@ -265,7 +265,7 @@ test('⋯ on a saved chat offers Export as Markdown and Delete chat, and Delete 
   expect(doc.querySelector('.popover.row-menu')).toBeNull()
 })
 
-test('on the mobile layout ⋯ on a saved chat is a sheet that also offers the bot’s chats, Pages and Rename', async () => {
+test('on the mobile layout ⋯ on a saved chat is a sheet that also offers the bot’s chats, Pages, Rename and a read-only Context used line', async () => {
   dispatchEvent(new window.CustomEvent('quiet:chat-open', { detail: 'c1' }))
   await flush()
   showScreen('conversation')
@@ -273,17 +273,22 @@ test('on the mobile layout ⋯ on a saved chat is a sheet that also offers the b
   byId('chat-chats').textContent = '3'
   const pages = doc.getElementById('chat-pages') ?? byId('chat-head').appendChild(Object.assign(doc.createElement('button'), { id: 'chat-pages' }))
   pages.hidden = false
+  byId('ctx-meter').hidden = false
+  byId('ctx-text').textContent = '42%'
   setMobile(true)
   try {
     const rows = labels(openActions())
     expect(doc.querySelector('dialog.touch-sheet[open] .popover.row-menu')).not.toBeNull()
-    expect(rows.map(row => row.replace(/\d+$/, ''))).toEqual([`Chats with ${byId('chat-head-name').textContent}`, 'Pages', 'Rename', 'Export as Markdown', 'Delete chat'])
+    expect(rows.map(row => row.replace(/\d+%?$/, ''))).toEqual([`Chats with ${byId('chat-head-name').textContent}`, 'Pages', 'Rename', 'Export as Markdown', 'Context used', 'Delete chat'])
+    const context = rowNamed([...doc.querySelectorAll<HTMLElement>('.popover.row-menu .row')], 'Context used42%')
+    expect([context.tagName, context.getAttribute('role'), context.querySelector('.row-count')?.textContent]).toEqual(['DIV', null, '42%'])
     key(doc.querySelector<HTMLElement>('.popover.row-menu .row')!, 'Escape')
     expect(doc.querySelector('dialog.touch-sheet')).toBeNull()
   } finally {
     setMobile(false)
     byId('chat-chats').hidden = true
     pages.hidden = true
+    byId('ctx-meter').hidden = true
   }
 })
 

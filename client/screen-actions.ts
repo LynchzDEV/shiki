@@ -115,8 +115,9 @@ function contextRow(): HTMLElement[] {
   const meter = shownButton('ctx-meter')
   const text = document.getElementById('ctx-text')?.textContent?.trim() ?? ''
   if (meter === null || text === '') return []
-  const row = actionRow('Context used', 'session-icon', () => {})
-  row.append(Object.assign(document.createElement('small'), { className: 'row-count', textContent: text }))
+  const row = Object.assign(document.createElement('div'), { className: 'row row-info' })
+  row.insertAdjacentHTML('afterbegin', '<svg viewBox="0 0 20 20"><use href="#session-icon"/></svg>')
+  row.append(Object.assign(document.createElement('span'), { textContent: 'Context used' }), Object.assign(document.createElement('small'), { className: 'row-count', textContent: text }))
   return [row]
 }
 

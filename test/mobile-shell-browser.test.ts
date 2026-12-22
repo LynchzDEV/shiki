@@ -1,6 +1,6 @@
 import { existsSync, readFileSync } from 'node:fs'
-import { mkdir, mkdtemp, rm } from 'node:fs/promises'
-import { homedir, tmpdir } from 'node:os'
+import { mkdtemp, rm } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test'
@@ -178,6 +178,7 @@ describe.skipIf(chromiumPath === undefined)('mobile redesign, stage 1, static sh
       }
     })
     expect(list).toEqual({ left: 0, width: 320, canvas: 320, scrim: 'none', tiles: ['Waiting on you', 'Queue', 'Flow', 'Agents', 'Studio', 'History'], toolbar: [] })
+    expect(await page.evaluate(() => [document.querySelector('.sb-logo')!.checkVisibility(), document.querySelector('.sb-title')!.checkVisibility()])).toEqual([true, false])
     await page.context().close()
   })
 
@@ -194,6 +195,19 @@ describe.skipIf(chromiumPath === undefined)('mobile redesign, stage 1, static sh
       }))
       expect(drawer).toEqual({ width: Math.round(Math.min(width * 0.86, 340)), scrim: '""', tiles: 6 })
       const probes = await page.evaluate(hitAreas, '.sb-destinations button')
+      for (const probe of probes) expect(probe.misses, probe.label).toEqual([])
+      await page.context().close()
+    })
+
+    test(`at ${size} the open drawer is headed Sessions with its subtitle, then search, then a 44px close`, async () => {
+      const page = await shell(size)
+      await page.evaluate(() => document.getElementById('sb-shell')!.classList.remove('collapsed'))
+      const head = await page.evaluate(() => [...document.querySelectorAll<HTMLElement>('.sb-open .sb-top > *')]
+        .filter(part => part.checkVisibility())
+        .sort((a, b) => a.getBoundingClientRect().left - b.getBoundingClientRect().left)
+        .map(part => part.matches('[data-sidebar-toggle]') ? `close:${[...part.querySelectorAll('svg')].filter(icon => icon.checkVisibility()).map(icon => icon.querySelector('use')!.getAttribute('href')).join()}` : part.id || part.innerText.trim().replace(/\s+/g, ' ')))
+      expect(head).toEqual(['Sessions Bots, chats and terminals', 'search', 'close:#close-icon'])
+      const probes = await page.evaluate(hitAreas, '.sb-open .sb-top :is(#search, [data-sidebar-toggle])')
       for (const probe of probes) expect(probe.misses, probe.label).toEqual([])
       await page.context().close()
     })
@@ -369,6 +383,7 @@ describe.skipIf(chromiumPath === undefined)('mobile redesign, stage 1, live app 
     await sheet.waitFor()
     expect(await sheet.locator('h2').textContent()).toBe('Start a chat with')
     expect(await sheet.locator('#bot-menu').isVisible()).toBe(true)
+    expect(await sheet.evaluate(dialog => Math.round(dialog.getBoundingClientRect().width))).toBe(390)
     expect(await sheet.locator('#bot-list .bot-row').count()).toBeGreaterThan(0)
     await page.keyboard.press('Escape')
     await sheet.waitFor({ state: 'detached' })
@@ -386,7 +401,6 @@ const OUTSIDE_MOBILE: Record<string, BrowserContextOptions> = {
 
 describe.skipIf(chromiumPath === undefined)('mobile redesign, stage 1, the drawer and chat ⋯ against the base', () => {
   let dir: string
-  let home: string
   let server: ReturnType<Awaited<ReturnType<typeof createApp>>['listen']>
   let base: string
   let browser: Browser
@@ -399,13 +413,11 @@ describe.skipIf(chromiumPath === undefined)('mobile redesign, stage 1, the drawe
 
   beforeAll(async () => {
     dir = await mkdtemp(join(tmpdir(), 'mc-mobile-menu-'))
-    home = await mkdtemp(join(homedir(), 'mc-mobile-menu-home-'))
-    await mkdir(join(home, 'work'))
     Object.assign(process.env, { SKD_CONFIG_DIR: dir, SKD_FAKE_ENGINES: '1', SKD_FAKE_CHAT_BRIDGE: '1' })
     server = (await createApp()).listen({ hostname: '127.0.0.1', port: 0 })
     base = `http://127.0.0.1:${server.server?.port}`
     browser = await (await import('playwright')).chromium.launch({ headless: true, executablePath: chromiumPath })
-    await call('PUT', '/api/chat/home', { path: join(home, 'work') })
+    await call('PUT', '/api/chat/home', { path: join(import.meta.dir, '..') })
     const created = await call('POST', '/api/bots', { name: 'Moni bot', kind: 'general', presetId: null, description: 'Moni helps', engine: 'claude', model: null, allowedModels: [], instructions: '', starters: [], tools: { read: false, edit: false, web: false }, projects: [], roles: ['admin'], canAsk: [], limits: { maxRunMinutes: 10, answersPerDay: 100, generalAsks: 5 }, look: { kind: 'mochi', palette: 'mint' } })
     chat = (await call('POST', '/api/jobs', { purpose: 'chat', bot: (created.bot as { id: string }).id, engine: 'claude', prompt: 'Moni topic' })).id as string
     await new Promise(resolve => setTimeout(resolve, 1500))
@@ -416,26 +428,38 @@ describe.skipIf(chromiumPath === undefined)('mobile redesign, stage 1, the drawe
     server?.stop()
     for (const name of ['SKD_CONFIG_DIR', 'SKD_FAKE_ENGINES', 'SKD_FAKE_CHAT_BRIDGE']) delete process.env[name]
     await rm(dir, { recursive: true, force: true })
-    await rm(home, { recursive: true, force: true })
   })
 
-  async function rowsAt(device: BrowserContextOptions): Promise<{ drawer: string[]; menu: string[]; sheet: boolean }> {
+  async function rowsAt(device: BrowserContextOptions): Promise<{ drawer: string[]; menu: string[]; sheet: boolean; headButtons: string[] }> {
     const page = await (await browser.newContext({ ...device, reducedMotion: 'reduce' })).newPage()
     await page.goto(`${base}/?chat=${chat}`, { waitUntil: 'load' })
     await page.locator('#conversation:not([hidden])').waitFor()
     await page.waitForTimeout(600)
     const drawer = await page.evaluate(() => [...document.querySelectorAll<HTMLElement>('.sb-destinations button:not([hidden])')].map(row => row.dataset.proxy ?? `show:${row.dataset.show}`))
+    const headButtons = await page.evaluate(() => ['chat-pages'].filter(id => {
+      const button = document.getElementById(id)
+      if (button?.closest('#chat-head') == null) return false
+      const wasHidden = button.hidden
+      button.hidden = false
+      const shown = button.checkVisibility()
+      button.hidden = wasHidden
+      return shown
+    }))
     await page.locator(':is(#chat-head .chat-head-more, #screen-actions):visible').first().click()
     await page.locator('.popover.row-menu .row').first().waitFor()
     const menu = await page.evaluate(() => [...document.querySelectorAll<HTMLElement>('.popover.row-menu .row')].map(row => [...row.childNodes].filter(node => !(node instanceof Element && node.classList.contains('row-count'))).map(node => node.textContent).join('').trim()))
     const sheet = await page.locator('dialog.touch-sheet[open]').count() === 1
     await page.context().close()
-    return { drawer, menu, sheet }
+    return { drawer, menu, sheet, headButtons }
   }
+
+  test('a 700px mouse window keeps the Pages button in the chat header', async () => {
+    expect((await rowsAt(OUTSIDE_MOBILE.mouse700!)).headButtons).toEqual(['chat-pages'])
+  }, 30000)
 
   for (const [name, device] of Object.entries(OUTSIDE_MOBILE)) {
     test(`${name}: the drawer rows and the chat ⋯ rows are exactly the base ones, in a popover`, async () => {
-      expect(await rowsAt(device)).toEqual({ drawer: BASE_DRAWER, menu: BASE_CHAT_MENU, sheet: false })
+      expect(await rowsAt(device)).toMatchObject({ drawer: BASE_DRAWER, menu: BASE_CHAT_MENU, sheet: false })
     }, 30000)
   }
 
@@ -443,6 +467,7 @@ describe.skipIf(chromiumPath === undefined)('mobile redesign, stage 1, the drawe
     test(`at ${size} the drawer has the six tiles and the chat ⋯ sheet has the gallery's rows`, async () => {
       const rows = await rowsAt({ ...TOUCH[size]!, viewport: { width: Number(size), height: 600 } })
       expect(rows.drawer).toEqual([...BASE_DRAWER, 'search'])
+      expect(rows.headButtons).toEqual([])
       expect(rows.sheet).toBe(true)
       expect(rows.menu).toEqual(['Chats with Moni bot', 'Rename', 'Export as Markdown', 'Context used', 'Delete chat'])
     }, 30000)
