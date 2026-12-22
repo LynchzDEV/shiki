@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test'
+import { existsSync, readFileSync } from 'node:fs'
 import { mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -592,6 +593,21 @@ describe('makeSpawner', () => {
     expect(Math.abs(Number(lines[0].startedAt) - Date.now())).toBeLessThan(5000)
     expect(stderr.join('')).toContain('e1')
     expect(child.exitCode).toBe(0)
+  })
+
+  test.skipIf(!existsSync('/proc/sys/kernel/random/boot_id'))('logs the child boot id and start time so a reused pid is never mistaken for it', () => {
+    const lines: Line[] = []
+    const spawner = makeSpawner((line) => lines.push(line as Line), () => {})
+    const child = spawner({ command: 'sleep', args: ['5'], cwd: process.cwd(), env: { ...process.env } } as never)
+    try {
+      const stat = readFileSync(`/proc/${lines[0].pid}/stat`, 'utf8')
+      expect(lines[0]).toMatchObject({
+        bootId: readFileSync('/proc/sys/kernel/random/boot_id', 'utf8').trim(),
+        procStart: Number(stat.slice(stat.lastIndexOf(')') + 2).split(' ')[19]),
+      })
+    } finally {
+      child.kill('SIGKILL')
+    }
   })
 })
 

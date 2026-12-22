@@ -1,6 +1,8 @@
 import { createClaudeAccounts } from '../server/claude-accounts'
 import { afterEach, beforeEach, describe, expect, spyOn, test } from 'bun:test'
 import { appendFile, chmod, mkdir, mkdtemp, readFile, realpath, rm, stat, symlink, writeFile } from 'node:fs/promises'
+import { existsSync, readFileSync } from 'node:fs'
+import { copyFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
@@ -50,6 +52,16 @@ async function waitForStatus(
     await new Promise((resolveWait) => setTimeout(resolveWait, 20))
   }
 }
+
+const BOOT_ID_PATH = '/proc/sys/kernel/random/boot_id'
+const hasProc = existsSync(BOOT_ID_PATH)
+
+function realIdentity(pid: number): { bootId: string; procStart: number } {
+  const stat = readFileSync(`/proc/${pid}/stat`, 'utf8')
+  return { bootId: readFileSync(BOOT_ID_PATH, 'utf8').trim(), procStart: Number(stat.slice(stat.lastIndexOf(')') + 2).split(' ')[19]) }
+}
+
+const procError = (code: string): Error => Object.assign(new Error(code), { code })
 
 beforeEach(async () => {
   configDir = await mkdtemp(join(tmpdir(), 'mc-jobs-config-'))
@@ -632,15 +644,19 @@ describe('jsonl reload', () => {
     expect((await waitForStatus(manager, 'still-ours', 5000)).status).toBe('done')
   })
 
-  const BOOT_ID_PATH = '/proc/sys/kernel/random/boot_id'
   const fakeStat = (pid: number, start: number): string => `${pid} (claude (x) y) S ${Array(18).fill('0').join(' ')} ${start} 0 0\n`
 
-  function fakeProc(bootId: string | null, starts: Map<number, number>): (path: string) => string | null {
+  function fakeProc(bootId: string | Error, starts: Map<number, number | Error>): (path: string) => string {
     return (path) => {
-      if (path === BOOT_ID_PATH) return bootId === null ? null : `${bootId}\n`
+      if (path === BOOT_ID_PATH) {
+        if (bootId instanceof Error) throw bootId
+        return `${bootId}\n`
+      }
       const pid = Number(/^\/proc\/(\d+)\/stat$/.exec(path)?.[1])
       const start = starts.get(pid)
-      return start === undefined ? null : fakeStat(pid, start)
+      if (start === undefined) throw procError('ENOENT')
+      if (start instanceof Error) throw start
+      return fakeStat(pid, start)
     }
   }
 
@@ -652,6 +668,73 @@ describe('jsonl reload', () => {
   }
 
   const neverSignal = (): void => {}
+
+  test('a record with a saved identity is never signalled or settled while the boot id cannot be read', async () => {
+    const signals: Array<NodeJS.Signals | 0> = []
+    await writeIdentifiedOrphan('boot-id-unreadable', 4242, { bootId: 'boot-a', procStart: 100 })
+    const manager = createJobManager({ home, bootTime: 0, signalProcess: (_pid, signal) => { signals.push(signal) }, readProcFile: fakeProc(procError('EACCES'), new Map([[4242, 100]])) })
+    await Bun.sleep(2_300)
+    expect(manager.getJob('boot-id-unreadable')?.status).toBe('running')
+    expect(await manager.killJob('boot-id-unreadable')).toMatchObject({ ok: false, status: 409 })
+    expect(manager.getJob('boot-id-unreadable')?.status).toBe('running')
+    expect(signals).toEqual([])
+  }, 10000)
+
+  test('a process whose stat cannot be read stays running and unsignalled until a later tick confirms it gone', async () => {
+    const starts = new Map<number, number | Error>([[4242, procError('EIO')]])
+    const signals: Array<NodeJS.Signals | 0> = []
+    await writeIdentifiedOrphan('stat-unreadable', 4242, { bootId: 'boot-a', procStart: 100 })
+    const manager = createJobManager({ home, bootTime: 0, signalProcess: (_pid, signal) => { signals.push(signal) }, readProcFile: fakeProc('boot-a', starts) })
+    await Bun.sleep(2_300)
+    expect(manager.getJob('stat-unreadable')?.status).toBe('running')
+    expect(await manager.killJob('stat-unreadable')).toMatchObject({ ok: false, status: 409 })
+    expect(manager.getJob('stat-unreadable')?.status).toBe('running')
+    expect(signals).toEqual([])
+    starts.delete(4242)
+    expect((await waitForStatus(manager, 'stat-unreadable', 5000)).status).toBe('done')
+    expect(signals).toEqual([])
+  }, 15000)
+
+  test.skipIf(!hasProc)('a dead parent never signals a logged child pid now held by an unrelated process', async () => {
+    const sentinel = join(testRoot, 'claude-review-sentinel')
+    await copyFile('/usr/bin/sleep', sentinel)
+    await chmod(sentinel, 0o755)
+    const unrelated = Bun.spawn([sentinel, '60'], { stdout: 'ignore', stderr: 'ignore' })
+    const exited = Bun.spawn(['/usr/bin/true'])
+    await exited.exited
+    try {
+      const identity = realIdentity(unrelated.pid)
+      const child = JSON.stringify({ type: 'skd_child', skd: true, pid: unrelated.pid, startedAt: Date.now() - 1000, bootId: identity.bootId, procStart: identity.procStart - 1 })
+      await writeIdentifiedOrphan('reused-child', exited.pid, { bootId: identity.bootId, procStart: 1 }, `${child}\n{"type":"result","subtype":"success"}\n`)
+      const manager = createJobManager({ home })
+      await waitForStatus(manager, 'reused-child')
+      await Bun.sleep(600)
+      expect(unrelated.exitCode).toBeNull()
+      expect(unrelated.signalCode).toBeNull()
+    } finally {
+      unrelated.kill('SIGKILL')
+      await unrelated.exited
+    }
+  }, 20000)
+
+  test('a settle whose final write fails leaves the job running in memory and on disk, and the next kill settles it once', async () => {
+    const starts = new Map<number, number | Error>([[4242, 100]])
+    const settled: JobRecord[] = []
+    await writeIdentifiedOrphan('durable-settle', 4242, { bootId: 'boot-a', procStart: 100 })
+    const manager = createJobManager({ home, bootTime: 0, signalProcess: neverSignal, readProcFile: fakeProc('boot-a', starts), onJobSettled: (record) => { settled.push(record) } })
+    const lastOnDisk = async (): Promise<JobRecord> => JSON.parse((await readFile(join(configDir, JOBS_FILE), 'utf8')).trim().split('\n').at(-1)!)
+    starts.delete(4242)
+    await chmod(join(configDir, JOBS_FILE), 0o444)
+    expect(await manager.killJob('durable-settle')).toMatchObject({ ok: false, status: 500 })
+    expect(manager.getJob('durable-settle')?.status).toBe('running')
+    expect((await lastOnDisk()).status).toBe('running')
+    expect(settled).toEqual([])
+    await chmod(join(configDir, JOBS_FILE), 0o644)
+    expect(await manager.killJob('durable-settle')).toEqual({ ok: true })
+    expect(manager.getJob('durable-settle')?.status).toBe('done')
+    expect((await lastOnDisk()).status).toBe('done')
+    expect(settled.map(record => record.id)).toEqual(['durable-settle'])
+  })
 
   test('a spawned job records the boot id and its process start time from /proc', async () => {
     const repo = join(home, 'repo')
@@ -735,19 +818,12 @@ describe('jsonl reload', () => {
 
   test('settling a record lost in a reboot never touches a newer claude process that took a logged child pid', async () => {
     const newer = Bun.spawn(['sleep', '60'], { stdout: 'ignore', stderr: 'ignore' })
-    const asked: number[] = []
     try {
-      const child = JSON.stringify({ type: 'skd_child', skd: true, pid: newer.pid, startedAt: Date.now() - 50_000 })
+      const child = JSON.stringify({ type: 'skd_child', skd: true, pid: newer.pid, startedAt: Date.now() - 50_000, bootId: 'boot-old', procStart: 300 })
       await writeIdentifiedOrphan('rebooted-children', 4242, { bootId: 'boot-old', procStart: 100 }, `${child}\n{"type":"result","subtype":"success"}\n`)
-      const manager = createJobManager({
-        home,
-        bootTime: 0,
-        readProcFile: fakeProc('boot-new', new Map()),
-        processInfo: async (pid) => { asked.push(pid); return { command: '/usr/local/bin/claude --print', startedAt: Date.now() } },
-      })
+      const manager = createJobManager({ home, bootTime: 0, readProcFile: fakeProc('boot-new', new Map([[newer.pid, 300]])) })
       await waitForStatus(manager, 'rebooted-children')
       await Bun.sleep(600)
-      expect(asked).not.toContain(newer.pid)
       expect(newer.exitCode).toBeNull()
       expect(newer.signalCode).toBeNull()
     } finally {
@@ -758,11 +834,11 @@ describe('jsonl reload', () => {
 
   test('the child SIGKILL escalation skips a logged child whose start time changed since SIGTERM', async () => {
     const child = Bun.spawn(['sh', '-c', 'trap "" TERM; sleep 60'], { stdout: 'ignore', stderr: 'ignore' })
-    const starts = new Map([[child.pid, 100]])
+    const starts = new Map<number, number | Error>([[child.pid, 100]])
     try {
       await writeOrphan('child-escalation', 999_999, Date.now() - 1000)
-      await writeFile(join(configDir, LOGS_DIR, 'child-escalation.log'), `${JSON.stringify({ type: 'skd_child', skd: true, pid: child.pid, startedAt: Date.now() - 1000 })}\n{"type":"result","subtype":"success"}\n`)
-      const manager = createJobManager({ home, bootTime: 0, readProcFile: fakeProc(null, starts), processInfo: async () => ({ command: '/usr/local/bin/claude', startedAt: Date.now() }) })
+      await writeFile(join(configDir, LOGS_DIR, 'child-escalation.log'), `${JSON.stringify({ type: 'skd_child', skd: true, pid: child.pid, startedAt: Date.now() - 1000, bootId: 'boot-a', procStart: 100 })}\n{"type":"result","subtype":"success"}\n`)
+      const manager = createJobManager({ home, bootTime: 0, readProcFile: fakeProc('boot-a', starts) })
       await waitForStatus(manager, 'child-escalation')
       await Bun.sleep(1000)
       starts.set(child.pid, 200)
@@ -1421,7 +1497,6 @@ describe('bridge control channel', () => {
     expect(manager.sendControl('missing', { type: 'permission', requestId: 'r1', decision: 'deny' })).toBe(false)
   })
 
-  const claudeProcess = async (): Promise<{ command: string; startedAt: number }> => ({ command: '/usr/local/bin/claude --output-format stream-json', startedAt: Date.now() })
 
   async function waitPidGone(pid: number, timeoutMs: number): Promise<boolean> {
     const deadline = Date.now() + timeoutMs
@@ -1436,12 +1511,12 @@ describe('bridge control channel', () => {
     }
   }
 
-  test('a bridge child that ignores SIGTERM is killed even after the bridge exited', async () => {
+  test.skipIf(!hasProc)('a bridge child that ignores SIGTERM is killed even after the bridge exited', async () => {
     const project = join(home, 'project')
     await mkdir(project)
-    const script = `sh -c 'trap "" TERM; sleep 60' & child=$!; echo "{\\"type\\":\\"skd_child\\",\\"skd\\":true,\\"pid\\":$child}"; sleep 0.3`
+    const script = `sh -c 'trap "" TERM; sleep 60' & child=$!; boot=$(cat ${BOOT_ID_PATH}); start=$(cut -d' ' -f22 /proc/$child/stat); echo "{\\"type\\":\\"skd_child\\",\\"skd\\":true,\\"pid\\":$child,\\"bootId\\":\\"$boot\\",\\"procStart\\":$start}"; sleep 0.3`
     const resolver: EngineResolver = () => ({ cmd: '/bin/sh', args: ['-c', script], env: {} })
-    const manager = createJobManager({ home, processInfo: claudeProcess })
+    const manager = createJobManager({ home })
     const result = await manager.createJob({ engine: 'claude', cwd: project, prompt: 'hi', label: 'Chat', purpose: 'chat' }, resolver)
     if (!result.ok) throw new Error(result.error)
     await new Promise((resolve) => setTimeout(resolve, 500))
@@ -1516,19 +1591,17 @@ describe('bridge control channel', () => {
     expect(settled.limit).toBeUndefined()
   })
 
-  test('an adopted dead bridge job leaves alone a logged pid that is no longer a claude child', async () => {
+  test('an adopted dead bridge job never signals a logged child without a saved identity', async () => {
     const child = Bun.spawn(['sleep', '60'], { stdout: 'ignore', stderr: 'ignore' })
     const childPid = child.pid as number
-    const asked: number[] = []
     try {
       await mkdir(join(home, 'project'), { recursive: true })
       await mkdir(join(configDir, LOGS_DIR), { recursive: true })
       await writeFile(join(configDir, JOBS_FILE), `${JSON.stringify(adoptedBridgeRecord('adopted-bridge-2'))}\n`)
       await writeFile(join(configDir, LOGS_DIR, 'adopted-bridge-2.log'), `${JSON.stringify({ type: 'skd_child', skd: true, pid: childPid, startedAt: Date.now() })}\n{"type":"result","subtype":"success","is_error":false}\n`)
-      const manager = createJobManager({ home, processInfo: async (pid) => { asked.push(pid); return { command: '/bin/sleep 60', startedAt: Date.now() } } })
+      const manager = createJobManager({ home })
       await waitForStatus(manager, 'adopted-bridge-2', 5000)
       await new Promise((resolve) => setTimeout(resolve, 600))
-      expect(asked).toContain(childPid)
       expect(child.exitCode).toBeNull()
       expect(child.signalCode).toBeNull()
     } finally {
@@ -1536,14 +1609,14 @@ describe('bridge control channel', () => {
     }
   }, 20000)
 
-  test('a logged claude pid that started before the job is not signalled', async () => {
+  test.skipIf(!hasProc)('a logged child saved under another boot id is not signalled', async () => {
     const child = Bun.spawn(['sleep', '60'], { stdout: 'ignore', stderr: 'ignore' })
     try {
       await mkdir(join(home, 'project'), { recursive: true })
       await mkdir(join(configDir, LOGS_DIR), { recursive: true })
       await writeFile(join(configDir, JOBS_FILE), `${JSON.stringify(adoptedBridgeRecord('adopted-bridge-3'))}\n`)
-      await writeFile(join(configDir, LOGS_DIR, 'adopted-bridge-3.log'), `${JSON.stringify({ type: 'skd_child', skd: true, pid: child.pid })}\n`)
-      const manager = createJobManager({ home, processInfo: async () => ({ command: '/usr/local/bin/claude --print', startedAt: Date.now() - 60_000 }) })
+      await writeFile(join(configDir, LOGS_DIR, 'adopted-bridge-3.log'), `${JSON.stringify({ type: 'skd_child', skd: true, pid: child.pid, ...realIdentity(child.pid), bootId: 'another-boot' })}\n`)
+      const manager = createJobManager({ home })
       await waitForStatus(manager, 'adopted-bridge-3', 5000)
       await new Promise((resolve) => setTimeout(resolve, 600))
       expect(child.exitCode).toBeNull()
@@ -1553,7 +1626,7 @@ describe('bridge control channel', () => {
     }
   }, 20000)
 
-  test('an adopted dead bridge job kills a live child from its log', async () => {
+  test.skipIf(!hasProc)('an adopted dead bridge job kills a live child from its log', async () => {
     const child = Bun.spawn(['sh', '-c', 'trap "" TERM; sleep 60'], { stdout: 'ignore', stderr: 'ignore' })
     const childPid = child.pid as number
     const running = {
@@ -1586,8 +1659,8 @@ describe('bridge control channel', () => {
     await mkdir(join(home, 'project'), { recursive: true })
     await mkdir(join(configDir, LOGS_DIR), { recursive: true })
     await writeFile(join(configDir, JOBS_FILE), `${JSON.stringify(running)}\n`)
-    await writeFile(join(configDir, LOGS_DIR, 'adopted-bridge-1.log'), `${JSON.stringify({ type: 'skd_child', skd: true, pid: childPid })}\n{"type":"result","subtype":"success","is_error":false}\n`)
-    createJobManager({ home, processInfo: claudeProcess })
+    await writeFile(join(configDir, LOGS_DIR, 'adopted-bridge-1.log'), `${JSON.stringify({ type: 'skd_child', skd: true, pid: childPid, ...realIdentity(childPid) })}\n{"type":"result","subtype":"success","is_error":false}\n`)
+    createJobManager({ home })
     expect(await waitPidGone(childPid, 8000)).toBe(true)
   }, 20000)
 

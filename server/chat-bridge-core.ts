@@ -22,6 +22,7 @@ import { z } from 'zod'
 import { APPS_SERVER, APP_TOOL_PREFIX, appsServer, preAllowedApps, runAppTool, type BridgeApps } from './apps-proxy'
 import { ASK_SERVER, ASK_TOOL, ASK_TOOL_NAME, ASK_TOOL_TIMEOUT_MS, askBotCall, askToolDescription, scheduleTaskCall, TASK_TOOL, TASK_TOOL_NAME, taskToolDescription, type BridgeAsk, type BridgeTools } from './ask-bot-tool'
 import { logEvent } from './log-events'
+import { readProcessIdentity } from './jobs'
 import { decideTool, type ToolGuard } from './tool-guard'
 import { createTailWithoutSplitRun, headWithoutSplitRun } from './text-delta-redaction'
 
@@ -141,7 +142,7 @@ export function makeSpawner(write: (line: object) => void, onStderr: (text: stri
   return (options) => {
     const child = spawn(options.command, options.args, { cwd: options.cwd, env: options.env, signal: options.signal, stdio: ['pipe', 'pipe', 'pipe'] })
     child.stderr?.on('data', (chunk: Buffer) => onStderr(chunk.toString()))
-    write({ type: logEvent('child'), skd: true, pid: child.pid, startedAt: Date.now() })
+    write({ type: logEvent('child'), skd: true, pid: child.pid, startedAt: Date.now(), ...(child.pid === undefined ? null : readProcessIdentity(child.pid)) })
     return child as unknown as SpawnedProcess
   }
 }
