@@ -75,6 +75,7 @@ function showScreen(name: (typeof screens)[number]): void {
   for (const screen of screens) document.getElementById(screen)?.toggleAttribute('hidden', screen !== name)
   ;(document.querySelector('.canvas') as HTMLElement).dataset.screen = layoutOf(name)
   $('toolbar-title').textContent = PAGE_TITLES[name]
+  $('toolbar-add').setAttribute('aria-label', name === 'bots' ? 'New bot' : 'Add item')
   dispatchEvent(new Event('quiet:design'))
   dispatchEvent(new CustomEvent('quiet:screen', { detail: name }))
   const stage = document.querySelector('.stage') as HTMLElement
@@ -165,7 +166,7 @@ function leaveHistory(): void {
 }
 $('search').onclick = () => { if ($('history').hidden) showHistory(); else leaveHistory() }
 $('toolbar-history').onclick = () => $('search').click()
-$('toolbar-add').onclick = () => document.querySelector<HTMLElement>('#queue [data-act="add"]')?.click()
+$('toolbar-add').onclick = () => document.querySelector<HTMLElement>($('bots').hidden ? '#queue [data-act="add"]' : '#bots-new')?.click()
 document.querySelector<HTMLElement>('.sb-top-new')!.onclick = () => $('new-chat').click()
 document.getElementById('open-settings')?.addEventListener('click', () => ($('settings') as HTMLDialogElement).showModal())
 

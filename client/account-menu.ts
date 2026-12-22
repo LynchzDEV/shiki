@@ -1,6 +1,7 @@
 import { icon, tag } from './bot-picker'
 import { openChangePassword } from './change-password'
 import { openMyConnections } from './my-connections'
+import { closeSheet, presentMenu } from './touch-sheet'
 import { isDarkTheme, setDarkTheme } from './theme'
 import { openUpdate } from './update-dialog'
 import { viewer } from './viewer'
@@ -50,10 +51,12 @@ let opener: HTMLElement | null = null
 const items = (menu: Element): HTMLElement[] => [...menu.querySelectorAll<HTMLElement>('[role^="menuitem"]')]
 
 function close(refocus: boolean): void {
+  const inSheet = document.querySelector('.touch-sheet .acct-menu') !== null
   document.querySelector('.acct-menu')?.remove()
   if (opener === null) return
   const from = opener
   opener = null
+  if (inSheet) closeSheet()
   from.setAttribute('aria-expanded', 'false')
   if (refocus) from.focus()
 }
@@ -129,7 +132,9 @@ function open(from: HTMLElement): void {
     else menu.append('switch' in entry ? switchRow(entry) : actionRow(entry))
   }
   menu.addEventListener('keydown', (event) => onKey(event, menu))
-  place(menu, from)
+  const { role } = viewer()
+  const signedIn = `Signed in as ${email ?? role.charAt(0).toUpperCase() + role.slice(1)}`
+  if (!presentMenu(menu, { title: viewer().user?.name ?? 'You', subtitle: signedIn, anchor: from, onClose: () => close(false) })) place(menu, from)
   opener = from
   from.setAttribute('aria-expanded', 'true')
   items(menu)[0]?.focus()

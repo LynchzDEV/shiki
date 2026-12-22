@@ -3416,7 +3416,7 @@ body[data-pane-drag] .chat-pane iframe { pointer-events: none; }
 :root.mobile body:has(#conversation:not([hidden])) .toolbar .toolbar-title, :root.mobile body:not(:has(#welcome:not([hidden]))) .toolbar :is(#toolbar-sub, #toolbar-history) { display: none; }
 :root.mobile body:not(:has(#conversation:not([hidden]))) .toolbar .phone-logo { display: none; }
 :root.mobile .toolbar #toolbar-add { display: none; }
-:root.mobile body:has(#queue:not([hidden])) .toolbar #toolbar-add { display: grid; place-items: center; flex: 0 0 44px; width: 44px; height: 44px; min-height: 44px; padding: 0; border: 0; background: transparent; box-shadow: none; color: var(--text-soft); }
+:root.mobile body:has(:is(#queue, #bots):not([hidden])) .toolbar #toolbar-add { display: grid; place-items: center; flex: 0 0 44px; width: 44px; height: 44px; min-height: 44px; padding: 0; border: 0; background: transparent; box-shadow: none; color: var(--text-soft); }
 :root.mobile #queue :is(.studio-heading nav .q-checked, .studio-heading nav [data-act="check"], .q-bar [data-act="add"]) { display: none; }
 :root.mobile :is(.studio-heading > div:first-child:has(> h1), .history-heading > h1, .ta-top > h1) { display: none; }
 :root.mobile .toolbar .toolbar-title { display: flex; flex-direction: column; justify-content: center; flex: 1; min-width: 0; padding-left: 4px; }
@@ -3476,3 +3476,10 @@ body[data-pane-drag] .chat-pane iframe { pointer-events: none; }
 :root.mobile #agents .ag-header { min-height: 48px; align-items: center; margin: 0 -8px 8px 0; }
 :root.mobile #agents .ag-header h2 { font-size: 15px; font-weight: 600; color: var(--text-strong); }
 :root.mobile #agents .ag-x { width: 44px; height: 44px; flex-basis: 44px; border: 0; background: transparent; box-shadow: none; color: var(--text-soft); }
+:root.mobile .touch-sheet .acct-menu .acct-head { display: none; }
+:root.mobile #bots .bots-head :is(h1, .bots-count, #bots-new) { display: none; }
+:root.mobile .inline-flow[data-open="true"] { position: fixed; inset: var(--vvt, 0px) 0 auto auto; z-index: 58; width: 100vw; height: var(--vvh, 100dvh); overflow: auto; background: var(--paper); grid-template-rows: 1fr; }
+:root.mobile.duo .inline-flow[data-open="true"] { width: calc(100vw - 320px); }
+:root.mobile .inline-flow[data-open="true"] :is(.flow-inner, .flow-card) { min-height: 100%; margin: 0; border-radius: 0; box-shadow: none; }
+:root.mobile .inline-flow[data-open="true"] .flow-head { min-height: 48px; align-items: center; }
+:root.mobile .inline-flow[data-open="true"] #flow-title { font-size: 15px; font-weight: 600; color: var(--text-strong); }
