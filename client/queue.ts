@@ -4,8 +4,8 @@ import { createAddDialog } from './queue-dialog'
 import { createPickReview } from './queue-review'
 import { createLandDialogs } from './queue-land'
 import { readQueueTree, renderTree } from './queue-tree'
-import { armKey, readPaused, readQueueItems, renderQueue, watchRunId, type QueueFlow, type QueueItemView, type QueueLayout, type QueuePaused, type QueuePlugin } from './queue-view'
-import { errorText, getJson, isTouchLayout, postJson, putJson, readArray, readRecord, type ApiResult } from './shared'
+import { armKey, moveTarget, readPaused, readQueueItems, renderQueue, watchRunId, type QueueFlow, type QueueItemView, type QueueLayout, type QueuePaused, type QueuePlugin } from './queue-view'
+import { errorText, getJson, isMobileLayout, isTouchLayout, postJson, putJson, readArray, readRecord, type ApiResult } from './shared'
 import { isAdmin } from './viewer'
 
 export { parseItemRef } from './queue-dialog'
@@ -130,7 +130,7 @@ function start(section: HTMLElement): void {
       paintedKey = key
       const shown = layout === 'tree' ? { layout, treeView: treeView() } : { layout }
       const refocus = restoreAnswerFocus()
-      section.replaceChildren(renderQueue(items, { plugins, flows, now, checkedAt, openIds, paused, parallel, armed, menuId, drafts, ...shown }))
+      section.replaceChildren(renderQueue(items, { plugins, flows, now, checkedAt, openIds, paused, parallel, armed, menuId, drafts, menuMoves: isMobileLayout(), ...shown }))
       refocus()
     }
     applyFocus()
@@ -241,6 +241,11 @@ function start(section: HTMLElement): void {
     if (button && item && action === 'start-over') { void act(button, () => postJson(`/api/queue/${encodeURIComponent(item.id)}/requeue`, { fresh: true }), `Starting ${item.title} over`); return }
     if (button && item && action === 'pick') { pickReview.open(item); return }
     if (button && item && action === 'remove') { void act(button, () => deleteJson(`/api/queue/${encodeURIComponent(item.id)}`), `Removed ${item.title}`); return }
+    if (button && item && (action === 'move-up' || action === 'move-down')) {
+      const to = moveTarget(item, items, action === 'move-up' ? -1 : 1)
+      if (to !== null) void act(button, () => postJson(`/api/queue/${encodeURIComponent(item.id)}/move`, { to }), `Moved ${item.title} ${action === 'move-up' ? 'up' : 'down'}`)
+      return
+    }
     if (button && item && action === 'open-run') { dispatchEvent(new CustomEvent('quiet:studio-run', { detail: { runId: item.runIds.at(-1) } })); return }
     if (button && item && action === 'watch') { watch(item); return }
     if (button && item && action === 'answer') { void sendAnswer(button, item); return }

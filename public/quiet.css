@@ -3492,3 +3492,17 @@ body[data-pane-drag] .chat-pane iframe { pointer-events: none; }
 :root.mobile #live .term-bar :is([data-click="toggle-flow"], [data-click="open-attention"], .term-bar-mobile[data-attach], .term-bar-account) { display: none; }
 :root.mobile .key-row .key-attach:not([hidden]) { display: inline-flex; align-items: center; gap: 6px; flex: none; min-height: 44px; padding: 0 12px; color: var(--accent); font-weight: 500; }
 :root.mobile .key-row .key-attach svg { width: 15px; height: 15px; }
+:root.mobile .q-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 280px), 1fr)); gap: 10px; align-items: start; }
+:root.mobile .q-row:has(.q-menu) { z-index: 60; }
+:root.mobile .q-acts .q-menu { position: fixed; inset: auto 0 0; width: 100%; max-width: none; max-height: 86dvh; overflow-y: auto; padding: 0 8px max(8px, env(safe-area-inset-bottom)); border: 0; border-radius: 18px 18px 0 0; box-shadow: var(--dialog-shadow), 0 0 0 100vmax var(--scrim, #41485224); }
+:root.mobile .q-acts .q-menu::before { content: attr(aria-label); display: block; padding: 18px 8px 8px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 16px; font-weight: 600; color: var(--text-strong); }
+:root.mobile .q-menu .row { min-height: 48px; gap: 12px; padding: 4px 10px; font-size: 14px; }
+:root.mobile .q-row { position: relative; grid-template-columns: minmax(0, 1fr); gap: 8px; padding: 12px 52px 12px 14px; overflow-x: visible; }
+:root.mobile .q-row .q-grip { display: none; }
+:root.mobile .q-row .q-main strong { font-weight: 600; }
+:root.mobile .q-row .q-acts { position: static; margin-right: -38px; }
+:root.mobile .q-row .q-acts:not(:has(> .connection-button, > .q-done)) { display: contents; }
+:root.mobile .q-row .q-acts .q-more { position: absolute; top: 4px; right: 4px; width: 44px; height: 44px; }
+:root.mobile .q-row .q-acts > .connection-button { flex: 1; justify-content: center; min-height: 44px; }
+:root.mobile .q-row .q-acts > .q-done { width: 44px; height: 44px; }
+:root.mobile #queue .q-screen > .studio-heading { display: none; }

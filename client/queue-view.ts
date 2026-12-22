@@ -19,7 +19,7 @@ export type QueueLayout = 'list' | 'tree'
 export type QueuePaused = { reason: string; until: number }
 export type QueueContext = {
   plugins: QueuePlugin[]; flows: QueueFlow[]; now: number; checkedAt: number | null; openIds: ReadonlySet<string>
-  layout?: QueueLayout; treeView?: HTMLElement; paused?: QueuePaused | null; parallel?: number; armed?: string | null; menuId?: string | null; drafts?: ReadonlyMap<string, string>
+  layout?: QueueLayout; treeView?: HTMLElement; paused?: QueuePaused | null; parallel?: number; armed?: string | null; menuId?: string | null; drafts?: ReadonlyMap<string, string>; menuMoves?: boolean
 }
 
 const SVG_NS = 'http://www.w3.org/2000/svg'
@@ -243,20 +243,35 @@ function menuRow(item: QueueItemView, action: Action, armed: string | null | und
   return action.note === undefined ? [row] : [row, el('p', { class: 'q-menu-note', id: noteId }, action.note)]
 }
 
-function actionMenu(item: QueueItemView, armed: string | null | undefined): HTMLElement {
+export function moveTarget(item: QueueItemView, items: readonly QueueItemView[], step: -1 | 1): number | null {
+  const line = items.filter(waitingInLine)
+  const neighbour = line[line.findIndex(other => other.id === item.id) + step]
+  return waitingInLine(item) && neighbour !== undefined ? items.indexOf(neighbour) : null
+}
+
+function moveActions(item: QueueItemView, items: readonly QueueItemView[]): Action[] {
+  const up: Action[] = moveTarget(item, items, -1) === null ? [] : [{ label: 'Move up', act: 'move-up', icon: 'up-icon' }]
+  const down: Action[] = moveTarget(item, items, 1) === null ? [] : [{ label: 'Move down', act: 'move-down', icon: 'down-icon' }]
+  return [...up, ...down]
+}
+
+function actionMenu(item: QueueItemView, items: readonly QueueItemView[], context: QueueContext): HTMLElement {
+  const armed = context.armed
+  const moves = context.menuMoves === true ? moveActions(item, items) : []
   return el('div', { class: 'popover row-menu q-menu', role: 'menu', 'aria-label': `Actions for ${item.title}` },
-    ...calmActions(item).flatMap(action => menuRow(item, action, armed)),
+    ...[...moves, ...calmActions(item)].flatMap(action => menuRow(item, action, armed)),
     el('div', { class: 'divider', role: 'separator' }),
     ...dangerActions(item).flatMap(action => menuRow(item, action, armed)))
 }
 
-function actions(item: QueueItemView, armed: string | null | undefined, menuId: string | null | undefined): HTMLElement {
+function actions(item: QueueItemView, items: readonly QueueItemView[], context: QueueContext): HTMLElement {
+  const { armed, menuId } = context
   const main = mainAction(item)
   const open = menuId === item.id
   const mainButton = main === null ? [] : [button(main.label, 'connection-button primary', { 'data-id': item.id, 'data-act': main.act, 'aria-label': main.ariaLabel ?? false }, main.icon)]
   const markDone = item.state === 'awaiting-stage' && main !== null ? [el('button', { type: 'button', class: 'q-done', 'data-id': item.id, 'data-act': 'mark-done', 'aria-label': `Mark ${item.title} as done`, title: 'Mark as done' }, icon('check-icon'))] : []
   const more = el('button', { type: 'button', class: 'q-more', 'data-id': item.id, 'data-act': 'more', 'aria-haspopup': 'menu', 'aria-expanded': String(open), 'aria-label': `More actions for ${item.title}`, title: 'More actions' }, icon('more-icon'))
-  return el('div', { class: 'q-acts', title: '' }, ...markDone, ...mainButton, more, ...(open ? [actionMenu(item, armed)] : []))
+  return el('div', { class: 'q-acts', title: '' }, ...markDone, ...mainButton, more, ...(open ? [actionMenu(item, items, context)] : []))
 }
 
 function questionsThread(item: QueueItemView, now: number): HTMLElement {
@@ -312,7 +327,7 @@ function row(item: QueueItemView, items: readonly QueueItemView[], context: Queu
     el('span', { class: 'q-grip', title: movable ? 'Drag to reorder' : false }, icon('q-grip')),
     pill(item.state, answering ? 'Needs your answer' : stagePill(item)),
     el('div', { class: 'q-main' }, el('strong', {}, item.title), meta),
-    actions(item, context.armed, context.menuId),
+    actions(item, items, context),
     ...(failedAtStage(item) && item.error?.includes('\n') === true ? [el('pre', { class: 'q-land-error' }, item.error.slice(item.error.indexOf('\n') + 1))] : []),
     ...(open ? [questionsThread(item, context.now)] : []),
     ...(answering ? [answerBox(item, context.drafts?.get(item.id) ?? '')] : []))

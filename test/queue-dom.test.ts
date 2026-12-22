@@ -357,6 +357,33 @@ test('the ⋯ button opens one menu at a time; a click outside or Escape closes 
   expect(calls).toEqual([])
 })
 
+test('on phones the ⋯ menu moves a waiting card past its waiting neighbours, since cards cannot be dragged there', () => {
+  const queuedC = item({ id: 'q3', title: 'Third in line' })
+  const items = [building, queuedA, queuedB, failed, queuedC]
+  const menuOf = (id: string) => rows(queue.renderQueue(items, context({ menuId: id, menuMoves: true }))).find(entry => entry.dataset.id === id)!
+    .querySelectorAll('.q-menu [role="menuitem"]')
+  const labels = (id: string) => [...menuOf(id)].map(entry => entry.textContent)
+  expect(labels('q1')).toEqual(['Move down', 'Report', 'Remove'])
+  expect(labels('q2')).toEqual(['Move up', 'Move down', 'Report', 'Remove'])
+  expect(labels('q3')).toEqual(['Move up', 'Report', 'Remove'])
+  expect(labels('b1')).not.toContain('Move up')
+  expect(offered(items, 'q2').menu).not.toContain('Move up')
+})
+
+test('Move up on a phone posts the waiting neighbour\'s place', async () => {
+  const realMatch = globalThis.matchMedia
+  globalThis.matchMedia = ((query: string) => ({ matches: query.includes('pointer: coarse') && query.includes('1100px'), addEventListener() {}, removeEventListener() {} })) as unknown as typeof matchMedia
+  try {
+    send([building, queuedA, queuedB])
+    click(menuItem('q2', 'Move up'))
+    await flush()
+    expect(calls.filter(call => call.url.endsWith('/move'))).toEqual([{ method: 'POST', url: '/api/queue/q2/move', body: { to: 1 } }])
+    expect(toasts.at(-1)).toBe('Moved Backoffice: add tax ID to invoice up')
+  } finally {
+    globalThis.matchMedia = realMatch
+  }
+})
+
 test('a failed card with a run to resume offers Resume and Start over', async () => {
   send([{ ...failed, resumeRunId: 'r-failed' }, ready])
   await flush()
