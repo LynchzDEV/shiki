@@ -3587,3 +3587,11 @@ body[data-pane-drag] .chat-pane iframe { pointer-events: none; }
 :root.mobile #bot-config[data-pane="settings"] .cfg-tabs { display: flex; flex-wrap: nowrap; gap: 4px; margin: 0 14px 8px; overflow-x: auto; scrollbar-width: none; white-space: nowrap; }
 :root.mobile #bot-config[data-pane="test"] .cfg-tabs { display: none; }
 :root.mobile #bot-config .cfg-tabs button { flex: none; min-height: 36px; }
+:root.mobile :is(.continue-button, .continue-pick) { min-height: 44px; }
+:root.mobile .workspace:has(#pages-panel[open]) { grid-template-columns: minmax(0, 1fr) 0px; }
+:root.mobile .workspace > .pages-panel[open] { position: fixed; inset: var(--vvt, 0px) 0 auto auto; z-index: 58; width: 100vw; height: var(--vvh, 100dvh); padding: 8px 16px 24px; overflow-y: auto; transform: none; }
+:root.mobile.duo .workspace > .pages-panel[open] { width: calc(100vw - 320px); }
+:root.mobile .pages-panel .ag-header { min-height: 48px; align-items: center; margin: 0 -8px 0 0; }
+:root.mobile .pages-panel .ag-header h2 { font-size: 15px; font-weight: 600; color: var(--text-strong); }
+:root.mobile .pages-panel .ag-x { width: 44px; height: 44px; flex-basis: 44px; border: 0; background: transparent; box-shadow: none; color: var(--text-soft); }
+:root.mobile .pages-row { min-height: 56px; }
