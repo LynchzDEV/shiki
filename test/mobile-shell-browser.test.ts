@@ -533,6 +533,16 @@ describe.skipIf(chromiumPath === undefined)('mobile redesign, stage 1, the drawe
     await page.context().close()
   }, 30000)
 
+  test('at 382 the recent bot pills on home are 44px tap targets', async () => {
+    const page = await (await browser.newContext({ ...TOUCH['382']!, reducedMotion: 'reduce' })).newPage()
+    await page.goto(`${base}/`, { waitUntil: 'load' })
+    await page.locator('.recent-pill').first().waitFor()
+    const heights = await page.locator('.recent-pill, .recent-all').evaluateAll(pills => pills.filter(pill => pill.checkVisibility()).map(pill => Math.round(pill.getBoundingClientRect().height)))
+    expect(heights.length).toBeGreaterThan(0)
+    for (const height of heights) expect(height).toBeGreaterThanOrEqual(44)
+    await page.context().close()
+  }, 30000)
+
   test('at 382 the tasks clock leaves the top bar and Tasks in this chat opens from ⋯ as a sheet', async () => {
     const page = await (await browser.newContext({ ...TOUCH['382']!, reducedMotion: 'reduce' })).newPage()
     await page.goto(`${base}/?chat=${chat}`, { waitUntil: 'load' })

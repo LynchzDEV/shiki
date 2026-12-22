@@ -3443,3 +3443,4 @@ body[data-pane-drag] .chat-pane iframe { pointer-events: none; }
 :root.mobile.duo .sb-top .sb-logo { width: auto; height: 26px; margin: 0 auto 0 8px; }
 :root.mobile .sb-list .sb-row { padding-top: 5px; padding-bottom: 5px; }
 :root.mobile .sb-day { justify-content: space-between; margin: 16px 2px 6px; font-weight: 600; }
+:root.mobile :is(.recent-pill, .recent-all) { min-height: 44px; }
