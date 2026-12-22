@@ -3538,3 +3538,52 @@ body[data-pane-drag] .chat-pane iframe { pointer-events: none; }
 :root.mobile .inline-flow .flow-step { position: static; width: auto; height: auto; min-height: 56px; padding: 8px 12px; column-gap: 12px; }
 :root.mobile .inline-flow .flow-step strong { font-size: 15px; }
 :root.mobile .inline-flow .flow-step small { font-size: 12.5px; }
+:root.mobile .canvas[data-screen="studio"]:has(#bot-config:not([hidden])) .toolbar { display: none; }
+:root.mobile #bot-config { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto auto minmax(0, 1fr) auto; }
+:root.mobile .cfg-head { gap: 10px; padding: 14px 14px 10px; }
+:root.mobile .cfg-back { width: 44px; height: 44px; border-radius: var(--r-button); }
+:root.mobile .cfg-back svg { width: 17px; height: 17px; }
+:root.mobile .cfg-face { width: auto; height: auto; background: none; }
+:root.mobile .cfg-titles { gap: 1px; }
+:root.mobile #cfg-title { font-size: 16px; font-weight: 600; letter-spacing: 0; }
+:root.mobile .cfg-chips, :root.mobile .cfg-used, :root.mobile .cfg-used:empty, :root.mobile .cfg-unsaved { display: none; }
+:root.mobile .cfg-phone-sub { display: block; overflow: hidden; font-size: 12px; color: var(--muted); white-space: nowrap; text-overflow: ellipsis; }
+:root.mobile .cfg-phone-tabs { grid-area: 2 / 1; display: flex; gap: 4px; margin: 0 14px 12px; padding: 3px; border-radius: var(--r-button); corner-shape: var(--corner); background: var(--field); }
+:root.mobile .cfg-phone-tabs button { flex: 1; display: flex; align-items: center; justify-content: center; gap: 7px; min-height: 40px; border: 0; border-radius: var(--r-sm); background: transparent; font-size: 14px; color: var(--text-soft); }
+:root.mobile .cfg-phone-tabs button[aria-selected="true"] { background: var(--paper); box-shadow: var(--raised); color: var(--text-strong); }
+:root.mobile .cfg-phone-tabs button:hover:not(:disabled) { transform: none; }
+:root.mobile .cfg-phone-tabs .cfg-dot { width: 6px; height: 6px; margin: 0; }
+:root.mobile .cfg-body { grid-area: 3 / 1; display: flex; flex-direction: column; gap: 0; padding: 0; }
+:root.mobile #bot-config[data-pane="settings"] .cfg-test, :root.mobile #bot-config[data-pane="test"] .cfg-left, :root.mobile #bot-config[data-pane="test"] .cfg-actions { display: none; }
+:root.mobile .cfg-left { flex: 1; gap: 0; }
+:root.mobile .cfg-banner { margin: 0 14px 10px; }
+:root.mobile .cfg-scroll { margin: 0; padding: 4px 14px 0; mask-image: linear-gradient(#000 90%, transparent); }
+:root.mobile .cfg-scroll[data-scrolled] { mask-image: linear-gradient(transparent, #000 3%, #000 90%, transparent); }
+:root.mobile .cfg-form { gap: 14px; padding: 0 0 24px; }
+:root.mobile .cfg-card { padding: 16px; }
+:root.mobile .cfg-look { grid-template-columns: 76px minmax(0, 1fr); }
+:root.mobile .cfg-preview { width: 76px; height: 76px; }
+:root.mobile .cfg-character { width: 36px; height: 36px; }
+:root.mobile .cfg-colour { width: 22px; height: 22px; }
+:root.mobile .cfg-pair, :root.mobile .cfg-engines, :root.mobile .cfg-model-row { grid-template-columns: minmax(0, 1fr); }
+:root.mobile .cfg-input, :root.mobile .cfg-kind, :root.mobile .cfg-made, :root.mobile .cfg-select { min-height: 44px; font-size: 16px; }
+:root.mobile .cfg-text { font-size: 15px; }
+:root.mobile :is(.cfg-starter, .cfg-starter-add, .cfg-starter-edit, .cfg-check, .cfg-role, .cfg-remove button) { min-height: 40px; }
+:root.mobile .cfg-stepper button { width: 40px; height: 40px; }
+:root.mobile .cfg-test { flex: 1; border-top: 1px solid var(--line); border-radius: 0; box-shadow: none; }
+:root.mobile .cfg-actions { grid-area: 4 / 1; gap: 10px; padding: 12px 14px 28px; border-top: 1px solid var(--line); background: var(--paper); }
+:root.mobile .cfg-discard { flex: 1; min-height: 44px; padding-inline: 0; font-size: 15px; }
+:root.mobile .cfg-save { flex: 2; min-height: 44px; padding-inline: 0; background: color-mix(in srgb, var(--accent) 10%, var(--paper)); font-size: 15px; color: var(--accent); }
+:root.mobile .cfg-save:hover { color: var(--accent); }
+:root.mobile .cfg-toast { bottom: 110px; }
+:root.mobile .canvas:not([data-live="true"]) .cfg-toast { bottom: 110px; }
+:root.mobile .cfg-confirm-actions button { min-height: 44px; }
+:root.mobile .tc-head { padding: 10px 14px; }
+:root.mobile .tc-as { min-height: 44px; }
+:root.mobile .tc-restart { width: 44px; height: 44px; }
+:root.mobile :is(.tc-user, .tc-text, .tc-input) { font-size: 15px; }
+:root.mobile .tc-box { min-height: 56px; }
+:root.mobile .tc-send { width: 44px; height: 44px; }
+:root.mobile #bot-config[data-pane="settings"] .cfg-tabs { display: flex; flex-wrap: nowrap; gap: 4px; margin: 0 14px 8px; overflow-x: auto; scrollbar-width: none; white-space: nowrap; }
+:root.mobile #bot-config[data-pane="test"] .cfg-tabs { display: none; }
+:root.mobile #bot-config .cfg-tabs button { flex: none; min-height: 36px; }
