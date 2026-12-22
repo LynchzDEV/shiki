@@ -3,7 +3,7 @@ import { renderMarkdown, type MarkdownOptions } from './markdown'
 import { lastAsk } from './ask-block'
 import type { QuestionCardHandle, QuestionCardOptions } from './ask-card'
 import { blendColor, morph, reveal, rollText } from './morph'
-import { PHONE_QUERY, copyButton, isMobileLayout, isPhoneVersion, enterIntent, errorText, getJson, openChatHome, postJson, readArray, providerIcon, shellQuote, showInBackground, stored } from './shared'
+import { PHONE_QUERY, copyButton, isMobileLayout, onMobileLayoutChange, isPhoneVersion, enterIntent, errorText, getJson, openChatHome, postJson, readArray, providerIcon, shellQuote, showInBackground, stored } from './shared'
 import { type LaunchProvider } from './shell-launch'
 import { POWER, botCardParts, readFeed, type BotAsk, type BotLook, type BotsFeed, type PickerBot } from './bot-picker'
 import { createOutcomeStrip } from './outcome-strip'
@@ -20,7 +20,7 @@ import { type ChatPaneHead } from './chat-split'
 import { approvalCard, expireApprovals, mayAnswer, type ApprovalDeps } from './approval-card'
 import { me, type Me } from './people'
 import { shownDropName } from '../server/drop-name'
-import { castElement, castSubline, type CastBot } from './group-cast'
+import { answeringLine, castElement, castFaces, castSubline, type CastBot } from './group-cast'
 import { NEW_CHAT_DRAFT, chatDrafts, groupDraftKey, type Draft } from './chat-drafts'
 import { haveParam, heldChats, takeThread, type HeldThread } from './thread-held'
 import { aisFor, paintAiPick, pickAi, pickedAi } from './chat-ai-pick'
@@ -229,17 +229,17 @@ function paintGroupHead(group: GroupHead): void {
   document.body.toggleAttribute('data-chat-no-rename', !writesInGroup(group, viewer))
   document.body.toggleAttribute('data-chat-no-delete', group.removed || choice?.canEdit !== true)
   const now = Date.now()
-  const signature = JSON.stringify(['group', group, answering, newest?.speaker, newest?.ended, Math.floor(now / 60_000), canAdd, phone.matches, viewer])
+  const signature = JSON.stringify(['group', group, answering, newest?.speaker, newest?.ended, Math.floor(now / 60_000), canAdd, phone.matches, isMobileLayout(), viewer])
   if (signature === headSignature) return
   headSignature = signature
   head.hidden = false
   head.setAttribute('data-group', '')
   document.body.dataset.chatGroup = group.id
   head.style.setProperty('--tone', 'var(--tone-lilac)')
-  $('chat-head-tile').replaceChildren()
+  $('chat-head-tile').replaceChildren(...(isMobileLayout() ? [castFaces(group.bots, answering)] : []))
   $('chat-head-name').textContent = group.name
   const line = $('chat-head-status')
-  line.textContent = castSubline(group.bots.length, group.people.map(person => person.id), viewer.userId, Object.fromEntries(group.people.map(person => [person.id, person.name])), !viewer.teamMode)
+  line.textContent = (isMobileLayout() ? answeringLine(group.bots, answering) : null) ?? castSubline(group.bots.length, group.people.map(person => person.id), viewer.userId, Object.fromEntries(group.people.map(person => [person.id, person.name])), !viewer.teamMode)
   line.dataset.tone = 'group'
   $('chat-head-about').replaceChildren()
   $('chat-head-tags').replaceChildren()
@@ -334,6 +334,7 @@ function paintBotHead(): void {
   paintNotice(bot)
   if (bot === null) return
   head.style.setProperty('--tone', `var(--tone-${bot.look.palette})`)
+  $('chat-head-tile').querySelector('.cast-faces')?.remove()
   setSpirit($('chat-head-tile'), bot.look, isMobileLayout() ? 28 : phone.matches ? 38 : 50, bot.unavailable ? 'sleep' : live ? 'thinking' : 'idle', true)
   $('chat-head-name').textContent = bot.name
   const line = $('chat-head-status')
@@ -2604,6 +2605,7 @@ async function learnViewer(): Promise<void> {
 void learnViewer()
 addEventListener('quiet:people', () => void learnViewer())
 matchMedia(PHONE_QUERY).addEventListener('change', repaint)
+onMobileLayoutChange(repaint)
 noticeButton.onclick = () => {
   const asked = askThread()
   if (asked !== null) { dispatchEvent(new CustomEvent('quiet:open-chat', { detail: asked.in.id })); return }

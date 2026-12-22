@@ -631,3 +631,82 @@ describe.skipIf(chromiumPath === undefined)('mobile redesign, stage 1, the drawe
     }, 30000)
   }
 })
+
+describe.skipIf(chromiumPath === undefined)('mobile redesign, stage 1, a group chat while a bot answers', () => {
+  let dir: string
+  let server: ReturnType<Awaited<ReturnType<typeof createApp>>['listen']>
+  let base: string
+  let browser: Browser
+  let groupChat: string
+
+  const call = async (method: string, path: string, body?: unknown): Promise<Record<string, unknown>> => {
+    const response = await fetch(base + path, { method, headers: { 'content-type': 'application/json' }, body: body === undefined ? undefined : JSON.stringify(body) })
+    return await response.json() as Record<string, unknown>
+  }
+  const bot = async (name: string, palette: string): Promise<string> => ((await call('POST', '/api/bots', { name, kind: 'general', presetId: null, description: `${name} helps`, engine: 'claude', model: null, allowedModels: [], instructions: '', starters: [], tools: { read: false, edit: false, web: false }, projects: [], roles: ['admin'], canAsk: [], limits: { maxRunMinutes: 10, answersPerDay: 100, generalAsks: 5 }, look: { kind: 'mochi', palette } })).bot as { id: string }).id
+
+  beforeAll(async () => {
+    dir = await mkdtemp(join(tmpdir(), 'mc-mobile-group-'))
+    Object.assign(process.env, { SKD_CONFIG_DIR: dir, SKD_FAKE_ENGINES: '1', SKD_FAKE_CHAT_BRIDGE: '1' })
+    server = (await createApp()).listen({ hostname: '127.0.0.1', port: 0 })
+    base = `http://127.0.0.1:${server.server?.port}`
+    browser = await (await import('playwright')).chromium.launch({ headless: true, executablePath: chromiumPath })
+    await call('PUT', '/api/chat/home', { path: join(import.meta.dir, '..') })
+    const group = await call('POST', '/api/groups', { name: 'Repo crew with a long group name', bots: [await bot('Shiki Maintainer', 'peach'), await bot('Moni Maintainer', 'mint')] })
+    groupChat = String((await call('POST', `/api/groups/${String(group.id)}/chats`, { message: 'what broke? fixture:hold' })).chat)
+  }, 60000)
+
+  afterAll(async () => {
+    await browser?.close()
+    server?.stop()
+    for (const name of ['SKD_CONFIG_DIR', 'SKD_FAKE_ENGINES', 'SKD_FAKE_CHAT_BRIDGE']) delete process.env[name]
+    await rm(dir, { recursive: true, force: true })
+  })
+
+  for (const size of ['382', '951']) {
+    test(`at ${size} the group top bar is one 48px row: small faces, then the name over who is answering`, async () => {
+      const page = await (await browser.newContext({ ...TOUCH[size]!, reducedMotion: 'reduce' })).newPage()
+      await page.goto(`${base}/?chat=${groupChat}`, { waitUntil: 'load' })
+      await page.locator('#chat-head[data-group]:not([hidden])').waitFor()
+      await page.locator('#chat-head-status', { hasText: 'answering' }).waitFor({ timeout: 10000 })
+      const head = await page.evaluate(() => {
+        const bar = document.getElementById('chat-head')!.getBoundingClientRect()
+        const name = document.getElementById('chat-head-name')!.getBoundingClientRect()
+        const faces = [...document.querySelectorAll<HTMLElement>('#chat-head-tile .cast-face')].map(face => face.getBoundingClientRect())
+        return {
+          height: Math.round(bar.height), nameInside: name.top >= bar.top && name.bottom <= bar.bottom,
+          faces: faces.map(face => Math.round(face.width)), overlap: faces.length > 1 && faces[1]!.left < faces[0]!.right,
+          facesBeforeName: faces.every(face => face.right <= name.left), bigCast: document.getElementById('chat-cast')!.checkVisibility(),
+          status: document.getElementById('chat-head-status')!.textContent,
+        }
+      })
+      expect(head).toEqual({ height: 48, nameInside: true, faces: [24, 24], overlap: true, facesBeforeName: true, bigCast: false, status: 'Shiki Maintainer is answering…' })
+      await page.context().close()
+    }, 30000)
+  }
+
+  test('at 382 @ in the composer rises as a sheet of the group’s bots with 48px rows', async () => {
+    const page = await (await browser.newContext({ ...TOUCH['382']!, reducedMotion: 'reduce' })).newPage()
+    await page.goto(`${base}/?chat=${groupChat}`, { waitUntil: 'load' })
+    await page.locator('#chat-head[data-group]:not([hidden])').waitFor()
+    await page.locator('#message').fill('@')
+    const menu = page.locator('.mention-menu:not([hidden])')
+    await menu.waitFor()
+    const sheet = await menu.evaluate(element => {
+      const box = element.getBoundingClientRect()
+      const composer = element.closest('.composer')!.getBoundingClientRect()
+      const rows = [...element.querySelectorAll<HTMLElement>('.row')].filter(row => row.querySelector('.mention-name') !== null)
+      return {
+        spansComposer: Math.round(box.left) <= Math.round(composer.left) && Math.round(box.right) >= Math.round(composer.right),
+        radius: getComputedStyle(element).borderTopLeftRadius, grab: getComputedStyle(element, '::before').content,
+        names: rows.map(row => row.querySelector('.mention-name')!.textContent), heights: rows.map(row => Math.round(row.getBoundingClientRect().height)),
+      }
+    })
+    expect(sheet).toMatchObject({ spansComposer: true, radius: '18px', grab: '""' })
+    expect(sheet.names).toEqual(expect.arrayContaining(['Shiki Maintainer', 'Moni Maintainer']))
+    for (const height of sheet.heights) expect(height).toBeGreaterThanOrEqual(48)
+    await page.locator('.mention-menu .row', { hasText: 'Moni Maintainer' }).click()
+    expect(await page.locator('#message').inputValue()).toBe('@Moni Maintainer ')
+    await page.context().close()
+  }, 30000)
+})

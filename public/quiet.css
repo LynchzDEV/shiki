@@ -3344,9 +3344,8 @@ body[data-pane-drag] .chat-pane iframe { pointer-events: none; }
 :root.mobile .chat-head-l1 { flex-direction: column; align-items: stretch; flex-wrap: nowrap; gap: 0; min-width: 0; }
 :root.mobile #chat-head-name { overflow: hidden; text-overflow: ellipsis; font-size: 15px; font-weight: 600; line-height: 1.2; letter-spacing: -.15px; }
 :root.mobile #chat-head-status { overflow: hidden; text-overflow: ellipsis; font-size: 11.5px; line-height: 1.25; }
-:root.mobile .chat-head .chat-cast { overflow: hidden; }
-:root.mobile .chat-head .cast { gap: 0; }
-:root.mobile .chat-head .cast-name, :root.mobile .chat-head .cast-add { display: none; }
+:root.mobile .chat-head .chat-cast { display: none; }
+:root.mobile .chat-head[data-group] .chat-head-tile { display: flex; flex: none; width: auto; height: 28px; padding-left: 4px; border-radius: 0; background: none; box-shadow: none; }
 :root.mobile .chat-ai-chip:not([hidden]) { display: inline-flex; flex: none; align-items: center; position: relative; height: 28px; max-width: 110px; margin: 0 4px; padding: 0 6px 0 8px; gap: 4px; border: 0; border-radius: var(--r-sm); corner-shape: var(--corner); background: var(--paper); box-shadow: var(--raised); font-size: 11.5px; font-weight: 500; color: var(--text-soft); }
 :root.mobile .chat-ai-chip::before { content: ""; position: absolute; inset: -8px -4px; }
 :root.mobile .chat-ai-chip span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -3447,3 +3446,13 @@ body[data-pane-drag] .chat-pane iframe { pointer-events: none; }
 :root.mobile .rename-sheet { display: flex; gap: 8px; padding: 4px 2px 8px; }
 :root.mobile .rename-sheet input { flex: 1; min-width: 0; min-height: 44px; padding: 0 12px; border: 1px solid var(--line); border-radius: var(--r-sm); corner-shape: var(--corner); background: var(--field); font-size: 16px; color: var(--text); }
 :root.mobile .rename-sheet button { flex: none; min-width: 72px; min-height: 44px; padding: 0 16px; border: 0; border-radius: var(--r-sm); corner-shape: var(--corner); background: var(--accent); color: #fff; font-size: 14px; font-weight: 600; }
+:root.mobile .cast-faces { display: flex; align-items: center; }
+:root.mobile .cast-face { display: grid; place-items: center; width: 24px; height: 24px; border-radius: 50%; background: color-mix(in srgb, var(--tone) 36%, var(--paper)); box-shadow: 0 0 0 2px var(--paper); overflow: hidden; }
+:root.mobile .cast-face + .cast-face { margin-left: -8px; }
+:root.mobile .cast-face[data-on] { box-shadow: 0 0 0 2px var(--paper), 0 0 0 3.5px var(--accent); }
+:root.mobile .composer .mention-menu { left: -1px; right: -1px; width: auto; max-width: none; max-height: 50dvh; overflow-y: auto; padding: 18px 8px 8px; border-radius: 18px 18px 0 0; box-shadow: var(--dialog-shadow); }
+:root.mobile .composer .mention-menu::before { content: ""; position: absolute; top: 7px; left: calc(50% - 18px); width: 36px; height: 4px; border-radius: 2px; background: var(--line); }
+:root.mobile .mention-menu .row { min-height: 48px; gap: 12px; font-size: 14px; }
+:root.mobile .mention-menu .row > .mention-name { font-size: 14px; }
+:root.mobile .mention-menu .mention-face { width: 28px; height: 28px; }
+:root.mobile .mention-menu .row .rtn { display: none; }

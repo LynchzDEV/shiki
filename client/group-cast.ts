@@ -65,3 +65,25 @@ export function castElement(input: CastInput): HTMLElement {
   cast.append(...input.bots.map(bot => castBot(bot, input)), ...(input.canAdd && !input.phone ? [addTile()] : []))
   return cast
 }
+
+export function castFaces(bots: readonly CastBot[], answering: readonly string[]): HTMLElement {
+  const faces = tag('span', 'cast-faces')
+  faces.setAttribute('aria-hidden', 'true')
+  faces.append(...bots.slice(0, 3).map(bot => {
+    const face = tag('span', 'cast-face')
+    face.dataset.bot = bot.id
+    face.toggleAttribute('data-on', answering.includes(bot.id))
+    face.style.setProperty('--tone', `var(--tone-${bot.look.palette})`)
+    const spirit = document.createElement('shiki-spirit')
+    for (const [name, value] of Object.entries({ kind: bot.look.kind, palette: bot.look.palette, size: '20', state: answering.includes(bot.id) ? 'talking' : bot.awake ? 'idle' : 'sleep' })) spirit.setAttribute(name, value)
+    face.append(spirit)
+    return face
+  }))
+  return faces
+}
+
+export function answeringLine(bots: readonly CastBot[], answering: readonly string[]): string | null {
+  const names = bots.filter(bot => answering.includes(bot.id)).map(bot => bot.name)
+  if (names.length === 0) return null
+  return `${joined(names)} ${names.length === 1 ? 'is' : 'are'} answering…`
+}

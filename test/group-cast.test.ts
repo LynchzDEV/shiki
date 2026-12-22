@@ -3,7 +3,7 @@ import { JSDOM } from 'jsdom'
 
 const { window } = new JSDOM('')
 Object.assign(globalThis, { window, document: window.document })
-const { castElement, castSubline } = await import('../client/group-cast')
+const { answeringLine, castElement, castFaces, castSubline } = await import('../client/group-cast')
 afterAll(() => { window.close(); Reflect.deleteProperty(globalThis, 'window'); Reflect.deleteProperty(globalThis, 'document') })
 
 const NOW = Date.UTC(2026, 10, 28, 12)
@@ -92,5 +92,21 @@ describe('castElement', () => {
     expect(add[0]!.querySelector<HTMLElement>('.cast-box')!.style.width).toBe('')
     expect(cast({ canAdd: false }).querySelector('.cast-add')).toBeNull()
     expect(cast({ canAdd: true, phone: true }).querySelector('.cast-add')).toBeNull()
+  })
+})
+
+describe('the compact group faces and answering line', () => {
+  test('the faces are the first three bots, the answering one marked, as overlapping 24px spirits', () => {
+    const faces = castFaces([...BOTS, bot('x', 'Extra', 'mochi', 'mint')], ['b'])
+    expect(faces.className).toBe('cast-faces')
+    expect([...faces.querySelectorAll<HTMLElement>('.cast-face')].map(face => [face.dataset.bot, face.hasAttribute('data-on'), face.querySelector('shiki-spirit')!.getAttribute('size')])).toEqual([['m', false, '20'], ['b', true, '20'], ['s', false, '20']])
+    expect(faces.getAttribute('aria-hidden')).toBe('true')
+  })
+
+  test('the line names whoever is answering, and is null when nobody is', () => {
+    expect(answeringLine(BOTS, [])).toBeNull()
+    expect(answeringLine(BOTS, ['b'])).toBe('Biz grill bot is answering…')
+    expect(answeringLine(BOTS, ['m', 's'])).toBe('Market research and Super Dev are answering…')
+    expect(answeringLine(BOTS, ['gone'])).toBeNull()
   })
 })
