@@ -559,7 +559,7 @@ test('an isolated plugin mounts in a sandboxed frame and only its window can cal
   const frame = byId('plugin').querySelector('[data-plugin-view="clickup-board"] iframe') as HTMLIFrameElement
   expect(frame).not.toBeNull()
   expect(frame.getAttribute('sandbox')).toBe('allow-scripts')
-  expect(frame.getAttribute('src')).toBe('/plugin-frame/clickup-board/')
+  expect(frame.getAttribute('src')).toBe('/plugin-frame/clickup-board/?layout=desktop')
   const probe = document.createElement('iframe')
   doc.body.append(probe)
   const target = probe.contentWindow!

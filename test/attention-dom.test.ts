@@ -5,7 +5,7 @@ import type { AttentionItem } from '../server/attention'
 
 const markup = `<button id="open-attention" aria-expanded="false"><span id="attention-count" class="count" hidden></span></button>
 <section id="attention" class="nt-panel" hidden>
-  <header class="nt-head"><h2>Waiting on you</h2><span class="nt-n" id="attention-n"></span></header>
+  <header class="nt-head"><h2>Waiting on you</h2><span class="nt-n" id="attention-n"></span><button type="button" id="attention-close" hidden>Close</button></header>
   <div class="nt-off" id="attention-off" hidden><div><strong id="attention-off-title"></strong><span id="attention-off-text"></span></div><button type="button" id="attention-on">Turn on</button></div>
   <div class="nt-list" id="attention-list"></div>
   <div class="nt-empty" id="attention-empty"></div>
