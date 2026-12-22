@@ -3444,3 +3444,6 @@ body[data-pane-drag] .chat-pane iframe { pointer-events: none; }
 :root.mobile .sb-list .sb-row { padding-top: 5px; padding-bottom: 5px; }
 :root.mobile .sb-day { justify-content: space-between; margin: 16px 2px 6px; font-weight: 600; }
 :root.mobile :is(.recent-pill, .recent-all) { min-height: 44px; }
+:root.mobile .rename-sheet { display: flex; gap: 8px; padding: 4px 2px 8px; }
+:root.mobile .rename-sheet input { flex: 1; min-width: 0; min-height: 44px; padding: 0 12px; border: 1px solid var(--line); border-radius: var(--r-sm); corner-shape: var(--corner); background: var(--field); font-size: 16px; color: var(--text); }
+:root.mobile .rename-sheet button { flex: none; min-width: 72px; min-height: 44px; padding: 0 16px; border: 0; border-radius: var(--r-sm); corner-shape: var(--corner); background: var(--accent); color: #fff; font-size: 14px; font-weight: 600; }

@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test'
-import type { Browser, BrowserContextOptions, Page } from 'playwright'
+import type { Browser, BrowserContextOptions, Locator, Page } from 'playwright'
 
 import { createApp } from '../server/index'
 import { ShellPage, type Viewer } from '../server/views/shell'
@@ -460,6 +460,7 @@ describe.skipIf(chromiumPath === undefined)('mobile redesign, stage 1, the drawe
   let browser: Browser
   let chat: string
   let twoAiChat: string
+  let groupChat: string
 
   const call = async (method: string, path: string, body?: unknown): Promise<Record<string, unknown>> => {
     const response = await fetch(base + path, { method, headers: { 'content-type': 'application/json' }, body: body === undefined ? undefined : JSON.stringify(body) })
@@ -477,6 +478,8 @@ describe.skipIf(chromiumPath === undefined)('mobile redesign, stage 1, the drawe
     chat = (await call('POST', '/api/jobs', { purpose: 'chat', bot: (created.bot as { id: string }).id, engine: 'claude', prompt: 'Moni topic' })).id as string
     const twoAi = await call('POST', '/api/bots', { name: 'Two AI bot', kind: 'general', presetId: null, description: 'Runs on two AIs', engine: 'claude', engines: ['claude', 'codex'], model: null, allowedModels: [], instructions: '', starters: [], tools: { read: true, edit: true, web: false }, projects: [], roles: ['admin'], canAsk: [], limits: { maxRunMinutes: 10, answersPerDay: 100, generalAsks: 5 }, look: { kind: 'mochi', palette: 'peach' } })
     twoAiChat = (await call('POST', '/api/jobs', { purpose: 'chat', bot: (twoAi.bot as { id: string }).id, engine: 'claude', prompt: 'Two AI topic' })).id as string
+    const group = await call('POST', '/api/groups', { name: 'Phone group', bots: [(created.bot as { id: string }).id, (twoAi.bot as { id: string }).id] })
+    groupChat = String((await call('POST', `/api/groups/${String(group.id)}/chats`, { message: 'hi all' })).chat)
     await new Promise(resolve => setTimeout(resolve, 1500))
   }, 60000)
 
@@ -534,6 +537,42 @@ describe.skipIf(chromiumPath === undefined)('mobile redesign, stage 1, the drawe
       const shown = await page.evaluate(() => ['chat-ai', 'chat-ai-chip'].filter(id => document.getElementById(id)!.checkVisibility()))
       expect(shown).toEqual([name === '382' ? 'chat-ai-chip' : 'chat-ai'])
       expect(logos).not.toContain('/providers/.svg')
+      await page.context().close()
+    }, 30000)
+  }
+
+  const labelOf = async (id: string): Promise<string | undefined> => ((await call('GET', '/api/jobs')).jobs as Array<{ id: string; label?: string }>).find(job => job.id === id)?.label
+
+  for (const kind of ['one-bot', 'group'] as const) {
+    test(`at 382 Rename in the ${kind} chat ⋯ sheet edits this chat's name, and Escape keeps the old one`, async () => {
+      const id = kind === 'group' ? groupChat : chat
+      const page = await (await browser.newContext({ ...TOUCH['382']!, reducedMotion: 'reduce' })).newPage()
+      await page.goto(`${base}/?chat=${id}`, { waitUntil: 'load' })
+      await page.locator('#conversation:not([hidden])').waitFor()
+      await page.waitForTimeout(600)
+      const sheet = page.locator('dialog.touch-sheet[open]')
+      const startRename = async (): Promise<Locator> => {
+        await page.locator('#chat-head .chat-head-more').click()
+        await sheet.locator('.row', { hasText: 'Rename' }).click()
+        const input = sheet.locator('input[aria-label="Chat name"]')
+        await input.waitFor()
+        return input
+      }
+      const before = await labelOf(id)
+      const cancelled = await startRename()
+      expect(await sheet.locator('h2').evaluate(heading => heading.firstChild!.textContent)).toBe('Rename chat')
+      expect(await cancelled.evaluate(input => [getComputedStyle(input).fontSize, input === document.activeElement])).toEqual(['16px', true])
+      await cancelled.fill('Kept name')
+      await page.keyboard.press('Escape')
+      await sheet.waitFor({ state: 'detached' })
+      expect(await labelOf(id)).toBe(before)
+      const saved = await startRename()
+      await saved.fill('Renamed on the phone')
+      const patched = page.waitForResponse(response => response.request().method() === 'PATCH' && new URL(response.url()).pathname === `/api/jobs/${id}`)
+      await sheet.locator('button[type="submit"]').click()
+      expect((await patched).ok()).toBe(true)
+      await sheet.waitFor({ state: 'detached' })
+      expect(await labelOf(id)).toBe('Renamed on the phone')
       await page.context().close()
     }, 30000)
   }

@@ -1,6 +1,7 @@
 import { confirmButton } from './confirm-button'
 import { reloadCurrentPluginScreen } from './plugins/plugin-screen'
-import { currentChatId, deleteChat, renameCurrentSession } from './sidebar'
+import { chatTitle, currentChatId, deleteChat, renameChat, renameCurrentSession } from './sidebar'
+import { renameValue } from './terminal-state'
 import { closeSheet, presentMenu, sheetIsOpen, type SheetOptions } from './touch-sheet'
 import { isMobileLayout } from './shared'
 import { isAdmin } from './viewer'
@@ -146,8 +147,26 @@ function openChatMenu(anchor: HTMLElement): void {
   const title = document.getElementById('chat-head-name')?.textContent || 'Chat'
   const deletes = refused('data-chat-no-delete') ? [] : [Object.assign(document.createElement('div'), { className: 'divider' }), remove]
   const mobileRows = (rows: () => HTMLElement[]): HTMLElement[] => isMobileLayout() ? rows() : []
-  openMenu(anchor, [...mobileRows(headRows), ...mobileRows(() => refused('data-chat-no-rename') ? [] : [renameRow()]), exported, ...mobileRows(contextRow), ...deletes], title, chatSheetHead())
+  openMenu(anchor, [...mobileRows(headRows), ...mobileRows(() => refused('data-chat-no-rename') ? [] : [actionRow('Rename', 'pencil-icon', () => openChatRename(id, anchor))]), exported, ...mobileRows(contextRow), ...deletes], title, chatSheetHead())
   confirmButton(remove, 'Delete chat', () => { closeMenu(); void deleteChat(id) })
+}
+
+function openChatRename(id: string, anchor: HTMLElement): void {
+  const current = chatTitle(id)
+  const form = Object.assign(document.createElement('form'), { className: 'rename-sheet' })
+  const input = Object.assign(document.createElement('input'), { value: current, maxLength: 60, autocomplete: 'off' })
+  input.setAttribute('aria-label', 'Chat name')
+  form.append(input, Object.assign(document.createElement('button'), { type: 'submit', textContent: 'Save' }))
+  form.onsubmit = (event) => {
+    event.preventDefault()
+    const title = renameValue(current, input.value)
+    closeSheet()
+    anchor.focus()
+    if (title !== null) void renameChat(id, title)
+  }
+  if (!presentMenu(form, { title: 'Rename chat', anchor })) return
+  input.focus()
+  input.select()
 }
 
 function renameRow(): HTMLButtonElement {

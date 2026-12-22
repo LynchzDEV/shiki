@@ -247,6 +247,7 @@ async function patchChat(id: string, body: Record<string, unknown>, onDone?: () 
   void poll()
 }
 
+export const chatTitle = (id: string): string => historyItems.find(item => item.kind === 'chat' && item.id === id)?.title ?? ''
 export const renameChat = (id: string, title: string): Promise<void> => patchChat(id, { label: title, titleLocked: true })
 export const deleteChat = (id: string): Promise<void> => patchChat(id, { deleted: true }, () => { if (currentChatId() === id) dispatchEvent(new Event('quiet:new-chat')) })
 
