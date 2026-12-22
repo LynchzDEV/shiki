@@ -560,6 +560,78 @@ describe('jsonl reload', () => {
     expect(settled.status).toBe('failed')
   })
 
+  async function writeOrphan(id: string, pid: number, startedAt: number): Promise<void> {
+    const repo = join(home, 'repo')
+    await initGitRepo(repo)
+    const running = {
+      id, engine: 'glm', cwd: repo, label: 'orphan', prompt: 'work', pid, status: 'running', startedAt,
+      endedAt: null, exitCode: null, diffStat: null, reviewedAt: null, sessionId: null, parentJobId: null,
+      threadRoot: id, terminalId: null, reviewOf: null,
+    }
+    await mkdir(join(configDir, LOGS_DIR), { recursive: true })
+    await writeFile(join(configDir, JOBS_FILE), `${JSON.stringify(running)}\n`)
+    await writeFile(join(configDir, LOGS_DIR, `${id}.log`), '{"type":"result","subtype":"success"}\n')
+  }
+
+  const eperm = (): never => { throw Object.assign(new Error('operation not permitted'), { code: 'EPERM' }) }
+
+  test('a running record started before the last boot is settled on load even when its pid now answers', async () => {
+    const reused = Bun.spawn(['sleep', '30'])
+    try {
+      await writeOrphan('before-boot', reused.pid, Date.now() - 60_000)
+      const manager = createJobManager({ home, bootTime: Date.now() })
+      expect((await waitForStatus(manager, 'before-boot')).status).toBe('done')
+    } finally {
+      reused.kill()
+      await reused.exited
+    }
+  })
+
+  test('a running record whose pid belongs to another user is settled on load', async () => {
+    const reused = Bun.spawn(['sleep', '30'])
+    try {
+      await writeOrphan('foreign-pid', reused.pid, Date.now() - 60_000)
+      const manager = createJobManager({ home, bootTime: 0, signalProcess: eperm })
+      expect((await waitForStatus(manager, 'foreign-pid')).status).toBe('done')
+    } finally {
+      reused.kill()
+      await reused.exited
+    }
+  })
+
+  test('killing a running record whose process died in a reboot settles it without signalling the reused pid', async () => {
+    const reused = Bun.spawn(['sleep', '30'])
+    const signals: Array<NodeJS.Signals | 0> = []
+    try {
+      await writeOrphan('stuck-after-reboot', reused.pid, Date.now() - 60_000)
+      const manager = createJobManager({
+        home,
+        bootTime: Date.now(),
+        signalProcess: (pid, signal) => { signals.push(signal); process.kill(pid, signal) },
+      })
+      expect(await manager.killJob('stuck-after-reboot')).toEqual({ ok: true })
+      expect(manager.getJob('stuck-after-reboot')?.status).toBe('done')
+      await Bun.sleep(100)
+      expect(reused.exitCode).toBeNull()
+      expect(signals.filter(signal => signal !== 0)).toEqual([])
+    } finally {
+      reused.kill()
+      await reused.exited
+    }
+  })
+
+  test('a running record started after boot whose own process still runs stays adopted until it exits', async () => {
+    const exited = Bun.spawn(['/usr/bin/true'])
+    await exited.exited
+    let alive = true
+    await writeOrphan('still-ours', exited.pid, Date.now() - 60_000)
+    const manager = createJobManager({ home, bootTime: 0, signalProcess: () => { if (!alive) eperm() } })
+    await Bun.sleep(300)
+    expect(manager.getJob('still-ours')?.status).toBe('running')
+    alive = false
+    expect((await waitForStatus(manager, 'still-ours', 5000)).status).toBe('done')
+  })
+
   test('a reviewedAt stamp survives a manager reload', async () => {
     const repo = join(home, 'repo')
     await initGitRepo(repo)
@@ -980,7 +1052,7 @@ describe('job loop progress', () => {
       startedAt: 1000, turns: 2, lastTool: 'Read', slowAt: 901001,
     }) + '\n')
     const notifications: JobRecord[] = []
-    const manager = createJobManager({ home, onJobSlow: (record) => { notifications.push(record) } })
+    const manager = createJobManager({ home, bootTime: 0, onJobSlow: (record) => { notifications.push(record) } })
     try {
       await Bun.sleep(350)
       expect(manager.getJob(id)?.turns).toBe(2)

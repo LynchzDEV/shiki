@@ -1,6 +1,7 @@
 import { appendFile, chmod, mkdir, readFile, stat } from 'node:fs/promises'
 import { chmodSync, closeSync, mkdirSync, openSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
+import { uptime } from 'node:os'
 
 import {
   ACTIVITY_THROTTLE_MS,
@@ -48,6 +49,7 @@ export const LOGS_DIR = 'logs'
 export const KILL_ESCALATION_MS = 5_000
 export const LOG_TAIL_POLL_MS = 150
 export const ADOPT_POLL_MS = 2_000
+const BOOT_SLACK_MS = 5_000
 export const ACTIVITY_TAIL_CHARS = 16_384
 export const SESSION_SCAN_MAX_CHARS = 65_536
 
@@ -367,6 +369,8 @@ export type JobManagerOptions = {
   onPermissionRequest?: (record: JobRecord, request: { requestId: string; title: string; body: string }) => void
   onUserMessageRead?: (record: JobRecord, id: string) => void
   processInfo?: ProcessInfoReader
+  bootTime?: number
+  signalProcess?: (pid: number, signal: NodeJS.Signals | 0) => void
   ownerRole?: OwnerRole
   ownerName?: (owner: string | undefined) => Promise<string | null>
   recentsKey?: (owner: string | undefined) => string
@@ -404,6 +408,8 @@ export function createJobManager(options: JobManagerOptions = {}): JobManager {
   let lastStart = 0
   const nextStart = (): number => (lastStart = Math.max(clock(), lastStart + 1))
   const processInfo = options.processInfo ?? readProcessInfo
+  const bootTime = options.bootTime ?? Date.now() - uptime() * 1000
+  const signalProcess = options.signalProcess ?? ((pid, signal) => { process.kill(pid, signal) })
   const ownerRole: OwnerRole = options.ownerRole ?? (async () => 'admin')
   const ownerName = options.ownerName ?? (async () => null)
   const recentsKeyOf = options.recentsKey ?? (() => 'admin')
@@ -766,6 +772,17 @@ export function createJobManager(options: JobManagerOptions = {}): JobManager {
     }
   }
 
+  // Our jobs run as our own user, so EPERM means the pid was reused by someone else's process.
+  function jobProcessAlive(record: JobRecord): boolean {
+    if (record.startedAt < bootTime - BOOT_SLACK_MS) return false
+    try {
+      signalProcess(record.pid, 0)
+      return true
+    } catch {
+      return false
+    }
+  }
+
   // ponytail: an orphan's exit code is unknowable — a result marker in the log is the best done-signal.
   async function settleAdopted(record: JobRecord): Promise<void> {
     const log = await readLogFile(logPath(record.id)).catch(() => '')
@@ -778,19 +795,26 @@ export function createJobManager(options: JobManagerOptions = {}): JobManager {
     await settleJob(record.id, record, null, done ? 'done' : 'failed', log)
   }
 
+  const orphanSettles = new Map<string, Promise<void>>()
+  function settleOrphan(record: JobRecord): Promise<void> {
+    const settling = orphanSettles.get(record.id) ?? settleAdopted(jobs.get(record.id) ?? record)
+    orphanSettles.set(record.id, settling)
+    return settling
+  }
+
   function adoptOrphan(record: JobRecord): void {
-    if (!pidAlive(record.pid)) {
-      void settleAdopted(record).catch(() => {})
+    if (!jobProcessAlive(record)) {
+      void settleOrphan(record).catch(() => {})
       return
     }
     const throttle = createActivityThrottle(activityIntervalMs, clock)
     const stopTail = learnSecrets().then(() => startLogTail(record.id, collectActivity(record.id, throttle)))
     const watcher = setInterval(() => {
-      if (pidAlive(record.pid)) return
+      if (jobProcessAlive(record)) return
       clearInterval(watcher)
       void stopTail.then(stop => stop())
         .catch(() => {})
-        .then(() => settleAdopted(jobs.get(record.id) ?? record))
+        .then(() => settleOrphan(record))
         .catch(() => {})
     }, ADOPT_POLL_MS)
   }
@@ -1208,17 +1232,21 @@ export function createJobManager(options: JobManagerOptions = {}): JobManager {
       return { ok: true }
     }
     const record = jobs.get(id)
-    if (record === undefined || record.status !== 'running' || !pidAlive(record.pid)) {
+    if (record === undefined || record.status !== 'running') {
       return { ok: false, status: 404, error: 'job is not running' }
+    }
+    if (!jobProcessAlive(record)) {
+      await settleOrphan(record)
+      return { ok: true }
     }
     await markStopped(id)
     try {
-      process.kill(record.pid, 'SIGTERM')
+      signalProcess(record.pid, 'SIGTERM')
       await signalChildren(id, 'SIGTERM')
       setTimeout(() => {
-        if (pidAlive(record.pid)) {
+        if (jobProcessAlive(record)) {
           try {
-            process.kill(record.pid, 'SIGKILL')
+            signalProcess(record.pid, 'SIGKILL')
           } catch {
             // already gone
           }
