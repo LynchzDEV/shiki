@@ -5,7 +5,7 @@ import { confirmButton } from './confirm-button'
 import { shortTime } from './roster'
 import { chatExportUrl } from './screen-actions'
 import { closeSheet, presentMenu } from './touch-sheet'
-import { deviceMedia, isPhoneDevice, PHONE_QUERY, readArray } from './shared'
+import { deviceMedia, isMobileLayout, isPhoneDevice, onMobileLayoutChange, PHONE_QUERY, readArray } from './shared'
 import { currentChatId, deleteChat, renameChat } from './sidebar'
 import { renameValue } from './terminal-state'
 
@@ -36,11 +36,12 @@ export function initBotChats(): void {
   const pane = isPane()
   const deviceWidth = deviceMedia(PHONE_QUERY)
   const syncWidth = (): void => {
-    const phone = deviceWidth?.matches === true
+    const phone = deviceWidth?.matches === true || isMobileLayout()
     host.toggleAttribute('data-pane-history', pane && !phone)
     if (phone) close(false)
   }
   deviceWidth?.addEventListener('change', syncWidth)
+  onMobileLayoutChange(syncWidth)
   syncWidth()
 
   const busy = (): boolean => dragging || pending !== null || rowMenu !== null || menu?.querySelector('.chats-rename') != null

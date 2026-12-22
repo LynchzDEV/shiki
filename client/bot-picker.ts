@@ -1,6 +1,6 @@
 import { reveal } from './morph'
 import { closeSheet, presentMenu } from './touch-sheet'
-import { PHONE_QUERY, errorText, getJson, postJson, providerName, putJson, readArray, terminalEngineName, type JsonRecord } from './shared'
+import { isPhoneVersion, errorText, getJson, postJson, providerName, putJson, readArray, terminalEngineName, type JsonRecord } from './shared'
 import { readViewer, roleLabel } from './viewer'
 import { initials } from './names'
 import { defineShape, readLook, type SpiritLook } from './spirit-shapes'
@@ -128,7 +128,6 @@ export function initBotPicker(): void {
   const pills = $('recent-bots')
   const message = $('message') as HTMLTextAreaElement
   const send = $('composer').querySelector('.send') as HTMLButtonElement
-  const phone = matchMedia(PHONE_QUERY)
   const typedPlaceholder = message.placeholder
   let feed: BotsFeed | null = null
   let failed = false
@@ -225,7 +224,7 @@ export function initBotPicker(): void {
     const shown = [...pills.querySelectorAll<HTMLElement>('.recent-pill')]
     for (const pill of shown) pill.hidden = false
     const all = pills.querySelector<HTMLElement>('.recent-all')
-    if (!phone.matches || all === null) return
+    if (!isPhoneVersion() || all === null) return
     while (shown.length > 0 && all.offsetTop > shown[0]!.offsetTop) shown.pop()!.hidden = true
   }
 
@@ -252,7 +251,7 @@ export function initBotPicker(): void {
     row.type = 'button'
     row.dataset.bot = bot.id
     const face = tag('span', 'bot-face')
-    face.append(spirit(bot.look, phone.matches ? 30 : 28))
+    face.append(spirit(bot.look, isPhoneVersion() ? 30 : 28))
     const words = tag('span', 'bot-text')
     words.append(tag('span', 'bot-name', bot.name), tag('small', 'bot-line', botLine(bot, feed!, provider)))
     const power = tag('span', 'bot-tag')

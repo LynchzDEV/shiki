@@ -3,7 +3,7 @@ import { renderMarkdown, type MarkdownOptions } from './markdown'
 import { lastAsk } from './ask-block'
 import type { QuestionCardHandle, QuestionCardOptions } from './ask-card'
 import { blendColor, morph, reveal, rollText } from './morph'
-import { PHONE_QUERY, copyButton, isMobileLayout, enterIntent, errorText, getJson, openChatHome, postJson, readArray, providerIcon, shellQuote, showInBackground, stored } from './shared'
+import { PHONE_QUERY, copyButton, isMobileLayout, isPhoneVersion, enterIntent, errorText, getJson, openChatHome, postJson, readArray, providerIcon, shellQuote, showInBackground, stored } from './shared'
 import { type LaunchProvider } from './shell-launch'
 import { POWER, botCardParts, readFeed, type BotAsk, type BotLook, type BotsFeed, type PickerBot } from './bot-picker'
 import { createOutcomeStrip } from './outcome-strip'
@@ -126,7 +126,7 @@ const noticeTitle = notice.querySelector('.chat-notice-text > strong')
 const NOTICE_TITLE = noticeTitle?.textContent ?? ''
 const noticeButton = $('chat-notice-new')
 const NOTICE_BUTTON = noticeButton.innerHTML
-const phone = matchMedia(PHONE_QUERY)
+const phone = { get matches(): boolean { return isPhoneVersion() } }
 
 const choiceHead = (id: string | undefined): GroupHead | null => {
   const choice = groupChoices.find(entry => entry.id === id)
@@ -243,7 +243,7 @@ function paintGroupHead(group: GroupHead): void {
   line.dataset.tone = 'group'
   $('chat-head-about').replaceChildren()
   $('chat-head-tags').replaceChildren()
-  const cast = castElement({ bots: group.bots, answering, lastSpeaker: newest?.speaker ?? null, lastAnsweredAt: newest?.ended ?? null, now, phone: phone.matches || isMobileLayout(), canAdd })
+  const cast = castElement({ bots: group.bots, answering, lastSpeaker: newest?.speaker ?? null, lastAnsweredAt: newest?.ended ?? null, now, phone: phone.matches, canAdd })
   cast.querySelector('.cast-add')?.addEventListener('click', () => dispatchEvent(new CustomEvent('quiet:group-add-bot', { detail: group.id })))
   $('chat-cast').replaceChildren(cast)
   $('chat-cast').hidden = false
@@ -2603,7 +2603,7 @@ async function learnViewer(): Promise<void> {
 }
 void learnViewer()
 addEventListener('quiet:people', () => void learnViewer())
-phone.addEventListener('change', repaint)
+matchMedia(PHONE_QUERY).addEventListener('change', repaint)
 noticeButton.onclick = () => {
   const asked = askThread()
   if (asked !== null) { dispatchEvent(new CustomEvent('quiet:open-chat', { detail: asked.in.id })); return }
