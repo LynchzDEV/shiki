@@ -202,9 +202,11 @@ describe.skipIf(chromiumPath === undefined)('mobile redesign, stage 1, static sh
       const drawer = await page.evaluate(() => ({
         width: Math.round(document.getElementById('sidebar')!.getBoundingClientRect().width),
         scrim: getComputedStyle(document.getElementById('sb-shell')!, '::after').content,
+        dim: [getComputedStyle(document.getElementById('sb-shell')!, '::after').backgroundColor, getComputedStyle(document.getElementById('sb-shell')!, '::after').backdropFilter],
         tiles: [...document.querySelectorAll<HTMLElement>('.sb-destinations button')].filter(tile => tile.getClientRects().length > 0).length,
+        foot: [...document.querySelectorAll<HTMLElement>('.sb-foot .sb-link')].filter(button => button.checkVisibility()).map(button => button.id),
       }))
-      expect(drawer).toEqual({ width: Math.round(Math.min(width * 0.86, 340)), scrim: '""', tiles: 6 })
+      expect(drawer).toEqual({ width: Math.round(Math.min(width * 0.86, 340)), scrim: '""', dim: ['rgba(65, 72, 82, 0.14)', 'blur(2px)'], tiles: 6, foot: ['open-bots', 'open-connectors', 'open-marketplace', 'open-settings'] })
       const probes = await page.evaluate(hitAreas, '.sb-destinations button')
       for (const probe of probes) expect(probe.misses, probe.label).toEqual([])
       await page.context().close()
@@ -346,6 +348,22 @@ describe.skipIf(chromiumPath === undefined)('mobile redesign, stage 1, live app 
       await page.context().close()
     }, 30000)
   }
+
+  test('at 951 the list header is one 48px row with the small logo, search and New chat, over tiles inset 10px', async () => {
+    const page = await open(TOUCH['951']!)
+    const head = await page.evaluate(() => {
+      const top = document.querySelector<HTMLElement>('.sb-open .sb-top')!
+      const parts = [...top.children].filter(part => part.checkVisibility() && part.getBoundingClientRect().width > 0).sort((a, b) => a.getBoundingClientRect().left - b.getBoundingClientRect().left)
+      const tiles = document.querySelector('.sb-destinations')!.getBoundingClientRect()
+      return { height: Math.round(top.getBoundingClientRect().height), parts: parts.map(part => part.id || part.className), logo: Math.round(document.querySelector('.sb-logo')!.getBoundingClientRect().height), tiles: [Math.round(tiles.left), Math.round(tiles.width)] }
+    })
+    expect(head).toEqual({ height: 48, parts: ['sb-logo', 'search', 'sb-icon sb-top-new'], logo: 26, tiles: [10, 300] })
+    const probes = await page.evaluate(hitAreas, '.sb-open .sb-top :is(#search, .sb-top-new)')
+    for (const probe of probes) expect(probe.misses, probe.label).toEqual([])
+    await page.click('.sb-top-new')
+    await page.locator('#welcome:not([hidden])').waitFor()
+    await page.context().close()
+  }, 30000)
 
   test('a narrow mouse window keeps its ⋯ popover, never a sheet', async () => {
     const page = await open(DESKTOP_CASES.mouse700)
@@ -501,6 +519,19 @@ describe.skipIf(chromiumPath === undefined)('mobile redesign, stage 1, the drawe
       expect(await rowsAt(device)).toMatchObject({ drawer: BASE_DRAWER, menu: BASE_CHAT_MENU, sheet: false })
     }, 30000)
   }
+
+  test('at 951 list rows are 50px and each section names its count at the right', async () => {
+    const page = await (await browser.newContext({ ...TOUCH['951']!, reducedMotion: 'reduce' })).newPage()
+    await page.goto(`${base}/`, { waitUntil: 'load' })
+    await page.locator('.sb-list .sb-row').first().waitFor()
+    const list = await page.evaluate(() => {
+      const head = document.querySelector<HTMLElement>('.sb-list .sb-day')!
+      const count = head.querySelector('span')!.getBoundingClientRect()
+      return { row: Math.round(document.querySelector('.sb-list .sb-row')!.getBoundingClientRect().height), countAtRight: Math.round(head.getBoundingClientRect().right - count.right) <= 2, weight: getComputedStyle(head).fontWeight }
+    })
+    expect(list).toEqual({ row: 50, countAtRight: true, weight: '600' })
+    await page.context().close()
+  }, 30000)
 
   test('at 382 the tasks clock leaves the top bar and Tasks in this chat opens from ⋯ as a sheet', async () => {
     const page = await (await browser.newContext({ ...TOUCH['382']!, reducedMotion: 'reduce' })).newPage()

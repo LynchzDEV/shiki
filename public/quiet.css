@@ -3394,7 +3394,7 @@ body[data-pane-drag] .chat-pane iframe { pointer-events: none; }
 :root.mobile .split-chips button::after { content: ""; position: absolute; inset: -4px 0; }
 :root.mobile .touch-sheet { position: fixed; inset: auto 0 0; width: 100%; max-width: none; max-height: 86dvh; margin: 0; padding: 0 8px max(8px, env(safe-area-inset-bottom)); border: 0; border-radius: 18px 18px 0 0; background: var(--paper); box-shadow: var(--dialog-shadow); overflow-y: auto; }
 :root.mobile .touch-sheet[open] { display: flex; flex-direction: column; }
-:root.mobile .touch-sheet::backdrop { background: var(--scrim); }
+:root.mobile .touch-sheet::backdrop { background: var(--scrim, #41485224); backdrop-filter: blur(2px); }
 :root.mobile .touch-sheet-grab { flex: none; display: grid; place-items: center; height: 18px; }
 :root.mobile .touch-sheet-grab::before { content: ""; width: 36px; height: 4px; border-radius: 2px; background: var(--q-line); }
 :root.mobile .touch-sheet-head { flex: none; display: flex; align-items: center; gap: 6px; min-height: 44px; padding: 0 0 4px 8px; }
@@ -3409,11 +3409,9 @@ body[data-pane-drag] .chat-pane iframe { pointer-events: none; }
 :root.mobile .touch-sheet #bot-list { max-height: none; }
 :root.mobile .touch-sheet .row-info:hover { background: transparent; cursor: default; }
 :root.mobile:not(.duo) .sb-top :is(.sb-logo, .sp), :root.mobile:not(.duo) .sb-top [data-sidebar-toggle] > svg:not(.sb-close-glyph) { display: none; }
-:root.mobile:not(.duo) .sb-top { gap: 2px; margin: -6px -6px 8px 0; }
 :root.mobile:not(.duo) .sb-top .sb-title { display: flex; flex-direction: column; flex: 1; min-width: 0; order: -1; padding-left: 2px; }
 :root.mobile:not(.duo) .sb-title strong { font-size: 16px; font-weight: 600; line-height: 1.25; color: var(--text-strong); }
 :root.mobile:not(.duo) .sb-title small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 11.5px; color: var(--muted); }
-:root.mobile:not(.duo) .sb-top .sb-icon { width: 44px; height: 44px; background: transparent; box-shadow: none; }
 :root.mobile:not(.duo) .sb-top [data-sidebar-toggle] { order: 2; }
 :root.mobile:not(.duo) .sb-top [data-sidebar-toggle] > .sb-close-glyph { display: block; width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; }
 :root.mobile body:not(:has(#welcome:not([hidden]))) .toolbar :is(.toolbar-title, #toolbar-history) { display: none; }
@@ -3437,3 +3435,11 @@ body[data-pane-drag] .chat-pane iframe { pointer-events: none; }
 :root.mobile .touch-sheet .row-info circle { fill: none; stroke-width: 3; }
 :root.mobile .touch-sheet .row-info circle.track { stroke: var(--field, #dde2ee); }
 :root.mobile .touch-sheet .row-info circle.fill { stroke: var(--accent); }
+:root.mobile:not(.duo) .sb-shell:not(.collapsed)::after { background: var(--scrim, #41485224); backdrop-filter: blur(2px); }
+:root.mobile .sb-shell .sb { padding: 0 10px; }
+:root.mobile .sb-shell .sb-top { flex: none; gap: 4px; height: 48px; margin: 0 -8px 2px; padding: 0 2px; }
+:root.mobile .sb-top .sb-icon { flex: 0 0 44px; width: 44px; height: 44px; background: transparent; box-shadow: none; }
+:root.mobile:not(.duo) .sb-top-new, :root.mobile.duo .sb-top .sp { display: none; }
+:root.mobile.duo .sb-top .sb-logo { width: auto; height: 26px; margin: 0 auto 0 8px; }
+:root.mobile .sb-list .sb-row { padding-top: 5px; padding-bottom: 5px; }
+:root.mobile .sb-day { justify-content: space-between; margin: 16px 2px 6px; font-weight: 600; }

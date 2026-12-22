@@ -235,7 +235,8 @@ test('a failed bots refresh keeps the last known names', async () => {
 
 test('the footer lists Bots, Connectors, Marketplace and the account row, in that order, and so does the rail', () => {
   const foot = doc.querySelector('.sb-foot')!
-  expect([...foot.children].map(child => child.id)).toEqual(['open-bots', 'open-connectors', 'open-marketplace', 'open-account'])
+  expect([...foot.children].filter(child => !child.hasAttribute('data-mobile-only')).map(child => child.id)).toEqual(['open-bots', 'open-connectors', 'open-marketplace', 'open-account'])
+  expect(byId('open-settings').previousElementSibling?.id).toBe('open-marketplace')
   expect(byId('open-bots').dataset.show).toBe('bots')
   expect(byId('open-connectors').textContent).toBe('Connectors')
   expect(byId('open-marketplace').textContent).toBe('Marketplace')

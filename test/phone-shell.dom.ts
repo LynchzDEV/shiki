@@ -292,6 +292,19 @@ test('on the mobile layout ⋯ on a saved chat is a sheet that also offers the b
   }
 })
 
+test('on the mobile layout the drawer footer has a Settings button that opens Settings', () => {
+  setMobile(true)
+  try {
+    expect(byId('open-settings').hidden).toBe(false)
+    byId('open-settings').click()
+    expect((byId('settings') as HTMLDialogElement).open).toBe(true)
+  } finally {
+    ;(byId('settings') as HTMLDialogElement).close()
+    setMobile(false)
+  }
+  expect(byId('open-settings').hidden).toBe(true)
+})
+
 test('Escape from the saved-chat ⋯ menu closes it and returns focus to the ⋯ button', async () => {
   dispatchEvent(new window.CustomEvent('quiet:chat-open', { detail: 'c1' }))
   await flush()

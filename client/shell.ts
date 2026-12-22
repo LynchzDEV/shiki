@@ -163,6 +163,8 @@ function leaveHistory(): void {
 }
 $('search').onclick = () => { if ($('history').hidden) showHistory(); else leaveHistory() }
 $('toolbar-history').onclick = () => $('search').click()
+document.querySelector<HTMLElement>('.sb-top-new')!.onclick = () => $('new-chat').click()
+document.getElementById('open-settings')?.addEventListener('click', () => ($('settings') as HTMLDialogElement).showModal())
 
 const sidebarShell = $('sb-shell')
 const sidebarOpen = (): boolean => !sidebarShell.classList.contains('collapsed')

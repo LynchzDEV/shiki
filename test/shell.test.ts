@@ -6,6 +6,7 @@ import { join } from 'node:path'
 import type { Elysia } from 'elysia'
 
 import { createApp, transpileClientModule } from '../server/index'
+import { ShellPage } from '../server/views/shell'
 
 let dir: string
 let app: Elysia
@@ -311,3 +312,12 @@ test('the page runs one copy of the sidebar, so its drag and menu state is not s
   const bundles = await Promise.all(scripts.map(async name => [name, await transpileClientModule(name)] as const))
   expect(bundles.filter(([, code]) => code?.includes('/api/roster')).map(([name]) => name)).toEqual(['shell.js'])
 }, 60_000)
+
+describe('drawer footer Settings button', () => {
+  const viewer = (role: 'admin' | 'biz'): Parameters<typeof ShellPage>[0]['viewer'] => ({ teamMode: true, role, user: { id: 'u-1', name: 'Mai Tanaka', email: 'mai@kumo.co' }, terminal: false, listen: '127.0.0.1:7777' })
+
+  test('is rendered, mobile-only and hidden at first, for admins only, since Settings is an admin entry', () => {
+    expect(ShellPage({ workspaceDir: '/work', viewer: viewer('admin') })).toContain('id="open-settings" class="sb-link" data-mobile-only hidden')
+    expect(ShellPage({ workspaceDir: '/work', viewer: viewer('biz') })).not.toContain('id="open-settings"')
+  })
+})
