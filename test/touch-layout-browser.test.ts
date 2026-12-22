@@ -110,7 +110,7 @@ describe.skipIf(chromiumPath === undefined)('touch layouts in Chromium', () => {
     expect(await page.evaluate(query => matchMedia(query).matches, PHONE_TERMINAL_QUERY)).toBe(true)
     await page.evaluate(showTerminalBar)
     const closed = await page.evaluate(boxesOf, '#live .term-bar button')
-    expect(closed.map(box => box.label)).toEqual(['Sessions', 'Connecting…', 'Find in this terminal', 'Keyboard', 'Attach files', 'Terminal actions'])
+    expect(closed.map(box => box.label)).toEqual(['Sessions', 'Connecting…', 'Find in this terminal', 'Keyboard', 'Terminal actions'])
     for (const box of closed.filter(box => box.label !== 'Connecting…')) expect(box, box.label).toMatchObject({ width: 44, height: 44 })
     for (const box of closed) expect(box.right, box.label).toBeLessThanOrEqual(390)
     await page.evaluate(markup => { document.querySelector('#live .term-bar')!.insertAdjacentHTML('beforeend', markup.replace(' hidden>', '>')) }, findMarkup)
@@ -171,11 +171,11 @@ describe.skipIf(chromiumPath === undefined)('touch layouts in Chromium', () => {
     await page.context().close()
   }, 60000)
 
-  test('on an iPhone the terminal paperclip opens the file picker and says when no terminal is ready for the files', async () => {
+  test('on an iPhone Attach at the start of the key row opens the file picker and says when no terminal is ready for the files', async () => {
     const page = await open(IPHONE)
     await page.keyboard.press('Escape')
     await page.evaluate(showTerminalBar)
-    const [chooser] = await Promise.all([page.waitForEvent('filechooser'), page.click('#live [data-attach]')])
+    const [chooser] = await Promise.all([page.waitForEvent('filechooser'), page.click('#key-row [data-attach]')])
     expect(chooser.isMultiple()).toBe(true)
     await chooser.setFiles({ name: 'notes.txt', mimeType: 'text/plain', buffer: Buffer.from('hello') })
     await page.waitForFunction(() => document.getElementById('toast')?.textContent === 'Open a terminal first')

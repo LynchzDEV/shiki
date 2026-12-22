@@ -179,12 +179,26 @@ function openScreenMenu(anchor: HTMLElement, screen: string): void {
   openMenu(anchor, SCREEN_ACTIONS[screen].map(action => actionRow(action.label, action.icon, action.run)), SCREEN_TITLES[screen])
 }
 
+function accountRow(select: HTMLSelectElement, option: HTMLOptionElement): HTMLButtonElement {
+  const row = actionRow(option.text, 'key-icon', () => {
+    closeMenu()
+    if (select.value === option.value) return
+    select.value = option.value
+    select.dispatchEvent(new Event('change'))
+  })
+  row.setAttribute('role', 'menuitemradio')
+  row.setAttribute('aria-checked', String(select.value === option.value))
+  return row
+}
+
 function openTerminalMenu(anchor: HTMLElement): void {
   const id = anchor.closest<HTMLElement>('.term-host')?.dataset.id
   const close = actionRow('Close terminal', 'close-icon', () => {})
   close.classList.add('danger')
   close.onclick = null
-  openMenu(anchor, [renameRow(), close], anchor.closest('.term-host')?.querySelector('.term-bar-name')?.textContent || 'Terminal')
+  const account = anchor.closest('.term-host')?.querySelector<HTMLSelectElement>('.term-bar-account')
+  const accounts = account && isMobileLayout() ? [...account.options].map(option => accountRow(account, option)) : []
+  openMenu(anchor, [renameRow(), ...accounts, close], anchor.closest('.term-host')?.querySelector('.term-bar-name')?.textContent || 'Terminal')
   confirmButton(close, 'Close terminal', () => {
     closeMenu()
     if (id) dispatchEvent(new CustomEvent('quiet:terminal-end', { detail: id }))

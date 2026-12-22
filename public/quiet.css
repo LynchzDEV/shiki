@@ -3489,3 +3489,6 @@ body[data-pane-drag] .chat-pane iframe { pointer-events: none; }
 :root.mobile .my-conn-row .my-conn-name { flex: 1 1 auto; min-width: 0; }
 :root.mobile .my-conn-row .my-conn-actions { flex: 1 0 100%; display: flex; justify-content: flex-end; gap: 8px; }
 :root.mobile .my-conn-row:not(:has(.my-conn-actions > :nth-child(2))) .my-conn-actions { flex: 0 0 auto; }
+:root.mobile #live .term-bar :is([data-click="toggle-flow"], [data-click="open-attention"], .term-bar-mobile[data-attach], .term-bar-account) { display: none; }
+:root.mobile .key-row .key-attach:not([hidden]) { display: inline-flex; align-items: center; gap: 6px; flex: none; min-height: 44px; padding: 0 12px; color: var(--accent); font-weight: 500; }
+:root.mobile .key-row .key-attach svg { width: 15px; height: 15px; }
