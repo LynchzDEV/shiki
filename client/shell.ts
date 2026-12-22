@@ -1,7 +1,7 @@
 import './session-watch'
 import { fold, reveal } from './morph'
 import { growComposer } from './composer-grow'
-import { PHONE_QUERY, enterIntent, isBackground, isDrawerLayout, isMobileLayout, isPhoneVersion, onDrawerLayoutChange } from './shared'
+import { PHONE_QUERY, enterIntent, isBackground, isDrawerLayout, isMobileLayout, isPhoneVersion, onDrawerLayoutChange, onMobileLayoutChange } from './shared'
 import { initScreenActions } from './screen-actions'
 import { initBotChats } from './bot-chats'
 import './sidebar'
@@ -210,6 +210,9 @@ document.querySelector('.sb-foot')?.addEventListener('click', (event) => {
 closeSidebarOnPick()
 initAccountMenu()
 setSidebarOpen(rosterStartsOpen(isDrawerLayout(), new URL(location.href), isMobileLayout()))
+const showMobileOnly = (): void => { for (const element of document.querySelectorAll<HTMLElement>('[data-mobile-only]')) element.hidden = !isMobileLayout() }
+showMobileOnly()
+onMobileLayoutChange(showMobileOnly)
 document.querySelector('.canvas')?.toggleAttribute('inert', drawerCovers())
 addEventListener('quiet:sidebar-open', (event) => setSidebarOpen((event as CustomEvent<boolean>).detail))
 const closeDrawerOnPhone = (): void => { if (isDrawerLayout() && sidebarOpen()) setSidebarOpen(false) }

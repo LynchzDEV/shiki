@@ -1,6 +1,7 @@
 import { beforeAll, describe, expect, test } from 'bun:test'
 import { JSDOM, VirtualConsole } from 'jsdom'
 
+import { MOBILE_QUERY } from '../client/shared'
 import { ShellPage, type Viewer } from '../server/views/shell'
 
 const VIEWERS: Record<string, Viewer> = {
@@ -11,6 +12,7 @@ const VIEWERS: Record<string, Viewer> = {
 const AS = process.env.GROUP_CHAT_AS ?? 'member'
 const member = AS === 'member'
 const lena = AS === 'lena'
+let mobile = false
 const outsider = AS === 'outsider'
 const ME = VIEWERS[AS]!.user!.id
 const virtualConsole = new VirtualConsole()
@@ -91,10 +93,13 @@ async function openChat(id: string): Promise<void> {
 beforeAll(async () => {
   window.HTMLElement.prototype.scrollIntoView = () => {}
   window.HTMLElement.prototype.scrollTo = () => {}
+  const dialogProto = window.HTMLDialogElement.prototype as unknown as Record<string, unknown>
+  dialogProto.showModal ??= function (this: HTMLDialogElement): void { this.open = true }
+  dialogProto.close ??= function (this: HTMLDialogElement): void { this.open = false }
   Object.assign(globalThis, {
     window, document: doc, customElements: window.customElements, Element: window.Element, HTMLElement: window.HTMLElement, HTMLDialogElement: window.HTMLDialogElement, HTMLInputElement: window.HTMLInputElement, HTMLTemplateElement: window.HTMLTemplateElement, Node: window.Node, Event: window.Event, CustomEvent: window.CustomEvent, KeyboardEvent: window.KeyboardEvent, File: window.File,
     localStorage: window.localStorage, location: window.location, history: window.history, getComputedStyle: window.getComputedStyle,
-    matchMedia: (query: string) => ({ matches: false, media: query, addEventListener() {}, removeEventListener() {} }),
+    matchMedia: (query: string) => ({ get matches() { return mobile && query === MOBILE_QUERY }, media: query, addEventListener() {}, removeEventListener() {} }),
     requestAnimationFrame: (run: () => void) => setTimeout(run, 0),
     cancelAnimationFrame: (id: number) => clearTimeout(id),
     addEventListener: window.addEventListener.bind(window),
@@ -211,13 +216,27 @@ describe(`a group chat as ${AS}`, () => {
     byId('chat-chats').click()
   })
 
-  test('the phone header menu offers the group’s chats, then Rename and Delete chat only to those the server allows', () => {
+  test('the phone header menu offers Delete chat only to those the server allows', () => {
     dispatchEvent(new window.CustomEvent('quiet:screen', { detail: 'conversation' }))
     doc.querySelector<HTMLElement>('[data-screen-actions]')!.click()
     const rows = [...doc.querySelectorAll<HTMLElement>('.row-menu .row')].map(row => row.textContent!.trim())
-    expect(rows[0]).toStartWith('Chats with Q3 launch review')
-    expect(rows.slice(1)).toEqual([...(member || lena ? ['Rename'] : []), 'Export as Markdown', ...(lena ? [] : ['Delete chat'])])
+    expect(rows).toEqual(lena ? ['Export as Markdown'] : ['Export as Markdown', 'Delete chat'])
     doc.body.click()
+  })
+
+  test('on the mobile layout the header menu also offers the group’s chats first, then Rename to those who write', () => {
+    dispatchEvent(new window.CustomEvent('quiet:screen', { detail: 'conversation' }))
+    mobile = true
+    try {
+      doc.querySelector<HTMLElement>('[data-screen-actions]')!.click()
+      const rows = [...doc.querySelectorAll<HTMLElement>('.row-menu .row')].map(row => row.textContent!.trim())
+      expect(rows[0]).toStartWith('Chats with Q3 launch review')
+      expect(rows.slice(1)).toEqual([...(member || lena ? ['Rename'] : []), 'Export as Markdown', ...(lena ? [] : ['Delete chat'])])
+      doc.body.click()
+      expect(doc.querySelector('dialog.touch-sheet')).toBeNull()
+    } finally {
+      mobile = false
+    }
   })
 
   test('the X on a queued message shows only on your own, and others’ carry their name', async () => {
@@ -350,7 +369,7 @@ describe(`a group chat as ${AS}`, () => {
     doc.body.click()
     byId('chat-chats').click()
     doc.querySelector<HTMLElement>('[data-screen-actions]')!.click()
-    expect([...doc.querySelectorAll<HTMLElement>('.row-menu .row')].map(row => row.textContent!.trim()).slice(1)).toEqual(['Export as Markdown'])
+    expect([...doc.querySelectorAll<HTMLElement>('.row-menu .row')].map(row => row.textContent!.trim())).toEqual(['Export as Markdown'])
     doc.body.click()
   })
 

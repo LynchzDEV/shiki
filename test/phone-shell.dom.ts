@@ -1,7 +1,7 @@
 import { beforeAll, beforeEach, expect, test } from 'bun:test'
 import { JSDOM, VirtualConsole } from 'jsdom'
 
-import { PHONE_TERMINAL_QUERY } from '../client/shared'
+import { MOBILE_QUERY, PHONE_TERMINAL_QUERY } from '../client/shared'
 import { ShellPage } from '../server/views/shell'
 
 const page = ShellPage({ workspaceDir: '/work' })
@@ -12,6 +12,9 @@ const { window } = new JSDOM(`<body>${body}</body>`, { url: 'http://127.0.0.1:77
 const doc = window.document
 
 let phone = true
+let mobile = false
+const mobileListeners: Array<() => void> = []
+const setMobile = (value: boolean): void => { mobile = value; for (const listener of mobileListeners) listener() }
 const sent: Array<{ url: string; method: string; body: Record<string, unknown> | null }> = []
 const toasts: string[] = []
 const flush = async (times = 4): Promise<void> => { for (let index = 0; index < times; index++) await new Promise(resolve => setTimeout(resolve, 0)) }
@@ -31,7 +34,7 @@ beforeAll(async () => {
   Object.assign(globalThis, {
     window, document: doc, customElements: window.customElements, Element: window.Element, HTMLElement: window.HTMLElement, Node: window.Node, Event: window.Event, CustomEvent: window.CustomEvent,
     localStorage: window.localStorage, location: window.location, history: window.history, getComputedStyle: window.getComputedStyle,
-    matchMedia: (query: string) => ({ get matches() { return phone && query === PHONE_TERMINAL_QUERY }, media: query, addEventListener() {}, removeEventListener() {} }),
+    matchMedia: (query: string) => ({ get matches() { return (phone && query === PHONE_TERMINAL_QUERY) || (mobile && query === MOBILE_QUERY) }, media: query, addEventListener(_: string, listener: () => void) { if (query === MOBILE_QUERY) mobileListeners.push(listener) }, removeEventListener() {} }),
     requestAnimationFrame: (run: () => void) => setTimeout(run, 0),
     addEventListener: window.addEventListener.bind(window),
     removeEventListener: window.removeEventListener.bind(window),
@@ -39,6 +42,9 @@ beforeAll(async () => {
     EventSource: class { onmessage = null; onerror = null; close(): void {} },
     CSS: { escape: (value: string) => value },
   })
+  const dialogProto = window.HTMLDialogElement.prototype as unknown as Record<string, unknown>
+  dialogProto.showModal = function (this: HTMLDialogElement): void { this.open = true }
+  dialogProto.close = function (this: HTMLDialogElement): void { this.open = false }
   globalThis.fetch = (async (url: string, init?: RequestInit) => {
     sent.push({ url: String(url), method: init?.method ?? 'GET', body: typeof init?.body === 'string' ? JSON.parse(init.body) as Record<string, unknown> : null })
     if (String(url) === '/api/history') return Response.json({ items: [chatItem, ...otherChats] })
@@ -127,9 +133,17 @@ test('a tap outside a ⋯ menu closes it without pulling focus back from where t
   expect(doc.activeElement).toBe(byId('message'))
 })
 
-test('the drawer lists Waiting, Queue, Flow, Agents, Studio and History in that order', () => {
-  const rows = [...doc.querySelectorAll<HTMLElement>('.sb-destinations button')].map(row => row.dataset.proxy ?? `show:${row.dataset.show}`)
-  expect(rows).toEqual(['open-attention', 'show:queue', 'toggle-flow', 'open-agents', 'open-studio', 'search'])
+const destinations = (): string[] => [...doc.querySelectorAll<HTMLElement>('.sb-destinations button:not([hidden])')].map(row => row.dataset.proxy ?? `show:${row.dataset.show}`)
+
+test('the drawer lists Waiting, Queue, Flow, Agents and Studio in that order', () => {
+  expect(destinations()).toEqual(['open-attention', 'show:queue', 'toggle-flow', 'open-agents', 'open-studio'])
+})
+
+test('on the mobile layout the drawer adds History last, and takes it away again when the layout ends', () => {
+  setMobile(true)
+  expect(destinations()).toEqual(['open-attention', 'show:queue', 'toggle-flow', 'open-agents', 'open-studio', 'search'])
+  setMobile(false)
+  expect(destinations()).toEqual(['open-attention', 'show:queue', 'toggle-flow', 'open-agents', 'open-studio'])
 })
 
 test('a destination row clicks its toolbar button and closes the drawer', () => {
@@ -237,11 +251,11 @@ test('a ⋯ action whose control has not rendered yet says so instead of doing n
   expect(toasts).toEqual(['Not ready yet'])
 })
 
-test('⋯ on a saved chat offers Rename, Export as Markdown and Delete chat, and Delete asks once more before it deletes', async () => {
+test('⋯ on a saved chat offers Export as Markdown and Delete chat, and Delete asks once more before it deletes', async () => {
   dispatchEvent(new window.CustomEvent('quiet:chat-open', { detail: 'c1' }))
   await flush()
   showScreen('conversation')
-  expect(labels(openActions())).toEqual(['Rename', 'Export as Markdown', 'Delete chat'])
+  expect(labels(openActions())).toEqual(['Export as Markdown', 'Delete chat'])
   const remove = rowNamed([...doc.querySelectorAll<HTMLElement>('.popover.row-menu .row')], 'Delete chat')
   remove.click()
   expect(sent.find(request => request.method === 'PATCH')).toBeUndefined()
@@ -249,6 +263,28 @@ test('⋯ on a saved chat offers Rename, Export as Markdown and Delete chat, and
   await flush()
   expect(sent.find(request => request.method === 'PATCH')).toMatchObject({ url: '/api/jobs/c1', body: { deleted: true } })
   expect(doc.querySelector('.popover.row-menu')).toBeNull()
+})
+
+test('on the mobile layout ⋯ on a saved chat is a sheet that also offers the bot’s chats, Pages and Rename', async () => {
+  dispatchEvent(new window.CustomEvent('quiet:chat-open', { detail: 'c1' }))
+  await flush()
+  showScreen('conversation')
+  byId('chat-chats').hidden = false
+  byId('chat-chats').textContent = '3'
+  const pages = doc.getElementById('chat-pages') ?? byId('chat-head').appendChild(Object.assign(doc.createElement('button'), { id: 'chat-pages' }))
+  pages.hidden = false
+  setMobile(true)
+  try {
+    const rows = labels(openActions())
+    expect(doc.querySelector('dialog.touch-sheet[open] .popover.row-menu')).not.toBeNull()
+    expect(rows.map(row => row.replace(/\d+$/, ''))).toEqual([`Chats with ${byId('chat-head-name').textContent}`, 'Pages', 'Rename', 'Export as Markdown', 'Delete chat'])
+    key(doc.querySelector<HTMLElement>('.popover.row-menu .row')!, 'Escape')
+    expect(doc.querySelector('dialog.touch-sheet')).toBeNull()
+  } finally {
+    setMobile(false)
+    byId('chat-chats').hidden = true
+    pages.hidden = true
+  }
 })
 
 test('Escape from the saved-chat ⋯ menu closes it and returns focus to the ⋯ button', async () => {

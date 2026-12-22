@@ -2,6 +2,7 @@ import { confirmButton } from './confirm-button'
 import { reloadCurrentPluginScreen } from './plugins/plugin-screen'
 import { currentChatId, deleteChat, renameCurrentSession } from './sidebar'
 import { closeSheet, presentMenu, sheetIsOpen } from './touch-sheet'
+import { isMobileLayout } from './shared'
 import { isAdmin } from './viewer'
 
 export type ScreenAction = { label: string; icon: string; run: () => void }
@@ -129,7 +130,8 @@ function openChatMenu(anchor: HTMLElement): void {
   const refused = (flag: string): boolean => document.body.hasAttribute('data-chat-others') || document.body.hasAttribute(flag)
   const title = document.getElementById('chat-head-name')?.textContent || 'Chat'
   const deletes = refused('data-chat-no-delete') ? [] : [Object.assign(document.createElement('div'), { className: 'divider' }), remove]
-  openMenu(anchor, [...headRows(), ...(refused('data-chat-no-rename') ? [] : [renameRow()]), exported, ...contextRow(), ...deletes], title)
+  const mobileRows = (rows: () => HTMLElement[]): HTMLElement[] => isMobileLayout() ? rows() : []
+  openMenu(anchor, [...mobileRows(headRows), ...mobileRows(() => refused('data-chat-no-rename') ? [] : [renameRow()]), exported, ...mobileRows(contextRow), ...deletes], title)
   confirmButton(remove, 'Delete chat', () => { closeMenu(); void deleteChat(id) })
 }
 

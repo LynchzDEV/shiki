@@ -203,6 +203,7 @@ export const isPhone = (): boolean => matches(PHONE_QUERY)
 export const isTouchLayout = (): boolean => deviceMatches(PHONE_TERMINAL_QUERY) || deviceMatches(DUO_OPEN_QUERY)
 export const isMobileLayout = (): boolean => deviceMatches(MOBILE_QUERY)
 export const isPhoneVersion = (): boolean => matches(PHONE_QUERY) || isMobileLayout()
+export const onMobileLayoutChange = (listener: () => void): void => { deviceMedia(MOBILE_QUERY)?.addEventListener('change', listener) }
 export function onPhoneVersionChange(listener: () => void): void {
   if (typeof matchMedia === 'function') matchMedia(PHONE_QUERY).addEventListener('change', listener)
   deviceMedia(MOBILE_QUERY)?.addEventListener('change', listener)

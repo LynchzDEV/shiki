@@ -248,12 +248,13 @@ describe('phone sessions drawer', () => {
     expect(toolbar.indexOf('id="screen-actions"')).toBeGreaterThan(toolbar.indexOf('</nav>'))
   })
 
-  test('the drawer opens with Waiting, Queue, Flow, Agents, Studio and History rows', async () => {
+  test('the drawer opens with Waiting, Queue, Flow, Agents and Studio rows, plus History only on the mobile layout', async () => {
     const markup = await (await app.handle(new Request('http://localhost/'))).text()
     const nav = markup.slice(markup.indexOf('<nav class="sb-destinations"'), markup.indexOf('</nav>', markup.indexOf('<nav class="sb-destinations"')))
     expect(markup.indexOf('<nav class="sb-destinations" aria-label="Go to" data-admin>')).toBeGreaterThan(markup.indexOf('<div class="sb-open">'))
     expect([...nav.matchAll(/data-proxy="([^"]+)"/g)].map(match => match[1])).toEqual(['open-attention', 'toggle-flow', 'open-agents', 'open-studio', 'search'])
     expect(nav.match(/data-show="queue"/g)).toHaveLength(1)
+    expect(nav).toContain('data-proxy="search" data-mobile-only hidden')
     expect(nav.indexOf('data-show="queue"')).toBeLessThan(nav.indexOf('data-proxy="toggle-flow"'))
     expect(nav).toContain('data-waiting-count')
   })

@@ -1,6 +1,6 @@
 import { existsSync, readFileSync } from 'node:fs'
-import { mkdtemp, rm } from 'node:fs/promises'
-import { tmpdir } from 'node:os'
+import { mkdir, mkdtemp, rm } from 'node:fs/promises'
+import { homedir, tmpdir } from 'node:os'
 import { join } from 'node:path'
 
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test'
@@ -44,6 +44,10 @@ function showChat(name: string): void {
   document.getElementById('messages')!.replaceChildren(row)
 }
 
+function showMobileOnly(): void {
+  for (const element of document.querySelectorAll<HTMLElement>('[data-mobile-only]')) element.hidden = !document.documentElement.classList.contains('mobile')
+}
+
 type HitProbe = { label: string; misses: string[] }
 function hitAreas(selector: string): HitProbe[] {
   return [...document.querySelectorAll<HTMLElement>(selector)].filter(element => element.getClientRects().length > 0).map(element => {
@@ -64,6 +68,7 @@ describe.skipIf(chromiumPath === undefined)('mobile redesign, stage 1, static sh
   async function shell(size: string): Promise<Page> {
     const page = await (await browser.newContext(TOUCH[size])).newPage()
     await page.setContent(staticShell())
+    await page.evaluate(showMobileOnly)
     return page
   }
 
@@ -370,4 +375,76 @@ describe.skipIf(chromiumPath === undefined)('mobile redesign, stage 1, live app 
     expect(await page.evaluate(() => [document.activeElement?.id, document.getElementById('bot-menu')!.closest('.composer-area') !== null])).toEqual(['bot-chip', true])
     await page.context().close()
   }, 30000)
+})
+
+const BASE_DRAWER = ['open-attention', 'show:queue', 'toggle-flow', 'open-agents', 'open-studio']
+const BASE_CHAT_MENU = ['Export as Markdown', 'Delete chat']
+const OUTSIDE_MOBILE: Record<string, BrowserContextOptions> = {
+  mouse700: { viewport: { width: 700, height: 900 } },
+  touch1180short: { viewport: { width: 1180, height: 480 }, hasTouch: true },
+}
+
+describe.skipIf(chromiumPath === undefined)('mobile redesign, stage 1, the drawer and chat ⋯ against the base', () => {
+  let dir: string
+  let home: string
+  let server: ReturnType<Awaited<ReturnType<typeof createApp>>['listen']>
+  let base: string
+  let browser: Browser
+  let chat: string
+
+  const call = async (method: string, path: string, body?: unknown): Promise<Record<string, unknown>> => {
+    const response = await fetch(base + path, { method, headers: { 'content-type': 'application/json' }, body: body === undefined ? undefined : JSON.stringify(body) })
+    return await response.json() as Record<string, unknown>
+  }
+
+  beforeAll(async () => {
+    dir = await mkdtemp(join(tmpdir(), 'mc-mobile-menu-'))
+    home = await mkdtemp(join(homedir(), 'mc-mobile-menu-home-'))
+    await mkdir(join(home, 'work'))
+    Object.assign(process.env, { SKD_CONFIG_DIR: dir, SKD_FAKE_ENGINES: '1', SKD_FAKE_CHAT_BRIDGE: '1' })
+    server = (await createApp()).listen({ hostname: '127.0.0.1', port: 0 })
+    base = `http://127.0.0.1:${server.server?.port}`
+    browser = await (await import('playwright')).chromium.launch({ headless: true, executablePath: chromiumPath })
+    await call('PUT', '/api/chat/home', { path: join(home, 'work') })
+    const created = await call('POST', '/api/bots', { name: 'Moni bot', kind: 'general', presetId: null, description: 'Moni helps', engine: 'claude', model: null, allowedModels: [], instructions: '', starters: [], tools: { read: false, edit: false, web: false }, projects: [], roles: ['admin'], canAsk: [], limits: { maxRunMinutes: 10, answersPerDay: 100, generalAsks: 5 }, look: { kind: 'mochi', palette: 'mint' } })
+    chat = (await call('POST', '/api/jobs', { purpose: 'chat', bot: (created.bot as { id: string }).id, engine: 'claude', prompt: 'Moni topic' })).id as string
+    await new Promise(resolve => setTimeout(resolve, 1500))
+  }, 60000)
+
+  afterAll(async () => {
+    await browser?.close()
+    server?.stop()
+    for (const name of ['SKD_CONFIG_DIR', 'SKD_FAKE_ENGINES', 'SKD_FAKE_CHAT_BRIDGE']) delete process.env[name]
+    await rm(dir, { recursive: true, force: true })
+    await rm(home, { recursive: true, force: true })
+  })
+
+  async function rowsAt(device: BrowserContextOptions): Promise<{ drawer: string[]; menu: string[]; sheet: boolean }> {
+    const page = await (await browser.newContext({ ...device, reducedMotion: 'reduce' })).newPage()
+    await page.goto(`${base}/?chat=${chat}`, { waitUntil: 'load' })
+    await page.locator('#conversation:not([hidden])').waitFor()
+    await page.waitForTimeout(600)
+    const drawer = await page.evaluate(() => [...document.querySelectorAll<HTMLElement>('.sb-destinations button:not([hidden])')].map(row => row.dataset.proxy ?? `show:${row.dataset.show}`))
+    await page.locator(':is(#chat-head .chat-head-more, #screen-actions):visible').first().click()
+    await page.locator('.popover.row-menu .row').first().waitFor()
+    const menu = await page.evaluate(() => [...document.querySelectorAll<HTMLElement>('.popover.row-menu .row')].map(row => [...row.childNodes].filter(node => !(node instanceof Element && node.classList.contains('row-count'))).map(node => node.textContent).join('').trim()))
+    const sheet = await page.locator('dialog.touch-sheet[open]').count() === 1
+    await page.context().close()
+    return { drawer, menu, sheet }
+  }
+
+  for (const [name, device] of Object.entries(OUTSIDE_MOBILE)) {
+    test(`${name}: the drawer rows and the chat ⋯ rows are exactly the base ones, in a popover`, async () => {
+      expect(await rowsAt(device)).toEqual({ drawer: BASE_DRAWER, menu: BASE_CHAT_MENU, sheet: false })
+    }, 30000)
+  }
+
+  for (const size of ['382', '951']) {
+    test(`at ${size} the drawer has the six tiles and the chat ⋯ sheet has the gallery's rows`, async () => {
+      const rows = await rowsAt({ ...TOUCH[size]!, viewport: { width: Number(size), height: 600 } })
+      expect(rows.drawer).toEqual([...BASE_DRAWER, 'search'])
+      expect(rows.sheet).toBe(true)
+      expect(rows.menu).toEqual(['Chats with Moni bot', 'Rename', 'Export as Markdown', 'Context used', 'Delete chat'])
+    }, 30000)
+  }
 })
