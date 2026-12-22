@@ -495,13 +495,30 @@ describe.skipIf(chromiumPath === undefined)('mobile redesign, stage 1, the drawe
     }, 30000)
   }
 
+  test('at 382 the tasks clock leaves the top bar and Tasks in this chat opens from ⋯ as a sheet', async () => {
+    const page = await (await browser.newContext({ ...TOUCH['382']!, reducedMotion: 'reduce' })).newPage()
+    await page.goto(`${base}/?chat=${chat}`, { waitUntil: 'load' })
+    await page.locator('#conversation:not([hidden])').waitFor()
+    await page.waitForTimeout(600)
+    expect(await page.locator('#chat-head .chat-tasks-button').isVisible()).toBe(false)
+    await page.locator('#chat-head .chat-head-more').click()
+    await page.locator('.touch-sheet .row', { hasText: 'Tasks in this chat' }).click()
+    const sheet = page.locator('dialog.touch-sheet[open]')
+    await sheet.locator('.tk-pop').waitFor()
+    expect(await sheet.locator('h2').textContent()).toBe('Tasks in this chat')
+    await page.keyboard.press('Escape')
+    await sheet.waitFor({ state: 'detached' })
+    expect(await page.locator('.tk-pop').count()).toBe(0)
+    await page.context().close()
+  }, 30000)
+
   for (const size of ['382', '951']) {
     test(`at ${size} the drawer has the six tiles and the chat ⋯ sheet has the gallery's rows`, async () => {
       const rows = await rowsAt({ ...TOUCH[size]!, viewport: { width: Number(size), height: 600 } })
       expect(rows.drawer).toEqual([...BASE_DRAWER, 'search'])
       expect(rows.headButtons).toEqual([])
       expect(rows.sheet).toBe(true)
-      expect(rows.menu).toEqual(['Chats with Moni bot', 'Rename', 'Export as Markdown', 'Context used', 'Delete chat'])
+      expect(rows.menu).toEqual(['Chats with Moni bot', 'Tasks in this chat', 'Rename', 'Export as Markdown', 'Context used', 'Delete chat'])
     }, 30000)
   }
 })

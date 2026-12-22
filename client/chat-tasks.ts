@@ -1,4 +1,5 @@
 import { describeTimetable, nextRunAt, parseTimetable, REPEATS, type Timetable } from '../server/task-timetable'
+import { closeSheet, presentMenu } from './touch-sheet'
 import type { Turn } from './chat-view'
 import { deleteJson, errorText, getJson, postJson, readArray, readRecord, type ApiResult } from './shared'
 
@@ -203,7 +204,9 @@ function paintPopover(): void {
 }
 
 function closePopover(): void {
+  const sheeted = popover?.closest('.touch-sheet') != null
   popover?.remove()
+  if (sheeted) closeSheet()
   popover = null
   view = null
   clearInterval(poll)
@@ -217,6 +220,7 @@ function openPopover(): void {
   popover.setAttribute('aria-label', 'Tasks in this chat')
   popover.addEventListener('keydown', (event) => { if (event.key === 'Escape') { event.preventDefault(); closePopover(); clock?.focus() } })
   holder.append(popover)
+  presentMenu(popover, { title: 'Tasks in this chat', anchor: document.querySelector<HTMLElement>('#chat-head .chat-head-more') ?? clock, onClose: closePopover })
   clock.setAttribute('aria-expanded', 'true')
   paintPopover()
   void loadTasks()

@@ -3422,3 +3422,4 @@ body[data-pane-drag] .chat-pane iframe { pointer-events: none; }
 :root.mobile .toolbar-title b { font-size: 15px; font-weight: 600; line-height: 1.2; letter-spacing: -.15px; color: var(--text-strong); }
 :root.mobile .toolbar-title small { font-size: 11.5px; line-height: 1.25; color: var(--muted); }
 :root.mobile .toolbar #toolbar-history { display: grid; place-items: center; flex: 0 0 44px; width: 44px; height: 44px; min-height: 44px; padding: 0; border: 0; background: transparent; box-shadow: none; color: var(--text-soft); }
+:root.mobile .chat-head .chat-tasks { display: none; }

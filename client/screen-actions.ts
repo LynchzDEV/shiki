@@ -98,10 +98,12 @@ const shownButton = (id: string): HTMLElement | null => {
 function headRows(): HTMLElement[] {
   const chats = shownButton('chat-chats')
   const pages = shownButton('chat-pages')
+  const tasks = document.querySelector<HTMLElement>('#chat-head .chat-tasks:not([hidden]) .chat-tasks-button')
   const name = document.getElementById('chat-head-name')?.textContent ?? 'this bot'
   return [
     ...(chats === null ? [] : [countedRow(actionRow(`Chats with ${name}`, 'history-icon', () => chats.click()), chats)]),
     ...(pages === null ? [] : [countedRow(actionRow('Pages', 'file-icon', () => pages.click()), pages)]),
+    ...(tasks === null ? [] : [countedRow(actionRow('Tasks in this chat', 'q-clock', () => tasks.click()), tasks)]),
   ]
 }
 
