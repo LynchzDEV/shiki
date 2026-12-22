@@ -133,7 +133,7 @@ ${SYMBOLS}
   </aside>
   <main class="canvas">
     <header class="toolbar">
-      <button type="button" id="phone-sessions" class="round phone-nav" data-sidebar-toggle aria-label="Sessions" aria-controls="sidebar" aria-expanded="false" title="Sessions"><svg><use href="#sidebar-icon"/></svg><span class="count" data-waiting-count hidden></span></button><img class="phone-logo" src="/logo-stacked.png" alt="Shikidan">
+      <button type="button" id="phone-sessions" class="round phone-nav" data-sidebar-toggle aria-label="Sessions" aria-controls="sidebar" aria-expanded="false" title="Sessions"><svg><use href="#sidebar-icon"/></svg><span class="count" data-waiting-count hidden></span></button><img class="phone-logo" src="/logo-stacked.png" alt="Shikidan"><span class="toolbar-title" data-mobile-only hidden><b id="toolbar-title">New chat</b><small id="toolbar-sub"></small></span>
       <nav aria-label="Session activity" ${admin}>
         <section class="usage-card" aria-label="Provider usage">
           <div class="usage-track" id="usage-track"></div>
@@ -143,6 +143,7 @@ ${SYMBOLS}
         <button id="open-agents" class="round quiet-control" aria-expanded="false" aria-controls="agents" aria-label="Agents" title="Agents"><svg><use href="#agents-icon"/></svg><span id="agents-count" class="count" hidden></span></button>
         <button id="open-attention" class="round quiet-control nt-bell" type="button" aria-expanded="false" aria-controls="attention" aria-label="Waiting on you" title="Waiting on you"><svg><use href="#bell-icon"/></svg><span id="attention-count" class="count" hidden></span></button>
       </nav>
+      <button type="button" id="toolbar-history" class="round phone-nav" data-mobile-only hidden aria-label="History" title="History"><svg><use href="#history-icon"/></svg></button>
       <button type="button" id="screen-actions" class="round phone-nav" ${admin} aria-label="More" aria-haspopup="menu" aria-expanded="false" title="More"><svg><use href="#more-icon"/></svg></button>
     </header>
 

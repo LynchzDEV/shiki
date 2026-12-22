@@ -178,6 +178,8 @@ export function initBotPicker(): void {
   function paintChip(): void {
     const state = chipState()
     chip.dataset.kind = state.kind
+    const summary = document.getElementById('toolbar-sub')
+    if (summary !== null) summary.textContent = state.kind === 'bot' ? `${state.bot.name} · ${provider(state.bot.engine)}` : ''
     chip.hidden = state.kind === 'locked' && !state.asleep
     const opens = state.kind === 'bot' || state.kind === 'pick'
     chip.tabIndex = opens ? 0 : -1

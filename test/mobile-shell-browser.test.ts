@@ -326,6 +326,27 @@ describe.skipIf(chromiumPath === undefined)('mobile redesign, stage 1, live app 
     await page.context().close()
   }, 30000)
 
+  for (const size of ['382', '951']) {
+    test(`at ${size} home has the top bar: Sessions on phones, New chat with the bot and its AI, History and ⋯`, async () => {
+      const page = await open(TOUCH[size]!)
+      await page.locator('#toolbar-sub:not(:empty)').waitFor()
+      const bar = await page.evaluate(() => {
+        const toolbar = document.querySelector<HTMLElement>('.toolbar')!
+        const parts = [...toolbar.querySelectorAll<HTMLElement>(':scope > *')].filter(part => part.checkVisibility() && part.getBoundingClientRect().width > 0)
+          .sort((a, b) => a.getBoundingClientRect().left - b.getBoundingClientRect().left)
+          .map(part => part.id || part.className)
+        return { parts, height: Math.round(toolbar.getBoundingClientRect().height), title: document.getElementById('toolbar-title')!.textContent, sub: document.getElementById('toolbar-sub')!.textContent }
+      })
+      expect(bar.parts).toEqual([...(size === '951' ? [] : ['phone-sessions']), 'toolbar-title', 'toolbar-history', 'screen-actions'])
+      expect(bar.height).toBeLessThanOrEqual(48)
+      expect([bar.title, bar.sub]).toEqual(['New chat', 'Shiki · Claude'])
+      await page.click('#toolbar-history')
+      await page.locator('#history:not([hidden])').waitFor()
+      expect(await page.locator('#toolbar-history').isVisible()).toBe(false)
+      await page.context().close()
+    }, 30000)
+  }
+
   test('a narrow mouse window keeps its ⋯ popover, never a sheet', async () => {
     const page = await open(DESKTOP_CASES.mouse700)
     await page.keyboard.press('Escape')

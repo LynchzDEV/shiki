@@ -162,6 +162,7 @@ function leaveHistory(): void {
   leaveTo(back)
 }
 $('search').onclick = () => { if ($('history').hidden) showHistory(); else leaveHistory() }
+$('toolbar-history').onclick = () => $('search').click()
 
 const sidebarShell = $('sb-shell')
 const sidebarOpen = (): boolean => !sidebarShell.classList.contains('collapsed')
