@@ -1,4 +1,4 @@
-import { getJson, providerIcon, readArray } from './shared'
+import { getJson, isMobileLayout, onMobileLayoutChange, providerIcon, readArray } from './shared'
 import { baseEngine } from '../server/claude-account-name'
 import { closeSheet, presentMenu } from './touch-sheet'
 
@@ -35,10 +35,13 @@ select.addEventListener('change', () => { if (shown !== null) pickAi(shown.chat,
 
 function syncChip(): void {
   if (chip === null) return
-  chip.hidden = box.hidden
+  chip.hidden = box.hidden || !isMobileLayout()
+  if (chip.hidden) return
   chip.querySelector('span')!.textContent = select.selectedOptions[0]?.textContent ?? ''
   chip.querySelector('img')?.setAttribute('src', providerIcon(select.value))
 }
+
+onMobileLayoutChange(syncChip)
 
 const SWITCH_NOTE = 'Another Claude account carries on the same session. Other AIs get the conversation as text.'
 

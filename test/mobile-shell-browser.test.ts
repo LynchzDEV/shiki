@@ -459,6 +459,7 @@ describe.skipIf(chromiumPath === undefined)('mobile redesign, stage 1, the drawe
   let base: string
   let browser: Browser
   let chat: string
+  let twoAiChat: string
 
   const call = async (method: string, path: string, body?: unknown): Promise<Record<string, unknown>> => {
     const response = await fetch(base + path, { method, headers: { 'content-type': 'application/json' }, body: body === undefined ? undefined : JSON.stringify(body) })
@@ -474,6 +475,8 @@ describe.skipIf(chromiumPath === undefined)('mobile redesign, stage 1, the drawe
     await call('PUT', '/api/chat/home', { path: join(import.meta.dir, '..') })
     const created = await call('POST', '/api/bots', { name: 'Moni bot', kind: 'general', presetId: null, description: 'Moni helps', engine: 'claude', model: null, allowedModels: [], instructions: '', starters: [], tools: { read: false, edit: false, web: false }, projects: [], roles: ['admin'], canAsk: [], limits: { maxRunMinutes: 10, answersPerDay: 100, generalAsks: 5 }, look: { kind: 'mochi', palette: 'mint' } })
     chat = (await call('POST', '/api/jobs', { purpose: 'chat', bot: (created.bot as { id: string }).id, engine: 'claude', prompt: 'Moni topic' })).id as string
+    const twoAi = await call('POST', '/api/bots', { name: 'Two AI bot', kind: 'general', presetId: null, description: 'Runs on two AIs', engine: 'claude', engines: ['claude', 'codex'], model: null, allowedModels: [], instructions: '', starters: [], tools: { read: true, edit: true, web: false }, projects: [], roles: ['admin'], canAsk: [], limits: { maxRunMinutes: 10, answersPerDay: 100, generalAsks: 5 }, look: { kind: 'mochi', palette: 'peach' } })
+    twoAiChat = (await call('POST', '/api/jobs', { purpose: 'chat', bot: (twoAi.bot as { id: string }).id, engine: 'claude', prompt: 'Two AI topic' })).id as string
     await new Promise(resolve => setTimeout(resolve, 1500))
   }, 60000)
 
@@ -517,6 +520,21 @@ describe.skipIf(chromiumPath === undefined)('mobile redesign, stage 1, the drawe
   for (const [name, device] of Object.entries(OUTSIDE_MOBILE)) {
     test(`${name}: the drawer rows and the chat ⋯ rows are exactly the base ones, in a popover`, async () => {
       expect(await rowsAt(device)).toMatchObject({ drawer: BASE_DRAWER, menu: BASE_CHAT_MENU, sheet: false })
+    }, 30000)
+  }
+
+  for (const [name, device] of [['desktop1440', { viewport: { width: 1440, height: 900 } }], ['382', TOUCH['382']!]] as const) {
+    test(`${name}: the chat shows exactly one AI control, and never asks for an empty provider logo`, async () => {
+      const page = await (await browser.newContext({ ...device, reducedMotion: 'reduce' })).newPage()
+      const logos: string[] = []
+      page.on('request', request => { if (request.url().includes('/providers/')) logos.push(new URL(request.url()).pathname) })
+      await page.goto(`${base}/?chat=${twoAiChat}`, { waitUntil: 'load' })
+      await page.locator('#chat-ai select option').nth(1).waitFor({ state: 'attached' })
+      await page.waitForTimeout(300)
+      const shown = await page.evaluate(() => ['chat-ai', 'chat-ai-chip'].filter(id => document.getElementById(id)!.checkVisibility()))
+      expect(shown).toEqual([name === '382' ? 'chat-ai-chip' : 'chat-ai'])
+      expect(logos).not.toContain('/providers/.svg')
+      await page.context().close()
     }, 30000)
   }
 
