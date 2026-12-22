@@ -3483,3 +3483,9 @@ body[data-pane-drag] .chat-pane iframe { pointer-events: none; }
 :root.mobile .inline-flow[data-open="true"] :is(.flow-inner, .flow-card) { min-height: 100%; margin: 0; border-radius: 0; box-shadow: none; }
 :root.mobile .inline-flow[data-open="true"] .flow-head { min-height: 48px; align-items: center; }
 :root.mobile .inline-flow[data-open="true"] #flow-title { font-size: 15px; font-weight: 600; color: var(--text-strong); }
+:root.mobile #users .bots-head :is(h1, #users-add) { display: none; }
+:root.mobile dialog:modal:not(.touch-sheet, .drawer) { position: fixed; inset: auto 0 0 0; width: 100vw; max-width: none; max-height: calc(var(--vvh, 100dvh) - 24px); margin: 0; padding: 20px 16px calc(20px + env(safe-area-inset-bottom)); border: 0; border-radius: 18px 18px 0 0; }
+:root.mobile .my-conn-row { flex-wrap: wrap; }
+:root.mobile .my-conn-row .my-conn-name { flex: 1 1 auto; min-width: 0; }
+:root.mobile .my-conn-row .my-conn-actions { flex: 1 0 100%; display: flex; justify-content: flex-end; gap: 8px; }
+:root.mobile .my-conn-row:not(:has(.my-conn-actions > :nth-child(2))) .my-conn-actions { flex: 0 0 auto; }
